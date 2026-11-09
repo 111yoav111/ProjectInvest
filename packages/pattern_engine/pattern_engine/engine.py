@@ -16,7 +16,7 @@ import numpy as np
 
 from .index import HAS_NUMBA, Candidates, ScaleIndex
 from .models import Match, PatternQuery, SearchResult, parse_horizon
-from .stats import baseline, cluster_events, cone, forward_batch, horizon_stats
+from .stats import baselines, cluster_events, cone, forward_batch, horizon_stats
 from .store import PriceStore
 
 
@@ -110,6 +110,11 @@ class PatternEngine:
                             f"results as weak evidence; {self.min_bars}+ bars is more reliable.")
 
         rows = self.daily.rows_for_universe(q.universe, q.ticker, d1)
+        # The benchmark (e.g. SPY) is the market itself, not a comparable
+        # stock: keep it out of matches unless the caller listed it explicitly.
+        bench = self.daily.benchmark_row()
+        if bench is not None and isinstance(q.universe, str):
+            rows = rows[rows != bench]
         max_end = j0 - 1 if q.only_before_query else st.log_close.shape[1] - 1
 
         # Time-warped versions of the query (same shape, faster/slower).
@@ -164,7 +169,7 @@ class PatternEngine:
         tm["refine_select"] = _ms(t2)
 
         t3 = time.perf_counter()
-        result = self._assemble(q, picked, cands, st, scale, m, row, d0, horizons, rows, warnings)
+        result = self._assemble(q, picked, cands, st, scale, m, row, d0, d1, horizons, rows, warnings)
         tm["outcomes_stats"] = _ms(t3)
         tm["total"] = _ms(t0)
         result.timings_ms = tm
@@ -198,31 +203,43 @@ class PatternEngine:
                 break
         return np.array(acc, dtype=np.int64)
 
-    def _baseline(self, rows: np.ndarray, h: int, cutoff: int):
-        """Cached per (universe, horizon, month of cutoff): a one-month shift
-        in the cutoff does not change a 200k-sample baseline meaningfully."""
+    def _baseline_for(self, rows: np.ndarray, horizons: list[int], cutoff: int, m: int,
+                   band: tuple[float, float]) -> dict:
+        """Random windows of the same length and volatility band as the query
+        (the filter matches had to pass), known before `cutoff`.
+        Cached per (universe, horizons, month of cutoff, length, volatility
+        bucket): those shifts don't change a 60k-sample baseline meaningfully."""
         ukey = "all" if len(rows) == self.daily.n else hash(rows.tobytes())
-        key = (ukey, h, cutoff // 21)
+        vb = int(round(np.log(max(band[0] * band[1], 1e-12)) * 4))      # ~12% wide buckets
+        key = (ukey, tuple(horizons), cutoff // 21, m, vb)
         with self._lock:
             hit = self._baselines.get(key)
         if hit is not None:
             return hit
-        val = baseline(self.daily, rows, h, (cutoff // 21) * 21 or cutoff)
+        c = (cutoff // 21) * 21 or cutoff
+        val = baselines(self.daily, rows, horizons, c, m=m, band=band)
         with self._lock:
             if len(self._baselines) > 4096:
                 self._baselines.clear()
             self._baselines[key] = val
         return val
 
-    def _assemble(self, q, picked, c, st, scale, m, row, d0, horizons, rows, warnings) -> SearchResult:
+    def _assemble(self, q, picked, c, st, scale, m, row, d0, d1, horizons, rows, warnings) -> SearchResult:
         D = self.daily
-        hmax = max(horizons)
+        T = D.log_close.shape[1]
         starts, ends = c.pos[picked], c.pos[picked] + c.m[picked] - 1
         events = cluster_events(starts, ends) if len(picked) else np.array([], dtype=int)
+        # Everything after the query's last day is the unknown future: no match
+        # outcome and no baseline sample may use it.
+        cutoff = d1 + 1 if q.only_before_query else T
 
         rws = c.rows[picked]
         e_daily = np.searchsorted(D.dates, st.dates[ends], "left")      # outcomes always on daily data
-        outs, rets, paths = forward_batch(D, rws, e_daily, horizons) if len(picked) else ([], {h: np.array([]) for h in horizons}, None)
+        if len(picked):
+            outs, rets, excess, paths = forward_batch(D, rws, e_daily, horizons, cutoff=cutoff)
+        else:
+            outs, paths = [], None
+            rets = excess = {h: np.array([]) for h in horizons}
         matches = []
         for n in range(min(q.top_k, len(picked))):
             i, s, e, rw = picked[n], int(starts[n]), int(ends[n]), int(rws[n])
@@ -239,10 +256,18 @@ class PatternEngine:
                 window_path=np.expm1(win - win[0]).tolist() if q.include_paths else None,
                 forward_path=fp))
 
-        cutoff = d0 if q.only_before_query else D.log_close.shape[1]
         alpha = 0.05 / len(horizons)          # Bonferroni across horizons
-        stats = [horizon_stats(h, np.asarray(rets[h], dtype=float), events,
-                               self._baseline(rows, h, cutoff), alpha=alpha) for h in horizons]
+        m_daily = d1 - d0 + 1
+        with np.errstate(invalid="ignore"):
+            sig = float(np.nanstd(D.log_close[row, d0:d1 + 1].astype(np.float64)))
+        band = (sig / q.amplitude_tolerance, sig * q.amplitude_tolerance)
+        bases = self._baseline_for(rows, horizons, cutoff, m_daily, band)
+        stats = [horizon_stats(h, np.asarray(rets[h], dtype=float), events, bases.get(h), alpha=alpha,
+                               excess=np.asarray(excess[h], dtype=float)) for h in horizons]
+        lost = [h for h in horizons if len(picked) and np.isnan(rets[h]).mean() > 0.5]
+        if lost and q.only_before_query and cutoff < T:
+            warnings.append(f"Horizon(s) {lost}: most matches are too recent for their outcome to be "
+                            f"known as of the query date, so those stats rest on fewer periods.")
 
         if not len(picked):
             warnings.append("No matches passed the filters. Try universe='all', a wider "

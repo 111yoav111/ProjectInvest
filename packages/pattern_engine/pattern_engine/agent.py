@@ -27,6 +27,7 @@ TOOL: dict[str, Any] = {
         "baseline. Use it to give historical context for a chart pattern. The 'verdict' per "
         "horizon says whether the matches did better or worse than random; 'no_clear_edge' means "
         "the pattern has no demonstrated predictive value and must not be presented as a forecast. "
+        "Verdicts are market-adjusted and compared with random windows of similar volatility. "
         "Each match includes a period you can look up news for to explain what caused the move."),
     "input_schema": {
         "type": "object",
@@ -61,7 +62,11 @@ def summarize(res: SearchResult, max_matches: int = 10) -> dict:
             "baseline_median": _pct(s.baseline_median),
             "baseline_share_up": None if s.baseline_hit_rate is None else round(s.baseline_hit_rate, 2),
             "edge_vs_baseline": _pct(s.edge_mean),
-            "edge_95ci": None if s.edge_ci is None else [_pct(s.edge_ci[0]), _pct(s.edge_ci[1])],
+            # What the verdict is based on: return minus the market's return over
+            # the same days, compared with random similar-volatility windows.
+            "edge_vs_market": _pct(s.edge_excess),
+            "edge_vs_market_95ci": None if s.edge_excess_ci is None else [_pct(s.edge_excess_ci[0]), _pct(s.edge_excess_ci[1])],
+            "verdict_basis": s.verdict_basis,
         })
     matches = []
     for m in res.matches[:max_matches]:

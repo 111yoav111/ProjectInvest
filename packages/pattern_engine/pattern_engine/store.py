@@ -26,6 +26,7 @@ class PriceStore:
     log_close: np.ndarray               # (N, T) float32, NaN = no data
     meta: dict = field(default_factory=dict)   # ticker -> {"sector":..., "industry":...}
     market: Optional[np.ndarray] = None  # (T,) log level of the market proxy
+    benchmark: Optional[str] = None      # ticker of the market proxy, if it is also a column
 
     def __post_init__(self):
         self.tickers = np.asarray(self.tickers).astype(str)
@@ -50,7 +51,8 @@ class PriceStore:
             market = logc[list(close.columns).index(benchmark)].copy()
         return cls(tickers=np.array(close.columns, dtype=str),
                    dates=close.index.values.astype("datetime64[D]"),
-                   log_close=logc, meta=meta or {}, market=market)
+                   log_close=logc, meta=meta or {}, market=market,
+                   benchmark=benchmark if market is not None else None)
 
     def _equal_weight_market(self) -> np.ndarray:
         r = np.diff(self.log_close, axis=1)
@@ -63,7 +65,8 @@ class PriceStore:
     def save(self, path: str | Path) -> None:
         path = Path(path)
         np.savez_compressed(path.with_suffix(".npz"), tickers=self.tickers, dates=self.dates,
-                            log_close=self.log_close.astype(np.float32), market=self.market)
+                            log_close=self.log_close.astype(np.float32), market=self.market,
+                            benchmark=np.array(self.benchmark or ""))
         path.with_suffix(".meta.json").write_text(json.dumps(self.meta))
 
     @classmethod
@@ -72,13 +75,20 @@ class PriceStore:
         z = np.load(path.with_suffix(".npz"))
         meta_p = path.with_suffix(".meta.json")
         meta = json.loads(meta_p.read_text()) if meta_p.exists() else {}
+        bench = str(z["benchmark"]) if "benchmark" in z.files else ""
         return cls(tickers=z["tickers"], dates=z["dates"],
-                   log_close=z["log_close"], meta=meta, market=z["market"])
+                   log_close=z["log_close"], meta=meta, market=z["market"], benchmark=bench or None)
 
     # ---------- helpers ----------
     @property
     def n(self) -> int:
         return len(self.tickers)
+
+    def benchmark_row(self) -> Optional[int]:
+        """Row of the market proxy (or None). Older stores saved without the
+        name fall back to 'SPY' if present."""
+        name = self.benchmark or ("SPY" if "SPY" in self._pos else None)
+        return self._pos.get(name) if name else None
 
     def index_of(self, ticker: str) -> int:
         for key in (ticker, ticker.upper()):
@@ -132,7 +142,8 @@ class PriceStore:
         # Use the real last trading day of each week as the date label.
         last_day = pd.Series(self.dates, index=pd.DatetimeIndex(self.dates)).resample("W-FRI").last().reindex(w.index)
         return PriceStore(tickers=self.tickers, dates=last_day.values.astype("datetime64[D]"),
-                          log_close=w.to_numpy().T.copy(), meta=self.meta, market=mk.to_numpy())
+                          log_close=w.to_numpy().T.copy(), meta=self.meta, market=mk.to_numpy(),
+                          benchmark=self.benchmark)
 
 
 def load_from_yfinance(tickers: list[str], start: str = "1995-01-01", benchmark: str = "SPY",

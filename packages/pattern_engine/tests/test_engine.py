@@ -148,3 +148,101 @@ def test_false_edge_rate_on_random_data():
                                     include_paths=False))
         flagged += any(s.verdict in ("above_baseline", "below_baseline") for s in r.stats)
     assert flagged / N <= 0.12
+
+
+# ---------------------------------------------------------------- v1.1 honesty fixes
+def test_outcomes_never_use_days_after_the_query(planted):
+    """A match ending just before the query must not report outcomes that
+    need data after the query's last day (look-ahead in backtests)."""
+    eng, st, q_row, *_ = planted
+    end = 2600
+    r = eng.search(PatternQuery(ticker=st.tickers[q_row], start=str(st.dates[end - 59]), end=str(st.dates[end]),
+                                horizons=[21, 252], top_k=50, include_paths=True))
+    for mt in r.matches:
+        e = int(np.searchsorted(st.dates, np.datetime64(mt.end)))
+        for f in mt.forward:
+            if e + f.horizon > end:
+                assert f.ret is None, (mt.ticker, mt.end, f.horizon)
+            else:
+                assert f.ret is not None
+        if mt.forward_path:
+            known = [v for v in mt.forward_path if v is not None]
+            assert len(known) <= end - e + 1
+
+
+def test_benchmark_is_not_a_match():
+    from pattern_engine import PriceStore
+    st = make_store(n_tickers=60, n_days=2500, seed=5)
+    # Make T0000 the benchmark: it becomes the market series and must not be matched.
+    st2 = PriceStore(tickers=st.tickers, dates=st.dates, log_close=st.log_close, meta=st.meta,
+                     market=np.nan_to_num(st.log_close[0]), benchmark=str(st.tickers[0]))
+    eng = PatternEngine(st2)
+    full = np.where(~np.isnan(st2.log_close).any(axis=1))[0]
+    q = PatternQuery(ticker=st2.tickers[full[3]], start=str(st2.dates[2300]), end=str(st2.dates[2360]), top_k=40)
+    assert all(m.ticker != st2.tickers[0] for m in eng.search(q).matches)
+
+
+def test_store_roundtrip_keeps_benchmark(tmp_path):
+    import pandas as pd
+    from pattern_engine import PriceStore
+    idx = pd.bdate_range("2020-01-01", periods=100)
+    df = pd.DataFrame({"AAA": np.linspace(10, 20, 100), "SPY": np.linspace(100, 110, 100)}, index=idx)
+    s = PriceStore.from_close_frame(df, benchmark="SPY")
+    s.save(tmp_path / "x")
+    s2 = PriceStore.load(tmp_path / "x")
+    assert s2.benchmark == "SPY" and s2.benchmark_row() == 1
+
+
+def test_verdict_is_market_adjusted():
+    """Matches that went up only because the whole market went up are NOT an edge."""
+    from pattern_engine.stats import horizon_stats
+    rng = np.random.default_rng(0)
+    events = np.arange(40)
+    market_move = 0.20                                      # bull era for all matches
+    rets = market_move + rng.normal(0, 0.05, 40)            # = market + noise
+    excess = rets - market_move
+    base = {"mean": 0.05, "median": 0.04, "hit": 0.55, "excess_mean": 0.0, "n": 50_000, "matched": True}
+    s = horizon_stats(63, rets, events, base, excess=excess)
+    assert s.edge_ci[0] > 0                                 # raw returns look like an edge...
+    assert s.verdict == "no_clear_edge" and s.verdict_basis == "excess_vs_market"   # ...but it isn't
+    # A real stock-specific edge is still detected.
+    s2 = horizon_stats(63, rets + 0.1, events, base, excess=excess + 0.1)
+    assert s2.verdict == "above_baseline"
+    # Old tuple baselines still work (raw basis when no excess is given).
+    s3 = horizon_stats(63, rets, events, (0.05, 0.04, 0.55))
+    assert s3.verdict_basis == "raw" and s3.verdict == "above_baseline"
+
+
+def test_baseline_matches_query_volatility():
+    """Calm stocks drift up, wild ones don't: the baseline for a wild window
+    must come from wild windows."""
+    from pattern_engine import PriceStore
+    from pattern_engine.stats import baselines
+    rng = np.random.default_rng(2)
+    n, T = 100, 2000
+    calm = np.cumsum(rng.normal(0.001, 0.005, (50, T)), axis=1)      # steady climbers
+    wild = np.cumsum(rng.normal(-0.0005, 0.04, (50, T)), axis=1)     # volatile, flat-to-down
+    st = PriceStore(tickers=[f"T{i}" for i in range(n)], dates=np.datetime64("2000-01-01") + np.arange(T).astype("timedelta64[D]"),
+                    log_close=np.vstack([calm, wild]))
+    rows = np.arange(n)
+    plain = baselines(st, rows, [63], T)[63]
+    wild_sd = float(np.median([wild[i, t - 62:t + 1].std() for i in range(50) for t in range(100, T, 200)]))
+    m = baselines(st, rows, [63], T, m=63, band=(wild_sd / 1.5, wild_sd * 1.5))[63]
+    assert m["matched"] and not plain["matched"]
+    assert m["mean"] < plain["mean"] - 0.02          # unconditioned baseline would flatter wild matches
+
+
+def test_walk_forward_reports_claim_calibration():
+    st = make_store(n_tickers=150, n_days=3500, seed=8)
+    out = walk_forward(PatternEngine(st), n_queries=40, window=60, horizon=63, min_history=1500)
+    assert 0 <= out["claim_rate"] <= 0.25 and set(out["by_verdict"]) <= {
+        "above_baseline", "below_baseline", "no_clear_edge", "insufficient_data"}
+
+
+def test_agent_summary_shows_market_adjusted_edge(planted):
+    from pattern_engine import summarize
+    eng, st, q_row, *_ = planted
+    r = eng.search(PatternQuery(ticker=st.tickers[q_row], start=str(st.dates[2700]), end=str(st.dates[2760]),
+                                include_paths=False))
+    o = summarize(r)["outcomes_by_horizon"][0]
+    assert o["verdict_basis"] == "excess_vs_market" and "edge_vs_market" in o

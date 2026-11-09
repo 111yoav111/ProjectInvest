@@ -146,21 +146,44 @@ days always use the exact scan, because averaging lost real matches there in tes
 
 | Problem | What the engine does |
 |---|---|
-| Look-ahead bias | A match must **end before your window starts**. |
+| Look-ahead bias | A match must **end before your window starts**, and its outcomes may only use days **up to your window's last day**. A match's 1-year outcome that would need later data counts as unknown. *(v1.1: before this, about 10% of 1-year outcomes in backtests used data from after the query.)* |
 | Shape-only matching hides size (a 1% wiggle "matches" a 40% crash) | **Amplitude filter**: volatility within 2× of the query's. |
 | One market crash floods the results | **At most 2 matches per calendar period.** Stats count **independent events**. |
-| "6 of 10 went up" means nothing alone | Every horizon is compared with a **random-window baseline** from the same universe and history. |
+| "6 of 10 went up" means nothing alone | Every horizon is compared with a **random-window baseline** from the same universe and history. *(v1.1)* The baseline windows must pass the **same filter as the matches**: same length and volatility band. Calm stocks drift up more reliably than wild ones, so an unfiltered baseline flatters or punishes matches for their risk level, not their shape. |
+| Matches cluster in certain years (a bull run makes every pattern "work") | *(v1.1)* The **verdict is market-adjusted**: each outcome minus the market's move over the same days, compared with the baseline's market-adjusted outcome. Raw numbers are still reported. |
+| The market index "matches" everything | *(v1.1)* The benchmark (e.g. SPY) is excluded from matches unless you list it explicitly. |
 | Overconfident numbers | Wilson CI on hit rate (n = independent events). **Cluster bootstrap** for the edge. |
 | Testing 4 horizons multiplies false alarms | **Bonferroni correction.** Measured on random data: false "edge" in **5%** of queries (was 11% before the fix). |
 | Short windows match anything | Warning under 20 bars. Speed variants are disabled there. |
-| Does it predict at all? | `pattern-engine check --data ...` runs a walk-forward test on *your* data. |
+| Does it predict at all? | `pattern-engine check --data ...` runs a walk-forward test on *your* data. *(v1.1)* It also reports `claim_rate` (how often it says "above/below") and whether those claims beat or trailed the market afterwards. |
 
-The test suite (16 tests) checks five things:
+### Measured on real data (v1.0 → v1.1)
+
+1,000 random past 3-month windows from the S&P 500 (503 tickers, 1995–2026); each was searched
+using only data before it, then checked against what really happened.
+
+| Horizon | Claims "above/below baseline" | Claims right (vs market) | "Below" calls, realized vs market |
+|---|---|---|---|
+| 3 months, v1.0 | 6.8% | 48% | **+0.9%** (wrong direction) |
+| 3 months, v1.1 | **4.3%** | 53% | −1.3% |
+| 1 year, v1.0 | 12.2% | 55% | −0.3% (no signal) |
+| 1 year, v1.1 | **5.4%** | 41% | n/a: claims at chance level |
+
+The design target is ≤5% false claims. v1.0 claimed edges at twice that rate on 1-year
+horizons, mostly because of the unmatched baseline and market regimes. v1.1 is back at
+the design rate. The honest headline: **on S&P 500 prices, the shape of the last 3 months
+carries no reliable predictive signal** (rank correlation ≈ 0; direction accuracy equals
+"always guess up"). The engine now says so as often as it should, and that's what the
+verdict field is for. Use matches as historical context and as a guide to what to research.
+
+The test suite (23 tests) checks these things:
 - a planted pattern is found exactly;
 - the fast scan equals brute force;
 - the fast path equals the exact path;
-- there's no look-ahead;
-- **on random-walk data the engine reports no edge.**
+- there's no look-ahead, in match windows *and* in their outcomes;
+- **on random-walk data the engine reports no edge;**
+- market-driven gains don't count as an edge, and the baseline matches the query's volatility;
+- the benchmark never appears as a match.
 
 It also covers the service, agent tool, HTTP API, CLI, concurrent use and hot reload,
 on both the Numba and pure-numpy code paths.
@@ -196,7 +219,7 @@ Environment variables: `PATTERN_ENGINE_DATA`, `PATTERN_ENGINE_THREADS`.
 ## 6. Development
 ```bash
 pip install "./pattern_engine[all]"
-pytest                                    # 16 tests
+pytest                                    # 23 tests
 PATTERN_ENGINE_NO_NUMBA=1 pytest          # pure-numpy fallback path
 python bench.py 5000 7800 1               # speed + CPU + fast-vs-exact accuracy
 ```

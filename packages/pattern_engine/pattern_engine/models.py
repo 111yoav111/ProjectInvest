@@ -83,9 +83,21 @@ class HorizonStats:
     baseline_mean: Optional[float]  # what ANY window in this universe did
     baseline_median: Optional[float]
     baseline_hit_rate: Optional[float]
-    edge_mean: Optional[float]      # mean - baseline_mean
+    edge_mean: Optional[float]      # mean - baseline_mean (raw returns)
     edge_ci: Optional[tuple[float, float]]   # widened for multiple horizons (Bonferroni)
     verdict: str                    # "insufficient_data" | "no_clear_edge" | "above_baseline" | "below_baseline"
+    # Market-adjusted view (the verdict is based on this when market data exists):
+    # returns minus the market's return over the same days, so a match set that
+    # happens to sit in bull years does not look like a "signal".
+    excess_mean: Optional[float] = None
+    baseline_excess_mean: Optional[float] = None
+    edge_excess: Optional[float] = None
+    edge_excess_ci: Optional[tuple[float, float]] = None
+    verdict_basis: str = "excess_vs_market"     # or "raw" when no market series is available
+    # True when the baseline only uses random windows with the same length and
+    # volatility band as the query (the same filter the matches passed).
+    baseline_matched: bool = False
+    baseline_n: Optional[int] = None
 
 
 @dataclass

@@ -12,7 +12,7 @@ from .models import ForwardOutcome, HorizonStats, Match, PatternQuery, SearchRes
 from .service import PatternService, get_service
 from .store import PriceStore, load_from_yfinance
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 __all__ = ["get_service", "PatternService", "PatternEngine", "PatternQuery", "PriceStore",
            "SearchResult", "Match", "HorizonStats", "ForwardOutcome", "load_from_yfinance",

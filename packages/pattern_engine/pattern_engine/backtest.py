@@ -22,9 +22,10 @@ from .models import PatternQuery
 def walk_forward(engine: PatternEngine, n_queries: int = 200, window: int = 60, horizon: int = 63,
                  min_history: int = 2520, universe="all", seed: int = 0) -> dict:
     D = engine.daily
+    mk = D.market
     rng = np.random.default_rng(seed)
     T = D.log_close.shape[1]
-    preds, actual, base_up = [], [], []
+    preds, actual, act_ex, verdicts = [], [], [], []
     tries = 0
     while len(preds) < n_queries and tries < n_queries * 20:
         tries += 1
@@ -41,14 +42,25 @@ def walk_forward(engine: PatternEngine, n_queries: int = 200, window: int = 60, 
         if s.median is None or s.n_events < 5:
             continue
         preds.append(s.median)
-        actual.append(float(np.expm1(D.log_close[row, end + horizon] - D.log_close[row, end])))
-        base_up.append(s.baseline_hit_rate)
-    preds, actual = np.array(preds), np.array(actual)
+        r = float(np.expm1(D.log_close[row, end + horizon] - D.log_close[row, end]))
+        actual.append(r)
+        act_ex.append(r - float(np.expm1(mk[end + horizon] - mk[end])))
+        verdicts.append(s.verdict)
+    preds, actual, act_ex, verdicts = np.array(preds), np.array(actual), np.array(act_ex), np.array(verdicts)
     rc = spearmanr(preds, actual).statistic if len(preds) > 10 else float("nan")
+    claims = (verdicts == "above_baseline") | (verdicts == "below_baseline")
+    right = ((verdicts == "above_baseline") & (act_ex > 0)) | ((verdicts == "below_baseline") & (act_ex < 0))
+    by_verdict = {v: {"n": int((verdicts == v).sum()), "realized_vs_market": round(float(act_ex[verdicts == v].mean()), 4)}
+                  for v in np.unique(verdicts)} if len(verdicts) else {}
     return {
         "n_queries": len(preds),
         "rank_corr": float(rc),
         "direction_accuracy": float(((preds > 0) == (actual > 0)).mean()) if len(preds) else None,
         "always_up_accuracy": float((actual > 0).mean()) if len(preds) else None,
-        "note": "Compare direction_accuracy with always_up_accuracy: beating 'always guess up' is the bar.",
+        "claim_rate": float(claims.mean()) if len(preds) else None,
+        "claims_right_vs_market": float(right[claims].mean()) if claims.any() else None,
+        "by_verdict": by_verdict,
+        "note": ("Compare direction_accuracy with always_up_accuracy: beating 'always guess up' is the bar. "
+                 "claim_rate should stay near 5% unless patterns truly carry signal; by_verdict shows whether "
+                 "'above'/'below' claims actually beat/trailed the market afterwards."),
     }
