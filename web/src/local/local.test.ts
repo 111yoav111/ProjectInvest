@@ -4,7 +4,7 @@ import { LocalBackend } from "./backend";
 import { setHttp } from "./http";
 import { buildPositions, historySeries, snapshot, type Tx } from "./portfolio";
 import { memoryKV, setKV } from "./storage";
-import { normCurrency, parseQuote, previousClose, quoteWithMeta, search, series } from "./yahoo";
+import { normCurrency, parseQuote, previousClose, quoteWithMeta, search, sectorConfig, series } from "./yahoo";
 import { guessCurrency } from "./backend";
 
 // ---------------------------------------------------------------- fake Yahoo
@@ -16,6 +16,8 @@ const PX: Record<string, { cur: string; closes: number[]; type: string; name: st
   "TEVA.TA": { cur: "ILA", closes: [4800, 4850, 4900, 4900, 5000], type: "EQUITY", name: "Teva" },   // agorot
   "BTC-USD": { cur: "USD", closes: [59000, 59500, 60000, 59000, 60000], type: "CRYPTOCURRENCY", name: "Bitcoin USD" },
   "ILSUSD=X": { cur: "USD", closes: [0.25, 0.25, 0.25, 0.25, 0.25], type: "CURRENCY", name: "ILS/USD" },
+  XLK: { cur: "USD", closes: [250, 252, 255, 258, 260], type: "ETF", name: "Technology Select Sector SPDR" },
+  SPY: { cur: "USD", closes: [700, 705, 710, 715, 720], type: "ETF", name: "SPDR S&P 500" },
 };
 // Last session: Fri-like day T0+4d, regular hours 14:30-21:00 UTC.
 const SESSION = T0 + 4 * DAY;
@@ -308,5 +310,26 @@ describe("stock page data (phone)", () => {
   it("detail works for a stock you don't own (watchlist)", async () => {
     const d = await new LocalBackend().stock("NVDA");
     expect(d.quote?.price).toBe(100);
+  });
+});
+
+describe("sector page data (phone)", () => {
+  it("Technology: index fund, benchmark, big companies + yours, de-duplicated news", async () => {
+    const b = new LocalBackend();
+    await b.setHolding({ mode: "shares", ticker: "AAPL", shares: 1, avg_cost: 1 });   // stored sector: Technology
+    const d = await b.sector("Technology");
+    expect(d.etf).toEqual({ ticker: "XLK", name: sectorConfig("Technology")!.etf_name });
+    expect(d.etf_detail?.quote?.price).toBe(260);
+    expect(d.benchmark?.ticker).toBe("SPY");
+    expect(d.members.map((m) => m.ticker).sort()).toEqual(["AAPL", "NVDA"]);    // the leaders our fake Yahoo knows
+    const nv = d.members.find((m) => m.ticker === "NVDA")!;
+    expect(nv.price).toBe(100);
+    expect(nv.change_pct).toBeCloseTo(100 / 102 - 1);
+    expect(new Set(d.news.map((n) => n.title)).size).toBe(d.news.length);
+  });
+  it("unknown sector: no index, still works", async () => {
+    const d = await new LocalBackend().sector("Space Mining");
+    expect(d.etf).toBeNull();
+    expect(d.members).toEqual([]);
   });
 });

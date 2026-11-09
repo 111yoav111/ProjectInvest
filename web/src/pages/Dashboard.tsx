@@ -7,9 +7,10 @@ import { CashModal, HoldingModal, TradesModal } from "../components/Modals";
 import { phoneUi } from "../device";
 import { money, pct, signedMoney, tone } from "../format";
 
-export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenStock }: {
+export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenStock, onOpenSector }: {
   snap: Snapshot; settings: Settings; tick: number;
   onReload: () => void; onSettings: (p: Record<string, unknown>) => void; onOpenStock?: (t: string) => void;
+  onOpenSector?: (name: string) => void;
 }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Holding | null>(null);
@@ -99,15 +100,16 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
                 </div>
               </div>
               <Donut slices={bySlices[L.main_chart]} currency={cur} centerLabel="Total"
-                     onSelect={L.main_chart === "holdings" ? onOpenStock : undefined} />
-              {L.main_chart === "holdings" && onOpenStock && <p className="muted small" style={{ margin: "8px 0 0" }}>Tap a stock for details.</p>}
+                     onSelect={L.main_chart === "holdings" ? onOpenStock : L.main_chart === "sector" ? onOpenSector : undefined} />
+              {L.main_chart !== "kind" && <p className="muted small" style={{ margin: "8px 0 0" }}>
+                {L.main_chart === "holdings" ? "Tap a stock for details." : "Tap a sector for its index, news and big companies."}</p>}
             </div>
             {L.show_sector_chart && (
               <div className="card">
                 <h2>{titles[second]}</h2>
-                <p className="sub">Share of total value</p>
+                <p className="sub">{second === "sector" ? "Tap a sector: its index vs the market, news, big companies" : "Share of total value"}</p>
                 <Donut slices={bySlices[second]} currency={cur} centerLabel="Total"
-                       onSelect={second === "holdings" ? onOpenStock : undefined} />
+                       onSelect={second === "holdings" ? onOpenStock : second === "sector" ? onOpenSector : undefined} />
               </div>
             )}
           </div>

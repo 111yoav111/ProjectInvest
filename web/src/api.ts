@@ -43,6 +43,21 @@ export type StockSeries = {
 };
 export const STOCK_RANGES = ["1D", "5D", "1M", "6M", "1Y", "5Y"] as const;
 
+/** One company in a sector, with the numbers needed to compare it with the sector index. */
+export type SectorMember = {
+  ticker: string; name: string; currency: string; price: number | null; change_pct: number | null;
+  ret_3m: number | null; ret_1y: number | null; volatility: number | null;
+};
+export type SectorDetail = {
+  sector: string;
+  etf: { ticker: string; name: string } | null;          // the sector's index fund (null = no index for this sector)
+  etf_detail: StockDetail | null;
+  benchmark: { ticker: string; ret_1m: number | null; ret_3m: number | null; ret_1y: number | null } | null;
+  members: SectorMember[];
+  news: StockDetail["news"];
+  source: string;
+};
+
 export type Trade = {
   id: number; ticker: string; side: "buy" | "sell"; shares: number; price: number; fee: number;
   date: string; cost_known: number; source: string; note: string | null;
@@ -55,10 +70,11 @@ export type Profile = {
   configured: boolean; risk_tolerance: string | null; horizon: string | null; styles: string[];
   avoid_sectors: string[]; max_position_pct: number | null; notes: string;
 };
+export type Accent = "blue" | "emerald" | "violet";
 export type Settings = {
   base_currency: string; refresh_seconds: number;
   layout: { main_chart: "holdings" | "sector" | "kind"; show_sector_chart: boolean; show_history: boolean;
-            show_table: boolean; history_range: string; history_mode: "actual" | "current" };
+            show_table: boolean; history_range: string; history_mode: "actual" | "current"; accent?: Accent };
   profile: Profile;
   scans: { daily_report: { enabled: boolean; time: string; scope: string };
            alerts: { enabled: boolean; move_pct: number; news: boolean }; default_universe: string };
@@ -102,6 +118,7 @@ export interface Backend {
   deleteReport(id: number): Promise<unknown>;
   stock(ticker: string): Promise<StockDetail>;
   stockSeries(ticker: string, range: string): Promise<StockSeries>;
+  sector(name: string): Promise<SectorDetail>;
 }
 
 /** Talks to the Python server: same origin on the PC, or your PC's address
@@ -152,6 +169,7 @@ export class ServerBackend implements Backend {
   deleteReport = (id: number) => this.req("DELETE", `/api/reports/${id}`);
   stock = (t: string) => this.req<StockDetail>("GET", `/api/stock/${encodeURIComponent(t)}`);
   stockSeries = (t: string, range: string) => this.req<StockSeries>("GET", `/api/stock/${encodeURIComponent(t)}/series?range=${range}`);
+  sector = (name: string) => this.req<SectorDetail>("GET", `/api/sector/${encodeURIComponent(name)}`);
 }
 
 let active: Backend = new ServerBackend();
@@ -186,4 +204,5 @@ export const api: Omit<Backend, "kind"> = {
   deleteReport: (id) => active.deleteReport(id),
   stock: (t) => active.stock(t),
   stockSeries: (t, r) => active.stockSeries(t, r),
+  sector: (n) => active.sector(n),
 };

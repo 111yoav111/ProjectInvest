@@ -5,7 +5,7 @@ export const DEFAULT_SETTINGS: Settings = {
   base_currency: "USD",
   refresh_seconds: 60,
   layout: { main_chart: "holdings", show_sector_chart: true, show_history: true, show_table: true,
-            history_range: "1Y", history_mode: "actual" },
+            history_range: "1Y", history_mode: "actual", accent: "blue" },
   profile: { configured: false, risk_tolerance: null, horizon: null, styles: [], avoid_sectors: [],
              max_position_pct: null, notes: "" },
   scans: { daily_report: { enabled: false, time: "08:30", scope: "holdings" },

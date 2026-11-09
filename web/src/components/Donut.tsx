@@ -10,7 +10,7 @@ const MAX_SLICES = 8; // past 8 categorical hues, fold into "Other" (never inven
 export function Donut({ slices, currency, centerLabel, onSelect }: {
   slices: Slice[]; currency: string; centerLabel: string; onSelect?: (key: string) => void;
 }) {
-  const pickable = (k: string) => !!onSelect && k !== "Cash" && k !== "__other";
+  const pickable = (k: string) => !!onSelect && k !== "Cash" && k !== "__other" && k !== "Unknown";
   const [hot, setHot] = useState<string | null>(null);
 
   const data = useMemo(() => {

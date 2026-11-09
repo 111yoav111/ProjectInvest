@@ -1,7 +1,8 @@
 // Yahoo Finance public data for the phone build: the same source the PC app
 // uses (via yfinance), called with plain requests from the phone.
 // Only tickers you hold or watch are ever requested.
-import type { StockDetail, StockSeries } from "../api";
+import type { SectorDetail, SectorMember, StockDetail, StockSeries } from "../api";
+import SECTORS from "../sectors.json";
 import { getJson, HttpError, pool } from "./http";
 
 export type MarketState = "open" | "pre" | "post" | "closed" | "24h";
@@ -265,5 +266,66 @@ export async function stockDetail(ticker: string, quote: Quote | null): Promise<
     news: (found.news ?? []).filter((n) => n.title && n.link && /^https?:\/\//.test(n.link)).slice(0, 6)
       .map((n) => ({ title: n.title!, publisher: n.publisher ?? null, url: n.link!, time: n.providerPublishTime ?? null })),
     source: "Yahoo Finance (public data)",
+  };
+}
+
+// ---------------------------------------------------------------- sector page
+type DailyStats = SectorMember & { ret_1m: number | null };
+
+/** One year of daily closes -> price, change and the comparison numbers. */
+export async function dailyStats(ticker: string): Promise<DailyStats> {
+  const res = await chart(ticker, "range=1y&interval=1d");
+  const m = res.meta;
+  const ts = res.timestamp ?? [];
+  const raw = res.indicators?.quote?.[0]?.close ?? [];
+  const pts = ts.map((t, i) => [t, raw[i]] as const).filter((x): x is readonly [number, number] => x[1] != null);
+  const closes = pts.map(([, c]) => normCurrency(m.currency, c)[1]!);
+  const last = m.regularMarketPrice != null ? normCurrency(m.currency, m.regularMarketPrice)[1]! : closes[closes.length - 1];
+  const prevRaw = previousClose(pts.map(([t]) => t), pts.map(([, c]) => c), m.regularMarketTime ?? 0, m.gmtoffset ?? 0);
+  const prev = prevRaw == null ? null : normCurrency(m.currency, prevRaw)[1];
+  const back = (n: number) => (closes.length > n ? last / closes[closes.length - 1 - n] - 1 : null);
+  const rets = closes.slice(1).map((c, i) => Math.log(c / closes[i])).slice(-63);
+  const mu = rets.reduce((a, b) => a + b, 0) / (rets.length || 1);
+  const vol = rets.length > 10 ? Math.sqrt(rets.reduce((a, b) => a + (b - mu) ** 2, 0) / (rets.length - 1) * 252) : null;
+  return {
+    ticker, name: m.shortName || m.longName || ticker, currency: normCurrency(m.currency, null)[0],
+    price: last ?? null, change_pct: prev ? last / prev - 1 : null,
+    ret_1m: back(21), ret_3m: back(63), ret_1y: closes.length > 200 ? last / closes[0] - 1 : null, volatility: vol,
+  };
+}
+
+type SectorCfg = { etf: string; etf_name: string; news: string; leaders: string[] };
+export const sectorConfig = (name: string): SectorCfg | null =>
+  (SECTORS.sectors as Record<string, SectorCfg>)[name] ?? null;
+
+async function newsFor(q: string, n: number): Promise<StockDetail["news"]> {
+  try {
+    const r = await getJson<SearchResp>(`${HOSTS[1]}/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=0&newsCount=${n}&listsCount=0`, HEADERS);
+    return (r.news ?? []).filter((x) => x.title && x.link && /^https?:\/\//.test(x.link))
+      .map((x) => ({ title: x.title!, publisher: x.publisher ?? null, url: x.link!, time: x.providerPublishTime ?? null }));
+  } catch {
+    return [];
+  }
+}
+
+export async function sectorDetail(name: string, etfQuote: Quote | null, extra: string[] = []): Promise<SectorDetail> {
+  const cfg = sectorConfig(name);
+  const tickers = [...new Set([...(cfg?.leaders ?? []), ...extra])];
+  const [etfDetail, bench, members, n1, n2] = await Promise.all([
+    cfg ? stockDetail(cfg.etf, etfQuote).catch(() => null) : Promise.resolve(null),
+    cfg && cfg.etf !== SECTORS.benchmark ? dailyStats(SECTORS.benchmark).catch(() => null) : Promise.resolve(null),
+    pool(tickers, 4, (t) => dailyStats(t).catch(() => null)),
+    newsFor(cfg?.news ?? `${name} stocks`, 8),
+    cfg ? newsFor(cfg.etf, 4) : Promise.resolve([]),
+  ]);
+  const seen = new Set<string>();
+  const news = [...n1, ...n2, ...(etfDetail?.news ?? [])].filter((x) => !seen.has(x.title) && !!seen.add(x.title))
+    .sort((a, b) => (b.time ?? 0) - (a.time ?? 0)).slice(0, 8);
+  return {
+    sector: name, etf: cfg ? { ticker: cfg.etf, name: cfg.etf_name } : null,
+    etf_detail: etfDetail ? { ...etfDetail, news: [] } : null,
+    benchmark: bench ? { ticker: SECTORS.benchmark, ret_1m: bench.ret_1m, ret_3m: bench.ret_3m, ret_1y: bench.ret_1y } : null,
+    members: members.filter((x): x is DailyStats => !!x).map(({ ret_1m: _r, ...m }) => m),
+    news, source: "Yahoo Finance (public data)",
   };
 }

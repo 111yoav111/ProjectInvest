@@ -108,3 +108,30 @@ def test_ext_from_info():
     assert post["session"] == "post" and abs(post["change_pct"] + 0.01) < 1e-12
     assert ext_from_info({"marketState": "REGULAR", "postMarketPrice": 99}, 100, 1) is None
     assert ext_from_info({"marketState": "PRE", "preMarketPrice": 13300}, 130, 100)["price"] == 133   # agorot
+
+
+def test_sector_table_is_consistent():
+    from invest import sector
+    t = sector.table()
+    assert t["benchmark"] == "SPY"
+    for name, cfg in t["sectors"].items():
+        assert cfg["etf"] and cfg["leaders"] and len(set(cfg["leaders"])) == len(cfg["leaders"]), name
+
+
+def test_sector_member_stats():
+    import numpy as np
+    import pandas as pd
+    from invest.sector import member_stats
+    px = pd.Series(np.linspace(100, 200, 300))
+    s = member_stats(px)
+    assert abs(s["ret_1y"] - (200 / px.iloc[-253] - 1)) < 1e-9 and s["change_pct"] > 0 and s["volatility"] is not None
+    assert member_stats(pd.Series([5.0]))["change_pct"] is None
+
+
+def test_sector_endpoint_passes_my_holdings(client, monkeypatch):
+    from invest import sector
+    client.post("/api/holdings", json={"mode": "shares", "ticker": "AAPL", "shares": 1, "avg_cost": 1})
+    got = {}
+    monkeypatch.setattr(sector, "detail", lambda n, c, mine: got.update(n=n, mine=mine) or {"sector": n, "members": [], "news": []})
+    assert client.get("/api/sector/Technology").json()["sector"] == "Technology"
+    assert got == {"n": "Technology", "mine": ["AAPL"]}

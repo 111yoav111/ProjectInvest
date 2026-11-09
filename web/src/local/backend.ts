@@ -1,6 +1,6 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
-import type { Backend, History, StockDetail, StockSeries, LookupHit, Report, ReportBody, ReportMeta, Settings, Snapshot, Trade, WatchItem } from "../api";
+import type { Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportBody, ReportMeta, Settings, Snapshot, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
 import { historySeries, openPositions, snapshot, type Asset, type Tx } from "./portfolio";
@@ -290,6 +290,15 @@ export class LocalBackend implements Backend {
     return { ...d, sector: d.sector ?? a?.sector ?? null, industry: d.industry ?? a?.industry ?? null };
   }
   stockSeries(ticker: string, range: string): Promise<StockSeries> { return yahoo.series(validTicker(ticker), range); }
+
+  /** Sector page: its index fund, big companies (plus the ones you hold) and news. */
+  async sector(name: string): Promise<SectorDetail> {
+    const d = await this.load();
+    const mine = [...openPositions(d.txs).keys()].filter((t) => d.assets[t]?.sector === name);
+    const cfg = yahoo.sectorConfig(name);
+    const q = cfg ? (await this.quotes([cfg.etf]))[cfg.etf] ?? null : null;
+    return yahoo.sectorDetail(name, q, mine);
+  }
 
   /** Store a report produced by the advisor (GitHub sync or pasted code). Dedupes by ext_id. */
   addReport(r: { title: string; kind?: string; tickers?: string[]; created_at?: string; body: ReportBody }, extId?: string): Promise<number | null> {

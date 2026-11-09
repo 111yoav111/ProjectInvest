@@ -254,3 +254,96 @@ button.hold-item:active { background: var(--surface-2); }
 .mover .r { text-align: right; }
 .legend li.pick { cursor: pointer; }
 tr.click { cursor: pointer; }
+
+/* =====================================================================
+   Glass theme: frosted cards over a soft accent glow. Accent presets via
+   <html data-accent="blue|emerald|violet">. Motion is short and optional
+   (honors the phone's "reduce motion" setting).
+   ===================================================================== */
+:root { --accent: #3987e5; --accent-rgb: 57, 135, 229; --glass: rgba(255, 255, 255, 0.045); --glass-2: rgba(255, 255, 255, 0.075);
+        --glass-border: rgba(255, 255, 255, 0.09); --page: #0a0a0c; }
+:root[data-accent="emerald"] { --accent: #1fae7a; --accent-rgb: 31, 174, 122; }
+:root[data-accent="violet"] { --accent: #8f7cf0; --accent-rgb: 143, 124, 240; }
+
+html, body { background: var(--page); }
+body {
+  background:
+    radial-gradient(900px 520px at 0% -8%, rgba(var(--accent-rgb), 0.16), transparent 62%),
+    radial-gradient(700px 480px at 105% 4%, rgba(144, 133, 233, 0.08), transparent 60%),
+    var(--page);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+.card, .modal {
+  background: linear-gradient(180deg, var(--glass-2), var(--glass));
+  border: 1px solid var(--glass-border);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 12px 32px rgba(0, 0, 0, 0.35);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  backdrop-filter: blur(14px) saturate(1.15);
+}
+.card.glow { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(var(--accent-rgb), 0.18), 0 14px 40px rgba(var(--accent-rgb), 0.14); }
+.overlay { background: rgba(4, 4, 6, 0.6); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+
+.hero-total .value { text-shadow: 0 0 28px rgba(var(--accent-rgb), 0.28); }
+.stock-price { text-shadow: 0 0 24px rgba(var(--accent-rgb), 0.22); }
+
+.btn { border-radius: 12px; border-color: var(--glass-border); background: var(--glass-2); transition: transform 0.12s ease, background 0.15s ease, filter 0.15s ease; }
+.btn:hover { background: rgba(255, 255, 255, 0.1); }
+.btn.primary {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 60%), var(--accent);
+  box-shadow: 0 8px 22px rgba(var(--accent-rgb), 0.32);
+}
+.btn.big { width: 100%; padding: 14px; font-size: 15px; }
+.btn:active, .chip:active, .mover:active, button.hold-item:active, .report-item:active, .legend li.pick:active { transform: scale(0.985); }
+
+input, select, textarea { background: rgba(0, 0, 0, 0.35); border-color: var(--glass-border); border-radius: 12px; }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.18); }
+
+.seg { background: rgba(0, 0, 0, 0.3); border-color: var(--glass-border); border-radius: 12px; }
+.seg button { border-radius: 9px; transition: background 0.15s ease, color 0.15s ease; }
+.seg button.on { background: rgba(var(--accent-rgb), 0.2); color: var(--text); box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.35); }
+.chip.on { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.16); }
+.chip .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.tab.active { background: rgba(var(--accent-rgb), 0.16); color: var(--text); }
+a { color: var(--accent); }
+.legend li.hot, tr:hover td { background: rgba(255, 255, 255, 0.04); }
+
+.topbar { border-bottom-color: var(--glass-border); }
+.app.phone .topbar { position: sticky; top: 0; z-index: 30; margin: 0 -12px 14px; padding: env(safe-area-inset-top) 12px 0;
+  background: rgba(10, 10, 12, 0.7); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.bottom-nav { background: rgba(10, 10, 12, 0.72); -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2); border-top-color: var(--glass-border); }
+.bottom-nav button.on .ico { color: var(--accent); filter: drop-shadow(0 0 8px rgba(var(--accent-rgb), 0.55)); }
+
+.ext-box { background: rgba(0, 0, 0, 0.28); border-color: var(--glass-border); border-radius: 14px; }
+.ext-badge { background: rgba(0, 0, 0, 0.3); border-color: var(--glass-border); }
+.range-fill, .range-dot { background: var(--accent); }
+
+/* facts list (sector page) */
+.facts { display: flex; flex-direction: column; gap: 2px; }
+.fact { padding: 10px 0; border-bottom: 1px solid var(--grid); }
+.fact:last-child { border-bottom: 0; }
+.fact-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 2px; }
+.fact-head b { font-variant-numeric: tabular-nums; text-align: right; }
+.compact-table td, .compact-table th { padding: 8px 6px; }
+.own { margin-left: 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.4px; padding: 1px 6px; border-radius: 999px;
+       background: rgba(var(--accent-rgb), 0.2); color: var(--text); vertical-align: 1px; }
+
+/* motion: a short fade-up when a page opens; shimmer while loading */
+@keyframes pi-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.page-enter { animation: pi-enter 0.2s ease-out both; }
+@keyframes pi-shimmer { from { background-position: -320px 0; } to { background-position: 320px 0; } }
+.skeleton { border-radius: 12px; background: linear-gradient(90deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0.09) 40%, rgba(255,255,255,0.04) 80%);
+            background-size: 640px 100%; animation: pi-shimmer 1.3s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .page-enter, .skeleton { animation: none; }
+  .btn, .seg button { transition: none; }
+  .btn:active, .chip:active, .mover:active, button.hold-item:active { transform: none; }
+}
+
+.fact-head { flex-wrap: wrap; }
+.fact-head b { margin-left: auto; }
+.compact-table { font-size: 13px; }
+.compact-table td, .compact-table th { padding: 8px 4px; }
+.compact-table .tk-name { max-width: 120px; }

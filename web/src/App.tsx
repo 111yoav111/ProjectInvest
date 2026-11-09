@@ -9,6 +9,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { PhoneAdvisor } from "./pages/PhoneAdvisor";
 import { PhoneSettings } from "./pages/PhoneSettings";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SectorPage } from "./pages/SectorPage";
 import { StockPage } from "./pages/StockPage";
 import { Watchlist } from "./pages/Watchlist";
 
@@ -23,15 +24,16 @@ const ICON: Record<Tab, string> = {
 const TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["advisor", "Advisor"], ["settings", "Settings"]];
 const RELOCK_AFTER_MS = 60_000;
 
-type Route = { tab: Tab; stock: string | null; q: string | null };
+type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null };
 /** #/portfolio · #/stock/NVDA · #/advisor?q=Full%20scan%3A%20NVDA */
 function parseHash(): Route {
   const h = window.location.hash.replace(/^#\/?/, "");
   const [path, query] = h.split("?");
   const q = new URLSearchParams(query || "").get("q");
-  if (path.startsWith("stock/")) return { tab: "portfolio", stock: decodeURIComponent(path.slice(6)).toUpperCase() || null, q: null };
+  if (path.startsWith("stock/")) return { tab: "portfolio", stock: decodeURIComponent(path.slice(6)).toUpperCase() || null, sector: null, q: null };
+  if (path.startsWith("sector/")) return { tab: "portfolio", stock: null, sector: decodeURIComponent(path.slice(7)) || null, q: null };
   const tab = TABS.some(([t]) => t === path) ? (path as Tab) : "portfolio";
-  return { tab, stock: null, q };
+  return { tab, stock: null, sector: null, q };
 }
 
 export default function App() {
@@ -72,6 +74,7 @@ export default function App() {
   }, [load]);
 
   useEffect(() => { boot(); }, [boot]);
+  useEffect(() => { document.documentElement.dataset.accent = settings?.layout.accent ?? "blue"; }, [settings]);
 
   // Re-lock after the app has been in the background for a while.
   useEffect(() => {
@@ -124,6 +127,7 @@ export default function App() {
   const stale = snap ? Date.now() / 1000 - snap.as_of > (settings?.refresh_seconds ?? 60) * 2 : true;
   const go = (t: Tab) => { inApp.current = true; window.location.hash = `#/${t}`; };
   const openStock = (t: string) => { inApp.current = true; window.location.hash = `#/stock/${encodeURIComponent(t)}`; };
+  const openSector = (n: string) => { inApp.current = true; window.location.hash = `#/sector/${encodeURIComponent(n)}`; };
   const back = () => { if (inApp.current && window.history.length > 1) window.history.back(); else go("portfolio"); };
   const ask = (question: string) => { inApp.current = true; window.location.hash = `#/advisor?q=${encodeURIComponent(question)}`; };
 
@@ -169,15 +173,19 @@ export default function App() {
       </header>
 
       {err && <div className="err">{err}</div>}
+      <main key={window.location.hash} className="page-enter">
       {phone && tab === "settings" && (!settings || !snap) ? (
         <PhoneSettings onSourceChanged={sourceChanged} />    /* always reachable, e.g. to fix an unreachable PC */
       ) : !settings || !snap ? (
         !err && <p className="muted">Loading…</p>
+      ) : route.sector ? (
+        <SectorPage key={route.sector} name={route.sector} holdings={snap.holdings} total={snap.total_value} base={snap.base_currency}
+                    onBack={back} onOpenStock={openStock} onAsk={ask} />
       ) : route.stock ? (
         <StockPage key={route.stock} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
                    base={snap.base_currency} onBack={back} onChanged={reload} onAsk={ask} />
       ) : tab === "portfolio" ? (
-        <Dashboard snap={snap} settings={settings} tick={tick} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} />
+        <Dashboard snap={snap} settings={settings} tick={tick} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector} />
       ) : tab === "watchlist" ? (
         <Watchlist tick={tick} onOpenStock={openStock} />
       ) : tab === "advisor" ? (
@@ -191,6 +199,7 @@ export default function App() {
         </div>
       )}
 
+      </main>
       {phone && (
         <nav className="bottom-nav" aria-label="Sections">
           {TABS.map(([t, l]) => (

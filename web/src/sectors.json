@@ -1,0 +1,18 @@
+{
+  "_about": "Sector -> its main US sector ETF (S&P 500 Select Sector SPDRs) and large, well-known companies in it. Used by the phone app and the PC server (backend/invest/sector.py). Company lists are examples of big names, not the fund's exact holdings.",
+  "benchmark": "SPY",
+  "sectors": {
+    "Technology": { "etf": "XLK", "etf_name": "Technology Select Sector SPDR", "news": "technology stocks", "leaders": ["AAPL", "MSFT", "NVDA", "AVGO", "ORCL", "CRM", "AMD", "ADBE"] },
+    "Healthcare": { "etf": "XLV", "etf_name": "Health Care Select Sector SPDR", "news": "healthcare stocks", "leaders": ["LLY", "UNH", "JNJ", "ABBV", "MRK", "TMO", "ABT", "ISRG"] },
+    "Financial Services": { "etf": "XLF", "etf_name": "Financial Select Sector SPDR", "news": "bank stocks financial sector", "leaders": ["JPM", "V", "MA", "BAC", "WFC", "GS", "MS", "BRK-B"] },
+    "Energy": { "etf": "XLE", "etf_name": "Energy Select Sector SPDR", "news": "energy stocks oil", "leaders": ["XOM", "CVX", "COP", "EOG", "SLB", "PSX", "MPC", "OXY"] },
+    "Industrials": { "etf": "XLI", "etf_name": "Industrial Select Sector SPDR", "news": "industrial stocks", "leaders": ["GE", "CAT", "RTX", "UNP", "HON", "BA", "DE", "LMT"] },
+    "Consumer Cyclical": { "etf": "XLY", "etf_name": "Consumer Discretionary Select Sector SPDR", "news": "consumer discretionary stocks", "leaders": ["AMZN", "TSLA", "HD", "MCD", "NKE", "LOW", "SBUX", "BKNG"] },
+    "Consumer Defensive": { "etf": "XLP", "etf_name": "Consumer Staples Select Sector SPDR", "news": "consumer staples stocks", "leaders": ["WMT", "PG", "COST", "KO", "PEP", "PM", "MDLZ", "CL"] },
+    "Communication Services": { "etf": "XLC", "etf_name": "Communication Services Select Sector SPDR", "news": "communication services stocks", "leaders": ["GOOGL", "META", "NFLX", "DIS", "TMUS", "VZ", "T", "CMCSA"] },
+    "Utilities": { "etf": "XLU", "etf_name": "Utilities Select Sector SPDR", "news": "utility stocks", "leaders": ["NEE", "SO", "DUK", "CEG", "AEP", "SRE", "D", "EXC"] },
+    "Real Estate": { "etf": "XLRE", "etf_name": "Real Estate Select Sector SPDR", "news": "REIT real estate stocks", "leaders": ["PLD", "AMT", "EQIX", "WELL", "SPG", "PSA", "O", "CCI"] },
+    "Basic Materials": { "etf": "XLB", "etf_name": "Materials Select Sector SPDR", "news": "materials stocks", "leaders": ["LIN", "SHW", "FCX", "ECL", "APD", "NEM", "DOW", "NUE"] },
+    "Crypto": { "etf": "BTC-USD", "etf_name": "Bitcoin (the crypto market's benchmark)", "news": "crypto market bitcoin", "leaders": ["BTC-USD", "ETH-USD", "SOL-USD", "XRP-USD", "BNB-USD"] }
+  }
+}

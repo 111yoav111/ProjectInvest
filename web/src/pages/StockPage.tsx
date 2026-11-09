@@ -9,7 +9,7 @@ import { money, num, pct, signedMoney, tone } from "../format";
 const SESSION = { pre: "Pre-market", post: "After hours" } as const;
 const STATE = { open: "Market open", pre: "Pre-market", post: "After hours", closed: "Market closed", "24h": "Trades 24/7" } as const;
 
-const timeOf = (t: number | null | undefined) =>
+export const timeOf = (t: number | null | undefined) =>
   t ? new Date(t * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
 
 export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
@@ -68,31 +68,10 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
       {err && <div className="err">{err}</div>}
 
       {/* ---------- price ---------- */}
-      <div className="card">
+      <div className="card glow">
         {q ? (
-          <>
-            <div className="stock-price">{money(q.price, cur)}</div>
-            <div className={tone(q.change_pct)} style={{ fontSize: 15 }}>
-              {pct(q.change_pct)}{q.prev_close ? ` (${signedMoney(q.price - q.prev_close, cur)})` : ""}{" "}
-              <span className="muted">{open ? "today" : "last session"}</span>
-            </div>
-            {q.market_state && (
-              <div className="market-line"><span className={`dot-live ${open ? "" : "stale"}`} />
-                {STATE[q.market_state]}{!open && q.market_time ? ` · last close ${timeOf(q.market_time)}` : ""}</div>
-            )}
-            {q.ext && (
-              <div className={`ext-box ${tone(q.ext.change_pct)}`}>
-                <div className="ext-label">{SESSION[q.ext.session]}{q.ext.time ? ` · ${timeOf(q.ext.time)}` : ""}</div>
-                <div className="ext-row">
-                  <span className="ext-price">{money(q.ext.price, cur)}</span>
-                  <span>{pct(q.ext.change_pct)} ({signedMoney(q.ext.price - q.price, cur)})</span>
-                </div>
-                <div className="muted small">vs the last close {money(q.price, cur)}
-                  {holding?.ext_change != null ? ` · your position ${signedMoney(holding.ext_change, base)}` : ""}</div>
-              </div>
-            )}
-          </>
-        ) : !err && <p className="muted">Loading price…</p>}
+          <QuoteBlock q={q} cur={cur} extNote={holding?.ext_change != null ? ` · your position ${signedMoney(holding.ext_change, base)}` : ""} />
+        ) : !err && <div className="skeleton" style={{ height: 96 }} />}
       </div>
 
       {/* ---------- chart ---------- */}
@@ -171,7 +150,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
         </div>
       )}
 
-      <button className="btn primary" style={{ width: "100%", padding: 12 }} onClick={() => onAsk(`Full scan: ${ticker}`)}>
+      <button className="btn primary big" onClick={() => onAsk(`Full scan: ${ticker}`)}>
         ✦ Ask the advisor about {ticker}
       </button>
       {d && <p className="muted small" style={{ textAlign: "center" }}>Data: {d.source}. Not financial advice.</p>}
@@ -182,16 +161,45 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
   );
 }
 
-function KV({ k, v, t }: { k: string; v: string; t?: string }) {
+type Q = NonNullable<StockDetail["quote"]>;
+/** Price, change, market status and a clearly labeled pre-market / after-hours box. */
+export function QuoteBlock({ q, cur, extNote = "" }: { q: Q; cur: string; extNote?: string }) {
+  const open = !q.market_state || q.market_state === "open" || q.market_state === "24h";
+  return (
+    <>
+      <div className="stock-price">{money(q.price, cur)}</div>
+      <div className={tone(q.change_pct)} style={{ fontSize: 15 }}>
+        {pct(q.change_pct)}{q.prev_close ? ` (${signedMoney(q.price - q.prev_close, cur)})` : ""}{" "}
+        <span className="muted">{open ? "today" : "last session"}</span>
+      </div>
+      {q.market_state && (
+        <div className="market-line"><span className={`dot-live ${open ? "" : "stale"}`} />
+          {STATE[q.market_state]}{!open && q.market_time ? ` · last close ${timeOf(q.market_time)}` : ""}</div>
+      )}
+      {q.ext && (
+        <div className={`ext-box ${tone(q.ext.change_pct)}`}>
+          <div className="ext-label">{SESSION[q.ext.session]}{q.ext.time ? ` · ${timeOf(q.ext.time)}` : ""}</div>
+          <div className="ext-row">
+            <span className="ext-price">{money(q.ext.price, cur)}</span>
+            <span>{pct(q.ext.change_pct)} ({signedMoney(q.ext.price - q.price, cur)})</span>
+          </div>
+          <div className="muted small">vs the last close {money(q.price, cur)}{extNote}</div>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function KV({ k, v, t }: { k: string; v: string; t?: string }) {
   return <div className="kv-item"><div className="muted small">{k}</div><div className={t}>{v}</div></div>;
 }
 
-function compact(n: number) {
+export function compact(n: number) {
   return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }
 
 /** Where today's price sits between the 52-week low and high. */
-function RangeBar({ lo, hi, v, cur }: { lo: number; hi: number; v: number; cur: string }) {
+export function RangeBar({ lo, hi, v, cur }: { lo: number; hi: number; v: number; cur: string }) {
   const p = hi > lo ? Math.min(1, Math.max(0, (v - lo) / (hi - lo))) : 0.5;
   return (
     <div style={{ marginTop: 14 }}>
@@ -204,7 +212,7 @@ function RangeBar({ lo, hi, v, cur }: { lo: number; hi: number; v: number; cur: 
   );
 }
 
-function PriceChart({ s, range }: { s: StockSeries | null; range: string }) {
+export function PriceChart({ s, range }: { s: StockSeries | null; range: string }) {
   const data = useMemo(() => {
     const rows = (s?.points ?? []).map((x) => ({ t: x.t, reg: x.ext ? null : x.p, ext: x.ext ? x.p : null as number | null, p: x.p }));
     // Bridge regular and extended-hours segments so the line is continuous.
@@ -214,7 +222,7 @@ function PriceChart({ s, range }: { s: StockSeries | null; range: string }) {
     }
     return rows;
   }, [s]);
-  if (!s) return <div className="muted small" style={{ height: 220 }}>Loading chart…</div>;
+  if (!s) return <div className="skeleton" style={{ height: 220 }} />;
   if (data.length < 2) return <div className="muted small" style={{ height: 220 }}>No chart data for this range.</div>;
   const first = s.prev_close ?? data[0].p;
   const last = data[data.length - 1].p;

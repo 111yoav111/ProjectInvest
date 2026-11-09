@@ -204,6 +204,14 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         from . import stock
         return await run(stock.series, _ticker(ticker), range.upper())
 
+    @app.get("/api/sector/{name}")
+    async def sector_detail(name: str):
+        from . import sector
+        if len(name) > 60:
+            bad(ValueError("sector name too long"))
+        mine = [h["ticker"] for h in (await run(pf.snapshot))["holdings"] if h.get("sector") == name]
+        return await run(sector.detail, name, cache, mine)
+
     def _ticker(t: str) -> str:
         t = t.strip().upper()
         if not t or len(t) > 24 or not all(ch.isalnum() or ch in ".-=^" for ch in t):

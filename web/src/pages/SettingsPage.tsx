@@ -108,6 +108,14 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
           <div className="field"><label>Price refresh (seconds, min 15)</label>
             <input inputMode="numeric" value={s.refresh_seconds} onChange={(e) => setS({ ...s, refresh_seconds: Number(e.target.value) })} /></div>
         </div>
+        <div className="field"><label>Accent color</label>
+          <div className="chips">
+            {([["blue", "Blue", "#3987e5"], ["emerald", "Emerald", "#1fae7a"], ["violet", "Violet", "#8f7cf0"]] as const).map(([k, l, c]) => (
+              <button key={k} type="button" className={`chip ${(s.layout.accent ?? "blue") === k ? "on" : ""}`}
+                      onClick={() => { setS({ ...s, layout: { ...s.layout, accent: k } }); document.documentElement.dataset.accent = k; }}>
+                <span className="swatch" style={{ background: c }} />{l}</button>
+            ))}
+          </div></div>
         <label className="check"><input type="checkbox" checked={s.layout.show_sector_chart} onChange={(e) => setS({ ...s, layout: { ...s.layout, show_sector_chart: e.target.checked } })} /> Second allocation chart</label>
         <label className="check"><input type="checkbox" checked={s.layout.show_history} onChange={(e) => setS({ ...s, layout: { ...s.layout, show_history: e.target.checked } })} /> Value over time</label>
         <label className="check"><input type="checkbox" checked={s.layout.show_table} onChange={(e) => setS({ ...s, layout: { ...s.layout, show_table: e.target.checked } })} /> Holdings table</label>

@@ -20,6 +20,7 @@ DEFAULTS: dict[str, Any] = {
         "show_table": True,
         "history_range": "1Y",
         "history_mode": "actual",          # actual | current
+        "accent": "blue",                  # blue | emerald | violet
     },
     "profile": {
         "configured": False,
