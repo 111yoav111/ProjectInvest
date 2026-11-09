@@ -5,6 +5,7 @@ import { Clipboard } from "@capacitor/clipboard";
 import { ServerBackend } from "../api";
 import { getDevice, initBackend, isNative, localBackend, patchDevice, secrets, type Device } from "../device";
 import { listRemoteReports } from "../local/advisor";
+import { probe, userAgentInUse } from "../local/http";
 import { lockAvailable, unlock } from "../lock";
 
 export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void }) {
@@ -75,8 +76,31 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
     } catch (e) { note("bk", `Restore failed: ${(e as Error).message}`); }
   }
 
+  async function testConnection() {
+    note("net", "Testing…");
+    const tests: [string, string][] = [
+      ["Prices (server 1)", "https://query1.finance.yahoo.com/v8/finance/chart/AAPL?range=1d&interval=5m&includePrePost=true"],
+      ["Prices (server 2)", "https://query2.finance.yahoo.com/v8/finance/chart/AAPL?range=1d&interval=5m&includePrePost=true"],
+      ["Search", "https://query2.finance.yahoo.com/v1/finance/search?q=apple&quotesCount=1&newsCount=0"],
+    ];
+    const lines: string[] = [];
+    for (const [name, url] of tests) {
+      const r = await probe(url);
+      lines.push(`${r.ok ? "✓" : "✗"} ${name}: ${r.status || "no connection"} in ${r.ms} ms${r.ok ? "" : ` · ${r.note}`}`);
+    }
+    note("net", lines.join("\n"));
+  }
+
   return (
     <>
+      <div className="card">
+        <h2>This phone · version & connection</h2>
+        <p className="sub" style={{ margin: "0 0 10px" }}>ProjectInvest {__APP_BUILD__} · data: {d.mode === "phone" ? "on this phone (Yahoo)" : "my PC server"}</p>
+        <button className="btn" onClick={testConnection}>Test connection to Yahoo</button>
+        {msg.net && <pre className="small" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", marginTop: 10 }}>{msg.net}</pre>}
+        {msg.net && msg.net.includes("✗") && <p className="small muted">Identity sent: {userAgentInUse().slice(0, 80)}</p>}
+      </div>
+
       <div className="card">
         <h2>This phone · data source</h2>
         <p className="sub">Phone: your portfolio is stored only on this phone and prices come straight from Yahoo. PC: use your home ProjectInvest server instead.</p>
