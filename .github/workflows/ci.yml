@@ -1,0 +1,41 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # One light Linux job: offline unit tests (synthetic data, no network) + web build.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            packages/pattern_engine/pyproject.toml
+      - run: pip install -e ".[dev]" -e "packages/pattern_engine[api,dev]"
+      - name: backend + scanner tests
+        run: pytest -q tests
+      - name: pattern engine tests
+        working-directory: packages/pattern_engine
+        run: pytest -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: web typecheck + build
+        working-directory: web
+        run: npm ci && npm run build

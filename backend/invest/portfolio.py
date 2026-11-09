@@ -1,0 +1,303 @@
+"""Portfolio math: transactions -> positions -> valued snapshot.
+
+Average-cost method. Everything is converted to the user's base currency
+for totals; per-asset numbers are also kept in the asset's own currency.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import time
+from dataclasses import dataclass
+from typing import Optional
+
+import numpy as np
+import pandas as pd
+
+from .db import DB
+from .prices import QuoteCache, fx_ticker
+
+EPS = 1e-9
+
+
+@dataclass
+class Position:
+    ticker: str
+    shares: float = 0.0
+    cost: float = 0.0               # total cost basis of open shares, asset currency
+    realized: float = 0.0           # realized P/L, asset currency
+    cost_known: bool = True
+    first_date: Optional[str] = None
+
+    @property
+    def avg_cost(self) -> Optional[float]:
+        return self.cost / self.shares if self.shares > EPS else None
+
+
+def build_positions(txs: list[dict]) -> dict[str, Position]:
+    pos: dict[str, Position] = {}
+    for t in sorted(txs, key=lambda r: (r["date"], r["id"])):
+        p = pos.setdefault(t["ticker"], Position(t["ticker"]))
+        p.first_date = p.first_date or t["date"]
+        if not t["cost_known"]:
+            p.cost_known = False
+        if t["side"] == "buy":
+            p.shares += t["shares"]
+            p.cost += t["shares"] * t["price"] + t["fee"]
+        else:
+            if t["shares"] > p.shares + EPS:
+                raise ValueError(f"{t['ticker']}: selling {t['shares']} but only {p.shares:g} held on {t['date']}")
+            avg = p.cost / p.shares if p.shares > EPS else 0.0
+            p.realized += t["shares"] * (t["price"] - avg) - t["fee"]
+            p.cost -= avg * t["shares"]
+            p.shares -= t["shares"]
+            if p.shares < EPS:
+                p.shares, p.cost = 0.0, 0.0
+    return pos
+
+
+class Portfolio:
+    def __init__(self, db: DB, quotes: QuoteCache):
+        self.db = db
+        self.quotes = quotes
+
+    # ------------------------------------------------------------ settings
+    def base_currency(self) -> str:
+        from .settings import get_settings
+        return get_settings(self.db)["base_currency"]
+
+    # ------------------------------------------------------------ assets
+    def ensure_asset(self, ticker: str) -> dict:
+        a = self.db.one("SELECT * FROM assets WHERE ticker=?", (ticker,))
+        if a:
+            return a
+        m = self.quotes.provider.meta(ticker)
+        with self.db.tx() as c:
+            c.execute("INSERT OR REPLACE INTO assets(ticker,name,kind,currency,exchange,sector,industry,country,updated_at)"
+                      " VALUES(?,?,?,?,?,?,?,?,datetime('now'))",
+                      (ticker, m.get("name"), m.get("kind"), m.get("currency"), m.get("exchange"),
+                       m.get("sector"), m.get("industry"), m.get("country")))
+        return self.db.one("SELECT * FROM assets WHERE ticker=?", (ticker,))
+
+    def validate_ticker(self, ticker: str) -> str:
+        t = ticker.strip().upper()
+        if not t or len(t) > 24 or not all(ch.isalnum() or ch in ".-=^" for ch in t):
+            raise ValueError(f"Invalid ticker {ticker!r}")
+        if t not in self.quotes.get([t]):
+            raise ValueError(f"No price found for {t}. Check the symbol (e.g. TEVA.TA for Tel Aviv, BTC-USD for crypto).")
+        return t
+
+    # ------------------------------------------------------------ writes
+    def add_trade(self, ticker: str, side: str, shares: float, price: float, date: Optional[str] = None,
+                  fee: float = 0.0, note: Optional[str] = None) -> int:
+        ticker = self.validate_ticker(ticker)
+        if side not in ("buy", "sell"):
+            raise ValueError("side must be 'buy' or 'sell'")
+        if shares <= 0 or price < 0 or fee < 0:
+            raise ValueError("shares must be > 0, price and fee >= 0")
+        date = _date(date)
+        txs = self._txs(ticker) + [dict(id=10**12, ticker=ticker, side=side, shares=shares, price=price,
+                                        fee=fee, date=date, cost_known=1)]
+        build_positions(txs)  # raises if this would sell more than held
+        self.ensure_asset(ticker)
+        with self.db.tx() as c:
+            cur = c.execute("INSERT INTO transactions(ticker,side,shares,price,fee,date,source,note)"
+                            " VALUES(?,?,?,?,?,?, 'trade', ?)", (ticker, side, shares, price, fee, date, note))
+            return int(cur.lastrowid)
+
+    def set_shares(self, ticker: str, shares: float, avg_cost: Optional[float] = None,
+                   date: Optional[str] = None) -> None:
+        """Simple mode: 'I own N shares (bought at X)'. Replaces this ticker's history."""
+        ticker = self.validate_ticker(ticker)
+        if shares <= 0:
+            raise ValueError("shares must be > 0 (delete the holding instead)")
+        known = avg_cost is not None
+        price = avg_cost if known else self.quotes.get([ticker])[ticker].price
+        self._replace(ticker, shares, price, known, "shares", date)
+
+    def set_amount(self, ticker: str, amount: float, currency: Optional[str] = None,
+                   cost_basis: Optional[float] = None, date: Optional[str] = None) -> float:
+        """Money mode: 'I have $5,000 in AAPL'. Converted to shares at the current
+        price. Returns the share count."""
+        ticker = self.validate_ticker(ticker)
+        if amount <= 0:
+            raise ValueError("amount must be > 0")
+        q = self.quotes.get([ticker])[ticker]
+        currency = (currency or self.base_currency()).upper()
+        rate = self.quotes.fx(currency, q.currency)
+        if rate is None:
+            raise ValueError(f"No FX rate {currency}->{q.currency}")
+        shares = amount * rate / q.price
+        known = cost_basis is not None
+        price = cost_basis * rate / shares if known else q.price
+        self._replace(ticker, shares, price, known, "amount", date)
+        return shares
+
+    def _replace(self, ticker, shares, price, known, source, date):
+        self.ensure_asset(ticker)
+        with self.db.tx() as c:
+            c.execute("DELETE FROM transactions WHERE ticker=?", (ticker,))
+            c.execute("INSERT INTO transactions(ticker,side,shares,price,fee,date,cost_known,source)"
+                      " VALUES(?, 'buy', ?, ?, 0, ?, ?, ?)", (ticker, shares, price, _date(date), int(known), source))
+
+    def delete_holding(self, ticker: str) -> int:
+        with self.db.tx() as c:
+            return c.execute("DELETE FROM transactions WHERE ticker=?", (ticker.upper(),)).rowcount
+
+    def delete_trade(self, tx_id: int) -> None:
+        row = self.db.one("SELECT * FROM transactions WHERE id=?", (tx_id,))
+        if not row:
+            raise KeyError(f"No transaction {tx_id}")
+        build_positions([t for t in self._txs(row["ticker"]) if t["id"] != tx_id])
+        with self.db.tx() as c:
+            c.execute("DELETE FROM transactions WHERE id=?", (tx_id,))
+
+    def set_cash(self, currency: str, amount: float) -> None:
+        currency = currency.upper()
+        with self.db.tx() as c:
+            if amount == 0:
+                c.execute("DELETE FROM cash WHERE currency=?", (currency,))
+            else:
+                c.execute("INSERT INTO cash(currency, amount) VALUES(?, ?) "
+                          "ON CONFLICT(currency) DO UPDATE SET amount=excluded.amount", (currency, amount))
+
+    # ------------------------------------------------------------ reads
+    def _txs(self, ticker: Optional[str] = None) -> list[dict]:
+        if ticker:
+            return self.db.all("SELECT * FROM transactions WHERE ticker=?", (ticker,))
+        return self.db.all("SELECT * FROM transactions")
+
+    def transactions(self, ticker: Optional[str] = None) -> list[dict]:
+        rows = self._txs(ticker.upper() if ticker else None)
+        return sorted(rows, key=lambda r: (r["date"], r["id"]), reverse=True)
+
+    def positions(self) -> dict[str, Position]:
+        return {t: p for t, p in build_positions(self._txs()).items() if p.shares > EPS}
+
+    def tickers(self) -> list[str]:
+        return list(self.positions())
+
+    def snapshot(self, force: bool = False) -> dict:
+        """Everything the dashboard needs, valued now, in the base currency."""
+        base = self.base_currency()
+        pos = self.positions()
+        tickers = list(pos)
+        quotes = self.quotes.get(tickers, force=force)
+        assets = {a["ticker"]: a for a in self.db.all("SELECT * FROM assets")}
+        cash_rows = self.db.all("SELECT * FROM cash")
+        currencies = {q.currency for q in quotes.values()} | {c["currency"] for c in cash_rows}
+        fx = {c: self.quotes.fx(c, base) for c in currencies}
+
+        holdings, missing = [], []
+        for t, p in pos.items():
+            q = quotes.get(t)
+            a = assets.get(t, {})
+            if q is None or fx.get(q.currency) is None:
+                missing.append(t)
+                continue
+            r = fx[q.currency]
+            value = p.shares * q.price * r
+            cost = p.cost * r if p.cost_known else None
+            day = p.shares * (q.price - q.prev_close) * r if q.prev_close else None
+            holdings.append({
+                "ticker": t, "name": a.get("name") or t, "kind": a.get("kind"), "sector": a.get("sector"),
+                "industry": a.get("industry"), "country": a.get("country"), "currency": q.currency,
+                "shares": p.shares, "price": q.price, "prev_close": q.prev_close, "change_pct": q.change_pct,
+                "avg_cost": p.avg_cost if p.cost_known else None, "value": value, "cost": cost,
+                "pl": None if cost is None else value - cost,
+                "pl_pct": None if not cost else value / cost - 1.0,
+                "day_change": day, "realized": p.realized * r, "first_date": p.first_date,
+                "quote_time": q.fetched_at,
+            })
+        cash = [{"currency": c["currency"], "amount": c["amount"],
+                 "value": c["amount"] * fx[c["currency"]] if fx.get(c["currency"]) else None} for c in cash_rows]
+        invested = sum(h["value"] for h in holdings)
+        cash_total = sum(c["value"] or 0 for c in cash)
+        total = invested + cash_total
+        for h in holdings:
+            h["weight"] = h["value"] / total if total else 0.0
+        holdings.sort(key=lambda h: -h["value"])
+        known = [h for h in holdings if h["cost"] is not None]
+        day = sum(h["day_change"] or 0 for h in holdings)
+        prev = invested - day
+        return {
+            "base_currency": base,
+            "total_value": total, "invested_value": invested, "cash_value": cash_total,
+            "day_change": day, "day_change_pct": day / prev if prev else None,
+            "total_cost": sum(h["cost"] for h in known) if known else None,
+            "total_pl": sum(h["pl"] for h in known) if known else None,
+            "total_pl_pct": (sum(h["pl"] for h in known) / sum(h["cost"] for h in known))
+            if known and sum(h["cost"] for h in known) else None,
+            "cost_coverage": len(known) / len(holdings) if holdings else None,
+            "holdings": holdings, "cash": cash, "missing_quotes": missing,
+            "by_sector": _group(holdings, "sector", cash_total),
+            "by_kind": _group(holdings, "kind", cash_total),
+            "provider": self.quotes.provider.name, "as_of": time.time(),
+        }
+
+    # ------------------------------------------------------------ history
+    def history(self, start: str, mode: str = "actual") -> dict:
+        """Daily portfolio value in base currency (holdings only, excludes cash).
+        mode='actual': shares held on each day, from the transaction dates.
+        mode='current': today's holdings, valued back in time (what-if)."""
+        base = self.base_currency()
+        txs = self._txs()
+        pos = self.positions()
+        tickers = sorted({t["ticker"] for t in txs}) if mode == "actual" else sorted(pos)
+        if not tickers:
+            return {"base_currency": base, "mode": mode, "points": []}
+        assets = {a["ticker"]: a for a in self.db.all("SELECT * FROM assets")}
+        curs = {assets.get(t, {}).get("currency") or "USD" for t in tickers} - {base}
+        fx_cols = [fx_ticker(c, base) for c in curs]
+        px = self.quotes.provider.history(tickers + fx_cols, start)
+        if px.empty:
+            return {"base_currency": base, "mode": mode, "points": []}
+        px = px.sort_index().ffill()
+        # Start where every series has a price (e.g. a range starting on a
+        # weekend: stocks are NaN, crypto is not; NaN must not count as 0).
+        valid = px.notna().all(axis=1)
+        if valid.any():
+            px = px.loc[valid.idxmax():]
+        idx = px.index
+        total = pd.Series(0.0, index=idx)
+        for t in tickers:
+            if t not in px:
+                continue
+            cur = assets.get(t, {}).get("currency") or "USD"
+            rate = 1.0 if cur == base else px.get(fx_ticker(cur, base))
+            if rate is None:
+                continue
+            if mode == "current":
+                shares = pd.Series(pos[t].shares, index=idx)
+            else:
+                d = pd.Series(0.0, index=idx)
+                for r in txs:
+                    if r["ticker"] != t:
+                        continue
+                    when = max(pd.Timestamp(r["date"]), idx[0])
+                    d.loc[d.index >= when] += r["shares"] if r["side"] == "buy" else -r["shares"]
+                shares = d
+            total = total.add((shares * px[t] * rate).fillna(0.0), fill_value=0.0)
+        if mode == "actual":
+            first = pd.Timestamp(min(r["date"] for r in txs))
+            total = total[total.index >= first]
+        pts = [{"date": d.strftime("%Y-%m-%d"), "value": float(v)} for d, v in total.items() if np.isfinite(v)]
+        return {"base_currency": base, "mode": mode, "points": pts}
+
+
+def _group(holdings: list[dict], key: str, cash_total: float) -> list[dict]:
+    g: dict[str, float] = {}
+    for h in holdings:
+        k = h.get(key) or "Unknown"
+        g[k] = g.get(k, 0.0) + h["value"]
+    if cash_total:
+        g["Cash"] = g.get("Cash", 0.0) + cash_total
+    total = sum(g.values())
+    return sorted(({"name": k, "value": v, "weight": v / total if total else 0} for k, v in g.items()),
+                  key=lambda r: -r["value"])
+
+
+def _date(d: Optional[str]) -> str:
+    if not d:
+        return dt.date.today().isoformat()
+    return dt.date.fromisoformat(d).isoformat()
+

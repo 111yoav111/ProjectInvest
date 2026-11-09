@@ -1,0 +1,64 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from invest.app import create_app
+
+
+@pytest.fixture
+def client(db, provider):
+    return TestClient(create_app(db, provider, serve_web=False))
+
+
+def test_holdings_flow(client):
+    assert client.post("/api/holdings", json={"mode": "shares", "ticker": "AAPL", "shares": 3, "avg_cost": 100}).status_code == 200
+    assert client.post("/api/holdings", json={"mode": "amount", "ticker": "NVDA", "amount": 1000}).status_code == 200
+    assert client.put("/api/cash", json={"currency": "USD", "amount": 400}).status_code == 200
+    s = client.get("/api/portfolio").json()
+    assert s["total_value"] == pytest.approx(600 + 1000 + 400)
+    assert [h["ticker"] for h in s["holdings"]] == ["NVDA", "AAPL"]
+    assert client.delete("/api/holdings/NVDA").json()["deleted"] == 1
+
+
+def test_validation_errors_are_400(client):
+    r = client.post("/api/holdings", json={"mode": "shares", "ticker": "NOPE", "shares": 1})
+    assert r.status_code == 400 and "No price" in r.json()["detail"]
+    assert client.post("/api/holdings", json={"mode": "shares", "ticker": "AAPL"}).status_code == 400
+    assert client.post("/api/transactions", json={"ticker": "AAPL", "side": "sell", "shares": 1, "price": 1}).status_code == 400
+    assert client.get("/api/history?range=7Y").status_code == 400
+
+
+def test_trades_endpoints(client):
+    r = client.post("/api/transactions", json={"ticker": "AAPL", "side": "buy", "shares": 2, "price": 150, "date": "2026-01-02"})
+    tid = r.json()["id"]
+    assert client.get("/api/transactions?ticker=AAPL").json()[0]["id"] == tid
+    assert client.delete(f"/api/transactions/{tid}").status_code == 200
+
+
+def test_settings_profile_starts_unconfigured(client):
+    s = client.get("/api/settings").json()
+    assert s["profile"]["configured"] is False and s["profile"]["risk_tolerance"] is None
+    s = client.patch("/api/settings", json={"profile": {"risk_tolerance": "medium", "configured": True},
+                                            "base_currency": "ils"}).json()
+    assert s["profile"]["risk_tolerance"] == "medium" and s["base_currency"] == "ILS"
+    assert s["layout"]["show_table"] is True        # untouched defaults survive a patch
+    assert client.patch("/api/settings", json={"refresh_seconds": 1}).status_code == 400
+    assert client.patch("/api/settings", json={"bogus": 1}).status_code == 400
+
+
+def test_reports_roundtrip(client):
+    body = {"summary": "NVDA: strong data, crowded trade.", "tickers": ["NVDA"],
+            "sections": [{"id": "insiders", "title": "Insiders", "signal": "bearish",
+                          "points": ["CFO sold 10k shares"], "sources": [{"title": "SEC", "url": "https://sec.gov"}]}]}
+    rid = client.post("/api/reports", json={"title": "NVDA check", "tickers": ["nvda"], "body": body}).json()["id"]
+    lst = client.get("/api/reports?ticker=NVDA").json()
+    assert lst[0]["id"] == rid and lst[0]["summary"].startswith("NVDA")
+    assert client.get(f"/api/reports/{rid}").json()["body"]["sections"][0]["signal"] == "bearish"
+    bad = dict(body, sections=[{"title": "x", "signal": "moon"}])
+    assert client.post("/api/reports", json={"title": "x", "body": bad}).status_code == 400
+
+
+def test_watchlist_and_lookup(client):
+    assert client.post("/api/watchlist", json={"ticker": "nvda"}).json()["ticker"] == "NVDA"
+    w = client.get("/api/watchlist").json()
+    assert w[0]["ticker"] == "NVDA" and w[0]["quote"]["price"] == 100
+    assert client.get("/api/lookup?q=apple").json()[0]["ticker"] == "AAPL"

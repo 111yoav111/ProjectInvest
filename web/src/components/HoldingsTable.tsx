@@ -1,0 +1,72 @@
+import { useMemo, useState } from "react";
+import type { Holding } from "../api";
+import { money, num, pct, signedMoney, tone } from "../format";
+
+type Key = "ticker" | "value" | "weight" | "change_pct" | "day_change" | "pl" | "pl_pct";
+
+export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete }: {
+  holdings: Holding[]; currency: string;
+  onEdit: (h: Holding) => void; onTrades: (h: Holding) => void; onDelete: (h: Holding) => void;
+}) {
+  const [sort, setSort] = useState<{ k: Key; dir: 1 | -1 }>({ k: "value", dir: -1 });
+  const rows = useMemo(() => [...holdings].sort((a, b) => {
+    const av = a[sort.k], bv = b[sort.k];
+    if (typeof av === "string" || typeof bv === "string") return String(av).localeCompare(String(bv)) * sort.dir;
+    return (((av as number) ?? -Infinity) - ((bv as number) ?? -Infinity)) * sort.dir;
+  }), [holdings, sort]);
+
+  const th = (k: Key, label: string) => (
+    <th onClick={() => setSort((s) => ({ k, dir: s.k === k ? (s.dir === 1 ? -1 : 1) : -1 }))}
+        aria-sort={sort.k === k ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
+      {label}{sort.k === k ? (sort.dir === 1 ? " ↑" : " ↓") : ""}
+    </th>
+  );
+
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            {th("ticker", "Holding")}
+            <th>Shares</th>
+            <th>Price</th>
+            {th("change_pct", "Today")}
+            {th("value", `Value (${currency})`)}
+            {th("weight", "Weight")}
+            {th("day_change", "Day P/L")}
+            {th("pl", "Total P/L")}
+            {th("pl_pct", "Return")}
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((h) => (
+            <tr key={h.ticker}>
+              <td>
+                <div className="tk">{h.ticker}</div>
+                <div className="tk-name">{h.name}{h.sector ? ` · ${h.sector}` : ""}</div>
+              </td>
+              <td>{num(h.shares)}</td>
+              <td>{money(h.price, h.currency)}</td>
+              <td className={tone(h.change_pct)}>{pct(h.change_pct)}</td>
+              <td>{money(h.value, currency)}</td>
+              <td>{pct(h.weight, false, 1)}</td>
+              <td className={tone(h.day_change)}>{signedMoney(h.day_change, currency)}</td>
+              <td className={tone(h.pl)} title={h.pl == null ? "No buy price given — edit the holding to add one" : undefined}>
+                {signedMoney(h.pl, currency)}
+              </td>
+              <td className={tone(h.pl_pct)}>{pct(h.pl_pct)}</td>
+              <td>
+                <span className="row-actions">
+                  <button className="btn sm ghost" onClick={() => onEdit(h)}>Edit</button>
+                  <button className="btn sm ghost" onClick={() => onTrades(h)}>Trades</button>
+                  <button className="btn sm ghost danger" onClick={() => onDelete(h)} aria-label={`Delete ${h.ticker}`}>✕</button>
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

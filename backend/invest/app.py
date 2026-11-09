@@ -1,0 +1,225 @@
+"""Local web server: JSON API under /api + the built web app at /.
+
+Binds to 127.0.0.1 by default: the portfolio never leaves your machine.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import logging
+from typing import Literal, Optional
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import config
+from .db import DB
+from .portfolio import Portfolio
+from .prices import PriceProvider, QuoteCache, YFinanceProvider
+from .reports import Reports
+from .settings import get_settings, update_settings
+
+log = logging.getLogger("invest")
+
+RANGES = {"1M": 31, "3M": 92, "6M": 183, "YTD": None, "1Y": 366, "3Y": 3 * 366, "5Y": 5 * 366, "MAX": 40 * 366}
+
+
+class HoldingIn(BaseModel):
+    mode: Literal["shares", "amount"]
+    ticker: str
+    shares: Optional[float] = Field(None, gt=0)
+    avg_cost: Optional[float] = Field(None, ge=0)
+    amount: Optional[float] = Field(None, gt=0)
+    currency: Optional[str] = None
+    cost_basis: Optional[float] = Field(None, ge=0)
+    date: Optional[str] = None
+
+
+class TradeIn(BaseModel):
+    ticker: str
+    side: Literal["buy", "sell"]
+    shares: float = Field(gt=0)
+    price: float = Field(ge=0)
+    fee: float = Field(0, ge=0)
+    date: Optional[str] = None
+    note: Optional[str] = None
+
+
+class CashIn(BaseModel):
+    currency: str
+    amount: float
+
+
+class WatchIn(BaseModel):
+    ticker: str
+    note: Optional[str] = None
+
+
+class ReportIn(BaseModel):
+    title: str
+    kind: str = "analysis"
+    tickers: list[str] = []
+    source: str = "terminal"
+    body: dict
+
+
+def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None,
+               serve_web: bool = True) -> FastAPI:
+    config.load_dotenv()
+    db = db or DB(config.db_path())
+    provider = provider or YFinanceProvider()
+    cache = QuoteCache(provider, ttl=float(get_settings(db)["refresh_seconds"]))
+    pf = Portfolio(db, cache)
+    reports = Reports(db)
+
+    app = FastAPI(title="ProjectInvest", docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app.state.db, app.state.portfolio, app.state.reports = db, pf, reports
+
+    def bad(e: Exception):
+        raise HTTPException(400, str(e).strip("'\""))
+
+    async def run(fn, *a, **kw):
+        try:
+            return await run_in_threadpool(fn, *a, **kw)
+        except (ValueError, KeyError) as e:
+            bad(e)
+
+    # ---------------------------------------------------------------- portfolio
+    @app.get("/api/portfolio")
+    async def portfolio(force: bool = False):
+        return await run(pf.snapshot, force)
+
+    @app.get("/api/history")
+    async def history(range: str = "1Y", mode: Literal["actual", "current"] = "actual"):
+        r = range.upper()
+        if r not in RANGES:
+            bad(ValueError(f"range must be one of {list(RANGES)}"))
+        today = dt.date.today()
+        start = dt.date(today.year, 1, 1) if r == "YTD" else today - dt.timedelta(days=RANGES[r])
+        return await run(pf.history, start.isoformat(), mode)
+
+    @app.post("/api/holdings")
+    async def set_holding(h: HoldingIn):
+        if h.mode == "shares":
+            if h.shares is None:
+                bad(ValueError("shares is required"))
+            await run(pf.set_shares, h.ticker, h.shares, h.avg_cost, h.date)
+        else:
+            if h.amount is None:
+                bad(ValueError("amount is required"))
+            await run(pf.set_amount, h.ticker, h.amount, h.currency, h.cost_basis, h.date)
+        return {"ok": True}
+
+    @app.delete("/api/holdings/{ticker}")
+    async def delete_holding(ticker: str):
+        return {"deleted": await run(pf.delete_holding, ticker)}
+
+    @app.get("/api/transactions")
+    async def transactions(ticker: Optional[str] = None):
+        return pf.transactions(ticker)
+
+    @app.post("/api/transactions")
+    async def add_trade(t: TradeIn):
+        return {"id": await run(pf.add_trade, t.ticker, t.side, t.shares, t.price, t.date, t.fee, t.note)}
+
+    @app.delete("/api/transactions/{tx_id}")
+    async def delete_trade(tx_id: int):
+        await run(pf.delete_trade, tx_id)
+        return {"ok": True}
+
+    @app.put("/api/cash")
+    async def set_cash(c: CashIn):
+        await run(pf.set_cash, c.currency, c.amount)
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- market
+    @app.get("/api/lookup")
+    async def lookup(q: str = Query(min_length=1, max_length=64)):
+        fn = getattr(provider, "search", None)
+        return await run(fn, q) if fn else []
+
+    @app.get("/api/quotes")
+    async def quotes(tickers: str):
+        ts = [t.strip().upper() for t in tickers.split(",") if t.strip()][:50]
+        res = await run(cache.get, ts)
+        return {t: q.to_dict() for t, q in res.items()}
+
+    @app.get("/api/watchlist")
+    async def watchlist():
+        rows = db.all("SELECT * FROM watchlist ORDER BY added_at DESC")
+        qs = await run(cache.get, [r["ticker"] for r in rows])
+        assets = {a["ticker"]: a for a in db.all("SELECT * FROM assets")}
+        for r in rows:
+            q = qs.get(r["ticker"])
+            r.update(name=assets.get(r["ticker"], {}).get("name"), quote=q.to_dict() if q else None)
+        return rows
+
+    @app.post("/api/watchlist")
+    async def watch(w: WatchIn):
+        t = await run(pf.validate_ticker, w.ticker)
+        await run(pf.ensure_asset, t)
+        with db.tx() as c:
+            c.execute("INSERT OR REPLACE INTO watchlist(ticker, note) VALUES(?, ?)", (t, w.note))
+        return {"ticker": t}
+
+    @app.delete("/api/watchlist/{ticker}")
+    async def unwatch(ticker: str):
+        with db.tx() as c:
+            c.execute("DELETE FROM watchlist WHERE ticker=?", (ticker.upper(),))
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- settings
+    @app.get("/api/settings")
+    async def settings():
+        return get_settings(db)
+
+    @app.patch("/api/settings")
+    async def patch_settings(patch: dict):
+        try:
+            s = update_settings(db, patch)
+        except ValueError as e:
+            bad(e)
+        cache.ttl = float(s["refresh_seconds"])
+        return s
+
+    # ---------------------------------------------------------------- reports (from the AI advisor)
+    @app.get("/api/reports")
+    async def list_reports(limit: int = 50, ticker: Optional[str] = None):
+        return reports.list(limit, ticker)
+
+    @app.get("/api/reports/{rid}")
+    async def get_report(rid: int):
+        r = reports.get(rid)
+        if not r:
+            raise HTTPException(404, "report not found")
+        return r
+
+    @app.post("/api/reports")
+    async def add_report(r: ReportIn):
+        return {"id": await run(reports.add, r.title, r.body, r.kind, r.tickers, r.source)}
+
+    @app.delete("/api/reports/{rid}")
+    async def delete_report(rid: int):
+        reports.delete(rid)
+        return {"ok": True}
+
+    @app.get("/api/health")
+    async def health():
+        return {"ok": True, "provider": provider.name, "data_dir": str(config.data_dir())}
+
+    # ---------------------------------------------------------------- web app
+    dist = config.web_dist()
+    if serve_web and dist.exists():
+        app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+        @app.get("/{path:path}", include_in_schema=False)
+        async def spa(path: str):
+            f = dist / path
+            if path and f.is_file() and dist in f.resolve().parents:
+                return FileResponse(f)
+            return FileResponse(dist / "index.html")
+
+    return app
+

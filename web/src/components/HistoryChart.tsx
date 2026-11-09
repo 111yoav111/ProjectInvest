@@ -1,0 +1,91 @@
+import { useEffect, useState } from "react";
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { api, type History } from "../api";
+import { money, pct, tone } from "../format";
+
+const RANGES = ["1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "MAX"];
+
+export function HistoryChart({ range, mode, onChange, refreshKey }: {
+  range: string; mode: "actual" | "current"; refreshKey: number;
+  onChange: (range: string, mode: "actual" | "current") => void;
+}) {
+  const [h, setH] = useState<History | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    api.history(range, mode)
+      .then((r) => { if (alive) { setH(r); setErr(null); } })
+      .catch((e) => alive && setErr(String(e.message || e)))
+      .finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+  }, [range, mode, refreshKey]);
+
+  const pts = h?.points ?? [];
+  const cur = h?.base_currency ?? "USD";
+  const first = pts[0]?.value;
+  const last = pts[pts.length - 1]?.value;
+  const chg = first ? last / first - 1 : null;
+
+  return (
+    <div className="card">
+      <div className="card-head">
+        <div>
+          <h2>Value over time</h2>
+          <p className="sub" style={{ margin: 0 }}>
+            {mode === "actual" ? "What you actually held each day" : "Today's holdings, valued back in time"} · excludes cash
+            {chg != null && <> · <span className={tone(chg)}>{pct(chg)}</span> this period</>}
+          </p>
+        </div>
+        <div className="row" style={{ flex: "0 1 auto", gap: 8, minWidth: 0 }}>
+          <div className="seg">
+            {(["actual", "current"] as const).map((m) => (
+              <button key={m} className={mode === m ? "on" : ""} onClick={() => onChange(range, m)}>
+                {m === "actual" ? "Actual" : "Current holdings"}
+              </button>
+            ))}
+          </div>
+          <div className="seg">
+            {RANGES.map((r) => (
+              <button key={r} className={range === r ? "on" : ""} onClick={() => onChange(r, mode)}>{r}</button>
+            ))}
+          </div>
+        </div>
+      </div>
+      {err && <div className="err">{err}</div>}
+      <div style={{ height: 260, opacity: loading ? 0.5 : 1 }}>
+        {pts.length > 1 ? (
+          <ResponsiveContainer>
+            <AreaChart data={pts} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+              <defs>
+                <linearGradient id="hv" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#3987e5" stopOpacity={0.18} />
+                  <stop offset="100%" stopColor="#3987e5" stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid vertical={false} stroke="var(--grid)" />
+              <XAxis dataKey="date" tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false}
+                     axisLine={{ stroke: "var(--axis)" }} minTickGap={48}
+                     tickFormatter={(d: string) => new Date(d).toLocaleDateString("en-US", { month: "short", year: "2-digit" })} />
+              <YAxis tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} width={64}
+                     domain={["auto", "auto"]} tickFormatter={(v: number) => money(v, cur, true).replace(/\.00$/, "")} />
+              <Tooltip cursor={{ stroke: "var(--axis)" }} content={({ active, payload }) =>
+                active && payload?.length ? (
+                  <div className="chart-tip">
+                    <div className="t">{new Date(payload[0].payload.date).toLocaleDateString("en-US", { dateStyle: "medium" })}</div>
+                    <div className="v">{money(payload[0].value as number, cur)}</div>
+                  </div>
+                ) : null} />
+              <Area type="monotone" dataKey="value" stroke="#3987e5" strokeWidth={2} fill="url(#hv)"
+                    dot={false} activeDot={{ r: 4, stroke: "var(--surface)", strokeWidth: 2 }} isAnimationActive={false} />
+            </AreaChart>
+          </ResponsiveContainer>
+        ) : (
+          <div className="empty small">{loading ? "Loading history…" : "Not enough history yet. Add holdings with a buy date, or switch to “Current holdings”."}</div>
+        )}
+      </div>
+    </div>
+  );
+}

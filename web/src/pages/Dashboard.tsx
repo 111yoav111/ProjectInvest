@@ -1,0 +1,130 @@
+import { useState } from "react";
+import { api, type Holding, type Settings, type Snapshot } from "../api";
+import { Donut, type Slice } from "../components/Donut";
+import { HistoryChart } from "../components/HistoryChart";
+import { HoldingsTable } from "../components/HoldingsTable";
+import { CashModal, HoldingModal, TradesModal } from "../components/Modals";
+import { money, pct, signedMoney, tone } from "../format";
+
+export function Dashboard({ snap, settings, onReload, onSettings, tick }: {
+  snap: Snapshot; settings: Settings; tick: number;
+  onReload: () => void; onSettings: (p: Record<string, unknown>) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Holding | null>(null);
+  const [trades, setTrades] = useState<Holding | null>(null);
+  const [cash, setCash] = useState(false);
+  const cur = snap.base_currency;
+  const L = settings.layout;
+
+  const order = new Map(snap.holdings.map((h) => [h.ticker, h.first_date ?? ""]));
+  const sortedOrder = [...order.entries()].sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]));
+  const rank = new Map(sortedOrder.map(([t], i) => [t, i]));
+
+  const bySlices: Record<string, Slice[]> = {
+    holdings: [
+      ...snap.holdings.map((h) => ({ key: h.ticker, label: h.ticker, sub: h.name, value: h.value, order: rank.get(h.ticker) })),
+      ...(snap.cash_value > 0 ? [{ key: "Cash", label: "Cash", value: snap.cash_value }] : []),
+    ],
+    sector: snap.by_sector.map((g, i) => ({ key: g.name, label: g.name, value: g.value, order: i })),
+    kind: snap.by_kind.map((g, i) => ({ key: g.name, label: kindLabel(g.name), value: g.value, order: i })),
+  };
+  const titles: Record<string, string> = { holdings: "By holding", sector: "By sector", kind: "By asset type" };
+  const second = L.main_chart === "sector" ? "holdings" : "sector";
+
+  async function del(h: Holding) {
+    if (!confirm(`Remove ${h.ticker} and all its trades?`)) return;
+    await api.deleteHolding(h.ticker);
+    onReload();
+  }
+
+  const empty = snap.holdings.length === 0 && snap.cash_value === 0;
+
+  return (
+    <>
+      <section className="hero">
+        <div className="hero-total">
+          <div className="label">Total value</div>
+          <div className="value">{money(snap.total_value, cur)}</div>
+        </div>
+        <Tile label="Today" value={signedMoney(snap.day_change, cur)} delta={pct(snap.day_change_pct)} t={tone(snap.day_change)} />
+        <Tile label="Total P/L" value={signedMoney(snap.total_pl, cur)} delta={pct(snap.total_pl_pct)} t={tone(snap.total_pl)}
+              note={snap.cost_coverage != null && snap.cost_coverage < 1 ? `${Math.round(snap.cost_coverage * 100)}% of holdings have a buy price` : undefined} />
+        <Tile label="Invested" value={money(snap.invested_value, cur)} />
+        <Tile label="Cash" value={money(snap.cash_value, cur)} />
+        <div className="hero-actions">
+          <button className="btn" onClick={() => setCash(true)}>Cash</button>
+          <button className="btn primary" onClick={() => setAdding(true)}>+ Add holding</button>
+        </div>
+      </section>
+
+      {snap.missing_quotes.length > 0 && (
+        <div className="note" style={{ marginBottom: 16 }}>No price right now for: {snap.missing_quotes.join(", ")}. They are left out of totals until the data source responds.</div>
+      )}
+
+      {empty ? (
+        <div className="card empty">
+          <h2>Your portfolio is empty</h2>
+          <p>Add a stock by shares, by money amount, or log each trade. Tel Aviv: <code>TEVA.TA</code> · Crypto: <code>BTC-USD</code>.</p>
+          <button className="btn primary" onClick={() => setAdding(true)}>+ Add your first holding</button>
+        </div>
+      ) : (
+        <div className="stack">
+          <div className="grid grid-main">
+            <div className="card">
+              <div className="card-head">
+                <div><h2>Allocation</h2><p className="sub" style={{ margin: 0 }}>{titles[L.main_chart]}</p></div>
+                <div className="seg">
+                  {(["holdings", "sector", "kind"] as const).map((k) => (
+                    <button key={k} className={L.main_chart === k ? "on" : ""}
+                            onClick={() => onSettings({ layout: { main_chart: k } })}>{{ holdings: "Holdings", sector: "Sector", kind: "Type" }[k]}</button>
+                  ))}
+                </div>
+              </div>
+              <Donut slices={bySlices[L.main_chart]} currency={cur} centerLabel="Total" />
+            </div>
+            {L.show_sector_chart && (
+              <div className="card">
+                <h2>{titles[second]}</h2>
+                <p className="sub">Share of total value</p>
+                <Donut slices={bySlices[second]} currency={cur} centerLabel="Total" />
+              </div>
+            )}
+          </div>
+
+          {L.show_history && (
+            <HistoryChart range={L.history_range} mode={L.history_mode} refreshKey={tick}
+                          onChange={(r, m) => onSettings({ layout: { history_range: r, history_mode: m } })} />
+          )}
+
+          {L.show_table && snap.holdings.length > 0 && (
+            <div className="card">
+              <div className="card-head"><h2>Holdings</h2><span className="muted small">{snap.holdings.length} positions · prices via {snap.provider}</span></div>
+              <HoldingsTable holdings={snap.holdings} currency={cur} onEdit={setEditing} onTrades={setTrades} onDelete={del} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {adding && <HoldingModal base={cur} onClose={() => setAdding(false)} onSaved={onReload} />}
+      {editing && <HoldingModal base={cur} edit={editing} onClose={() => setEditing(null)} onSaved={onReload} />}
+      {trades && <TradesModal holding={trades} onClose={() => setTrades(null)} onChanged={onReload} />}
+      {cash && <CashModal snap={snap} onClose={() => setCash(false)} onSaved={onReload} />}
+    </>
+  );
+}
+
+function Tile({ label, value, delta, t, note }: { label: string; value: string; delta?: string; t?: string; note?: string }) {
+  return (
+    <div className="tile" title={note}>
+      <div className="label">{label}</div>
+      <div className={`value ${t ?? ""}`}>{value}</div>
+      {delta && <div className={`delta ${t ?? ""}`}>{delta}</div>}
+      {note && <div className="muted small">{note}</div>}
+    </div>
+  );
+}
+
+export function kindLabel(k: string): string {
+  return ({ stock: "Stocks", etf: "ETFs", crypto: "Crypto", fund: "Funds", other: "Other", Cash: "Cash", Unknown: "Unknown" } as Record<string, string>)[k] ?? k;
+}
