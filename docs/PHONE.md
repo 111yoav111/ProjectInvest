@@ -72,11 +72,14 @@ pip install -e ProjectInvest -e "ProjectInvest/packages/pattern_engine"
 
 ## 5. Building a new APK (on demand)
 
-Builds run on GitHub only when you ask, so normal CI stays cheap:
+Builds run on GitHub only when you ask, so normal CI stays cheap. Any of these works:
 
-```bash
-git tag phone-v0.1.1 && git push origin phone-v0.1.1
-```
+- **From the phone**: GitHub → your repo → **Releases → Draft a new release** → new tag
+  `phone-v0.1.1`, target branch `ProjectInvest-Phone` → **Publish**. The APK is attached to
+  that release a few minutes later.
+- **From the PC**: `git tag phone-v0.1.1 && git push origin phone-v0.1.1`
+- **Or** put `[apk]` in a commit message on the `ProjectInvest-Phone` branch (handy when Claude
+  makes the change). The release is created automatically.
 
 About 6–10 minutes later the APK is on the **Releases** page (also under Actions → artifacts).
 

@@ -2,9 +2,12 @@ name: android-apk
 # Builds the Android app ONLY when you ask, so normal CI stays cheap:
 #   - push a tag like  phone-v0.1.0   -> APK attached to a GitHub Release (download it on the phone)
 #   - or "Run workflow" in the Actions tab (available once this file is on the default branch)
+#   - or a commit on the ProjectInvest-Phone branch whose message contains "[apk]"
+#   - or create a Release on GitHub (web/phone) with a new tag phone-v... : the APK is attached to it
 on:
   push:
     tags: ["phone-v*"]
+    branches: [ProjectInvest-Phone]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +19,8 @@ concurrency:
 
 jobs:
   apk:
+    # Branch pushes only build when asked for with [apk] in the commit message.
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[apk]')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -75,11 +80,20 @@ jobs:
           name: ProjectInvest-apk
           path: ${{ runner.temp }}/out/*.apk
           retention-days: 30
-      - name: GitHub Release with the APK (tag builds)
-        if: startsWith(github.ref, 'refs/tags/phone-v')
+      - name: GitHub Release with the APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/out/*.apk \
-            --title "ProjectInvest phone $GITHUB_REF_NAME" --prerelease \
-            --notes "Android app build ${PI_VERSION_NAME} (${PI_VERSION_CODE}). On your phone: open this page, download the .apk, allow installing from your browser, install. $([ "${SIGNED:-}" = 1 ] && echo 'Signed with your key.' || echo 'DEBUG build (no signing key set).')"
+          if [[ "$GITHUB_REF" == refs/tags/phone-v* ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="phone-v${PI_VERSION_NAME}-b${PI_VERSION_CODE}"      # created by the API, on this commit
+          fi
+          note="Android app ${PI_VERSION_NAME} (build ${PI_VERSION_CODE}). On your phone: open this page, download the .apk, allow installing from your browser, install. $([ "${SIGNED:-}" = 1 ] && echo 'Signed with your key.' || echo 'DEBUG build: no signing key set (see docs/PHONE.md, Signing key).')"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "$RUNNER_TEMP"/out/*.apk --clobber      # release you created on GitHub
+          else
+            gh release create "$tag" "$RUNNER_TEMP"/out/*.apk --target "$GITHUB_SHA" \
+              --title "ProjectInvest phone $tag" --prerelease --notes "$note"
+          fi
+          echo "APK attached to release $tag" >> "$GITHUB_STEP_SUMMARY"
