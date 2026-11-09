@@ -3,7 +3,11 @@ export type Holding = {
   country: string | null; currency: string; shares: number; price: number; prev_close: number | null;
   change_pct: number | null; avg_cost: number | null; value: number; cost: number | null; pl: number | null;
   pl_pct: number | null; day_change: number | null; realized: number; weight: number; first_date: string | null;
+  // Phone app (Yahoo intraday data); absent from the PC server.
+  market_state?: MarketState; market_time?: number | null;
+  ext_session?: "pre" | "post" | null; ext_price?: number | null; ext_change_pct?: number | null; ext_change?: number | null;
 };
+export type MarketState = "open" | "pre" | "post" | "closed" | "24h";
 export type Group = { name: string; value: number; weight: number };
 export type Snapshot = {
   base_currency: string; total_value: number; invested_value: number; cash_value: number;
@@ -11,6 +15,11 @@ export type Snapshot = {
   total_pl_pct: number | null; cost_coverage: number | null; holdings: Holding[];
   cash: { currency: string; amount: number; value: number | null }[]; missing_quotes: string[];
   by_sector: Group[]; by_kind: Group[]; provider: string; as_of: number;
+  // Phone app extras:
+  market?: { state: "open" | "pre" | "post" | "closed"; last_trade: number | null };
+  ext_change?: number | null;          // value change in pre-market / after-hours vs the regular close
+  ext_session?: "pre" | "post" | null;
+  price_errors?: Record<string, string>;
 };
 export type History = { base_currency: string; mode: string; points: { date: string; value: number }[] };
 export type Trade = {

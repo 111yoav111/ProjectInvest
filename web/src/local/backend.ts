@@ -22,6 +22,16 @@ const today = () => new Date().toISOString().slice(0, 10);
 const nowSql = () => new Date().toISOString().slice(0, 19).replace("T", " ");
 const RANGES: Record<string, number | null> = { "1M": 31, "3M": 92, "6M": 183, YTD: null, "1Y": 366, "3Y": 1098, "5Y": 1830, MAX: 14640 };
 
+/** Best guess of a ticker's currency from its suffix (used only until Yahoo answers). */
+export function guessCurrency(t: string): string {
+  const sfx: Record<string, string> = { TA: "ILS", L: "GBP", TO: "CAD", V: "CAD", DE: "EUR", PA: "EUR", AS: "EUR", MI: "EUR", MC: "EUR",
+    SW: "CHF", T: "JPY", HK: "HKD", AX: "AUD", NS: "INR", BO: "INR", KS: "KRW", SA: "BRL" };
+  const pair = t.match(/-([A-Z]{3})$/);            // BTC-USD, ETH-EUR (but not BRK-B)
+  if (pair) return pair[1];
+  const m = t.match(/\.([A-Z]{1,2})$/);
+  return (m && sfx[m[1]]) || "USD";
+}
+
 export function validTicker(t: string): string {
   const s = t.trim().toUpperCase();
   if (!s || s.length > 24 || !/^[A-Z0-9.\-=^]+$/.test(s)) throw new Error(`Invalid ticker "${t}"`);
@@ -60,13 +70,18 @@ export class LocalBackend implements Backend {
 
   // ---------------------------------------------------------------- prices
   private ttl = async () => (await this.settings()).refresh_seconds * 1000;
+  private qerrors = new Map<string, string>();
   async quotes(tickers: string[], force = false): Promise<Record<string, yahoo.Quote>> {
     const ttl = await this.ttl();
     const now = Date.now();
     const stale = [...new Set(tickers)].filter((t) => force || !this.qcache.has(t) || now - this.qcache.get(t)!.fetched_at * 1000 > ttl);
-    if (stale.length) Object.values(await yahoo.quotes(stale)).forEach((q) => this.qcache.set(q.ticker, q));
+    if (stale.length) {
+      const r = await yahoo.quotes(stale);
+      Object.values(r.quotes).forEach((q) => { this.qcache.set(q.ticker, q); this.qerrors.delete(q.ticker); });
+      Object.entries(r.errors).forEach(([t, e]) => this.qerrors.set(t, e));
+    }
     const out: Record<string, yahoo.Quote> = {};
-    tickers.forEach((t) => { const q = this.qcache.get(t); if (q) out[t] = q; });
+    tickers.forEach((t) => { const q = this.qcache.get(t); if (q) out[t] = q; });   // last good price if a refresh failed
     return out;
   }
   private async fxMap(currencies: string[], base: string, force = false): Promise<(c: string) => number | null> {
@@ -75,8 +90,17 @@ export class LocalBackend implements Backend {
     return (c: string) => (c === base ? 1 : qs[yahoo.fxTicker(c, base)]?.price ?? null);
   }
   private async ensureAsset(d: Data, ticker: string): Promise<void> {
-    if (d.assets[ticker]) return;
-    const { meta } = await yahoo.quoteWithMeta(ticker);
+    if (d.assets[ticker] && !d.assets[ticker].pending) return;
+    let meta: Asset;
+    try {
+      meta = (await yahoo.quoteWithMeta(ticker)).meta;
+    } catch (e) {
+      if (e instanceof yahoo.NotFoundError) throw e;
+      // Data source unreachable right now: save the holding anyway; details are filled in later.
+      d.assets[ticker] ??= { ticker, name: ticker, kind: ticker.endsWith("-USD") ? "crypto" : "stock",
+                             currency: guessCurrency(ticker), exchange: null, sector: null, industry: null, country: null, pending: true };
+      return;
+    }
     try {   // sector/industry come from search results when Yahoo provides them
       const hit = (await yahoo.search(ticker)).find((h) => h.ticker === ticker);
       if (hit?.sector) meta.sector = hit.sector;
@@ -84,10 +108,24 @@ export class LocalBackend implements Backend {
     } catch { /* optional */ }
     d.assets[ticker] = meta;
   }
+  /** Fresh price for a ticker the user is adding. Distinguishes "no such symbol"
+   *  (NotFoundError) from "Yahoo unreachable" (other errors, with the real reason). */
   private async priceOf(ticker: string): Promise<yahoo.Quote> {
-    const q = (await this.quotes([ticker]))[ticker];
-    if (!q) throw new Error(`No price found for ${ticker}. Check the symbol (e.g. TEVA.TA for Tel Aviv, BTC-USD for crypto).`);
-    return q;
+    const q = (await this.quotes([ticker], true))[ticker];
+    if (q) return q;
+    const why = this.qerrors.get(ticker) ?? `No price for ${ticker}`;
+    if (why.includes("wasn't found") || why.startsWith("No price available")) throw new yahoo.NotFoundError(why);
+    throw new Error(why);
+  }
+  /** Like priceOf, but returns null (instead of failing) when only the network is the problem. */
+  private async priceOrNull(ticker: string): Promise<yahoo.Quote | null> {
+    try { return await this.priceOf(ticker); } catch (e) { if (e instanceof yahoo.NotFoundError) throw e; return null; }
+  }
+  /** Fill in details for holdings that were added while offline. */
+  private async refreshPending(tickers: string[]) {
+    const d = await this.load();
+    const pending = tickers.filter((t) => d.assets[t]?.pending && this.qcache.has(t));
+    if (pending.length) await this.mutate(async (dd) => { for (const t of pending) await this.ensureAsset(dd, t); });
   }
 
   // ---------------------------------------------------------------- Backend API
@@ -97,7 +135,11 @@ export class LocalBackend implements Backend {
     const tickers = [...openPositions(d.txs).keys()];
     const qs = await this.quotes(tickers, force);
     const fx = await this.fxMap([...Object.values(qs).map((q) => q.currency), ...Object.keys(d.cash)], base, force);
-    return snapshot({ txs: d.txs, cash: d.cash, assets: d.assets, base, quotes: qs, fx, provider: "Yahoo (on phone)" });
+    this.refreshPending(tickers).catch(() => undefined);
+    const snap = snapshot({ txs: d.txs, cash: d.cash, assets: d.assets, base, quotes: qs, fx, provider: "Yahoo (on phone)" });
+    const errs = Object.fromEntries(tickers.filter((t) => this.qerrors.has(t)).map((t) => [t, this.qerrors.get(t)!]));
+    if (Object.keys(errs).length) snap.price_errors = errs;
+    return snap;
   }
 
   async history(range: string, mode: string): Promise<History> {
@@ -119,15 +161,24 @@ export class LocalBackend implements Backend {
 
   async setHolding(h: Record<string, unknown>): Promise<unknown> {
     const ticker = validTicker(String(h.ticker ?? ""));
-    const q = await this.priceOf(ticker);
+    const hasCost = h.avg_cost != null && h.avg_cost !== "";
+    // With a buy price we can save even if Yahoo is unreachable right now.
+    let q: yahoo.Quote | null;
+    try {
+      q = h.mode === "shares" && hasCost ? await this.priceOrNull(ticker) : await this.priceOf(ticker);
+    } catch (e) {
+      if (e instanceof yahoo.NotFoundError || h.mode !== "shares") throw e;
+      throw new Error(`${(e as Error).message} Tip: enter your average buy price to save it now; the live price fills in later.`);
+    }
     const date = (h.date as string) || today();
     let shares: number, price: number, known: boolean;
     if (h.mode === "shares") {
       shares = Number(h.shares);
       if (!(shares > 0)) throw new Error("shares must be > 0");
-      known = h.avg_cost != null && h.avg_cost !== "";
-      price = known ? Number(h.avg_cost) : q.price;
+      known = hasCost;
+      price = known ? Number(h.avg_cost) : q!.price;
     } else {
+      if (!q) throw new Error("No price right now");
       const amount = Number(h.amount);
       if (!(amount > 0)) throw new Error("amount must be > 0");
       const cur = String(h.currency || (await this.settings()).base_currency).toUpperCase();
@@ -158,7 +209,7 @@ export class LocalBackend implements Backend {
 
   async addTrade(t: Record<string, unknown>): Promise<{ id: number }> {
     const ticker = validTicker(String(t.ticker ?? ""));
-    await this.priceOf(ticker);
+    await this.priceOrNull(ticker);                // checks the symbol exists; offline is OK (price is given)
     const shares = Number(t.shares), price = Number(t.price), fee = Number(t.fee ?? 0);
     if (!(shares > 0) || !(price >= 0) || !(fee >= 0)) throw new Error("shares must be > 0, price and fee >= 0");
     if (t.side !== "buy" && t.side !== "sell") throw new Error("side must be buy or sell");
@@ -201,7 +252,7 @@ export class LocalBackend implements Backend {
   }
   async watch(ticker: string) {
     const t = validTicker(ticker);
-    await this.priceOf(t);
+    await this.priceOrNull(t);
     return this.mutate(async (d) => {
       await this.ensureAsset(d, t);
       d.watchlist = [{ ticker: t, note: null, added_at: nowSql() }, ...d.watchlist.filter((w) => w.ticker !== t)];

@@ -221,3 +221,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .hold-item .r { text-align: right; font-variant-numeric: tabular-nums; }
 .hold-item .sub { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hold-item .acts { grid-column: 1 / -1; display: flex; gap: 6px; margin-top: 4px; }
+
+.market-line { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; margin-top: 6px; }
+.hold-item .ext { grid-column: 1 / -1; color: var(--muted); }
+.suggest-msg { padding: 8px 10px; color: var(--muted); font-size: 12px; background: var(--page); }

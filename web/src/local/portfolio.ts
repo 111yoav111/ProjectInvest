@@ -6,8 +6,9 @@ export type Tx = {
   id: number; ticker: string; side: "buy" | "sell"; shares: number; price: number; fee: number;
   date: string; cost_known: 0 | 1; source: "trade" | "shares" | "amount"; note: string | null;
 };
-export type Asset = { ticker: string; name: string; kind: string; currency: string; exchange: string | null; sector: string | null; industry: string | null; country: string | null };
-export type QuoteLike = { price: number; prev_close: number | null; currency: string; change_pct: number | null; fetched_at: number };
+export type Asset = { ticker: string; name: string; kind: string; currency: string; exchange: string | null; sector: string | null; industry: string | null; country: string | null; pending?: boolean };
+export type QuoteLike = { price: number; prev_close: number | null; currency: string; change_pct: number | null; fetched_at: number;
+                          market_state?: string; market_time?: number | null; ext?: { session: "pre" | "post"; price: number; change_pct: number; time: number } | null };
 
 const EPS = 1e-9;
 
@@ -74,6 +75,9 @@ export function snapshot(args: {
       pl: cost == null ? null : value - cost, pl_pct: cost ? value / cost - 1 : null,
       day_change: q.prev_close ? p.shares * (q.price - q.prev_close) * r : null, realized: p.realized * r,
       weight: 0, first_date: p.first_date,
+      market_state: q.market_state as Holding["market_state"], market_time: q.market_time ?? null,
+      ext_session: q.ext?.session ?? null, ext_price: q.ext?.price ?? null, ext_change_pct: q.ext?.change_pct ?? null,
+      ext_change: q.ext ? p.shares * (q.ext.price - q.price) * r : null,
     });
   }
   const cashRows = Object.entries(cash).map(([currency, amount]) => {
@@ -90,7 +94,17 @@ export function snapshot(args: {
   const kpl = known.reduce((a, h) => a + (h.pl ?? 0), 0);
   const day = holdings.reduce((a, h) => a + (h.day_change ?? 0), 0);
   const prev = invested - day;
+  // Market summary over exchange-traded holdings (crypto trades 24/7 and is ignored here).
+  const traded = holdings.filter((h) => h.market_state && h.market_state !== "24h");
+  const has = (st: string) => traded.some((h) => h.market_state === st);
+  const market = traded.length ? {
+    state: (has("open") ? "open" : has("post") ? "post" : has("pre") ? "pre" : "closed") as "open" | "pre" | "post" | "closed",
+    last_trade: Math.max(...traded.map((h) => h.market_time ?? 0)) || null,
+  } : undefined;
+  const extH = holdings.filter((h) => h.ext_change != null);
+  const extSession = extH.some((h) => h.ext_session === "post") ? "post" : extH.length ? "pre" : null;
   return {
+    market, ext_change: extH.length ? extH.reduce((a, h) => a + (h.ext_change ?? 0), 0) : null, ext_session: extSession,
     base_currency: base, total_value: total, invested_value: invested, cash_value: cashTotal,
     day_change: day, day_change_pct: prev ? day / prev : null,
     total_cost: known.length ? kc : null, total_pl: known.length ? kpl : null, total_pl_pct: known.length && kc ? kpl / kc : null,

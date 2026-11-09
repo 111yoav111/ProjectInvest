@@ -32,6 +32,10 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
             <div className="sub">{num(h.shares)} × {money(h.price, h.currency)} · {h.name}</div>
             <div className="r small"><span className={tone(h.change_pct)}>{pct(h.change_pct)}</span>{" · "}
               <span className={tone(h.pl_pct)} title="Total return">{pct(h.pl_pct)}</span></div>
+            {h.ext_price != null && (
+              <div className="ext small">{h.ext_session === "pre" ? "Pre-market" : "After hours"}: {money(h.ext_price, h.currency)}{" "}
+                <span className={tone(h.ext_change_pct)}>{pct(h.ext_change_pct)}</span></div>
+            )}
             <div className="acts">
               <button className="btn sm" onClick={() => onEdit(h)}>Edit</button>
               <button className="btn sm" onClick={() => onTrades(h)}>Trades</button>
@@ -69,7 +73,13 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
               </td>
               <td>{num(h.shares)}</td>
               <td>{money(h.price, h.currency)}</td>
-              <td className={tone(h.change_pct)}>{pct(h.change_pct)}</td>
+              <td className={tone(h.change_pct)}>
+                {pct(h.change_pct)}
+                {h.ext_price != null && (
+                  <div className={`small ${tone(h.ext_change_pct)}`} title={`${h.ext_session === "pre" ? "Pre-market" : "After hours"}: ${money(h.ext_price, h.currency)}`}>
+                    {h.ext_session === "pre" ? "pre " : "after "}{pct(h.ext_change_pct)}</div>
+                )}
+              </td>
               <td>{money(h.value, currency)}</td>
               <td>{pct(h.weight, false, 1)}</td>
               <td className={tone(h.day_change)}>{signedMoney(h.day_change, currency)}</td>

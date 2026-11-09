@@ -47,8 +47,15 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick }: {
         <div className="hero-total">
           <div className="label">Total value</div>
           <div className="value">{money(snap.total_value, cur)}</div>
+          {snap.market && <MarketLine m={snap.market} />}
         </div>
-        <Tile label="Today" value={signedMoney(snap.day_change, cur)} delta={pct(snap.day_change_pct)} t={tone(snap.day_change)} />
+        <Tile label={!snap.market || snap.market.state === "open" ? "Today" : "Last session"}
+              value={signedMoney(snap.day_change, cur)} delta={pct(snap.day_change_pct)} t={tone(snap.day_change)} />
+        {snap.ext_change != null && (
+          <Tile label={snap.ext_session === "pre" ? "Pre-market" : "After hours"} value={signedMoney(snap.ext_change, cur)}
+                delta={pct(snap.invested_value ? snap.ext_change / snap.invested_value : null)} t={tone(snap.ext_change)}
+                note="vs the last close" />
+        )}
         <Tile label="Total P/L" value={signedMoney(snap.total_pl, cur)} delta={pct(snap.total_pl_pct)} t={tone(snap.total_pl)}
               note={snap.cost_coverage != null && snap.cost_coverage < 1 ? `${Math.round(snap.cost_coverage * 100)}% of holdings have a buy price` : undefined} />
         <Tile label="Invested" value={money(snap.invested_value, cur)} />
@@ -60,7 +67,16 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick }: {
       </section>
 
       {snap.missing_quotes.length > 0 && (
-        <div className="note" style={{ marginBottom: 16 }}>No price right now for: {snap.missing_quotes.join(", ")}. They are left out of totals until the data source responds.</div>
+        <div className="note" style={{ marginBottom: 16 }}>
+          No price yet for: {snap.missing_quotes.join(", ")}. They are saved, and left out of totals until prices load.
+          {snap.price_errors && <PriceErrors errs={snap.price_errors} />}
+        </div>
+      )}
+      {snap.missing_quotes.length === 0 && snap.price_errors && (
+        <div className="note" style={{ marginBottom: 16 }}>
+          Showing the last price we got; refresh failed for {Object.keys(snap.price_errors).join(", ")}.
+          <PriceErrors errs={snap.price_errors} />
+        </div>
       )}
 
       {empty ? (
@@ -112,6 +128,22 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick }: {
       {trades && <TradesModal holding={trades} onClose={() => setTrades(null)} onChanged={onReload} />}
       {cash && <CashModal snap={snap} onClose={() => setCash(false)} onSaved={onReload} />}
     </>
+  );
+}
+
+function PriceErrors({ errs }: { errs: Record<string, string> }) {
+  const shown = Object.entries(errs).slice(0, 3);
+  return <div className="small" style={{ marginTop: 6 }}>{shown.map(([t, e]) => <div key={t}><b>{t}</b>: {e}</div>)}</div>;
+}
+
+function MarketLine({ m }: { m: NonNullable<Snapshot["market"]> }) {
+  const when = m.last_trade ? new Date(m.last_trade * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
+  const text = { open: "Market open", pre: "Pre-market", post: "After hours", closed: "Market closed" }[m.state];
+  return (
+    <div className="market-line">
+      <span className={`dot-live ${m.state === "open" ? "" : "stale"}`} />
+      {text}{m.state !== "open" && when ? ` · prices from the last close (${when})` : ""}
+    </div>
   );
 }
 

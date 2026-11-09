@@ -6,8 +6,16 @@ import { Capacitor, CapacitorHttp } from "@capacitor/core";
 
 export type HttpGet = (url: string, headers?: Record<string, string>) => Promise<{ status: number; data: unknown }>;
 
+// Native requests otherwise go out with Android's generic Java client identity
+// ("Dalvik/…"), which some data sources refuse. We send the app's OWN WebView
+// user agent instead: the browser engine this app really runs in, so it is the
+// same identity the page itself would have.
+const webviewUA = typeof navigator !== "undefined" ? navigator.userAgent : undefined;
+
 const native: HttpGet = async (url, headers) => {
-  const r = await CapacitorHttp.get({ url, headers, responseType: "json", connectTimeout: 15000, readTimeout: 20000 });
+  const h: Record<string, string> = { Accept: "application/json", "Accept-Language": "en-US,en;q=0.9", ...headers };
+  if (webviewUA && !h["User-Agent"]) h["User-Agent"] = webviewUA;
+  const r = await CapacitorHttp.get({ url, headers: h, responseType: "json", connectTimeout: 15000, readTimeout: 20000 });
   let data: unknown = r.data;
   if (typeof data === "string") {
     try { data = JSON.parse(data); } catch { /* leave as text */ }
@@ -28,10 +36,21 @@ let impl: HttpGet = Capacitor.isNativePlatform() ? native : browser;
 /** Tests swap in a fake. */
 export function setHttp(fn: HttpGet) { impl = fn; }
 
+/** An HTTP failure with its status, so callers can tell "not found" from "blocked/offline". */
+export class HttpError extends Error {
+  constructor(readonly status: number, readonly host: string, msg: string, readonly data?: unknown) { super(msg); }
+}
+
 export async function getJson<T>(url: string, headers?: Record<string, string>): Promise<T> {
-  const r = await impl(url, headers);
-  if (r.status === 429) throw new Error("The price source is rate-limiting this phone right now (HTTP 429). Try again in a few minutes.");
-  if (r.status < 200 || r.status >= 300) throw new Error(`HTTP ${r.status} from ${new URL(url).host}`);
+  const host = new URL(url).host;
+  let r: { status: number; data: unknown };
+  try {
+    r = await impl(url, headers);
+  } catch (e) {
+    throw new HttpError(0, host, `Can't reach ${host} (${(e as Error).message || "no connection"}). Check the internet connection.`);
+  }
+  if (r.status === 429) throw new HttpError(429, host, `${host} is rate-limiting this phone right now (HTTP 429). Try again in a few minutes.`, r.data);
+  if (r.status < 200 || r.status >= 300) throw new HttpError(r.status, host, `HTTP ${r.status} from ${host}`, r.data);
   return r.data as T;
 }
 

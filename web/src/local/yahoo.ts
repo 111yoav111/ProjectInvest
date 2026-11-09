@@ -1,14 +1,20 @@
 // Yahoo Finance public data for the phone build: the same source the PC app
 // uses (via yfinance), called with plain requests from the phone.
 // Only tickers you hold or watch are ever requested.
-import { getJson, pool } from "./http";
+import { getJson, HttpError, pool } from "./http";
 
-export type Quote = { ticker: string; price: number; prev_close: number | null; currency: string; change_pct: number | null; fetched_at: number };
+export type MarketState = "open" | "pre" | "post" | "closed" | "24h";
+/** Extended-hours trade (pre-market or after-hours), compared with the regular close. */
+export type Ext = { session: "pre" | "post"; price: number; change_pct: number; time: number };
+export type Quote = {
+  ticker: string; price: number; prev_close: number | null; currency: string; change_pct: number | null; fetched_at: number;
+  market_state?: MarketState; market_time?: number | null; ext?: Ext | null;
+};
 export type Meta = { ticker: string; name: string; kind: string; currency: string; exchange: string | null; sector: string | null; industry: string | null; country: string | null };
 export type Hit = { ticker: string; name: string | null; exchange: string | null; kind: string; sector?: string | null; industry?: string | null };
 
-const CHART = "https://query1.finance.yahoo.com/v8/finance/chart/";
-const SEARCH = "https://query2.finance.yahoo.com/v1/finance/search";
+// Yahoo serves the same API from two hosts; if one refuses or fails, try the other.
+const HOSTS = ["https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com"];
 const HEADERS = { Accept: "application/json" };
 
 // Exchanges quoting in minor units (agorot, pence, cents) -> major unit.
@@ -21,27 +27,53 @@ export function normCurrency(cur: string | undefined, v: number | null): [string
   return [c.toUpperCase(), v];
 }
 
+type Period = { start: number; end: number };
 type ChartResp = {
   chart: {
     result: {
       meta: {
         symbol: string; currency?: string; regularMarketPrice?: number; regularMarketTime?: number; gmtoffset?: number;
         chartPreviousClose?: number; previousClose?: number; instrumentType?: string; longName?: string; shortName?: string;
-        exchangeName?: string; fullExchangeName?: string;
+        exchangeName?: string; fullExchangeName?: string; dataGranularity?: string;
+        currentTradingPeriod?: { pre?: Period; regular?: Period; post?: Period };
+        tradingPeriods?: { pre?: Period[][]; regular?: Period[][]; post?: Period[][] } | Period[][];
       };
       timestamp?: number[];
       indicators: { quote: { close: (number | null)[] }[]; adjclose?: { adjclose: (number | null)[] }[] };
     }[] | null;
-    error: { description?: string } | null;
+    error: { code?: string; description?: string } | null;
   };
 };
+type ChartResult = NonNullable<ChartResp["chart"]["result"]>[number];
 
-async function chart(ticker: string, params: string) {
-  const r = await getJson<ChartResp>(`${CHART}${encodeURIComponent(ticker)}?${params}`, HEADERS);
-  const res = r?.chart?.result?.[0];
-  if (!res) throw new Error(r?.chart?.error?.description || `No data for ${ticker}`);
-  return res;
+/** The symbol does not exist (as opposed to: the data source is unreachable). */
+export class NotFoundError extends Error {}
+
+const retryable = (e: unknown) => !(e instanceof HttpError) || [0, 401, 403, 429].includes(e.status) || e.status >= 500;
+
+async function chart(ticker: string, params: string): Promise<ChartResult> {
+  let last: unknown;
+  for (const host of HOSTS) {
+    try {
+      const r = await getJson<ChartResp>(`${host}/v8/finance/chart/${encodeURIComponent(ticker)}?${params}`, HEADERS);
+      const res = r?.chart?.result?.[0];
+      if (res) return res;
+      throw new NotFoundError(notFoundMsg(ticker, r?.chart?.error?.description));
+    } catch (e) {
+      if (e instanceof NotFoundError) throw e;
+      if (e instanceof HttpError && e.status === 404) {
+        const d = (e.data as ChartResp | undefined)?.chart?.error?.description;
+        throw new NotFoundError(notFoundMsg(ticker, d));
+      }
+      last = e;
+      if (!retryable(e)) break;
+    }
+  }
+  throw last instanceof Error ? last : new Error(String(last));
 }
+
+const notFoundMsg = (t: string, why?: string) =>
+  `"${t}" wasn't found${why ? ` (${why})` : ""}. Search by company name, or add the exchange suffix (Tel Aviv: TEVA.TA, London: VOD.L, crypto: BTC-USD).`;
 
 /** Previous close = last daily close on a day BEFORE the current trading day. */
 export function previousClose(timestamps: number[], closes: (number | null)[], marketTime: number, gmtoffset = 0): number | null {
@@ -54,41 +86,86 @@ export function previousClose(timestamps: number[], closes: (number | null)[], m
   return null;
 }
 
-export function parseQuote(ticker: string, res: Awaited<ReturnType<typeof chart>>): { quote: Quote; meta: Meta } {
+/** Is the market open right now? Uses the exchange's own session times from Yahoo. */
+export function marketState(m: ChartResult["meta"], kind: string, now: number): MarketState {
+  if (kind === "crypto") return "24h";
+  const p = m.currentTradingPeriod;
+  const inside = (x?: Period) => !!x && now >= x.start && now < x.end;
+  if (inside(p?.regular)) return "open";
+  if (inside(p?.pre)) return "pre";
+  if (inside(p?.post)) return "post";
+  return "closed";
+}
+
+/** Regular session (start, end) of the last day in the response. */
+function lastRegular(m: ChartResult["meta"]): Period | null {
+  const tp = m.tradingPeriods;
+  const reg = Array.isArray(tp) ? tp : tp?.regular;
+  const lastDay = reg?.[reg.length - 1];
+  return lastDay?.[0] ?? m.currentTradingPeriod?.regular ?? null;
+}
+
+export function parseQuote(ticker: string, res: ChartResult, now = Date.now() / 1000): { quote: Quote; meta: Meta } {
   const m = res.meta;
   const closes = res.indicators?.quote?.[0]?.close ?? [];
   const ts = res.timestamp ?? [];
+  const kind = KIND[m.instrumentType ?? ""] ?? "other";
+  const intraday = !!m.dataGranularity && m.dataGranularity !== "1d" && !m.dataGranularity.endsWith("d");
   const rawPrice = m.regularMarketPrice ?? [...closes].reverse().find((c) => c != null) ?? null;
-  if (rawPrice == null) throw new Error(`No price for ${ticker}`);
-  const rawPrev = previousClose(ts, closes, m.regularMarketTime ?? ts[ts.length - 1] ?? 0, m.gmtoffset ?? 0) ?? m.previousClose ?? null;
+  if (rawPrice == null) throw new NotFoundError(`No price available for ${ticker} right now.`);
+  // Intraday (range=1d): Yahoo gives the previous session's close directly.
+  // Daily bars: take the last close from a day before the current session.
+  const rawPrev = intraday
+    ? (m.previousClose ?? m.chartPreviousClose ?? null)
+    : (previousClose(ts, closes, m.regularMarketTime ?? ts[ts.length - 1] ?? 0, m.gmtoffset ?? 0) ?? m.previousClose ?? null);
   const [cur, price] = normCurrency(m.currency, rawPrice);
   const [, prev] = normCurrency(m.currency, rawPrev);
-  const kind = KIND[m.instrumentType ?? ""] ?? "other";
+
+  // Extended hours: the newest 5-minute bar outside the regular session.
+  let ext: Ext | null = null;
+  const reg = intraday ? lastRegular(m) : null;
+  if (reg && kind !== "crypto") {
+    for (let i = ts.length - 1; i >= 0; i--) {
+      const c = closes[i];
+      if (c == null) continue;
+      const session = ts[i] >= reg.end ? "post" : ts[i] < reg.start ? "pre" : null;
+      if (session) {
+        const [, v] = normCurrency(m.currency, c);
+        if (v && Math.abs(v / price! - 1) > 1e-9) ext = { session, price: v, change_pct: v / price! - 1, time: ts[i] };
+      }
+      break;              // only the newest bar matters
+    }
+  }
   return {
     quote: { ticker, price: price!, prev_close: prev, currency: cur, fetched_at: Date.now() / 1000,
-             change_pct: prev ? price! / prev - 1 : null },
+             change_pct: prev ? price! / prev - 1 : null, market_state: marketState(m, kind, now),
+             market_time: m.regularMarketTime ?? null, ext },
     meta: { ticker, name: m.longName || m.shortName || ticker, kind, currency: cur, exchange: m.fullExchangeName || m.exchangeName || null,
             sector: kind === "crypto" ? "Crypto" : kind === "etf" ? "ETF" : null, industry: null, country: null },
   };
 }
 
+/** One request per ticker: today's 5-minute bars incl. pre/after-market. Works the
+ *  same when the market is closed (Yahoo returns the last session). */
 export async function quoteWithMeta(ticker: string) {
-  return parseQuote(ticker, await chart(ticker, "range=5d&interval=1d"));
+  return parseQuote(ticker, await chart(ticker, "range=1d&interval=5m&includePrePost=true"));
 }
 
-/** Quotes for many tickers (4 at a time). Failed tickers are simply missing. */
-export async function quotes(tickers: string[]): Promise<Record<string, Quote>> {
-  const res = await pool(tickers, 4, async (t) => { try { return (await quoteWithMeta(t)).quote; } catch { return null; } });
+/** Quotes for many tickers (4 at a time). Failures are returned per ticker, never hidden. */
+export async function quotes(tickers: string[]): Promise<{ quotes: Record<string, Quote>; errors: Record<string, string> }> {
   const out: Record<string, Quote> = {};
-  res.forEach((q) => { if (q) out[q.ticker] = q; });
-  return out;
+  const errors: Record<string, string> = {};
+  await pool(tickers, 4, async (t) => {
+    try { out[t] = (await quoteWithMeta(t)).quote; } catch (e) { errors[t] = (e as Error).message; }
+  });
+  return { quotes: out, errors };
 }
 
 /** Daily closes (major currency units) since `start` (YYYY-MM-DD). */
 export async function history(ticker: string, start: string): Promise<Map<string, number>> {
   const p1 = Math.floor(new Date(start + "T00:00:00Z").getTime() / 1000);
   const p2 = Math.floor(Date.now() / 1000) + 86400;
-  const res = await chart(ticker, `period1=${p1}&period2=${p2}&interval=1d`);
+  const res = await chart(ticker, `period1=${p1}&period2=${p2}&interval=1d&includePrePost=false`);
   const closes = res.indicators?.quote?.[0]?.close ?? [];
   const off = res.meta.gmtoffset ?? 0;
   const out = new Map<string, number>();
@@ -104,11 +181,20 @@ export async function history(ticker: string, start: string): Promise<Map<string
 type SearchResp = { quotes?: { symbol?: string; shortname?: string; longname?: string; exchDisp?: string; exchange?: string; quoteType?: string; sector?: string; industry?: string; sectorDisp?: string; industryDisp?: string }[] };
 
 export async function search(q: string): Promise<Hit[]> {
-  const r = await getJson<SearchResp>(`${SEARCH}?q=${encodeURIComponent(q)}&quotesCount=8&newsCount=0`, HEADERS);
-  return (r.quotes ?? []).filter((x) => x.symbol).map((x) => ({
-    ticker: x.symbol!, name: x.shortname || x.longname || null, exchange: x.exchDisp || x.exchange || null,
-    kind: KIND[x.quoteType ?? ""] ?? "other", sector: x.sectorDisp || x.sector || null, industry: x.industryDisp || x.industry || null,
-  }));
+  let last: unknown;
+  for (const host of [...HOSTS].reverse()) {          // query2 first: that's what Yahoo's own site uses for search
+    try {
+      const r = await getJson<SearchResp>(`${host}/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=8&newsCount=0&listsCount=0`, HEADERS);
+      return (r.quotes ?? []).filter((x) => x.symbol).map((x) => ({
+        ticker: x.symbol!, name: x.shortname || x.longname || null, exchange: x.exchDisp || x.exchange || null,
+        kind: KIND[x.quoteType ?? ""] ?? "other", sector: x.sectorDisp || x.sector || null, industry: x.industryDisp || x.industry || null,
+      }));
+    } catch (e) {
+      last = e;
+      if (!retryable(e)) break;
+    }
+  }
+  throw last instanceof Error ? last : new Error("Search failed");
 }
 
 export const fxTicker = (from: string, to: string) => `${from}${to}=X`;

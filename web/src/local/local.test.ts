@@ -4,7 +4,8 @@ import { LocalBackend } from "./backend";
 import { setHttp } from "./http";
 import { buildPositions, historySeries, snapshot, type Tx } from "./portfolio";
 import { memoryKV, setKV } from "./storage";
-import { normCurrency, parseQuote, previousClose } from "./yahoo";
+import { normCurrency, parseQuote, previousClose, quoteWithMeta, search } from "./yahoo";
+import { guessCurrency } from "./backend";
 
 // ---------------------------------------------------------------- fake Yahoo
 const DAY = 86400;
@@ -16,27 +17,53 @@ const PX: Record<string, { cur: string; closes: number[]; type: string; name: st
   "BTC-USD": { cur: "USD", closes: [59000, 59500, 60000, 59000, 60000], type: "CRYPTOCURRENCY", name: "Bitcoin USD" },
   "ILSUSD=X": { cur: "USD", closes: [0.25, 0.25, 0.25, 0.25, 0.25], type: "CURRENCY", name: "ILS/USD" },
 };
-function chartJson(sym: string) {
+// Last session: Fri-like day T0+4d, regular hours 14:30-21:00 UTC.
+const SESSION = T0 + 4 * DAY;
+const REG = { start: SESSION + 14.5 * 3600, end: SESSION + 21 * 3600 };
+const AFTER: Record<string, number> = { AAPL: 202 };          // after-hours trade for AAPL
+let NOW_STATE: "open" | "closed" = "closed";
+
+function chartJson(sym: string, url: string) {
   const p = PX[sym];
+  const last = p.closes[p.closes.length - 1], prev = p.closes[p.closes.length - 2];
+  if (url.includes("interval=5m")) {            // quote request: intraday incl. pre/post
+    const ts = [REG.start, REG.start + 3600, REG.end - 300];
+    const cl = [prev, (prev + last) / 2, last];
+    if (AFTER[sym]) { ts.push(REG.end + 1800); cl.push(AFTER[sym]); }
+    const cur = NOW_STATE === "open" ? REG : { start: REG.start + 400 * DAY, end: REG.end + 400 * DAY };   // next session: far away, so "now" is never inside it
+    return { chart: { error: null, result: [{
+      meta: { symbol: sym, currency: p.cur, regularMarketPrice: last, regularMarketTime: REG.end, previousClose: prev, chartPreviousClose: prev,
+              gmtoffset: 0, instrumentType: p.type, longName: p.name, exchangeName: "X", dataGranularity: "5m",
+              currentTradingPeriod: { pre: { start: cur.start - 5.5 * 3600, end: cur.start }, regular: cur, post: { start: cur.end, end: cur.end + 4 * 3600 } },
+              tradingPeriods: { regular: [[REG]] } },
+      timestamp: ts, indicators: { quote: [{ close: cl }] } }] } };
+  }
   const ts = p.closes.map((_, i) => T0 + i * DAY + 14 * 3600);
   return { chart: { error: null, result: [{
-    meta: { symbol: sym, currency: p.cur, regularMarketPrice: p.closes[p.closes.length - 1], regularMarketTime: ts[ts.length - 1] + 3600,
-            gmtoffset: 0, instrumentType: p.type, longName: p.name, exchangeName: "X" },
+    meta: { symbol: sym, currency: p.cur, regularMarketPrice: last, regularMarketTime: ts[ts.length - 1] + 3600,
+            gmtoffset: 0, instrumentType: p.type, longName: p.name, exchangeName: "X", dataGranularity: "1d" },
     timestamp: ts, indicators: { quote: [{ close: p.closes }] } }] } };
 }
 let calls: string[] = [];
+// Simulated failures: host -> HTTP status (0 = no connection), for every request to that host.
+let FAIL: Record<string, number> = {};
 function fakeYahoo() {
   calls = [];
+  FAIL = {};
+  NOW_STATE = "closed";
   setHttp(async (url) => {
     calls.push(url);
     const u = new URL(url);
+    if (FAIL[u.host] === 0) throw new Error("timeout");
+    if (FAIL[u.host]) return { status: FAIL[u.host], data: "Too Many Requests" };
     if (u.pathname.startsWith("/v8/finance/chart/")) {
       const sym = decodeURIComponent(u.pathname.split("/").pop()!);
-      return PX[sym] ? { status: 200, data: chartJson(sym) } : { status: 404, data: { chart: { result: null, error: { description: "Not found" } } } };
+      return PX[sym] ? { status: 200, data: chartJson(sym, url) }
+                     : { status: 404, data: { chart: { result: null, error: { code: "Not Found", description: "No data found, symbol may be delisted" } } } };
     }
     if (u.pathname.startsWith("/v1/finance/search")) {
       const q = (u.searchParams.get("q") || "").toUpperCase();
-      return { status: 200, data: { quotes: Object.keys(PX).filter((s) => s.includes(q)).map((s) => ({ symbol: s, shortname: PX[s].name, quoteType: PX[s].type, sector: s === "AAPL" ? "Technology" : undefined })) } };
+      return { status: 200, data: { quotes: Object.keys(PX).filter((s) => s.includes(q) || PX[s].name.toUpperCase().includes(q)).map((s) => ({ symbol: s, shortname: PX[s].name, quoteType: PX[s].type, sector: s === "AAPL" ? "Technology" : undefined })) } };
     }
     return { status: 404, data: null };
   });
@@ -90,7 +117,7 @@ describe("Yahoo parsing", () => {
     expect(previousClose(ts.slice(0, 2), [1, 2], T0 + 2 * DAY + 100)).toBe(2); // pre-market: no bar yet today
   });
   it("parses a chart response", () => {
-    const { quote, meta } = parseQuote("TEVA.TA", chartJson("TEVA.TA").chart.result[0]);
+    const { quote, meta } = parseQuote("TEVA.TA", chartJson("TEVA.TA", "range=5d&interval=1d").chart.result[0] as never);
     expect(quote.price).toBe(50);
     expect(quote.currency).toBe("ILS");
     expect(quote.prev_close).toBe(49);
@@ -119,7 +146,7 @@ describe("LocalBackend (phone mode)", () => {
   });
   it("rejects unknown tickers and bad settings", async () => {
     const b = new LocalBackend();
-    await expect(b.setHolding({ mode: "shares", ticker: "ZZZZ", shares: 1 })).rejects.toThrow(/No price/);
+    await expect(b.setHolding({ mode: "shares", ticker: "ZZZZ", shares: 1 })).rejects.toThrow(/wasn't found/);
     await expect(b.patchSettings({ refresh_seconds: 1 })).rejects.toThrow();
     await expect(b.patchSettings({ bogus: 1 })).rejects.toThrow(/Unknown/);
     const st = await b.patchSettings({ base_currency: "ils", profile: { risk_tolerance: "low" } as never });
@@ -175,5 +202,82 @@ describe("advisor handoff", () => {
     expect(p.title).toBe("Py made");
     expect(p.body.summary).toBe("Schön ✓ from python");
     expect(p.tickers).toEqual(["AMD"]);
+  });
+});
+
+describe("prices when the market is closed / after hours", () => {
+  it("closed market: last close as price, last session change, after-hours trade", async () => {
+    const { quote } = await quoteWithMeta("AAPL");
+    expect(quote.market_state).toBe("closed");
+    expect(quote.price).toBe(200);                       // regular close
+    expect(quote.prev_close).toBe(196);
+    expect(quote.change_pct).toBeCloseTo(200 / 196 - 1);  // the last session's change
+    expect(quote.ext?.session).toBe("post");
+    expect(quote.ext?.price).toBe(202);
+    expect(quote.ext?.change_pct).toBeCloseTo(0.01);
+  });
+  it("open market: no stale after-hours number", async () => {
+    NOW_STATE = "open";
+    const { quote } = parseQuote("NVDA", chartJson("NVDA", "interval=5m").chart.result[0] as never, REG.start + 7200);
+    expect(quote.market_state).toBe("open");
+    expect(quote.ext).toBeNull();
+  });
+  it("crypto trades 24/7 and agorot are converted", async () => {
+    expect((await quoteWithMeta("BTC-USD")).quote.market_state).toBe("24h");
+    expect((await quoteWithMeta("TEVA.TA")).quote.price).toBe(50);
+  });
+  it("portfolio shows market state and the after-hours change", async () => {
+    const b = new LocalBackend();
+    await b.setHolding({ mode: "shares", ticker: "AAPL", shares: 10, avg_cost: 150 });
+    const s = await b.portfolio();
+    expect(s.market?.state).toBe("closed");
+    expect(s.ext_session).toBe("post");
+    expect(s.ext_change).toBeCloseTo(20);                // 10 shares x (202 - 200)
+    expect(s.holdings[0].ext_change_pct).toBeCloseTo(0.01);
+  });
+});
+
+describe("finding and adding stocks robustly", () => {
+  it("search by company name", async () => {
+    expect((await search("apple")).map((h) => h.ticker)).toEqual(["AAPL"]);
+  });
+  it("falls back to Yahoo's second host when the first refuses", async () => {
+    FAIL["query1.finance.yahoo.com"] = 429;
+    expect((await quoteWithMeta("AAPL")).quote.price).toBe(200);
+    expect(calls.some((u) => u.includes("query2"))).toBe(true);
+    FAIL = { "query2.finance.yahoo.com": 429 };
+    expect((await search("apple")).length).toBe(1);      // search tries query2 first, then query1
+  });
+  it("unknown symbol: a clear 'not found' message", async () => {
+    const b = new LocalBackend();
+    await expect(b.setHolding({ mode: "shares", ticker: "ZZZZ", shares: 1, avg_cost: 5 })).rejects.toThrow(/wasn't found.*TEVA\.TA/);
+  });
+  it("Yahoo unreachable: the real reason is shown, and a holding with a buy price is saved anyway", async () => {
+    FAIL = { "query1.finance.yahoo.com": 0, "query2.finance.yahoo.com": 0 };
+    const b = new LocalBackend();
+    await expect(b.setHolding({ mode: "shares", ticker: "NVDA", shares: 3 })).rejects.toThrow(/Can't reach.*enter your average buy price/);
+    await b.setHolding({ mode: "shares", ticker: "NVDA", shares: 3, avg_cost: 90 });
+    let s = await b.portfolio();
+    expect(s.missing_quotes).toEqual(["NVDA"]);
+    expect(Object.values(s.price_errors ?? {})[0]).toMatch(/Can't reach/);
+    await expect(search("nvidia")).rejects.toThrow(/Can't reach/);
+    FAIL = {};                                            // back online: price and details fill in
+    s = await b.portfolio(true);
+    expect(s.holdings[0].value).toBeCloseTo(300);
+    expect(s.price_errors).toBeUndefined();
+  });
+  it("a failed refresh keeps showing the last good price", async () => {
+    const b = new LocalBackend();
+    await b.setHolding({ mode: "shares", ticker: "AAPL", shares: 1, avg_cost: 1 });
+    FAIL = { "query1.finance.yahoo.com": 503, "query2.finance.yahoo.com": 503 };
+    const s = await b.portfolio(true);
+    expect(s.holdings[0].price).toBe(200);
+    expect(s.price_errors?.AAPL).toMatch(/503/);
+  });
+  it("guesses currency from the symbol until Yahoo answers", () => {
+    expect(guessCurrency("TEVA.TA")).toBe("ILS");
+    expect(guessCurrency("BTC-USD")).toBe("USD");
+    expect(guessCurrency("BRK-B")).toBe("USD");
+    expect(guessCurrency("VOD.L")).toBe("GBP");
   });
 });

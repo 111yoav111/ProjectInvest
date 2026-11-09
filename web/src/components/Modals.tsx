@@ -18,28 +18,53 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   );
 }
 
+const looksLikeSymbol = (v: string) => /^[A-Za-z0-9.\-=^]{1,15}$/.test(v.trim());
+
 export function TickerInput({ value, onChange, autoFocus }: { value: string; onChange: (v: string) => void; autoFocus?: boolean }) {
   const [hits, setHits] = useState<LookupHit[]>([]);
   const [open, setOpen] = useState(false);
+  const [state, setState] = useState<"idle" | "searching" | "done" | "error">("idle");
+  const [err, setErr] = useState<string | null>(null);
   const timer = useRef<number>(0);
+  const seq = useRef(0);
   useEffect(() => {
     window.clearTimeout(timer.current);
-    if (!open || value.trim().length < 2) { setHits([]); return; }
+    const q = value.trim();
+    if (!open || q.length < 1) { setHits([]); setState("idle"); return; }
     timer.current = window.setTimeout(() => {
-      api.lookup(value.trim()).then(setHits).catch(() => setHits([]));
-    }, 300);
+      const my = ++seq.current;
+      setState("searching");
+      api.lookup(q)
+        .then((h) => { if (my === seq.current) { setHits(h); setState("done"); setErr(null); } })
+        .catch((e) => { if (my === seq.current) { setHits([]); setState("error"); setErr((e as Error).message); } });
+    }, 350);
   }, [value, open]);
+
+  const typed = value.trim().toUpperCase();
+  const showTyped = looksLikeSymbol(typed) && !hits.some((h) => h.ticker === typed);
+  // Touch-friendly: act on pointer down (before the input loses focus and the list closes).
+  const pick = (t: string) => (e: React.PointerEvent) => { e.preventDefault(); onChange(t); setOpen(false); };
+
   return (
     <div>
-      <input value={value} autoFocus={autoFocus} placeholder="AAPL, TEVA.TA, BTC-USD, or search “apple”"
-             onChange={(e) => { onChange(e.target.value); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 150)} />
-      {open && hits.length > 0 && (
+      <input value={value} autoFocus={autoFocus} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+             placeholder="Company name or symbol: apple, AAPL, TEVA.TA, BTC-USD"
+             onChange={(e) => { onChange(e.target.value); setOpen(true); }} onFocus={() => value && setOpen(true)}
+             onBlur={() => setTimeout(() => setOpen(false), 200)} />
+      {open && typed && (
         <div className="suggest">
           {hits.map((h) => (
-            <button key={h.ticker} type="button" onMouseDown={() => { onChange(h.ticker); setOpen(false); }}>
+            <button key={h.ticker} type="button" onPointerDown={pick(h.ticker)}>
               <b>{h.ticker}</b><span>{h.name}</span><small>{h.exchange} · {h.kind}</small>
             </button>
           ))}
+          {showTyped && (
+            <button type="button" onPointerDown={pick(typed)}>
+              <b>{typed}</b><span>Use this symbol</span><small>{state === "searching" ? "searching…" : ""}</small>
+            </button>
+          )}
+          {state === "done" && !hits.length && !showTyped && <div className="suggest-msg">No matches. Try the company name or the exact symbol.</div>}
+          {state === "error" && <div className="suggest-msg">Search unavailable: {err} You can still type the exact symbol.</div>}
         </div>
       )}
     </div>
