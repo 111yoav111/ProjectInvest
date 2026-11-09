@@ -151,3 +151,12 @@ def test_cli_edits_need_explicit_user_request(cli):
     update_settings(DB(config.db_path()), {"agent": {"allow_portfolio_edits": "never"}})
     code, _ = cli("edit", "cash", "USD", "100", "--user-asked")
     assert "disabled" in str(code)
+
+
+def test_cli_report_save_consumes_inbox_draft(cli, tmp_path):
+    inbox = tmp_path / ".inbox"
+    inbox.mkdir()
+    f = inbox / "report.json"
+    f.write_text(json.dumps({"summary": "s", "sections": []}))
+    code, res = cli("report", "save", str(f), "--title", "Draft")
+    assert code == 0 and res["saved"] and not f.exists()

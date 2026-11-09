@@ -45,9 +45,7 @@ python -m invest.tools patterns TICKER --window 1m|2m|3m|6m|1y [--end YYYY-MM-DD
 python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov TICKER
 python -m invest.tools alerts                        # big moves + earnings within 7 days on holdings
 python -m invest.tools peers-set TICKER --add X --remove Y      # only when the user asks
-python -m invest.tools report save - --title "..." --kind analysis|scan|daily|alert <<'JSON'
-{ ...report... }
-JSON
+python -m invest.tools report save .inbox/report.json --title "..." --kind analysis|scan|daily|alert
 ```
 
 If `python` can't import `invest`, use `.venv/bin/python`. Outputs are compact JSON.
@@ -113,7 +111,9 @@ company news for holdings that moved. Keep it under ~15 bullet points total.
 - Sections in order 1–8 with titles like `"4 · Insiders & funds"`. 2–5 points each, one line per point.
 - `chart` is optional: `bar` (labels/values) or `line` (`series: [{name, points: [[date, value], ...]}]`).
   Add one only where it explains faster than text (pattern outcomes, peer comparison, revenue trend).
-- `sources[].url` must be http(s). Save with `report save -` and a heredoc (one command, no temp file).
+- `sources[].url` must be http(s). Write the JSON with the Write tool to `.inbox/report.json` (repo root,
+  git-ignored), then `report save .inbox/report.json`. It is deleted once saved. Don't use a heredoc:
+  Claude Code blocks JSON inside shell heredocs.
 - Always include `ai_opinion` when you have enough data. The app hides it until the user clicks.
 
 ## Chat reply format (terminal or web chat)

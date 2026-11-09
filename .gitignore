@@ -10,6 +10,7 @@ data/
 *.npz
 *.meta.json
 secrets/
+.inbox/
 *.pem
 *.key
 

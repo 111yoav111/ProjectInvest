@@ -7,7 +7,7 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools patterns NVDA [--window 3m] [--end YYYY-MM-DD]
   python -m invest.tools scan [--universe sp500] [--style dip|long_term|momentum|value] [--top 12]
   python -m invest.tools alerts                     big moves / upcoming earnings on holdings
-  python -m invest.tools report save FILE.json --title "..." [--kind analysis] [--source terminal]
+  python -m invest.tools report save .inbox/report.json --title "..." [--kind analysis] [--source terminal]
   python -m invest.tools report list
   python -m invest.tools peers-set NVDA --add AMD --remove INTC
   python -m invest.tools patterns-build --universe sp500          (one-time, a few minutes)
@@ -156,8 +156,11 @@ def cmd_report(a) -> dict:
     reps = Reports(_db())
     if a.action == "list":
         return {"reports": [{k: x[k] for k in ("id", "created_at", "title", "kind", "tickers")} for x in reps.list(20)]}
-    body = json.loads(open(a.file).read() if a.file != "-" else sys.stdin.read())
+    from pathlib import Path
+    body = json.loads(Path(a.file).read_text() if a.file != "-" else sys.stdin.read())
     rid = reps.add(a.title or body.get("title") or "Advisor report", body, a.kind, body.get("tickers"), a.source)
+    if a.file != "-" and Path(a.file).resolve().parent.name == ".inbox":
+        Path(a.file).unlink(missing_ok=True)  # drafts are consumed once saved
     return {"saved": rid, "view": f"http://127.0.0.1:8765/#/advisor (report {rid})"}
 
 

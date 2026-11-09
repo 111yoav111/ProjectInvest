@@ -23,7 +23,7 @@ log = logging.getLogger("invest.scheduler")
 STATE_KEY = "scheduler_state"
 
 DAILY_PROMPT = ("Run the daily report from the /invest skill: portfolio + alerts, news for holdings that moved, "
-                "upcoming earnings. Save it with `report save - --kind daily --source schedule`. Keep it short.")
+                "upcoming earnings. Save it with `report save .inbox/report.json --kind daily --source schedule`. Keep it short.")
 
 
 def check_alerts(db: DB, pf: Portfolio, now: dt.datetime) -> list[int]:

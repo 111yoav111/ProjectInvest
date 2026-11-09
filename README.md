@@ -106,7 +106,7 @@ add this to `.claude/settings.local.json` (git-ignored) yourself:
 { "permissions": {
     "allow": ["Bash(python -m invest.tools brief:*)", "Bash(python -m invest.tools portfolio:*)",
               "Bash(python -m invest.tools scan:*)", "Bash(python -m invest.tools patterns:*)",
-              "Bash(python -m invest.tools report:*)", "WebSearch", "WebFetch"],
+              "Bash(python -m invest.tools report:*)", "Write(/.inbox/**)", "WebSearch", "WebFetch"],
     "ask": ["Bash(python -m invest.tools edit:*)"] } }
 ```
 
