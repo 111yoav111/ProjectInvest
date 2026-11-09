@@ -15,7 +15,7 @@ permissions:
 
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false   # queue builds; never cancel one that is creating a release
 
 jobs:
   apk:
