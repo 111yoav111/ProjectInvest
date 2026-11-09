@@ -6,7 +6,7 @@ from invest.app import create_app
 
 @pytest.fixture
 def client(db, provider):
-    return TestClient(create_app(db, provider, serve_web=False))
+    return TestClient(create_app(db, provider, serve_web=False, background=False))
 
 
 def test_holdings_flow(client):
@@ -62,3 +62,9 @@ def test_watchlist_and_lookup(client):
     w = client.get("/api/watchlist").json()
     assert w[0]["ticker"] == "NVDA" and w[0]["quote"]["price"] == 100
     assert client.get("/api/lookup?q=apple").json()[0]["ticker"] == "AAPL"
+
+
+def test_app_starts_with_background_jobs(db, provider):
+    # Runs the real lifespan (scheduler task start/stop); catches startup API breakage.
+    with TestClient(create_app(db, provider, serve_web=False)) as c:
+        assert c.get("/api/health").json()["ok"] is True

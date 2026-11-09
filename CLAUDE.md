@@ -1,0 +1,17 @@
+# ProjectInvest: notes for Claude Code
+
+Two parts:
+- **Portfolio web app** (no AI): `backend/invest` (FastAPI, SQLite) + `web/` (React/Vite/Recharts).
+  Start with `./start.sh` → http://127.0.0.1:8765.
+- **Advisor** (this is you): the `/invest` skill in `.claude/skills/invest/SKILL.md`. It uses the
+  data tools in `backend/invest/tools` (`python -m invest.tools --help`) plus web search.
+  For any stock, portfolio or market question, follow that skill.
+
+## Rules for working on the code
+- Private data lives in `data/` (or `$INVEST_DATA_DIR`) and is git-ignored. Never commit it,
+  `.env`, API keys, or real portfolio numbers. Tests use the fake provider in `tests/conftest.py`.
+- Tests must run offline: `pytest -q tests` and `(cd packages/pattern_engine && pytest -q)`.
+- Web: `cd web && npm run build` must pass (strict tsc).
+- Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity, and
+  more than 8 slices fold into "Other".
+- Keep tool outputs compact: the agent reads them, and tokens cost time.

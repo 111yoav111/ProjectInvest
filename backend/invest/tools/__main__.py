@@ -1,0 +1,244 @@
+"""Data tools for the Claude Code advisor. Every command prints ONE compact JSON
+document (small on purpose: tokens are time and money).
+
+  python -m invest.tools portfolio                  holdings, weights, P/L + profile + watchlist
+  python -m invest.tools brief NVDA                 all structured scan areas at once (parallel)
+  python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov NVDA
+  python -m invest.tools patterns NVDA [--window 3m] [--end YYYY-MM-DD]
+  python -m invest.tools scan [--universe sp500] [--style dip|long_term|momentum|value] [--top 12]
+  python -m invest.tools alerts                     big moves / upcoming earnings on holdings
+  python -m invest.tools report save FILE.json --title "..." [--kind analysis] [--source terminal]
+  python -m invest.tools report list
+  python -m invest.tools peers-set NVDA --add AMD --remove INTC
+  python -m invest.tools patterns-build --universe sp500          (one-time, a few minutes)
+
+Portfolio edits (ONLY when the user explicitly asked, and only if Settings allow):
+  python -m invest.tools edit holding AAPL --shares 10 [--avg-cost 150] --user-asked
+  python -m invest.tools edit trade AAPL buy 5 182.5 [--date 2026-11-01] --user-asked
+  python -m invest.tools edit cash USD 2500 --user-asked
+  python -m invest.tools edit watch NVDA --user-asked
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from ._util import clean, safe
+
+
+_REAL_STDOUT = sys.stdout
+
+
+def out(obj) -> None:
+    _REAL_STDOUT.write(json.dumps(clean(obj), separators=(",", ":"), ensure_ascii=False, default=str) + "\n")
+
+
+def _db():
+    from .. import config
+    from ..db import DB
+    return DB(config.db_path())
+
+
+def _portfolio(db=None):
+    from ..portfolio import Portfolio
+    from ..prices import QuoteCache, YFinanceProvider
+    return Portfolio(db or _db(), QuoteCache(YFinanceProvider()))
+
+
+def cmd_portfolio() -> dict:
+    from ..settings import get_settings
+    db = _db()
+    s = _portfolio(db).snapshot()
+    st = get_settings(db)
+    wl = [r["ticker"] for r in db.all("SELECT ticker FROM watchlist ORDER BY added_at DESC")]
+    return {
+        "base_currency": s["base_currency"], "total": round(s["total_value"], 2), "cash": round(s["cash_value"], 2),
+        "day_change_pct": s["day_change_pct"] and round(s["day_change_pct"] * 100, 2),
+        "total_pl_pct": s["total_pl_pct"] and round(s["total_pl_pct"] * 100, 1),
+        "holdings": [{"t": h["ticker"], "name": (h["name"] or "")[:24], "sector": h["sector"], "kind": h["kind"],
+                      "w_pct": round(h["weight"] * 100, 1), "value": round(h["value"]), "pl_pct": h["pl_pct"] and round(h["pl_pct"] * 100, 1),
+                      "today_pct": h["change_pct"] and round(h["change_pct"] * 100, 2), "since": h["first_date"]}
+                     for h in s["holdings"]],
+        "by_sector_pct": {g["name"]: round(g["weight"] * 100, 1) for g in s["by_sector"]},
+        "watchlist": wl, "profile": st["profile"],
+        "profile_note": None if st["profile"]["configured"] else
+        "User has NOT set a profile. Give neutral answers; suggest they set it in Settings. Never invent one.",
+        "agent_edit_policy": st["agent"]["allow_portfolio_edits"],
+    }
+
+
+def cmd_brief(ticker: str, skip: set[str]) -> dict:
+    from . import gov, patterns, peers, yahoo
+    t0 = time.time()
+    co = safe(lambda: yahoo.company(ticker), "company")
+    name = co.get("name") if isinstance(co, dict) else None
+    jobs = {
+        "price": lambda: yahoo.price_stats(ticker),
+        "ratings": lambda: yahoo.ratings(ticker),
+        "insiders": lambda: yahoo.insiders(ticker),
+        "financials": lambda: yahoo.financials(ticker),
+        "news": lambda: yahoo.news(ticker, 5),
+        "peers": lambda: peers.compare(ticker),
+        "gov_contracts": (lambda: gov.contracts(name)) if name and (co.get("country") in (None, "United States")) else
+        (lambda: {"skipped": "non-US company: US federal contracts not applicable; search local government spending on the web"}),
+        "patterns": lambda: patterns.search(ticker),
+    }
+    jobs = {k: v for k, v in jobs.items() if k not in skip}
+    with ThreadPoolExecutor(len(jobs)) as ex:
+        futs = {k: ex.submit(safe, fn, k) for k, fn in jobs.items()}
+        res = {k: f.result() for k, f in futs.items()}
+    return {"ticker": ticker, "company": co, **res,
+            "still_needed_from_web": [
+                "7A world: rates/inflation/tariffs/wars affecting this business",
+                f"7B country: news from {co.get('country') if isinstance(co, dict) else 'the home country'}",
+                f"7C sector: {co.get('industry') if isinstance(co, dict) else 'industry'} developments",
+                "5 politics: congress trades (quiverquant.com/congresstrading/stock/" + ticker + "), policy/subsidies, which political agenda is gaining power",
+                "8 competitors: launches, wins/losses of the peers above",
+                "3 credit rating if debt is material"],
+            "seconds": round(time.time() - t0, 1)}
+
+
+def cmd_alerts() -> dict:
+    from ..settings import get_settings
+    from . import yahoo
+    db = _db()
+    st = get_settings(db)
+    thr = float(st["scans"]["alerts"]["move_pct"]) / 100
+    s = _portfolio(db).snapshot(force=True)
+    moves = [{"t": h["ticker"], "today_pct": round(h["change_pct"] * 100, 2), "w_pct": round(h["weight"] * 100, 1)}
+             for h in s["holdings"] if h["change_pct"] is not None and abs(h["change_pct"]) >= thr]
+    earnings = []
+    for h in s["holdings"]:
+        if h["kind"] not in ("stock", None):
+            continue
+        cal = safe(lambda: yahoo._t(h["ticker"]).calendar or {}, "cal")
+        ed = (cal or {}).get("Earnings Date") if isinstance(cal, dict) else None
+        if ed:
+            days = (ed[0] - __import__("datetime").date.today()).days
+            if 0 <= days <= 7:
+                earnings.append({"t": h["ticker"], "date": str(ed[0]), "in_days": days})
+    return {"threshold_pct": thr * 100, "big_moves": moves, "earnings_within_7d": earnings,
+            "news_for_movers": {m["t"]: safe(lambda m=m: yahoo.news(m["t"], 3), "news") for m in moves[:5]}}
+
+
+def cmd_edit(a) -> dict:
+    from ..settings import get_settings
+    db = _db()
+    if not a.user_asked:
+        raise SystemExit("Refused: portfolio edits need --user-asked (only when the user explicitly requested it).")
+    if get_settings(db)["agent"]["allow_portfolio_edits"] == "never":
+        raise SystemExit("Refused: the user disabled AI portfolio edits in Settings.")
+    p = _portfolio(db)
+    if a.what == "holding":
+        if a.amount:
+            n = p.set_amount(a.ticker, a.amount, cost_basis=a.cost_basis, date=a.date)
+            return {"ok": True, "ticker": a.ticker.upper(), "shares": round(n, 6)}
+        p.set_shares(a.ticker, a.shares, a.avg_cost, a.date)
+    elif a.what == "trade":
+        p.add_trade(a.ticker, a.side, a.shares, a.price, a.date, a.fee or 0.0)
+    elif a.what == "cash":
+        p.set_cash(a.ticker, a.amount)
+    elif a.what == "watch":
+        t = p.validate_ticker(a.ticker)
+        p.ensure_asset(t)
+        with db.tx() as c:
+            c.execute("INSERT OR REPLACE INTO watchlist(ticker) VALUES(?)", (t,))
+    elif a.what == "remove":
+        return {"ok": True, "deleted_transactions": p.delete_holding(a.ticker)}
+    return {"ok": True}
+
+
+def cmd_report(a) -> dict:
+    from ..reports import Reports
+    reps = Reports(_db())
+    if a.action == "list":
+        return {"reports": [{k: x[k] for k in ("id", "created_at", "title", "kind", "tickers")} for x in reps.list(20)]}
+    body = json.loads(open(a.file).read() if a.file != "-" else sys.stdin.read())
+    rid = reps.add(a.title or body.get("title") or "Advisor report", body, a.kind, body.get("tickers"), a.source)
+    return {"saved": rid, "view": f"http://127.0.0.1:8765/#/advisor (report {rid})"}
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="invest.tools", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("portfolio")
+    b = sub.add_parser("brief"); b.add_argument("ticker"); b.add_argument("--skip", default="", help="comma list, e.g. patterns,gov_contracts")
+    for c in ("company", "ratings", "insiders", "financials", "news", "price", "peers", "gov"):
+        p = sub.add_parser(c); p.add_argument("ticker")
+    p = sub.add_parser("patterns"); p.add_argument("ticker"); p.add_argument("--window", default="3m"); p.add_argument("--end")
+    p = sub.add_parser("patterns-build"); p.add_argument("--universe", default="sp500")
+    p = sub.add_parser("scan"); p.add_argument("--universe", default=None); p.add_argument("--style", default="long_term")
+    p.add_argument("--top", type=int, default=12)
+    p = sub.add_parser("universe"); p.add_argument("name"); p.add_argument("--refresh", action="store_true")
+    sub.add_parser("alerts")
+    p = sub.add_parser("peers-set"); p.add_argument("ticker"); p.add_argument("--add", nargs="*", default=[]); p.add_argument("--remove", nargs="*", default=[])
+    p = sub.add_parser("report"); p.add_argument("action", choices=["save", "list"]); p.add_argument("file", nargs="?")
+    p.add_argument("--title"); p.add_argument("--kind", default="analysis"); p.add_argument("--source", default="terminal")
+    e = sub.add_parser("edit"); e.add_argument("what", choices=["holding", "trade", "cash", "watch", "remove"])
+    e.add_argument("ticker", help="ticker, or currency for cash"); e.add_argument("rest", nargs="*")
+    e.add_argument("--shares", type=float); e.add_argument("--avg-cost", type=float); e.add_argument("--amount", type=float)
+    e.add_argument("--cost-basis", type=float); e.add_argument("--date"); e.add_argument("--fee", type=float)
+    e.add_argument("--user-asked", action="store_true")
+    a = ap.parse_args(argv)
+
+    # Libraries (yfinance) print errors to stdout; keep stdout pure JSON for the agent.
+    sys.stdout = sys.stderr
+    from . import gov, patterns, peers, scan, universe, yahoo
+    t = getattr(a, "ticker", None)
+    if t and a.cmd != "edit":
+        t = a.ticker = t.strip().upper()
+    try:
+        if a.cmd == "portfolio":
+            out(cmd_portfolio())
+        elif a.cmd == "brief":
+            out(cmd_brief(t, {s.strip() for s in a.skip.split(",") if s.strip()}))
+        elif a.cmd in ("company", "ratings", "insiders", "financials", "news"):
+            out(getattr(yahoo, a.cmd)(t))
+        elif a.cmd == "price":
+            out(yahoo.price_stats(t))
+        elif a.cmd == "peers":
+            out(peers.compare(t))
+        elif a.cmd == "gov":
+            out(gov.contracts(yahoo.company(t)["name"]))
+        elif a.cmd == "patterns":
+            out(patterns.search(t, a.window, a.end))
+        elif a.cmd == "patterns-build":
+            out(patterns.build_store(a.universe))
+        elif a.cmd == "scan":
+            from ..settings import get_settings
+            st = get_settings(_db())
+            out(scan.run(a.universe or st["scans"]["default_universe"], a.style, a.top, st["profile"]["avoid_sectors"]))
+        elif a.cmd == "universe":
+            rows = universe.load(a.name, a.refresh)
+            out({"universe": a.name, "count": len(rows), "sample": [x["ticker"] for x in rows[:10]]})
+        elif a.cmd == "alerts":
+            out(cmd_alerts())
+        elif a.cmd == "peers-set":
+            out(peers.set_overrides(t, a.add, a.remove))
+        elif a.cmd == "report":
+            if a.action == "save" and not a.file:
+                ap.error("report save needs a FILE (or - for stdin)")
+            out(cmd_report(a))
+        elif a.cmd == "edit":
+            if a.what == "trade":
+                if len(a.rest) != 3:
+                    ap.error("edit trade TICKER buy|sell SHARES PRICE")
+                a.side, a.shares, a.price = a.rest[0], float(a.rest[1]), float(a.rest[2])
+            elif a.what == "cash":
+                if len(a.rest) != 1:
+                    ap.error("edit cash CURRENCY AMOUNT")
+                a.amount = float(a.rest[0])
+            elif a.what == "holding" and a.shares is None and a.amount is None:
+                ap.error("edit holding needs --shares or --amount")
+            out(cmd_edit(a))
+    except (ValueError, KeyError) as e:
+        out({"error": str(e).strip("'\"")})
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

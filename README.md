@@ -47,6 +47,69 @@ There are three ways to enter a holding, and you can mix them per stock:
   (actual vs. current holdings) and a sortable holdings table. Turn each one on
   or off in Settings.
 
+## Advisor (Claude Code)
+
+Use it from a terminal or from the web app:
+
+```bash
+claude            # in this folder, then:  /invest analyze NVDA
+```
+
+The **Advisor** tab in the web app has a chat box that runs `claude -p` (headless Claude Code)
+on your machine and streams the answer back. Every analysis is saved as a report you can
+reopen later.
+
+### What it scans for each stock
+
+| # | Area | Data |
+|---|---|---|
+| 1 | Pattern history | `packages/pattern_engine`: past periods shaped like the last N months, outcomes vs random baseline |
+| 2 | Company | Profile, valuation, margins, balance sheet (Yahoo) |
+| 3 | Ratings | Analyst mix, price targets, up/downgrades, ESG. Credit ratings come from web search |
+| 4 | Insiders & funds | Open-market buys vs sales (grants excluded), 13F top holders and their changes |
+| 5 | Government | US federal contracts (USAspending.gov). Congress trades, policy/subsidies and the political agenda come from the web |
+| 6 | Reported data | Annual + quarterly revenue, margins, FCF, EPS surprises, next earnings |
+| 7 | News | Company headlines, plus web search for **world** (rates, tariffs, wars), **country** and **sector** |
+| 8 | Competitors | Auto peers (Yahoo industry leaders, editable) side by side, plus their recent moves from the web |
+
+"What should I buy now?" first runs a market screener (`scan`: dip / long-term / momentum / value
+on the S&P 500, Nasdaq-100, all US stocks or your watchlist), then the full scan on the top 3–5.
+
+**Reports** are short: a summary, then one signal per area (bullish/bearish/neutral/mixed),
+2–5 facts each with source links, and charts where they help. The AI's own opinion is hidden
+behind a **Show AI opinion** button. You decide.
+
+### Data tools
+
+```bash
+python -m invest.tools --help
+python -m invest.tools brief NVDA                     # all structured areas at once (~4k tokens)
+python -m invest.tools scan --style dip --universe sp500
+python -m invest.tools patterns-build --universe sp500  # optional: full-universe pattern search
+```
+
+### Settings that control the AI
+
+- **Investor profile** (risk, horizon, style, sectors to avoid, max position) is empty until
+  *you* fill it in. The advisor never makes one up.
+- **AI portfolio edits**: "only when I ask" (default) or "never". Edits also need an explicit
+  `--user-asked` flag in the tool, and the web chat only allows them under the first setting.
+- **Daily report / alerts**: off by default. Alerts (big moves) use no AI. The daily report runs
+  Claude Code at the time you set, while the server is running.
+
+### Optional: fewer permission prompts in the terminal
+
+Claude Code asks before running each tool command. To pre-approve the read-only data tools,
+add this to `.claude/settings.local.json` (git-ignored) yourself:
+
+```json
+{ "permissions": {
+    "allow": ["Bash(python -m invest.tools brief:*)", "Bash(python -m invest.tools portfolio:*)",
+              "Bash(python -m invest.tools scan:*)", "Bash(python -m invest.tools patterns:*)",
+              "Bash(python -m invest.tools report:*)", "WebSearch", "WebFetch"],
+    "ask": ["Bash(python -m invest.tools edit:*)"] } }
+```
+
 ## Privacy
 
 - The server binds to `127.0.0.1` only.
@@ -57,7 +120,10 @@ There are three ways to enter a holding, and you can mix them per stock:
 ## Layout
 
 ```
-backend/invest/          FastAPI app, portfolio math, price provider, settings, reports
+backend/invest/          FastAPI app, portfolio math, price provider, settings, reports,
+                         web-chat bridge (chat.py), optional scheduler (scheduler.py)
+backend/invest/tools/    advisor data tools (python -m invest.tools)
+.claude/skills/invest/   the /invest Claude Code skill
 web/                     React + Vite + Recharts dashboard
 packages/pattern_engine/ historical pattern search (advisor scan #1)
 tests/                   offline tests (fake price provider)

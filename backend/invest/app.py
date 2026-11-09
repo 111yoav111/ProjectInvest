@@ -4,17 +4,21 @@ Binds to 127.0.0.1 by default: the portfolio never leaves your machine.
 """
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
+import json
 import logging
+from contextlib import asynccontextmanager
 from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config
+from .chat import ChatRunner, status as chat_status
 from .db import DB
 from .portfolio import Portfolio
 from .prices import PriceProvider, QuoteCache, YFinanceProvider
@@ -57,6 +61,11 @@ class WatchIn(BaseModel):
     note: Optional[str] = None
 
 
+class ChatIn(BaseModel):
+    message: str = Field(min_length=1, max_length=8000)
+    session_id: Optional[str] = Field(None, max_length=100, pattern=r"^[A-Za-z0-9-]+$")
+
+
 class ReportIn(BaseModel):
     title: str
     kind: str = "analysis"
@@ -66,7 +75,7 @@ class ReportIn(BaseModel):
 
 
 def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None,
-               serve_web: bool = True) -> FastAPI:
+               serve_web: bool = True, background: bool = True) -> FastAPI:
     config.load_dotenv()
     db = db or DB(config.db_path())
     provider = provider or YFinanceProvider()
@@ -74,8 +83,22 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     pf = Portfolio(db, cache)
     reports = Reports(db)
 
-    app = FastAPI(title="ProjectInvest", docs_url="/api/docs", openapi_url="/api/openapi.json")
-    app.state.db, app.state.portfolio, app.state.reports = db, pf, reports
+    runner = ChatRunner(db)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        task = None
+        if background:
+            from . import scheduler
+            task = asyncio.create_task(scheduler.loop(db, pf, runner))
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+
+    app = FastAPI(title="ProjectInvest", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+    app.state.db, app.state.portfolio, app.state.reports, app.state.chat = db, pf, reports, runner
 
     def bad(e: Exception):
         raise HTTPException(400, str(e).strip("'\""))
@@ -204,6 +227,27 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     async def delete_report(rid: int):
         reports.delete(rid)
         return {"ok": True}
+
+    # ---------------------------------------------------------------- web chat → Claude Code
+    @app.get("/api/chat/status")
+    async def chat_status_ep():
+        st = chat_status()
+        if st["available"] and not get_settings(db)["agent"]["web_chat"]:
+            st = {"available": False, "reason": "Web chat is turned off in Settings."}
+        st["busy"] = runner.lock.locked()
+        return st
+
+    @app.post("/api/chat")
+    async def chat(c: ChatIn):
+        if not get_settings(db)["agent"]["web_chat"]:
+            raise HTTPException(403, "Web chat is turned off in Settings.")
+
+        async def gen():
+            async for ev in runner.run(c.message, c.session_id):
+                yield f"data: {json.dumps(ev)}\n\n"
+
+        return StreamingResponse(gen(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.get("/api/health")
     async def health():
