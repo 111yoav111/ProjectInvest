@@ -3,7 +3,7 @@ import { api, type WatchItem } from "../api";
 import { TickerInput } from "../components/Modals";
 import { money, pct, tone } from "../format";
 
-export function Watchlist({ tick }: { tick: number }) {
+export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (t: string) => void }) {
   const [items, setItems] = useState<WatchItem[] | null>(null);
   const [t, setT] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -30,12 +30,12 @@ export function Watchlist({ tick }: { tick: number }) {
             <thead><tr><th>Ticker</th><th>Price</th><th>Today</th><th>Added</th><th /></tr></thead>
             <tbody>
               {items.map((w) => (
-                <tr key={w.ticker}>
+                <tr key={w.ticker} className="click" onClick={() => onOpenStock?.(w.ticker)}>
                   <td><div className="tk">{w.ticker}</div><div className="tk-name">{w.name}</div></td>
                   <td>{w.quote ? money(w.quote.price, w.quote.currency) : "—"}</td>
                   <td className={tone(w.quote?.change_pct)}>{pct(w.quote?.change_pct)}</td>
                   <td className="muted small">{w.added_at.slice(0, 10)}</td>
-                  <td><button className="btn sm ghost danger" onClick={() => api.unwatch(w.ticker).then(load)}>✕</button></td>
+                  <td><button className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); api.unwatch(w.ticker).then(load); }}>✕</button></td>
                 </tr>
               ))}
             </tbody>

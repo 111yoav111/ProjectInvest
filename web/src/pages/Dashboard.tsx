@@ -7,9 +7,9 @@ import { CashModal, HoldingModal, TradesModal } from "../components/Modals";
 import { phoneUi } from "../device";
 import { money, pct, signedMoney, tone } from "../format";
 
-export function Dashboard({ snap, settings, onReload, onSettings, tick }: {
+export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenStock }: {
   snap: Snapshot; settings: Settings; tick: number;
-  onReload: () => void; onSettings: (p: Record<string, unknown>) => void;
+  onReload: () => void; onSettings: (p: Record<string, unknown>) => void; onOpenStock?: (t: string) => void;
 }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Holding | null>(null);
@@ -98,16 +98,21 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick }: {
                   ))}
                 </div>
               </div>
-              <Donut slices={bySlices[L.main_chart]} currency={cur} centerLabel="Total" />
+              <Donut slices={bySlices[L.main_chart]} currency={cur} centerLabel="Total"
+                     onSelect={L.main_chart === "holdings" ? onOpenStock : undefined} />
+              {L.main_chart === "holdings" && onOpenStock && <p className="muted small" style={{ margin: "8px 0 0" }}>Tap a stock for details.</p>}
             </div>
             {L.show_sector_chart && (
               <div className="card">
                 <h2>{titles[second]}</h2>
                 <p className="sub">Share of total value</p>
-                <Donut slices={bySlices[second]} currency={cur} centerLabel="Total" />
+                <Donut slices={bySlices[second]} currency={cur} centerLabel="Total"
+                       onSelect={second === "holdings" ? onOpenStock : undefined} />
               </div>
             )}
           </div>
+
+          {snap.ext_session && <ExtMovers snap={snap} onOpen={onOpenStock} />}
 
           {L.show_history && (
             <HistoryChart range={L.history_range} mode={L.history_mode} refreshKey={tick}
@@ -117,7 +122,8 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick }: {
           {L.show_table && snap.holdings.length > 0 && (
             <div className="card">
               <div className="card-head"><h2>Holdings</h2><span className="muted small">{snap.holdings.length} positions · prices via {snap.provider}</span></div>
-              <HoldingsTable holdings={snap.holdings} currency={cur} onEdit={setEditing} onTrades={setTrades} onDelete={del} compact={phoneUi()} />
+              <HoldingsTable holdings={snap.holdings} currency={cur} onEdit={setEditing} onTrades={setTrades} onDelete={del} compact={phoneUi()}
+                             onOpen={onOpenStock ? (h) => onOpenStock(h.ticker) : undefined} />
             </div>
           )}
         </div>
@@ -128,6 +134,32 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick }: {
       {trades && <TradesModal holding={trades} onClose={() => setTrades(null)} onChanged={onReload} />}
       {cash && <CashModal snap={snap} onClose={() => setCash(false)} onSaved={onReload} />}
     </>
+  );
+}
+
+/** Pre-market / after-hours, per stock: what moved, by how much, and what it means for you. */
+function ExtMovers({ snap, onOpen }: { snap: Snapshot; onOpen?: (t: string) => void }) {
+  const rows = snap.holdings.filter((h) => h.ext_price != null)
+    .sort((a, b) => Math.abs(b.ext_change ?? 0) - Math.abs(a.ext_change ?? 0));
+  const label = snap.ext_session === "pre" ? "Pre-market" : "After hours";
+  const cur = snap.base_currency;
+  return (
+    <div className="card">
+      <div className="card-head">
+        <div><h2>{label} movers</h2>
+          <p className="sub" style={{ margin: 0 }}>Trades outside regular hours, vs each stock's last close. Total {signedMoney(snap.ext_change, cur)}.</p></div>
+      </div>
+      <div className="movers">
+        {rows.map((h) => (
+          <button key={h.ticker} className="mover" onClick={() => onOpen?.(h.ticker)}>
+            <span className="tk">{h.ticker}</span>
+            <span className="muted small">{money(h.price, h.currency)} → {money(h.ext_price, h.currency)}</span>
+            <span className={`r ${tone(h.ext_change_pct)}`}><b>{pct(h.ext_change_pct)}</b></span>
+            <span className={`r small ${tone(h.ext_change)}`}>{signedMoney(h.ext_change, cur)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

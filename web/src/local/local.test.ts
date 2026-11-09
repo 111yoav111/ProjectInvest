@@ -4,7 +4,7 @@ import { LocalBackend } from "./backend";
 import { setHttp } from "./http";
 import { buildPositions, historySeries, snapshot, type Tx } from "./portfolio";
 import { memoryKV, setKV } from "./storage";
-import { normCurrency, parseQuote, previousClose, quoteWithMeta, search } from "./yahoo";
+import { normCurrency, parseQuote, previousClose, quoteWithMeta, search, series } from "./yahoo";
 import { guessCurrency } from "./backend";
 
 // ---------------------------------------------------------------- fake Yahoo
@@ -63,7 +63,10 @@ function fakeYahoo() {
     }
     if (u.pathname.startsWith("/v1/finance/search")) {
       const q = (u.searchParams.get("q") || "").toUpperCase();
-      return { status: 200, data: { quotes: Object.keys(PX).filter((s) => s.includes(q) || PX[s].name.toUpperCase().includes(q)).map((s) => ({ symbol: s, shortname: PX[s].name, quoteType: PX[s].type, sector: s === "AAPL" ? "Technology" : undefined })) } };
+      return { status: 200, data: {
+        quotes: Object.keys(PX).filter((s) => s.includes(q) || PX[s].name.toUpperCase().includes(q)).map((s) => ({ symbol: s, shortname: PX[s].name, quoteType: PX[s].type, sector: s === "AAPL" ? "Technology" : undefined, industry: s === "AAPL" ? "Consumer Electronics" : undefined })),
+        news: u.searchParams.get("newsCount") !== "0" ? [{ title: `${q} beats estimates`, publisher: "Wire", link: "https://example.com/a", providerPublishTime: SESSION },
+                                                          { title: "bad link", link: "javascript:alert(1)" }] : [] } };
     }
     return { status: 404, data: null };
   });
@@ -279,5 +282,31 @@ describe("finding and adding stocks robustly", () => {
     expect(guessCurrency("BTC-USD")).toBe("USD");
     expect(guessCurrency("BRK-B")).toBe("USD");
     expect(guessCurrency("VOD.L")).toBe("GBP");
+  });
+});
+
+describe("stock page data (phone)", () => {
+  it("1D series marks after-hours bars and has the previous close", async () => {
+    const sr = await series("AAPL", "1D");
+    expect(sr.prev_close).toBe(196);
+    expect(sr.points.filter((p) => p.ext).map((p) => p.p)).toEqual([202]);
+    expect(sr.points[0].ext).toBeUndefined();
+    await expect(series("AAPL", "7Y")).rejects.toThrow(/range must be/);
+  });
+  it("detail: sector, ranges, returns, safe news links", async () => {
+    const b = new LocalBackend();
+    await b.setHolding({ mode: "shares", ticker: "AAPL", shares: 1, avg_cost: 1 });
+    const d = await b.stock("aapl");
+    expect(d.ticker).toBe("AAPL");
+    expect(d.sector).toBe("Technology");
+    expect(d.industry).toBe("Consumer Electronics");
+    expect(d.quote?.ext?.session).toBe("post");
+    expect(d.range_52w).toEqual([190, 200]);
+    expect(d.stats?.off_high).toBeCloseTo(0);
+    expect(d.news.map((n) => n.title)).toEqual(["AAPL beats estimates"]);   // javascript: link dropped
+  });
+  it("detail works for a stock you don't own (watchlist)", async () => {
+    const d = await new LocalBackend().stock("NVDA");
+    expect(d.quote?.price).toBe(100);
   });
 });

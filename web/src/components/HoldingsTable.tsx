@@ -4,8 +4,8 @@ import { money, num, pct, signedMoney, tone } from "../format";
 
 type Key = "ticker" | "value" | "weight" | "change_pct" | "day_change" | "pl" | "pl_pct";
 
-export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, compact = false }: {
-  holdings: Holding[]; currency: string; compact?: boolean;
+export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, onOpen, compact = false }: {
+  holdings: Holding[]; currency: string; compact?: boolean; onOpen?: (h: Holding) => void;
   onEdit: (h: Holding) => void; onTrades: (h: Holding) => void; onDelete: (h: Holding) => void;
 }) {
   const [sort, setSort] = useState<{ k: Key; dir: 1 | -1 }>({ k: "value", dir: -1 });
@@ -26,22 +26,14 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
     return (
       <div className="hold-list">
         {rows.map((h) => (
-          <div className="hold-item" key={h.ticker}>
+          <button className="hold-item" key={h.ticker} onClick={() => onOpen?.(h)} aria-label={`Open ${h.ticker}`}>
             <div><span className="tk">{h.ticker}</span> <span className="muted small">{pct(h.weight, false, 1)}</span></div>
             <div className="r">{money(h.value, currency)}</div>
             <div className="sub">{num(h.shares)} × {money(h.price, h.currency)} · {h.name}</div>
             <div className="r small"><span className={tone(h.change_pct)}>{pct(h.change_pct)}</span>{" · "}
               <span className={tone(h.pl_pct)} title="Total return">{pct(h.pl_pct)}</span></div>
-            {h.ext_price != null && (
-              <div className="ext small">{h.ext_session === "pre" ? "Pre-market" : "After hours"}: {money(h.ext_price, h.currency)}{" "}
-                <span className={tone(h.ext_change_pct)}>{pct(h.ext_change_pct)}</span></div>
-            )}
-            <div className="acts">
-              <button className="btn sm" onClick={() => onEdit(h)}>Edit</button>
-              <button className="btn sm" onClick={() => onTrades(h)}>Trades</button>
-              <button className="btn sm danger" onClick={() => onDelete(h)} aria-label={`Delete ${h.ticker}`}>Remove</button>
-            </div>
-          </div>
+            {h.ext_price != null && <ExtBadge h={h} />}
+          </button>
         ))}
       </div>
     );
@@ -66,7 +58,7 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
         </thead>
         <tbody>
           {rows.map((h) => (
-            <tr key={h.ticker}>
+            <tr key={h.ticker} className={onOpen ? "click" : ""} onClick={() => onOpen?.(h)}>
               <td>
                 <div className="tk">{h.ticker}</div>
                 <div className="tk-name">{h.name}{h.sector ? ` · ${h.sector}` : ""}</div>
@@ -89,15 +81,26 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
               <td className={tone(h.pl_pct)}>{pct(h.pl_pct)}</td>
               <td>
                 <span className="row-actions">
-                  <button className="btn sm ghost" onClick={() => onEdit(h)}>Edit</button>
-                  <button className="btn sm ghost" onClick={() => onTrades(h)}>Trades</button>
-                  <button className="btn sm ghost danger" onClick={() => onDelete(h)} aria-label={`Delete ${h.ticker}`}>✕</button>
+                  <button className="btn sm ghost" onClick={(e) => { e.stopPropagation(); onEdit(h); }}>Edit</button>
+                  <button className="btn sm ghost" onClick={(e) => { e.stopPropagation(); onTrades(h); }}>Trades</button>
+                  <button className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); onDelete(h); }} aria-label={`Delete ${h.ticker}`}>✕</button>
                 </span>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** Clear per-stock pre-market / after-hours label: which session, price, change. */
+export function ExtBadge({ h }: { h: Holding }) {
+  return (
+    <div className={`ext-badge ${tone(h.ext_change_pct)}`}>
+      <span className="ext-tag">{h.ext_session === "pre" ? "PRE-MARKET" : "AFTER HOURS"}</span>
+      <span>{money(h.ext_price, h.currency)}</span>
+      <b>{pct(h.ext_change_pct)}</b>
     </div>
   );
 }

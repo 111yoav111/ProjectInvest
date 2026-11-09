@@ -7,7 +7,10 @@ export type Slice = { key: string; label: string; sub?: string; value: number; o
 const MAX_SLICES = 8; // past 8 categorical hues, fold into "Other" (never invent a 9th color)
 
 /** Part-to-whole donut. Colors follow the entity (stable per key), not its rank. */
-export function Donut({ slices, currency, centerLabel }: { slices: Slice[]; currency: string; centerLabel: string }) {
+export function Donut({ slices, currency, centerLabel, onSelect }: {
+  slices: Slice[]; currency: string; centerLabel: string; onSelect?: (key: string) => void;
+}) {
+  const pickable = (k: string) => !!onSelect && k !== "Cash" && k !== "__other";
   const [hot, setHot] = useState<string | null>(null);
 
   const data = useMemo(() => {
@@ -43,7 +46,9 @@ export function Donut({ slices, currency, centerLabel }: { slices: Slice[]; curr
             <Pie data={data} dataKey="value" nameKey="label" innerRadius="66%" outerRadius="96%"
                  startAngle={90} endAngle={-270} paddingAngle={data.length > 1 ? 1.2 : 0} cornerRadius={4}
                  stroke="var(--surface)" strokeWidth={2} isAnimationActive={false}
-                 onMouseEnter={(_, i) => setHot(data[i].key)} onMouseLeave={() => setHot(null)}>
+                 onMouseEnter={(_, i) => setHot(data[i].key)} onMouseLeave={() => setHot(null)}
+                 onClick={(_, i) => { const k = data[i]?.key; if (k && pickable(k)) onSelect!(k); }}
+                 style={{ cursor: onSelect ? "pointer" : undefined }}>
               {data.map((d) => (
                 <Cell key={d.key} fill={d.color} opacity={hot && hot !== d.key ? 0.35 : 1} />
               ))}
@@ -67,7 +72,9 @@ export function Donut({ slices, currency, centerLabel }: { slices: Slice[]; curr
       </div>
       <ul className="legend" aria-label="Allocation">
         {data.map((d) => (
-          <li key={d.key} className={hot === d.key ? "hot" : ""} onMouseEnter={() => setHot(d.key)}
+          <li key={d.key} className={`${hot === d.key ? "hot" : ""} ${pickable(d.key) ? "pick" : ""}`} onMouseEnter={() => setHot(d.key)}
+              onClick={pickable(d.key) ? () => onSelect!(d.key) : undefined}
+              role={pickable(d.key) ? "button" : undefined}
               onMouseLeave={() => setHot(null)} title={d.sub}>
             <span className="sw" style={{ background: d.color }} />
             <span className="nm">{d.label}{d.sub && d.key !== "__other" && <small>{d.sub}</small>}</span>

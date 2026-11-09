@@ -1,6 +1,6 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
-import type { Backend, History, LookupHit, Report, ReportBody, ReportMeta, Settings, Snapshot, Trade, WatchItem } from "../api";
+import type { Backend, History, StockDetail, StockSeries, LookupHit, Report, ReportBody, ReportMeta, Settings, Snapshot, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
 import { historySeries, openPositions, snapshot, type Asset, type Tx } from "./portfolio";
@@ -281,6 +281,15 @@ export class LocalBackend implements Backend {
     return r;
   }
   deleteReport(id: number) { return this.mutate((d) => { d.reports = d.reports.filter((r) => r.id !== id); return { ok: true }; }); }
+
+  async stock(ticker: string): Promise<StockDetail> {
+    const t = validTicker(ticker);
+    const q = (await this.quotes([t]))[t] ?? null;
+    const d = await yahoo.stockDetail(t, q);
+    const a = (await this.load()).assets[t];          // keep the sector we stored when it was added
+    return { ...d, sector: d.sector ?? a?.sector ?? null, industry: d.industry ?? a?.industry ?? null };
+  }
+  stockSeries(ticker: string, range: string): Promise<StockSeries> { return yahoo.series(validTicker(ticker), range); }
 
   /** Store a report produced by the advisor (GitHub sync or pasted code). Dedupes by ext_id. */
   addReport(r: { title: string; kind?: string; tickers?: string[]; created_at?: string; body: ReportBody }, extId?: string): Promise<number | null> {

@@ -22,6 +22,27 @@ export type Snapshot = {
   price_errors?: Record<string, string>;
 };
 export type History = { base_currency: string; mode: string; points: { date: string; value: number }[] };
+/** Everything the stock page shows (phone: from Yahoo; PC server: from yfinance, with fundamentals). */
+export type StockDetail = {
+  ticker: string; name: string; exchange: string | null; currency: string; kind: string | null;
+  sector: string | null; industry: string | null;
+  quote: { price: number; prev_close: number | null; change_pct: number | null; market_state?: MarketState | null;
+           market_time?: number | null; ext?: { session: "pre" | "post"; price: number; change_pct: number; time: number } | null } | null;
+  day?: { high: number | null; low: number | null; volume: number | null } | null;
+  range_52w?: [number, number] | null;
+  stats?: { ret_1m: number | null; ret_3m: number | null; ret_1y: number | null; off_high: number | null; volatility: number | null } | null;
+  fundamentals?: { market_cap?: string | null; pe_ttm?: number | null; pe_fwd?: number | null; dividend_yield_pct?: number | null;
+                   beta?: number | null; about?: string | null } | null;
+  analysts?: { buy_pct?: number | null; target_mean?: number | null; upside_pct?: number | null; n?: number | null } | null;
+  news: { title: string; publisher: string | null; url: string; time: number | null }[];
+  source: string;
+};
+export type StockSeries = {
+  range: string; currency: string; prev_close: number | null;
+  points: { t: number; p: number; ext?: boolean }[];       // t = epoch seconds; ext = pre/after-hours bar
+};
+export const STOCK_RANGES = ["1D", "5D", "1M", "6M", "1Y", "5Y"] as const;
+
 export type Trade = {
   id: number; ticker: string; side: "buy" | "sell"; shares: number; price: number; fee: number;
   date: string; cost_known: number; source: string; note: string | null;
@@ -79,6 +100,8 @@ export interface Backend {
   reports(): Promise<ReportMeta[]>;
   report(id: number): Promise<Report>;
   deleteReport(id: number): Promise<unknown>;
+  stock(ticker: string): Promise<StockDetail>;
+  stockSeries(ticker: string, range: string): Promise<StockSeries>;
 }
 
 /** Talks to the Python server: same origin on the PC, or your PC's address
@@ -127,6 +150,8 @@ export class ServerBackend implements Backend {
   reports = () => this.req<ReportMeta[]>("GET", "/api/reports");
   report = (id: number) => this.req<Report>("GET", `/api/reports/${id}`);
   deleteReport = (id: number) => this.req("DELETE", `/api/reports/${id}`);
+  stock = (t: string) => this.req<StockDetail>("GET", `/api/stock/${encodeURIComponent(t)}`);
+  stockSeries = (t: string, range: string) => this.req<StockSeries>("GET", `/api/stock/${encodeURIComponent(t)}/series?range=${range}`);
 }
 
 let active: Backend = new ServerBackend();
@@ -159,4 +184,6 @@ export const api: Omit<Backend, "kind"> = {
   reports: () => active.reports(),
   report: (id) => active.report(id),
   deleteReport: (id) => active.deleteReport(id),
+  stock: (t) => active.stock(t),
+  stockSeries: (t, r) => active.stockSeries(t, r),
 };

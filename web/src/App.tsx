@@ -9,6 +9,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { PhoneAdvisor } from "./pages/PhoneAdvisor";
 import { PhoneSettings } from "./pages/PhoneSettings";
 import { SettingsPage } from "./pages/SettingsPage";
+import { StockPage } from "./pages/StockPage";
 import { Watchlist } from "./pages/Watchlist";
 
 type Tab = "portfolio" | "watchlist" | "advisor" | "settings";
@@ -22,15 +23,23 @@ const ICON: Record<Tab, string> = {
 const TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["advisor", "Advisor"], ["settings", "Settings"]];
 const RELOCK_AFTER_MS = 60_000;
 
-function tabFromHash(): Tab {
-  const h = window.location.hash.replace("#/", "") as Tab;
-  return TABS.some(([t]) => t === h) ? h : "portfolio";
+type Route = { tab: Tab; stock: string | null; q: string | null };
+/** #/portfolio · #/stock/NVDA · #/advisor?q=Full%20scan%3A%20NVDA */
+function parseHash(): Route {
+  const h = window.location.hash.replace(/^#\/?/, "");
+  const [path, query] = h.split("?");
+  const q = new URLSearchParams(query || "").get("q");
+  if (path.startsWith("stock/")) return { tab: "portfolio", stock: decodeURIComponent(path.slice(6)).toUpperCase() || null, q: null };
+  const tab = TABS.some(([t]) => t === path) ? (path as Tab) : "portfolio";
+  return { tab, stock: null, q };
 }
 
 export default function App() {
   const [ready, setReady] = useState(false);
   const [locked, setLocked] = useState(false);
-  const [tab, setTab] = useState<Tab>(tabFromHash);
+  const [route, setRoute] = useState<Route>(parseHash);
+  const tab = route.tab;
+  const inApp = useRef(false);            // did we navigate inside the app (so "back" has somewhere to go)?
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -80,7 +89,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const f = () => setTab(tabFromHash());
+    const f = () => { setRoute(parseHash()); window.scrollTo(0, 0); };
     window.addEventListener("hashchange", f);
     return () => window.removeEventListener("hashchange", f);
   }, []);
@@ -113,7 +122,10 @@ export default function App() {
     setTick((t) => t + 1);
   }, [load]);
   const stale = snap ? Date.now() / 1000 - snap.as_of > (settings?.refresh_seconds ?? 60) * 2 : true;
-  const go = (t: Tab) => { window.location.hash = `#/${t}`; setTab(t); };
+  const go = (t: Tab) => { inApp.current = true; window.location.hash = `#/${t}`; };
+  const openStock = (t: string) => { inApp.current = true; window.location.hash = `#/stock/${encodeURIComponent(t)}`; };
+  const back = () => { if (inApp.current && window.history.length > 1) window.history.back(); else go("portfolio"); };
+  const ask = (question: string) => { inApp.current = true; window.location.hash = `#/advisor?q=${encodeURIComponent(question)}`; };
 
   if (!ready) return <div className="app"><p className="muted" style={{ paddingTop: 40 }}>Loading…</p></div>;
   if (locked) {
@@ -161,12 +173,17 @@ export default function App() {
         <PhoneSettings onSourceChanged={sourceChanged} />    /* always reachable, e.g. to fix an unreachable PC */
       ) : !settings || !snap ? (
         !err && <p className="muted">Loading…</p>
+      ) : route.stock ? (
+        <StockPage key={route.stock} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
+                   base={snap.base_currency} onBack={back} onChanged={reload} onAsk={ask} />
       ) : tab === "portfolio" ? (
-        <Dashboard snap={snap} settings={settings} tick={tick} onReload={reload} onSettings={patchSettings} />
+        <Dashboard snap={snap} settings={settings} tick={tick} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} />
       ) : tab === "watchlist" ? (
-        <Watchlist tick={tick} />
+        <Watchlist tick={tick} onOpenStock={openStock} />
       ) : tab === "advisor" ? (
-        getBackend().kind === "phone" ? <PhoneAdvisor settings={settings} /> : <Advisor settings={settings} />
+        getBackend().kind === "phone"
+          ? <PhoneAdvisor key={route.q ?? ""} settings={settings} initialQuestion={route.q ?? ""} />
+          : <Advisor key={route.q ?? ""} settings={settings} initialQuestion={route.q ?? ""} />
       ) : (
         <div className="stack">
           {phone && <PhoneSettings onSourceChanged={sourceChanged} />}

@@ -1,0 +1,139 @@
+"""Stock page data for the web app (PC server): price, pre/after-hours, ranges,
+returns, fundamentals, analysts and news, from yfinance. Same shape as the
+phone app's StockDetail / StockSeries (web/src/api.ts)."""
+from __future__ import annotations
+
+import math
+import time
+from typing import Optional
+
+from .prices import normalize_currency
+
+SERIES = {  # range -> (period, interval, prepost)
+    "1D": ("1d", "5m", True), "5D": ("5d", "30m", False), "1M": ("1mo", "1d", False),
+    "6M": ("6mo", "1d", False), "1Y": ("1y", "1d", False), "5Y": ("5y", "1wk", False),
+}
+STATE = {"REGULAR": "open", "PRE": "pre", "PREPRE": "closed", "POST": "post", "POSTPOST": "closed", "CLOSED": "closed"}
+
+
+def _f(x) -> Optional[float]:
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(x) or math.isinf(x) else x
+
+
+def ext_from_info(i: dict, price: float, div: float) -> Optional[dict]:
+    """Pre-market / after-hours trade from Yahoo's quote fields (if any).
+    PRE/PREPRE -> pre-market price; POST/POSTPOST/CLOSED -> after-hours price."""
+    state = i.get("marketState", "") or ""
+    if state.startswith("PRE"):
+        session, key, tkey = "pre", "preMarketPrice", "preMarketTime"
+    elif state.startswith("POST") or state == "CLOSED":
+        session, key, tkey = "post", "postMarketPrice", "postMarketTime"
+    else:
+        return None
+    p = _f(i.get(key))
+    if not p or not price:
+        return None
+    v = p / div
+    if abs(v / price - 1) < 1e-9:
+        return None
+    return {"session": session, "price": v, "change_pct": v / price - 1, "time": i.get(tkey)}
+
+
+def detail(ticker: str, quotes) -> dict:
+    import yfinance as yf
+    from .tools.yahoo import news, price_metrics
+    t = yf.Ticker(ticker)
+    i = t.info or {}
+    if not i or (i.get("quoteType") is None and i.get("shortName") is None):
+        raise KeyError(f"Ticker {ticker!r} not found")
+    cur_raw = i.get("currency")
+    cur, _ = normalize_currency(cur_raw, None)
+    div = 100.0 if cur_raw in ("ILA", "GBp", "GBX", "ZAc") else 1.0
+    q = quotes.get([ticker]).get(ticker)
+    price = q.price if q else (_f(i.get("currentPrice") or i.get("regularMarketPrice")) or 0) / div
+    prev = q.prev_close if q else (_f(i.get("previousClose")) or 0) / div or None
+    hist = t.history(period="2y", auto_adjust=True)["Close"].dropna()      # >1y so the 1-year return exists
+    m = price_metrics(hist / div) if len(hist) > 30 else {}
+    lo, hi = _f(i.get("fiftyTwoWeekLow")), _f(i.get("fiftyTwoWeekHigh"))
+    target = _f(i.get("targetMeanPrice"))
+    about = i.get("longBusinessSummary") or ""
+    pct = lambda v: None if v is None else v / 100                        # noqa: E731  (price_metrics gives percent numbers)
+    try:
+        headlines = news(ticker, 6).get("headlines", [])
+    except Exception:
+        headlines = []
+    return {
+        "ticker": ticker, "name": i.get("longName") or i.get("shortName") or ticker,
+        "exchange": i.get("fullExchangeName") or i.get("exchange"), "currency": cur,
+        "kind": {"EQUITY": "stock", "ETF": "etf", "CRYPTOCURRENCY": "crypto"}.get(i.get("quoteType", ""), "other"),
+        "sector": i.get("sector") or i.get("category"), "industry": i.get("industry"),
+        "quote": {"price": price, "prev_close": prev, "change_pct": (price / prev - 1) if prev else None,
+                  "market_state": STATE.get(i.get("marketState", ""), "closed") if i.get("quoteType") != "CRYPTOCURRENCY" else "24h",
+                  "market_time": i.get("regularMarketTime"), "ext": ext_from_info(i, price, div)},
+        "day": {"high": (_f(i.get("dayHigh")) or 0) / div or None, "low": (_f(i.get("dayLow")) or 0) / div or None,
+                "volume": _f(i.get("volume"))},
+        "range_52w": [lo / div, hi / div] if lo and hi else None,
+        "stats": {"ret_1m": pct((m.get("ret_pct") or {}).get("1m")), "ret_3m": pct((m.get("ret_pct") or {}).get("3m")),
+                  "ret_1y": pct((m.get("ret_pct") or {}).get("1y")), "off_high": (price / (hi / div) - 1) if hi else None,
+                  "volatility": pct(m.get("volatility_ann_pct"))},
+        "fundamentals": {"market_cap": _big(i.get("marketCap")), "pe_ttm": _f(i.get("trailingPE")), "pe_fwd": _f(i.get("forwardPE")),
+                         "dividend_yield_pct": _f(i.get("dividendYield")), "beta": _f(i.get("beta")),
+                         "about": about[:500] + ("…" if len(about) > 500 else "")},
+        "analysts": {"n": i.get("numberOfAnalystOpinions"), "target_mean": target / div if target else None,
+                     "upside_pct": (target / div / price - 1) if target and price else None,
+                     "buy_pct": None, "rating": i.get("recommendationKey")},
+        "news": [{"title": h["title"], "publisher": h.get("publisher"), "url": h["url"], "time": None}
+                 for h in headlines if h.get("title") and str(h.get("url", "")).startswith("http")],
+        "source": "Yahoo Finance via yfinance",
+    }
+
+
+def series(ticker: str, rng: str) -> dict:
+    import yfinance as yf
+    if rng not in SERIES:
+        raise ValueError(f"range must be one of {list(SERIES)}")
+    period, interval, prepost = SERIES[rng]
+    t = yf.Ticker(ticker)
+    df = t.history(period=period, interval=interval, prepost=prepost, auto_adjust=True)
+    if df.empty:
+        raise KeyError(f"No price history for {ticker}")
+    cur_raw = t.fast_info["currency"]
+    cur, _ = normalize_currency(cur_raw, None)
+    div = 100.0 if cur_raw in ("ILA", "GBp", "GBX", "ZAc") else 1.0
+    pts = []
+    reg_start, reg_end = None, None
+    if rng == "1D":    # regular session = 09:30-16:00 exchange time for US; mark bars outside it
+        idx = df.index
+        reg = idx[(idx.hour * 60 + idx.minute >= 570) & (idx.hour * 60 + idx.minute < 960)]
+        if len(reg):
+            reg_start, reg_end = reg[0].timestamp(), reg[-1].timestamp() + 300
+    for ts, row in df.iterrows():
+        c = _f(row["Close"])
+        if c is None:
+            continue
+        t_ = int(ts.timestamp())
+        p = {"t": t_, "p": c / div}
+        if reg_start is not None and (t_ < reg_start or t_ >= reg_end):
+            p["ext"] = True
+        pts.append(p)
+    prev = None
+    if rng == "1D":
+        try:
+            prev = (_f(t.fast_info["previousClose"]) or 0) / div or None
+        except Exception:
+            prev = None
+    return {"range": rng, "currency": cur, "prev_close": prev, "points": pts, "fetched_at": time.time()}
+
+
+def _big(x) -> Optional[str]:
+    x = _f(x)
+    if x is None:
+        return None
+    for d, s in ((1e12, "T"), (1e9, "B"), (1e6, "M")):
+        if abs(x) >= d:
+            return f"{x / d:.2f}{s}"
+    return f"{x:.0f}"

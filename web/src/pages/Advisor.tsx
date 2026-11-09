@@ -11,7 +11,7 @@ const QUICK = [
   "Full scan: NVDA",
 ];
 
-export function Advisor({ settings }: { settings: Settings }) {
+export function Advisor({ settings, initialQuestion = "" }: { settings: Settings; initialQuestion?: string }) {
   const [list, setList] = useState<ReportMeta[]>([]);
   const [sel, setSel] = useState<Report | null>(null);
   const [view, setView] = useState<"chat" | "report">("chat");
@@ -47,16 +47,16 @@ export function Advisor({ settings }: { settings: Settings }) {
             <ReportView report={sel} />
           </>
         ) : (
-          <Chat enabled={settings.agent.web_chat} onReport={(id) => { loadList(); open(id); }} />
+          <Chat enabled={settings.agent.web_chat} initial={initialQuestion} onReport={(id) => { loadList(); open(id); }} />
         )}
       </div>
     </div>
   );
 }
 
-function Chat({ enabled, onReport }: { enabled: boolean; onReport: (id: number) => void }) {
+function Chat({ enabled, onReport, initial = "" }: { enabled: boolean; onReport: (id: number) => void; initial?: string }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [session, setSession] = useState<string | null>(null);
   const [status, setStatus] = useState<{ available: boolean; reason?: string } | null>(null);

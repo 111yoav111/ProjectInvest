@@ -35,9 +35,9 @@ async function openClaude() {
   }
 }
 
-export function PhoneAdvisor({ settings }: { settings: Settings }) {
+export function PhoneAdvisor({ settings, initialQuestion = "" }: { settings: Settings; initialQuestion?: string }) {
   const [dev, setDev] = useState<Device | null>(null);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initialQuestion);
   const [share, setShare] = useState<Share>("weights");
   const [preview, setPreview] = useState<string | null>(null);
   const [sent, setSent] = useState(false);

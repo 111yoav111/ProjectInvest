@@ -193,6 +193,23 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         res = await run(cache.get, ts)
         return {t: q.to_dict() for t, q in res.items()}
 
+    # ---------------------------------------------------------------- stock page
+    @app.get("/api/stock/{ticker}")
+    async def stock_detail(ticker: str):
+        from . import stock
+        return await run(stock.detail, _ticker(ticker), cache)
+
+    @app.get("/api/stock/{ticker}/series")
+    async def stock_series(ticker: str, range: str = "1D"):
+        from . import stock
+        return await run(stock.series, _ticker(ticker), range.upper())
+
+    def _ticker(t: str) -> str:
+        t = t.strip().upper()
+        if not t or len(t) > 24 or not all(ch.isalnum() or ch in ".-=^" for ch in t):
+            bad(ValueError(f"Invalid ticker {t!r}"))
+        return t
+
     @app.get("/api/watchlist")
     async def watchlist():
         rows = db.all("SELECT * FROM watchlist ORDER BY added_at DESC")

@@ -1,6 +1,7 @@
 // Yahoo Finance public data for the phone build: the same source the PC app
 // uses (via yfinance), called with plain requests from the phone.
 // Only tickers you hold or watch are ever requested.
+import type { StockDetail, StockSeries } from "../api";
 import { getJson, HttpError, pool } from "./http";
 
 export type MarketState = "open" | "pre" | "post" | "closed" | "24h";
@@ -35,6 +36,8 @@ type ChartResp = {
         symbol: string; currency?: string; regularMarketPrice?: number; regularMarketTime?: number; gmtoffset?: number;
         chartPreviousClose?: number; previousClose?: number; instrumentType?: string; longName?: string; shortName?: string;
         exchangeName?: string; fullExchangeName?: string; dataGranularity?: string;
+        fiftyTwoWeekHigh?: number; fiftyTwoWeekLow?: number; regularMarketDayHigh?: number; regularMarketDayLow?: number;
+        regularMarketVolume?: number;
         currentTradingPeriod?: { pre?: Period; regular?: Period; post?: Period };
         tradingPeriods?: { pre?: Period[][]; regular?: Period[][]; post?: Period[][] } | Period[][];
       };
@@ -178,7 +181,10 @@ export async function history(ticker: string, start: string): Promise<Map<string
   return out;
 }
 
-type SearchResp = { quotes?: { symbol?: string; shortname?: string; longname?: string; exchDisp?: string; exchange?: string; quoteType?: string; sector?: string; industry?: string; sectorDisp?: string; industryDisp?: string }[] };
+type SearchResp = {
+  quotes?: { symbol?: string; shortname?: string; longname?: string; exchDisp?: string; exchange?: string; quoteType?: string; sector?: string; industry?: string; sectorDisp?: string; industryDisp?: string }[];
+  news?: { title?: string; publisher?: string; link?: string; providerPublishTime?: number }[];
+};
 
 export async function search(q: string): Promise<Hit[]> {
   let last: unknown;
@@ -198,3 +204,66 @@ export async function search(q: string): Promise<Hit[]> {
 }
 
 export const fxTicker = (from: string, to: string) => `${from}${to}=X`;
+
+// ---------------------------------------------------------------- stock page
+
+const SERIES: Record<string, string> = {
+  "1D": "range=1d&interval=5m&includePrePost=true", "5D": "range=5d&interval=30m",
+  "1M": "range=1mo&interval=1d", "6M": "range=6mo&interval=1d", "1Y": "range=1y&interval=1d", "5Y": "range=5y&interval=1wk",
+};
+
+export async function series(ticker: string, range: string): Promise<StockSeries> {
+  const params = SERIES[range];
+  if (!params) throw new Error(`range must be one of ${Object.keys(SERIES).join(", ")}`);
+  const res = await chart(ticker, params);
+  const m = res.meta;
+  const closes = res.indicators?.quote?.[0]?.close ?? [];
+  const reg = range === "1D" ? lastRegular(m) : null;
+  const points: StockSeries["points"] = [];
+  (res.timestamp ?? []).forEach((t, i) => {
+    const c = closes[i];
+    if (c == null) return;
+    const [, v] = normCurrency(m.currency, c);
+    points.push(reg && (t < reg.start || t >= reg.end) ? { t, p: v!, ext: true } : { t, p: v! });
+  });
+  const rawPrev = range === "1D" ? (m.previousClose ?? m.chartPreviousClose ?? null) : (m.chartPreviousClose ?? null);
+  const [cur, prev] = normCurrency(m.currency, rawPrev);
+  return { range, currency: cur, prev_close: prev, points };
+}
+
+/** Page details: 1y of daily bars (returns, range, volatility) + news/sector from search. */
+export async function stockDetail(ticker: string, quote: Quote | null): Promise<StockDetail> {
+  const [res, found] = await Promise.all([
+    chart(ticker, "range=1y&interval=1d"),
+    getJson<SearchResp>(`${HOSTS[1]}/v1/finance/search?q=${encodeURIComponent(ticker)}&quotesCount=3&newsCount=6&listsCount=0`, HEADERS)
+      .catch(() => ({} as SearchResp)),
+  ]);
+  const m = res.meta;
+  const norm = (v: number | null | undefined) => (v == null ? null : normCurrency(m.currency, v)[1]);
+  const closes = (res.indicators?.quote?.[0]?.close ?? []).filter((c): c is number => c != null).map((c) => norm(c)!);
+  const last = closes[closes.length - 1];
+  const back = (n: number) => (closes.length > n ? last / closes[closes.length - 1 - n] - 1 : null);
+  const rets = closes.slice(1).map((c, i) => Math.log(c / closes[i]));
+  const recent = rets.slice(-63);
+  const mean = recent.reduce((a, b) => a + b, 0) / (recent.length || 1);
+  const vol = recent.length > 10 ? Math.sqrt(recent.reduce((a, b) => a + (b - mean) ** 2, 0) / (recent.length - 1) * 252) : null;
+  const hi = norm(m.fiftyTwoWeekHigh) ?? (closes.length ? Math.max(...closes) : null);
+  const lo = norm(m.fiftyTwoWeekLow) ?? (closes.length ? Math.min(...closes) : null);
+  const hit = found.quotes?.find((q) => q.symbol === ticker);
+  const kind = KIND[m.instrumentType ?? ""] ?? "other";
+  return {
+    ticker, name: m.longName || m.shortName || ticker, exchange: m.fullExchangeName || m.exchangeName || null,
+    currency: normCurrency(m.currency, null)[0], kind,
+    sector: hit?.sectorDisp || hit?.sector || (kind === "crypto" ? "Crypto" : kind === "etf" ? "ETF" : null),
+    industry: hit?.industryDisp || hit?.industry || null,
+    quote: quote ? { price: quote.price, prev_close: quote.prev_close, change_pct: quote.change_pct, market_state: quote.market_state,
+                     market_time: quote.market_time, ext: quote.ext } : null,
+    day: { high: norm(m.regularMarketDayHigh), low: norm(m.regularMarketDayLow), volume: m.regularMarketVolume ?? null },
+    range_52w: hi != null && lo != null ? [lo, hi] : null,
+    stats: { ret_1m: back(21), ret_3m: back(63), ret_1y: closes.length > 200 ? last / closes[0] - 1 : null,
+             off_high: hi ? (quote?.price ?? last) / hi - 1 : null, volatility: vol },
+    news: (found.news ?? []).filter((n) => n.title && n.link && /^https?:\/\//.test(n.link)).slice(0, 6)
+      .map((n) => ({ title: n.title!, publisher: n.publisher ?? null, url: n.link!, time: n.providerPublishTime ?? null })),
+    source: "Yahoo Finance (public data)",
+  };
+}

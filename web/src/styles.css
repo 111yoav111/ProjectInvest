@@ -225,3 +225,32 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .market-line { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; margin-top: 6px; }
 .hold-item .ext { grid-column: 1 / -1; color: var(--muted); }
 .suggest-msg { padding: 8px 10px; color: var(--muted); font-size: 12px; background: var(--page); }
+
+/* ---------- stock page & pre/after-hours ---------- */
+.stock-page { display: flex; flex-direction: column; gap: 14px; }
+.stock-head { display: flex; align-items: center; gap: 12px; }
+.stock-title { font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stock-price { font-size: 36px; font-weight: 650; letter-spacing: -0.5px; }
+.ext-box { margin-top: 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--page); }
+.ext-label { font-size: 11px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; color: var(--text-2); }
+.ext-row { display: flex; align-items: baseline; gap: 10px; margin: 4px 0; font-size: 15px; }
+.ext-price { font-size: 22px; font-weight: 650; color: var(--text); }
+.kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px 16px; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.range-bar { position: relative; height: 6px; border-radius: 3px; background: var(--surface-3); }
+.range-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: #3987e5; opacity: 0.5; }
+.range-dot { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; background: #3987e5; border: 2px solid var(--surface); transform: translate(-50%, -50%); }
+.news { display: flex; flex-direction: column; }
+.news a { display: block; padding: 10px 0; border-bottom: 1px solid var(--grid); color: var(--text); text-decoration: none; }
+.news a:last-child { border-bottom: 0; }
+button.hold-item { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--grid); cursor: pointer; color: inherit; }
+button.hold-item:active { background: var(--surface-2); }
+.ext-badge { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 8px; justify-self: start; margin-top: 4px;
+             padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--page); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ext-tag { font-size: 10px; font-weight: 700; letter-spacing: 0.6px; color: var(--text-2); }
+.movers { display: flex; flex-direction: column; }
+.mover { display: grid; grid-template-columns: 70px minmax(0, 1fr) 70px 90px; align-items: center; gap: 8px; padding: 10px 2px;
+         background: none; border: 0; border-bottom: 1px solid var(--grid); color: inherit; text-align: left; cursor: pointer; font-variant-numeric: tabular-nums; }
+.mover:last-child { border-bottom: 0; }
+.mover .r { text-align: right; }
+.legend li.pick { cursor: pointer; }
+tr.click { cursor: pointer; }

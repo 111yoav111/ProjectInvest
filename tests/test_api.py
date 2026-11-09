@@ -87,3 +87,24 @@ def test_serve_refuses_network_without_token(capsys, monkeypatch):
     monkeypatch.delenv("INVEST_API_TOKEN", raising=False)
     assert main(["serve", "--host", "0.0.0.0"]) == 2
     assert "--token" in capsys.readouterr().err
+
+
+def test_stock_page_endpoints(client, monkeypatch):
+    from invest import stock
+    seen = {}
+    monkeypatch.setattr(stock, "detail", lambda t, cache: seen.setdefault("d", {"ticker": t, "quote": {"price": 1}, "news": []}))
+    monkeypatch.setattr(stock, "series", lambda t, r: {"range": r, "currency": "USD", "prev_close": None, "points": [{"t": 1, "p": 2}]})
+    assert client.get("/api/stock/aapl").json()["ticker"] == "AAPL"
+    assert client.get("/api/stock/AAPL/series?range=1y").json()["range"] == "1Y"
+    assert client.get("/api/stock/AA PL").status_code == 400
+    monkeypatch.setattr(stock, "series", lambda t, r: (_ for _ in ()).throw(ValueError("range must be one of")))
+    assert client.get("/api/stock/AAPL/series?range=9Y").status_code == 400
+
+
+def test_ext_from_info():
+    from invest.stock import ext_from_info
+    assert ext_from_info({"marketState": "PRE", "preMarketPrice": 101, "preMarketTime": 5}, 100, 1)["session"] == "pre"
+    post = ext_from_info({"marketState": "CLOSED", "postMarketPrice": 99}, 100, 1)
+    assert post["session"] == "post" and abs(post["change_pct"] + 0.01) < 1e-12
+    assert ext_from_info({"marketState": "REGULAR", "postMarketPrice": 99}, 100, 1) is None
+    assert ext_from_info({"marketState": "PRE", "preMarketPrice": 13300}, 130, 100)["price"] == 133   # agorot

@@ -1,0 +1,260 @@
+// One stock: price (incl. pre-market / after-hours), chart, your position,
+// key numbers and news. Opened by tapping a holding (pie, legend, list) or a watchlist row.
+import { useEffect, useMemo, useState } from "react";
+import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { api, STOCK_RANGES, type Holding, type StockDetail, type StockSeries } from "../api";
+import { HoldingModal, TradesModal } from "../components/Modals";
+import { money, num, pct, signedMoney, tone } from "../format";
+
+const SESSION = { pre: "Pre-market", post: "After hours" } as const;
+const STATE = { open: "Market open", pre: "Pre-market", post: "After hours", closed: "Market closed", "24h": "Trades 24/7" } as const;
+
+const timeOf = (t: number | null | undefined) =>
+  t ? new Date(t * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
+
+export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
+  ticker: string; holding: Holding | null; base: string;
+  onBack: () => void; onChanged: () => void; onAsk: (question: string) => void;
+}) {
+  const [d, setD] = useState<StockDetail | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [range, setRange] = useState<string>("1D");
+  const [series, setSeries] = useState<StockSeries | null>(null);
+  const [serr, setSerr] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [trades, setTrades] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setD(null); setErr(null);
+    api.stock(ticker).then((x) => alive && setD(x)).catch((e) => alive && setErr((e as Error).message));
+    return () => { alive = false; };
+  }, [ticker]);
+
+  useEffect(() => {
+    let alive = true;
+    setSerr(null);
+    api.stockSeries(ticker, range).then((x) => alive && setSeries(x)).catch((e) => alive && setSerr((e as Error).message));
+    return () => { alive = false; };
+  }, [ticker, range]);
+
+  // Prefer the live quote from the portfolio (same refresh cycle as the dashboard).
+  const q = holding
+    ? { price: holding.price, change_pct: holding.change_pct, prev_close: holding.prev_close, market_state: holding.market_state ?? d?.quote?.market_state,
+        market_time: holding.market_time ?? d?.quote?.market_time,
+        ext: holding.ext_price != null && holding.ext_session
+          ? { session: holding.ext_session, price: holding.ext_price, change_pct: holding.ext_change_pct ?? 0, time: d?.quote?.ext?.time ?? 0 }
+          : d?.quote?.ext ?? null }
+    : d?.quote ?? null;
+  const cur = d?.currency ?? holding?.currency ?? "USD";
+  const open = !q?.market_state || q.market_state === "open" || q.market_state === "24h";
+
+  async function remove() {
+    if (!confirm(`Remove ${ticker} and all its trades?`)) return;
+    await api.deleteHolding(ticker);
+    onChanged();
+    onBack();
+  }
+
+  return (
+    <div className="stock-page">
+      <div className="stock-head">
+        <button className="btn sm" onClick={onBack} aria-label="Back">← Back</button>
+        <div style={{ minWidth: 0 }}>
+          <div className="stock-title"><b>{ticker}</b> <span className="muted">{d?.name ?? holding?.name ?? ""}</span></div>
+          <div className="muted small">{[d?.exchange, d?.sector ?? holding?.sector, d?.industry].filter(Boolean).join(" · ")}</div>
+        </div>
+      </div>
+      {err && <div className="err">{err}</div>}
+
+      {/* ---------- price ---------- */}
+      <div className="card">
+        {q ? (
+          <>
+            <div className="stock-price">{money(q.price, cur)}</div>
+            <div className={tone(q.change_pct)} style={{ fontSize: 15 }}>
+              {pct(q.change_pct)}{q.prev_close ? ` (${signedMoney(q.price - q.prev_close, cur)})` : ""}{" "}
+              <span className="muted">{open ? "today" : "last session"}</span>
+            </div>
+            {q.market_state && (
+              <div className="market-line"><span className={`dot-live ${open ? "" : "stale"}`} />
+                {STATE[q.market_state]}{!open && q.market_time ? ` · last close ${timeOf(q.market_time)}` : ""}</div>
+            )}
+            {q.ext && (
+              <div className={`ext-box ${tone(q.ext.change_pct)}`}>
+                <div className="ext-label">{SESSION[q.ext.session]}{q.ext.time ? ` · ${timeOf(q.ext.time)}` : ""}</div>
+                <div className="ext-row">
+                  <span className="ext-price">{money(q.ext.price, cur)}</span>
+                  <span>{pct(q.ext.change_pct)} ({signedMoney(q.ext.price - q.price, cur)})</span>
+                </div>
+                <div className="muted small">vs the last close {money(q.price, cur)}
+                  {holding?.ext_change != null ? ` · your position ${signedMoney(holding.ext_change, base)}` : ""}</div>
+              </div>
+            )}
+          </>
+        ) : !err && <p className="muted">Loading price…</p>}
+      </div>
+
+      {/* ---------- chart ---------- */}
+      <div className="card">
+        <div className="seg" style={{ marginBottom: 10 }}>
+          {STOCK_RANGES.map((r) => <button key={r} className={range === r ? "on" : ""} onClick={() => setRange(r)}>{r}</button>)}
+        </div>
+        {serr ? <div className="err">{serr}</div> : <PriceChart s={series} range={range} />}
+      </div>
+
+      {/* ---------- your position ---------- */}
+      {holding && (
+        <div className="card">
+          <h2>Your position</h2>
+          <div className="kv">
+            <KV k="Value" v={money(holding.value, base)} />
+            <KV k="Weight" v={pct(holding.weight, false, 1)} />
+            <KV k="Shares" v={num(holding.shares)} />
+            <KV k="Avg cost" v={money(holding.avg_cost, holding.currency)} />
+            <KV k={open ? "Today" : "Last session"} v={signedMoney(holding.day_change, base)} t={tone(holding.day_change)} />
+            {holding.ext_change != null && <KV k={SESSION[holding.ext_session ?? "post"]} v={signedMoney(holding.ext_change, base)} t={tone(holding.ext_change)} />}
+            <KV k="Total P/L" v={`${signedMoney(holding.pl, base)} ${holding.pl_pct != null ? `(${pct(holding.pl_pct)})` : ""}`} t={tone(holding.pl)} />
+            <KV k="Since" v={holding.first_date ?? "—"} />
+          </div>
+          <div className="row" style={{ marginTop: 12, flexWrap: "wrap" }}>
+            <button className="btn" onClick={() => setEditing(true)}>Edit</button>
+            <button className="btn" onClick={() => setTrades(true)}>Trades</button>
+            <button className="btn danger" onClick={remove}>Remove</button>
+          </div>
+        </div>
+      )}
+
+      {/* ---------- key numbers ---------- */}
+      {d && (
+        <div className="card">
+          <h2>Key numbers</h2>
+          <div className="kv">
+            {d.day?.low != null && d.day?.high != null && <KV k="Day range" v={`${money(d.day.low, cur)} – ${money(d.day.high, cur)}`} />}
+            {d.day?.volume != null && <KV k="Volume" v={compact(d.day.volume)} />}
+            {d.stats && <>
+              <KV k="1 month" v={pct(d.stats.ret_1m, true, 1)} t={tone(d.stats.ret_1m)} />
+              <KV k="3 months" v={pct(d.stats.ret_3m, true, 1)} t={tone(d.stats.ret_3m)} />
+              <KV k="1 year" v={pct(d.stats.ret_1y, true, 1)} t={tone(d.stats.ret_1y)} />
+              <KV k="From 52w high" v={pct(d.stats.off_high, true, 1)} t={tone(d.stats.off_high)} />
+              <KV k="Volatility (yearly)" v={pct(d.stats.volatility, false, 0)} />
+            </>}
+            {d.fundamentals && <>
+              {d.fundamentals.market_cap && <KV k="Market cap" v={d.fundamentals.market_cap} />}
+              {d.fundamentals.pe_ttm != null && <KV k="P/E" v={d.fundamentals.pe_ttm.toFixed(1)} />}
+              {d.fundamentals.pe_fwd != null && <KV k="Forward P/E" v={d.fundamentals.pe_fwd.toFixed(1)} />}
+              {d.fundamentals.dividend_yield_pct != null && <KV k="Dividend yield" v={`${d.fundamentals.dividend_yield_pct.toFixed(2)}%`} />}
+              {d.fundamentals.beta != null && <KV k="Beta" v={d.fundamentals.beta.toFixed(2)} />}
+            </>}
+            {d.analysts?.target_mean != null && (
+              <KV k={`Analyst target${d.analysts.n ? ` (${d.analysts.n})` : ""}`}
+                  v={`${money(d.analysts.target_mean, cur)} ${d.analysts.upside_pct != null ? `(${pct(d.analysts.upside_pct, true, 0)})` : ""}`} />
+            )}
+          </div>
+          {d.range_52w && q && <RangeBar lo={d.range_52w[0]} hi={d.range_52w[1]} v={q.price} cur={cur} />}
+          {d.fundamentals?.about && <p className="small muted" style={{ marginTop: 12 }}>{d.fundamentals.about}</p>}
+        </div>
+      )}
+
+      {/* ---------- news ---------- */}
+      {d && d.news.length > 0 && (
+        <div className="card">
+          <h2>Latest news</h2>
+          <div className="news">
+            {d.news.map((n, i) => (
+              <a key={i} href={n.url} target="_blank" rel="noreferrer noopener">
+                <div>{n.title}</div>
+                <div className="muted small">{[n.publisher, n.time ? timeOf(n.time) : null].filter(Boolean).join(" · ")} ↗</div>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <button className="btn primary" style={{ width: "100%", padding: 12 }} onClick={() => onAsk(`Full scan: ${ticker}`)}>
+        ✦ Ask the advisor about {ticker}
+      </button>
+      {d && <p className="muted small" style={{ textAlign: "center" }}>Data: {d.source}. Not financial advice.</p>}
+
+      {editing && holding && <HoldingModal base={base} edit={holding} onClose={() => setEditing(false)} onSaved={onChanged} />}
+      {trades && holding && <TradesModal holding={holding} onClose={() => setTrades(false)} onChanged={onChanged} />}
+    </div>
+  );
+}
+
+function KV({ k, v, t }: { k: string; v: string; t?: string }) {
+  return <div className="kv-item"><div className="muted small">{k}</div><div className={t}>{v}</div></div>;
+}
+
+function compact(n: number) {
+  return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+}
+
+/** Where today's price sits between the 52-week low and high. */
+function RangeBar({ lo, hi, v, cur }: { lo: number; hi: number; v: number; cur: string }) {
+  const p = hi > lo ? Math.min(1, Math.max(0, (v - lo) / (hi - lo))) : 0.5;
+  return (
+    <div style={{ marginTop: 14 }}>
+      <div className="muted small" style={{ marginBottom: 6 }}>52-week range</div>
+      <div className="range-bar"><div className="range-fill" style={{ width: `${p * 100}%` }} /><div className="range-dot" style={{ left: `${p * 100}%` }} /></div>
+      <div className="row small muted" style={{ justifyContent: "space-between", marginTop: 4 }}>
+        <span style={{ flex: "none" }}>{money(lo, cur)}</span><span style={{ flex: "none" }}>{money(hi, cur)}</span>
+      </div>
+    </div>
+  );
+}
+
+function PriceChart({ s, range }: { s: StockSeries | null; range: string }) {
+  const data = useMemo(() => {
+    const rows = (s?.points ?? []).map((x) => ({ t: x.t, reg: x.ext ? null : x.p, ext: x.ext ? x.p : null as number | null, p: x.p }));
+    // Bridge regular and extended-hours segments so the line is continuous.
+    for (let i = 1; i < rows.length; i++) {
+      if (rows[i].ext != null && rows[i - 1].reg != null) rows[i - 1].ext = rows[i - 1].reg;
+      if (rows[i].reg != null && rows[i - 1].ext != null && rows[i - 1].reg == null) rows[i].ext = rows[i].reg;
+    }
+    return rows;
+  }, [s]);
+  if (!s) return <div className="muted small" style={{ height: 220 }}>Loading chart…</div>;
+  if (data.length < 2) return <div className="muted small" style={{ height: 220 }}>No chart data for this range.</div>;
+  const first = s.prev_close ?? data[0].p;
+  const last = data[data.length - 1].p;
+  const color = last >= first ? "#0ca30c" : "#e66767";
+  const intraday = range === "1D" || range === "5D";
+  const fmt = (t: number) => new Date(t * 1000).toLocaleString(undefined, intraday
+    ? { hour: "numeric", minute: "2-digit", ...(range === "5D" ? { weekday: "short" } : {}) }
+    : { month: "short", year: "2-digit", ...(range === "1M" ? { day: "numeric", year: undefined } : {}) });
+  return (
+    <>
+    <div style={{ height: 220 }}>
+      <ResponsiveContainer>
+        <AreaChart data={data} margin={{ top: 6, right: 4, bottom: 0, left: 0 }}>
+          <defs>
+            <linearGradient id="sp" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity={0.16} /><stop offset="100%" stopColor={color} stopOpacity={0.01} />
+            </linearGradient>
+          </defs>
+          <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} tickFormatter={fmt} tick={{ fill: "var(--muted)", fontSize: 11 }}
+                 tickLine={false} axisLine={{ stroke: "var(--axis)" }} minTickGap={50} scale="time" />
+          <YAxis domain={["auto", "auto"]} tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} width={56}
+                 tickFormatter={(v: number) => (Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(2))} />
+          {range === "1D" && s.prev_close != null && <ReferenceLine y={s.prev_close} stroke="var(--axis)" strokeDasharray="3 3" />}
+          <Tooltip cursor={{ stroke: "var(--axis)" }} content={({ active, payload }) => {
+            if (!active || !payload?.length) return null;
+            const row = payload[0].payload as { t: number; p: number; reg: number | null };
+            return (
+              <div className="chart-tip">
+                <div className="t">{new Date(row.t * 1000).toLocaleString(undefined, { dateStyle: "medium", ...(intraday ? { timeStyle: "short" } : {}) })}
+                  {row.reg == null && range === "1D" ? " · extended hours" : ""}</div>
+                <div className="v">{money(row.p, s.currency)}</div>
+              </div>
+            );
+          }} />
+          <Area type="monotone" dataKey="reg" stroke={color} strokeWidth={2} fill="url(#sp)" dot={false} connectNulls={false} isAnimationActive={false} />
+          <Area type="monotone" dataKey="ext" stroke={color} strokeOpacity={0.45} strokeWidth={2} fill="none" dot={false} connectNulls={false} isAnimationActive={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+    {range === "1D" && <div className="muted small" style={{ marginTop: 6 }}>Faded line = pre-market / after hours · dashed = previous close</div>}
+    </>
+  );
+}
