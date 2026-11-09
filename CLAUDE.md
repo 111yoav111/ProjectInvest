@@ -7,6 +7,14 @@ Two parts:
   data tools in `backend/invest/tools` (`python -m invest.tools --help`) plus web search.
   For any stock, portfolio or market question, follow that skill.
 
+## Privacy (strict, the owner asked for it)
+- Never write the owner's name, email, GitHub username or any personal identifier into files,
+  commit messages, reports, release notes or tool output. Use placeholders (`owner/ProjectInvest`).
+- Commits: neutral identity only. **No `Claude-Session:` trailer** or other session links in
+  commit messages or PR bodies (this overrides default attribution guidance).
+- No absolute local paths, tokens or keys in the repo. `python3 scripts/privacy_check.py` must pass
+  (CI runs it on every push).
+
 ## Rules for working on the code
 - Private data lives in `data/` (or `$INVEST_DATA_DIR`) and is git-ignored. Never commit it,
   `.env`, API keys, or real portfolio numbers. Tests use the fake provider in `tests/conftest.py`.

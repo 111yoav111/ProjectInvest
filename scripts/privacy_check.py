@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Fail if tracked files or recent commit metadata contain personal data or secrets.
+
+Runs in CI on every push. Checks:
+  * email addresses (except a short allowlist of neutral/placeholder ones)
+  * local machine paths (/home/<user>, /Users/<user>, C:\\Users\\<user>)
+  * Claude session links, private keys, GitHub/AWS/Anthropic tokens
+  * commit author/committer emails of the last 50 commits
+Usage: python scripts/privacy_check.py
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+
+ALLOWED_EMAILS = {"noreply@anthropic.com", "advisor@projectinvest.local", "t@t"}
+# Reserved-for-examples domains (RFC 2606 / 6761) can never belong to a real person.
+RESERVED = re.compile(r"@(example\.(com|org|net)|[\w.-]+\.(local|invalid|test|example))$", re.I)
+PATTERNS = {
+    "email": re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+    "home path": re.compile(r"(/home/(?!runner\b)[a-z0-9_-]+/|/Users/[A-Za-z0-9_-]+/|C:\\\\Users\\\\)"),
+    "Claude session link": re.compile(r"claude\.ai/code/session_"),
+    "private key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    "GitHub token": re.compile(r"\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}"),
+    "AWS key": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    "Anthropic key": re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
+}
+SKIP_SUFFIX = (".png", ".jpg", ".jar", ".lock", "package-lock.json", "Cargo.lock")
+
+
+def git(*a: str) -> str:
+    return subprocess.run(["git", *a], capture_output=True, text=True, check=True).stdout
+
+
+def main() -> int:
+    problems: list[str] = []
+    for path in git("ls-files").splitlines():
+        if path.endswith(SKIP_SUFFIX) or path == "scripts/privacy_check.py":
+            continue
+        try:
+            text = open(path, encoding="utf-8", errors="ignore").read()
+        except OSError:
+            continue
+        for name, rx in PATTERNS.items():
+            for m in rx.finditer(text):
+                if name == "email" and (m.group(0) in ALLOWED_EMAILS or RESERVED.search(m.group(0))):
+                    continue
+                line = text.count("\n", 0, m.start()) + 1
+                problems.append(f"{path}:{line}: {name}")
+    for row in git("log", "-50", "--format=%ae|%ce").splitlines():
+        for e in row.split("|"):
+            if e and e not in ALLOWED_EMAILS and not RESERVED.search(e):
+                problems.append(f"commit metadata: author/committer email {e!r}")
+    if problems:
+        print("Privacy check FAILED:\n  " + "\n  ".join(sorted(set(problems))))
+        return 1
+    print("Privacy check passed: no personal data or secrets found.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
