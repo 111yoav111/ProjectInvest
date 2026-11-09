@@ -13,6 +13,9 @@ secrets/
 .inbox/
 *.pem
 *.key
+*.jks
+*.keystore
+*.jks.b64
 
 # ---- python ----
 __pycache__/

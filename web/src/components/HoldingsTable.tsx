@@ -4,8 +4,8 @@ import { money, num, pct, signedMoney, tone } from "../format";
 
 type Key = "ticker" | "value" | "weight" | "change_pct" | "day_change" | "pl" | "pl_pct";
 
-export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete }: {
-  holdings: Holding[]; currency: string;
+export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, compact = false }: {
+  holdings: Holding[]; currency: string; compact?: boolean;
   onEdit: (h: Holding) => void; onTrades: (h: Holding) => void; onDelete: (h: Holding) => void;
 }) {
   const [sort, setSort] = useState<{ k: Key; dir: 1 | -1 }>({ k: "value", dir: -1 });
@@ -21,6 +21,27 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete }
       {label}{sort.k === k ? (sort.dir === 1 ? " ↑" : " ↓") : ""}
     </th>
   );
+
+  if (compact) {
+    return (
+      <div className="hold-list">
+        {rows.map((h) => (
+          <div className="hold-item" key={h.ticker}>
+            <div><span className="tk">{h.ticker}</span> <span className="muted small">{pct(h.weight, false, 1)}</span></div>
+            <div className="r">{money(h.value, currency)}</div>
+            <div className="sub">{num(h.shares)} × {money(h.price, h.currency)} · {h.name}</div>
+            <div className="r small"><span className={tone(h.change_pct)}>{pct(h.change_pct)}</span>{" · "}
+              <span className={tone(h.pl_pct)} title="Total return">{pct(h.pl_pct)}</span></div>
+            <div className="acts">
+              <button className="btn sm" onClick={() => onEdit(h)}>Edit</button>
+              <button className="btn sm" onClick={() => onTrades(h)}>Trades</button>
+              <button className="btn sm danger" onClick={() => onDelete(h)} aria-label={`Delete ${h.ticker}`}>Remove</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div className="table-wrap">

@@ -110,6 +110,13 @@ add this to `.claude/settings.local.json` (git-ignored) yourself:
     "ask": ["Bash(python -m invest.tools edit:*)"] } }
 ```
 
+## Android app
+
+The same app runs on Android with **no server**: the portfolio lives on the phone, prices
+come straight from Yahoo, and the AI runs as Claude Code cloud sessions from the Claude app.
+Install, modes and setup: **[docs/PHONE.md](docs/PHONE.md)**. APKs are built on demand by
+pushing a `phone-v*` tag.
+
 ## Privacy
 
 - The server binds to `127.0.0.1` only.
@@ -124,7 +131,8 @@ backend/invest/          FastAPI app, portfolio math, price provider, settings, 
                          web-chat bridge (chat.py), optional scheduler (scheduler.py)
 backend/invest/tools/    advisor data tools (python -m invest.tools)
 .claude/skills/invest/   the /invest Claude Code skill
-web/                     React + Vite + Recharts dashboard
+web/                     React + Vite + Recharts dashboard (+ phone mode in web/src/local)
+web/android/             Capacitor Android project (APK)
 packages/pattern_engine/ historical pattern search (advisor scan #1)
 tests/                   offline tests (fake price provider)
 start.sh                 one-command start

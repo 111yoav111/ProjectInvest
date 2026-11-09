@@ -1,0 +1,85 @@
+name: android-apk
+# Builds the Android app ONLY when you ask, so normal CI stays cheap:
+#   - push a tag like  phone-v0.1.0   -> APK attached to a GitHub Release (download it on the phone)
+#   - or "Run workflow" in the Actions tab (available once this file is on the default branch)
+on:
+  push:
+    tags: ["phone-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write          # to create the Release with the APK
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PI_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Android SDK packages
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Web app (tests + build) and Capacitor sync
+        working-directory: web
+        run: |
+          npm ci
+          npm test
+          npm run build
+          npx cap sync android
+          echo "PI_VERSION_NAME=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+      - name: Signing key (from repository secrets, if set)
+        env:
+          KEY_B64: ${{ secrets.PI_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY_B64" ]; then
+            echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/pi.jks"
+            echo "PI_KEYSTORE=$RUNNER_TEMP/pi.jks" >> "$GITHUB_ENV"
+            echo "SIGNED=1" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No PI_KEYSTORE_B64 secret: building a DEBUG apk. Its key changes between builds, so installing an update may require uninstalling first (back up your portfolio first: Settings > This phone > Copy backup). See README > Android app > Signing key."
+          fi
+      - name: Build APK
+        working-directory: web/android
+        env:
+          PI_KEYSTORE_PASSWORD: ${{ secrets.PI_KEYSTORE_PASSWORD }}
+          PI_KEY_ALIAS: ${{ secrets.PI_KEY_ALIAS }}
+          PI_KEY_PASSWORD: ${{ secrets.PI_KEY_PASSWORD }}
+        run: |
+          if [ "${SIGNED:-}" = "1" ]; then
+            ./gradlew --no-daemon assembleRelease
+            src=app/build/outputs/apk/release/app-release.apk
+          else
+            ./gradlew --no-daemon assembleDebug
+            src=app/build/outputs/apk/debug/app-debug.apk
+          fi
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$src" "$RUNNER_TEMP/out/ProjectInvest-${PI_VERSION_NAME}-${PI_VERSION_CODE}.apk"
+          ls -la "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectInvest-apk
+          path: ${{ runner.temp }}/out/*.apk
+          retention-days: 30
+      - name: GitHub Release with the APK (tag builds)
+        if: startsWith(github.ref, 'refs/tags/phone-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/out/*.apk \
+            --title "ProjectInvest phone $GITHUB_REF_NAME" --prerelease \
+            --notes "Android app build ${PI_VERSION_NAME} (${PI_VERSION_CODE}). On your phone: open this page, download the .apk, allow installing from your browser, install. $([ "${SIGNED:-}" = 1 ] && echo 'Signed with your key.' || echo 'DEBUG build (no signing key set).')"

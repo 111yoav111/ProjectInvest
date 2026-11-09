@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import hmac
+import os
 import json
 import logging
 from contextlib import asynccontextmanager
@@ -74,9 +76,14 @@ class ReportIn(BaseModel):
     body: dict
 
 
+# Origins of the Android app's WebView (Capacitor). Only allowed when a token is set.
+APP_ORIGINS = ["https://localhost", "http://localhost", "capacitor://localhost"]
+
+
 def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None,
-               serve_web: bool = True, background: bool = True) -> FastAPI:
+               serve_web: bool = True, background: bool = True, api_token: Optional[str] = None) -> FastAPI:
     config.load_dotenv()
+    api_token = api_token or os.environ.get("INVEST_API_TOKEN") or None
     db = db or DB(config.db_path())
     provider = provider or YFinanceProvider()
     cache = QuoteCache(provider, ttl=float(get_settings(db)["refresh_seconds"]))
@@ -98,6 +105,23 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
                 task.cancel()
 
     app = FastAPI(title="ProjectInvest", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+
+    if api_token:
+        # Phone app ("PC mode") reaches this server over your network/Tailscale:
+        # every /api call must carry the token; the app's WebView origin may call us.
+        from fastapi.middleware.cors import CORSMiddleware
+        from fastapi.responses import JSONResponse
+
+        @app.middleware("http")
+        async def require_token(request, call_next):
+            if request.url.path.startswith("/api") and request.method != "OPTIONS":
+                given = request.headers.get("x-invest-token", "")
+                if not hmac.compare_digest(given.encode(), api_token.encode()):
+                    return JSONResponse({"detail": "Missing or wrong access token"}, status_code=401)
+            return await call_next(request)
+
+        app.add_middleware(CORSMiddleware, allow_origins=APP_ORIGINS, allow_methods=["*"],
+                           allow_headers=["Content-Type", "X-Invest-Token"])
     app.state.db, app.state.portfolio, app.state.reports, app.state.chat = db, pf, reports, runner
 
     def bad(e: Exception):

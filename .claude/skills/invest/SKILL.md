@@ -91,6 +91,26 @@ big movers, upcoming earnings, and the weakest 1–3 holdings by the data. `brie
 **Daily report / alerts** (when run by the scheduler, kind `daily`/`alert`): `portfolio` + `alerts` +
 company news for holdings that moved. Keep it under ~15 bullet points total.
 
+## Phone mode (message starts with `/invest [phone reports=github|code]`)
+
+The user is on the ProjectInvest Android app, which pasted their portfolio into the message.
+This runs in a Claude Code **cloud session**: there is no local app database.
+
+- **Don't call `portfolio`**: use the holdings in the message. "weights only" means you know
+  percentages, not money. Never ask for or guess amounts; size advice in % of portfolio.
+- Same research rules as above. Phone reports are read on a small screen, so keep them tighter:
+  max 3 points per section, summary ≤ 3 lines.
+- Never put the user's holdings list or money amounts in the report. Mention a holding only
+  where it matters for the advice (e.g. "you already hold 12% NVDA").
+- Deliver the report (write `.inbox/report.json` first, as above):
+  - `reports=github` → `python -m invest.tools report publish .inbox/report.json --title "..."`.
+    If the output has `code` (the push failed), give that code instead.
+  - `reports=code` → `python -m invest.tools report pack .inbox/report.json --title "..."`.
+- **Final chat reply: max 4 lines.** The answer in one line, the signal counts
+  (e.g. `3 bullish · 2 mixed · 1 bearish`), and either "Open the app → Advisor → Sync" or the
+  `PIR1:` code alone on the last line (no backticks, so it copies cleanly). The full detail lives
+  in the report. Don't repeat it in chat; that's what saves tokens.
+
 ## Report JSON (what `report save` takes)
 
 ```json

@@ -9,8 +9,13 @@ function nf(key: string, opts: Intl.NumberFormatOptions) {
   return f;
 }
 
+let hidden = false;
+/** "Hide money amounts" (phone setting): amounts show as dots, percentages stay. */
+export function setHideAmounts(h: boolean) { hidden = h; }
+
 export function money(v: number | null | undefined, cur = "USD", compact = false): string {
   if (v == null || !isFinite(v)) return "—";
+  if (hidden) return "••••";
   const opts: Intl.NumberFormatOptions = { style: "currency", currency: cur };
   if (compact && Math.abs(v) >= 100_000) Object.assign(opts, { notation: "compact", maximumFractionDigits: 1 });
   else Object.assign(opts, { maximumFractionDigits: Math.abs(v) < 1 ? 4 : 2, minimumFractionDigits: 2 });
@@ -23,6 +28,7 @@ export function money(v: number | null | undefined, cur = "USD", compact = false
 
 export function signedMoney(v: number | null | undefined, cur = "USD"): string {
   if (v == null || !isFinite(v)) return "—";
+  if (hidden) return "••••";
   return (v > 0 ? "+" : v < 0 ? "−" : "") + money(Math.abs(v), cur);
 }
 

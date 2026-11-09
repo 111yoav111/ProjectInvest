@@ -9,6 +9,8 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools alerts                     big moves / upcoming earnings on holdings
   python -m invest.tools report save .inbox/report.json --title "..." [--kind analysis] [--source terminal]
   python -m invest.tools report list
+  python -m invest.tools report publish .inbox/report.json --title "..."   (phone: to the phone-reports branch)
+  python -m invest.tools report pack .inbox/report.json --title "..."      (phone: a paste-in code)
   python -m invest.tools peers-set NVDA --add AMD --remove INTC
   python -m invest.tools patterns-build --universe sp500          (one-time, a few minutes)
 
@@ -152,16 +154,31 @@ def cmd_edit(a) -> dict:
 
 
 def cmd_report(a) -> dict:
-    from ..reports import Reports
-    reps = Reports(_db())
-    if a.action == "list":
-        return {"reports": [{k: x[k] for k in ("id", "created_at", "title", "kind", "tickers")} for x in reps.list(20)]}
     from pathlib import Path
+    if a.action == "list":
+        from ..reports import Reports
+        return {"reports": [{k: x[k] for k in ("id", "created_at", "title", "kind", "tickers")} for x in Reports(_db()).list(20)]}
     body = json.loads(Path(a.file).read_text() if a.file != "-" else sys.stdin.read())
-    rid = reps.add(a.title or body.get("title") or "Advisor report", body, a.kind, body.get("tickers"), a.source)
+    title = a.title or body.get("title") or "Advisor report"
+    if a.action == "save":
+        from ..reports import Reports
+        out = {"saved": Reports(_db()).add(title, body, a.kind, body.get("tickers"), a.source)}
+        out["view"] = f"http://127.0.0.1:8765/#/advisor (report {out['saved']})"
+    else:                                   # phone: pack (code) / publish (GitHub branch, falls back to code)
+        from . import phone
+        p = phone.payload(body, title, a.kind)
+        if a.action == "pack":
+            out = {"code": phone.pack(p), "tell_user": "Paste this code in the app: Advisor > Import code"}
+        else:
+            try:
+                out = phone.publish(p, branch=a.branch)
+                out["tell_user"] = "Report sent. In the app: Advisor > Sync"
+            except Exception as e:  # no push access etc.: the code always works
+                out = {"publish_failed": str(e)[:200], "code": phone.pack(p),
+                       "tell_user": "GitHub sync failed; paste this code in the app: Advisor > Import code"}
     if a.file != "-" and Path(a.file).resolve().parent.name == ".inbox":
-        Path(a.file).unlink(missing_ok=True)  # drafts are consumed once saved
-    return {"saved": rid, "view": f"http://127.0.0.1:8765/#/advisor (report {rid})"}
+        Path(a.file).unlink(missing_ok=True)  # drafts are consumed once used
+    return out
 
 
 def main(argv=None) -> int:
@@ -178,7 +195,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("universe"); p.add_argument("name"); p.add_argument("--refresh", action="store_true")
     sub.add_parser("alerts")
     p = sub.add_parser("peers-set"); p.add_argument("ticker"); p.add_argument("--add", nargs="*", default=[]); p.add_argument("--remove", nargs="*", default=[])
-    p = sub.add_parser("report"); p.add_argument("action", choices=["save", "list"]); p.add_argument("file", nargs="?")
+    p = sub.add_parser("report"); p.add_argument("action", choices=["save", "list", "pack", "publish"]); p.add_argument("file", nargs="?")
+    p.add_argument("--branch", default="phone-reports")
     p.add_argument("--title"); p.add_argument("--kind", default="analysis"); p.add_argument("--source", default="terminal")
     e = sub.add_parser("edit"); e.add_argument("what", choices=["holding", "trade", "cash", "watch", "remove"])
     e.add_argument("ticker", help="ticker, or currency for cash"); e.add_argument("rest", nargs="*")
@@ -222,8 +240,8 @@ def main(argv=None) -> int:
         elif a.cmd == "peers-set":
             out(peers.set_overrides(t, a.add, a.remove))
         elif a.cmd == "report":
-            if a.action == "save" and not a.file:
-                ap.error("report save needs a FILE (or - for stdin)")
+            if a.action != "list" and not a.file:
+                ap.error(f"report {a.action} needs a FILE (or - for stdin)")
             out(cmd_report(a))
         elif a.cmd == "edit":
             if a.what == "trade":

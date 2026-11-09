@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Report, type ReportMeta, type Settings } from "../api";
+import { api, getBackend, ServerBackend, type Report, type ReportMeta, type Settings } from "../api";
 import { ReportView } from "../components/ReportView";
 
 type Msg = { role: "user" | "assistant" | "tool"; text: string };
@@ -63,7 +63,8 @@ function Chat({ enabled, onReport }: { enabled: boolean; onReport: (id: number) 
   const abort = useRef<AbortController | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { fetch("/api/chat/status").then((r) => r.json()).then(setStatus).catch(() => setStatus({ available: false, reason: "Server not reachable" })); }, []);
+  const srv = getBackend() instanceof ServerBackend ? (getBackend() as ServerBackend) : new ServerBackend("");
+  useEffect(() => { fetch(srv.base + "/api/chat/status", { headers: srv.headers() }).then((r) => r.json()).then(setStatus).catch(() => setStatus({ available: false, reason: "Server not reachable" })); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { logRef.current?.scrollTo(0, logRef.current.scrollHeight); }, [msgs]);
 
   async function send(text: string) {
@@ -74,8 +75,8 @@ function Chat({ enabled, onReport }: { enabled: boolean; onReport: (id: number) 
     const ctl = new AbortController();
     abort.current = ctl;
     try {
-      const r = await fetch("/api/chat", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+      const r = await fetch(srv.base + "/api/chat", {
+        method: "POST", headers: srv.headers(true),
         body: JSON.stringify({ message: text, session_id: session }), signal: ctl.signal,
       });
       if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).detail ?? r.statusText);

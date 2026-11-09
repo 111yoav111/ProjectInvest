@@ -11,7 +11,8 @@ Two parts:
 - Private data lives in `data/` (or `$INVEST_DATA_DIR`) and is git-ignored. Never commit it,
   `.env`, API keys, or real portfolio numbers. Tests use the fake provider in `tests/conftest.py`.
 - Tests must run offline: `pytest -q tests` and `(cd packages/pattern_engine && pytest -q)`.
-- Web: `cd web && npm run build` must pass (strict tsc).
+- Web: `cd web && npm test && npm run build` must pass (strict tsc). Phone logic lives in `web/src/local`
+  (TypeScript port of the portfolio math: keep it in sync with `backend/invest/portfolio.py`).
 - Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity, and
   more than 8 slices fold into "Other".
 - Keep tool outputs compact: the agent reads them, and tokens cost time.

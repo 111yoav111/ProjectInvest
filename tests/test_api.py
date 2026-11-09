@@ -68,3 +68,22 @@ def test_app_starts_with_background_jobs(db, provider):
     # Runs the real lifespan (scheduler task start/stop); catches startup API breakage.
     with TestClient(create_app(db, provider, serve_web=False)) as c:
         assert c.get("/api/health").json()["ok"] is True
+
+
+def test_token_protects_api_and_allows_app_origin(db, provider):
+    c = TestClient(create_app(db, provider, serve_web=False, background=False, api_token="s3cret-token"))
+    assert c.get("/api/portfolio").status_code == 401
+    assert c.get("/api/portfolio", headers={"X-Invest-Token": "wrong"}).status_code == 401
+    assert c.get("/api/portfolio", headers={"X-Invest-Token": "s3cret-token"}).status_code == 200
+    pre = c.options("/api/portfolio", headers={"Origin": "https://localhost", "Access-Control-Request-Method": "GET",
+                                               "Access-Control-Request-Headers": "x-invest-token"})
+    assert pre.status_code == 200 and pre.headers["access-control-allow-origin"] == "https://localhost"
+    evil = c.options("/api/portfolio", headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "GET"})
+    assert evil.headers.get("access-control-allow-origin") is None
+
+
+def test_serve_refuses_network_without_token(capsys, monkeypatch):
+    from invest.__main__ import main
+    monkeypatch.delenv("INVEST_API_TOKEN", raising=False)
+    assert main(["serve", "--host", "0.0.0.0"]) == 2
+    assert "--token" in capsys.readouterr().err

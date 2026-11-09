@@ -1,6 +1,7 @@
 """Command line.
 
   python -m invest serve [--port 8765] [--host 127.0.0.1]
+  python -m invest serve --host 0.0.0.0 --token TOKEN     # reachable by the phone app (PC mode)
   python -m invest portfolio            # JSON snapshot (used by the Claude Code advisor)
   python -m invest settings             # JSON settings incl. the investor profile
 """
@@ -18,6 +19,8 @@ def main(argv=None) -> int:
     s = sub.add_parser("serve", help="run the local web app")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--token", help="access token required for /api (needed when not on localhost); "
+                                   "or set INVEST_API_TOKEN")
     sub.add_parser("portfolio", help="print the valued portfolio as JSON")
     sub.add_parser("settings", help="print settings as JSON")
     a = ap.parse_args(argv)
@@ -26,9 +29,16 @@ def main(argv=None) -> int:
     if a.cmd == "serve":
         import uvicorn
         from .app import create_app
-        if a.host not in ("127.0.0.1", "localhost", "::1"):
-            print("WARNING: serving beyond localhost exposes your portfolio to your network.", file=sys.stderr)
-        uvicorn.run(create_app(), host=a.host, port=a.port, log_level="warning")
+        import os
+        import secrets
+        token = a.token or os.environ.get("INVEST_API_TOKEN")
+        if a.host not in ("127.0.0.1", "localhost", "::1") and not token:
+            print("Refusing to serve beyond localhost without an access token: anyone on the network could\n"
+                  "read your portfolio. Run again with a token, for example:\n"
+                  f"  python -m invest serve --host {a.host} --port {a.port} --token {secrets.token_urlsafe(24)}\n"
+                  "and paste the same token into the phone app (Settings > Data source).", file=sys.stderr)
+            return 2
+        uvicorn.run(create_app(api_token=token), host=a.host, port=a.port, log_level="warning")
         return 0
 
     from . import config

@@ -188,3 +188,36 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   .hero-actions .btn { flex: 1; }
   .grid[style] { grid-template-columns: 1fr !important; }
 }
+
+/* ---------- phone app (Android / ?phone) ---------- */
+.app.phone { padding: env(safe-area-inset-top) 12px calc(76px + env(safe-area-inset-bottom)); }
+.app.phone .topbar { height: 52px; padding: 0; flex-wrap: nowrap; margin-bottom: 14px; }
+.app.phone .hero { gap: 12px 20px; padding-bottom: 14px; }
+.app.phone .hero-total { width: 100%; }
+.app.phone .hero-total .value { font-size: 34px; }
+.app.phone .hero-actions { width: 100%; margin-left: 0; }
+.app.phone .hero-actions .btn { flex: 1; padding: 12px; }
+.app.phone .card { padding: 16px; border-radius: 14px; }
+.app.phone .modal { padding: 18px; }
+.app.phone .overlay { padding: 4vh 10px; }
+.app.phone input, .app.phone select, .app.phone textarea { font-size: 16px; }   /* no zoom-on-focus */
+.app.phone .row-actions { opacity: 1; }
+.bottom-nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(4, 1fr);
+  background: rgba(13, 13, 13, 0.94); backdrop-filter: blur(10px); border-top: 1px solid var(--border);
+  padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+}
+.bottom-nav button { background: none; border: 0; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; padding: 6px 0; min-height: 48px; cursor: pointer; }
+.bottom-nav button .ico { width: 22px; height: 22px; }
+.bottom-nav button.on { color: var(--text); }
+.bottom-nav button.on .ico { color: var(--accent); }
+.lock-screen { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; }
+.big-mark { width: 64px; height: 64px; }
+
+/* holdings as a list on narrow screens (no sideways scrolling) */
+.hold-list { display: flex; flex-direction: column; }
+.hold-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 2px; border-bottom: 1px solid var(--grid); }
+.hold-item:last-child { border-bottom: 0; }
+.hold-item .r { text-align: right; font-variant-numeric: tabular-nums; }
+.hold-item .sub { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hold-item .acts { grid-column: 1 / -1; display: flex; gap: 6px; margin-top: 4px; }

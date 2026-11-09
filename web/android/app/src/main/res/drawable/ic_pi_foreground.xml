@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ProjectInvest donut (adaptive icon foreground, 108dp canvas, 66dp safe zone). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- full ring track -->
+    <path android:strokeColor="#2C2C2A" android:strokeWidth="11"
+        android:pathData="M54,30 A24,24 0 1,1 53.99,30" />
+    <!-- blue arc ~ 64% -->
+    <path android:strokeColor="#3987E5" android:strokeWidth="11"
+        android:pathData="M54,30 A24,24 0 1,1 30.9,60.6" />
+    <!-- green arc ~ 26% -->
+    <path android:strokeColor="#199E70" android:strokeWidth="11"
+        android:pathData="M30.9,60.6 A24,24 0 0,1 41.5,33.5" />
+</vector>

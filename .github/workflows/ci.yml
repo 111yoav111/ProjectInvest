@@ -1,7 +1,7 @@
 name: ci
 on:
   push:
-    branches: [main]
+    branches: [main, ProjectInvest-Phone]
   pull_request:
 
 concurrency:
@@ -38,4 +38,4 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: web typecheck + build
         working-directory: web
-        run: npm ci && npm run build
+        run: npm ci && npm test && npm run build

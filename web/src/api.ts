@@ -19,7 +19,7 @@ export type Trade = {
 };
 export type Quote = { ticker: string; price: number; prev_close: number | null; currency: string; change_pct: number | null };
 export type WatchItem = { ticker: string; note: string | null; added_at: string; name: string | null; quote: Quote | null };
-export type LookupHit = { ticker: string; name: string | null; exchange: string | null; kind: string };
+export type LookupHit = { ticker: string; name: string | null; exchange: string | null; kind: string; sector?: string | null; industry?: string | null };
 
 export type Profile = {
   configured: boolean; risk_tolerance: string | null; horizon: string | null; styles: string[];
@@ -51,39 +51,103 @@ export type ReportBody = {
 export type ReportMeta = { id: number; created_at: string; title: string; kind: string; tickers: string[]; source: string; summary: string };
 export type Report = ReportMeta & { body: ReportBody };
 
-async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const r = await fetch(url, {
-    method,
-    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  if (!r.ok) {
-    let msg = `${r.status} ${r.statusText}`;
-    try {
-      const j = await r.json();
-      msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail ?? j);
-    } catch { /* not json */ }
-    throw new Error(msg);
-  }
-  return r.json() as Promise<T>;
+export interface Backend {
+  readonly kind: "server" | "phone";
+  portfolio(force?: boolean): Promise<Snapshot>;
+  history(range: string, mode: string): Promise<History>;
+  setHolding(h: Record<string, unknown>): Promise<unknown>;
+  deleteHolding(t: string): Promise<unknown>;
+  trades(t?: string): Promise<Trade[]>;
+  addTrade(t: Record<string, unknown>): Promise<{ id: number }>;
+  deleteTrade(id: number): Promise<unknown>;
+  setCash(currency: string, amount: number): Promise<unknown>;
+  lookup(q: string): Promise<LookupHit[]>;
+  watchlist(): Promise<WatchItem[]>;
+  watch(ticker: string): Promise<unknown>;
+  unwatch(t: string): Promise<unknown>;
+  settings(): Promise<Settings>;
+  patchSettings(p: Record<string, unknown>): Promise<Settings>;
+  reports(): Promise<ReportMeta[]>;
+  report(id: number): Promise<Report>;
+  deleteReport(id: number): Promise<unknown>;
 }
 
-export const api = {
-  portfolio: (force = false) => req<Snapshot>("GET", `/api/portfolio${force ? "?force=true" : ""}`),
-  history: (range: string, mode: string) => req<History>("GET", `/api/history?range=${range}&mode=${mode}`),
-  setHolding: (h: Record<string, unknown>) => req("POST", "/api/holdings", h),
-  deleteHolding: (t: string) => req("DELETE", `/api/holdings/${encodeURIComponent(t)}`),
-  trades: (t?: string) => req<Trade[]>("GET", `/api/transactions${t ? `?ticker=${encodeURIComponent(t)}` : ""}`),
-  addTrade: (t: Record<string, unknown>) => req<{ id: number }>("POST", "/api/transactions", t),
-  deleteTrade: (id: number) => req("DELETE", `/api/transactions/${id}`),
-  setCash: (currency: string, amount: number) => req("PUT", "/api/cash", { currency, amount }),
-  lookup: (q: string) => req<LookupHit[]>("GET", `/api/lookup?q=${encodeURIComponent(q)}`),
-  watchlist: () => req<WatchItem[]>("GET", "/api/watchlist"),
-  watch: (ticker: string) => req("POST", "/api/watchlist", { ticker }),
-  unwatch: (t: string) => req("DELETE", `/api/watchlist/${encodeURIComponent(t)}`),
-  settings: () => req<Settings>("GET", "/api/settings"),
-  patchSettings: (p: Record<string, unknown>) => req<Settings>("PATCH", "/api/settings", p),
-  reports: () => req<ReportMeta[]>("GET", "/api/reports"),
-  report: (id: number) => req<Report>("GET", `/api/reports/${id}`),
-  deleteReport: (id: number) => req("DELETE", `/api/reports/${id}`),
+/** Talks to the Python server: same origin on the PC, or your PC's address
+ *  (e.g. over Tailscale) from the phone app, with an access token. */
+export class ServerBackend implements Backend {
+  readonly kind = "server" as const;
+  constructor(readonly base = "", readonly token: string | null = null) {}
+
+  headers(json = false): Record<string, string> {
+    const h: Record<string, string> = {};
+    if (json) h["Content-Type"] = "application/json";
+    if (this.token) h["X-Invest-Token"] = this.token;
+    return h;
+  }
+
+  async req<T>(method: string, url: string, body?: unknown): Promise<T> {
+    const r = await fetch(this.base + url, {
+      method, headers: this.headers(body !== undefined),
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    if (!r.ok) {
+      let msg = `${r.status} ${r.statusText}`;
+      try {
+        const j = await r.json();
+        msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail ?? j);
+      } catch { /* not json */ }
+      throw new Error(msg);
+    }
+    return r.json() as Promise<T>;
+  }
+
+  portfolio = (force = false) => this.req<Snapshot>("GET", `/api/portfolio${force ? "?force=true" : ""}`);
+  history = (range: string, mode: string) => this.req<History>("GET", `/api/history?range=${range}&mode=${mode}`);
+  setHolding = (h: Record<string, unknown>) => this.req("POST", "/api/holdings", h);
+  deleteHolding = (t: string) => this.req("DELETE", `/api/holdings/${encodeURIComponent(t)}`);
+  trades = (t?: string) => this.req<Trade[]>("GET", `/api/transactions${t ? `?ticker=${encodeURIComponent(t)}` : ""}`);
+  addTrade = (t: Record<string, unknown>) => this.req<{ id: number }>("POST", "/api/transactions", t);
+  deleteTrade = (id: number) => this.req("DELETE", `/api/transactions/${id}`);
+  setCash = (currency: string, amount: number) => this.req("PUT", "/api/cash", { currency, amount });
+  lookup = (q: string) => this.req<LookupHit[]>("GET", `/api/lookup?q=${encodeURIComponent(q)}`);
+  watchlist = () => this.req<WatchItem[]>("GET", "/api/watchlist");
+  watch = (ticker: string) => this.req("POST", "/api/watchlist", { ticker });
+  unwatch = (t: string) => this.req("DELETE", `/api/watchlist/${encodeURIComponent(t)}`);
+  settings = () => this.req<Settings>("GET", "/api/settings");
+  patchSettings = (p: Record<string, unknown>) => this.req<Settings>("PATCH", "/api/settings", p);
+  reports = () => this.req<ReportMeta[]>("GET", "/api/reports");
+  report = (id: number) => this.req<Report>("GET", `/api/reports/${id}`);
+  deleteReport = (id: number) => this.req("DELETE", `/api/reports/${id}`);
+}
+
+let active: Backend = new ServerBackend();
+const listeners = new Set<() => void>();
+
+/** Switch where data comes from (phone storage or a ProjectInvest server). */
+export function setBackend(b: Backend) {
+  active = b;
+  listeners.forEach((f) => f());
+}
+export const getBackend = () => active;
+export function onBackendChange(f: () => void) { listeners.add(f); return () => { listeners.delete(f); }; }
+
+/** The UI calls `api.x()`; it is forwarded to the active backend. */
+export const api: Omit<Backend, "kind"> = {
+  portfolio: (force) => active.portfolio(force),
+  history: (r, m) => active.history(r, m),
+  setHolding: (h) => active.setHolding(h),
+  deleteHolding: (t) => active.deleteHolding(t),
+  trades: (t) => active.trades(t),
+  addTrade: (t) => active.addTrade(t),
+  deleteTrade: (id) => active.deleteTrade(id),
+  setCash: (c, a) => active.setCash(c, a),
+  lookup: (q) => active.lookup(q),
+  watchlist: () => active.watchlist(),
+  watch: (t) => active.watch(t),
+  unwatch: (t) => active.unwatch(t),
+  settings: () => active.settings(),
+  patchSettings: (p) => active.patchSettings(p),
+  reports: () => active.reports(),
+  report: (id) => active.report(id),
+  deleteReport: (id) => active.deleteReport(id),
 };
