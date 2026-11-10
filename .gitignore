@@ -40,3 +40,4 @@ packages/pattern_engine/rust_kernel/target/
 .DS_Store
 *.swp
 .claude/settings.local.json
+*.tsbuildinfo
