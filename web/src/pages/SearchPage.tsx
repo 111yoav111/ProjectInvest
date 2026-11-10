@@ -8,7 +8,8 @@ const saveRecent = (t: string) => {
   try { localStorage.setItem(RECENT_KEY, JSON.stringify([t, ...loadRecent().filter((x) => x !== t)].slice(0, 8))); } catch { /* private mode */ }
 };
 
-export function SearchPage({ holdings, onOpen, onBack }: { holdings: Holding[]; onOpen: (t: string) => void; onBack: () => void }) {
+/** `tab`: shown as a main section (phone bottom bar), so no Back button. */
+export function SearchPage({ holdings, onOpen, onBack, tab = false }: { holdings: Holding[]; onOpen: (t: string) => void; onBack: () => void; tab?: boolean }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<LookupHit[]>([]);
   const [state, setState] = useState<"idle" | "searching" | "done" | "error">("idle");
@@ -37,17 +38,23 @@ export function SearchPage({ holdings, onOpen, onBack }: { holdings: Holding[]; 
   return (
     <div className="stock-page">
       <div className="stock-head">
-        <button className="btn sm" onClick={onBack} aria-label="Back">← Back</button>
-        <input className="search-input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: Apple, NVDA, Teva, bitcoin…"
+        {!tab && <button className="btn sm" onClick={onBack} aria-label="Back">← Back</button>}
+        <input className="search-input" autoFocus={!tab} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: Apple, NVDA, Teva, bitcoin…"
                autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label="Search stocks" />
       </div>
       <div className="card">
         {!q.trim() ? (
           <>
-            <h2>Recent</h2>
+            <h2>{recent.length ? "Recent" : "Search"}</h2>
             {recent.length ? (
               <div className="chips" style={{ marginTop: 8 }}>{recent.map((t) => <button key={t} className="chip" onClick={() => open(t)}>{t}</button>)}</div>
             ) : <p className="muted small">Search by company name or ticker. Tap a result for its full page: price, charts, analysis, news and what the company does.</p>}
+            {holdings.length > 0 && (
+              <>
+                <h2 style={{ marginTop: 18 }}>Your holdings</h2>
+                <div className="chips" style={{ marginTop: 8 }}>{holdings.map((h) => <button key={h.ticker} className="chip" onClick={() => open(h.ticker)}>{h.ticker}</button>)}</div>
+              </>
+            )}
           </>
         ) : (
           <div className="results">

@@ -16,6 +16,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
   const P = s.profile;
   const setP = (p: Partial<Settings["profile"]>) => setS({ ...s, profile: { ...P, ...p } });
   const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
+  const pc = !phoneUi();      // profile, scans and advisor options belong to the PC advisor
 
   async function save() {
     setErr(null);
@@ -32,6 +33,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
     <div className="stack" style={{ maxWidth: 760 }}>
       {err && <div className="err">{err}</div>}
 
+      {pc && <>
       <div className="card">
         <h2>Investor profile</h2>
         <p className="sub">You decide this — the advisor never fills it in for you. It uses it to filter and frame results, not to decide for you.</p>
@@ -98,6 +100,8 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
           </select></div>
         <label className="check"><input type="checkbox" checked={s.agent.web_chat} onChange={(e) => setS({ ...s, agent: { ...s.agent, web_chat: e.target.checked } })} /> Enable chat box in the web app (runs Claude Code on this machine)</label>
       </div>
+
+      </>}
 
       <div className="card">
         <h2>Display</h2>

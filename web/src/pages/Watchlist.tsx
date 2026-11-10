@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type WatchItem } from "../api";
 import { TickerInput } from "../components/Modals";
+import { phoneUi } from "../device";
 import { pct, price, tone } from "../format";
 
 export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (t: string) => void }) {
@@ -38,7 +39,21 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
         <TickerInput value={t} onChange={setT} onPick={(sym) => add(sym)} />
         <button className="btn primary" style={{ flex: "none" }} disabled={busy || !t.trim()}>{busy ? "Adding…" : "Add"}</button>
       </form>
-      {!items ? <p className="muted">Loading…</p> : items.length === 0 ? <p className="muted">Nothing here yet.</p> : (
+      {!items ? <div className="skeleton" style={{ height: 120 }} /> : items.length === 0 ? <p className="muted">Nothing here yet. Search a company above, or open any stock and tap ☆ Watch.</p> : phoneUi() ? (
+        <div className="hold-list">
+          {items.map((w) => (
+            <div className="watch-row" key={w.ticker}>
+              <button className="hold-item" onClick={() => onOpenStock?.(w.ticker)} aria-label={`Open ${w.ticker}`}>
+                <div className="tk">{w.ticker}</div>
+                <div className="r">{w.quote ? price(w.quote.price, w.quote.currency) : "—"}</div>
+                <div className="sub">{w.name ?? ""}</div>
+                <div className={`r small ${tone(w.quote?.change_pct)}`}>{pct(w.quote?.change_pct)}</div>
+              </button>
+              <button className="btn sm ghost" onClick={() => api.unwatch(w.ticker).then(load)} aria-label={`Remove ${w.ticker}`}>✕</button>
+            </div>
+          ))}
+        </div>
+      ) : (
         <div className="table-wrap">
           <table>
             <thead><tr><th>Ticker</th><th>Price</th><th>Today</th><th>Added</th><th /></tr></thead>

@@ -24,6 +24,17 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
   const [editing, setEditing] = useState(false);
   const [trades, setTrades] = useState(false);
   const [info, setInfo] = useState(false);
+  const [watched, setWatched] = useState<boolean | null>(null);     // null = not known yet
+  useEffect(() => {
+    let alive = true;
+    api.watchlist().then((w) => alive && setWatched(w.some((x) => x.ticker === ticker))).catch(() => undefined);
+    return () => { alive = false; };
+  }, [ticker]);
+  async function toggleWatch() {
+    const next = !watched;
+    setWatched(next);
+    try { await (next ? api.watch(ticker) : api.unwatch(ticker)); } catch { setWatched(!next); }
+  }
 
   useEffect(() => {
     let alive = true;
@@ -66,6 +77,9 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
             {d && (d.about || d.profile) && <button className="info-btn" onClick={() => setInfo(true)} aria-label={`About ${ticker}`}>i</button>}</div>
           <div className="muted small">{[d?.exchange, d?.sector ?? holding?.sector, d?.industry].filter(Boolean).join(" · ")}</div>
         </div>
+        {watched !== null && !holding && (
+          <button className={`btn sm watch-btn ${watched ? "on" : ""}`} onClick={toggleWatch} aria-pressed={watched}>{watched ? "★ Watching" : "☆ Watch"}</button>
+        )}
       </div>
       {err && <div className="err">{err}</div>}
 

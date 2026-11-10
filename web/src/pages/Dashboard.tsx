@@ -96,7 +96,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
       ) : (
         <div className="stack">
           <div className="grid grid-main">
-            <div className="card">
+            <div className="card sec-alloc">
               <div className="card-head">
                 <div><h2>Allocation</h2><p className="sub" style={{ margin: 0 }}>{titles[L.main_chart]}</p></div>
                 <div className="seg">
@@ -112,7 +112,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
                 {L.main_chart === "holdings" ? "Tap a stock for details." : "Tap a sector for its index, news and big companies."}</p>}
             </div>
             {L.show_sector_chart && (
-              <div className="card">
+              <div className="card sec-second">
                 <h2>{titles[second]}</h2>
                 <p className="sub">{second === "sector" ? "Tap a sector: its index vs the market, news, big companies" : "Share of total value"}</p>
                 <Donut slices={bySlices[second]} currency={cur} centerLabel="Total"
@@ -124,12 +124,12 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
           {snap.ext_session && <ExtMovers snap={snap} onOpen={onOpenStock} />}
 
           {L.show_history && (
-            <HistoryChart range={L.history_range} mode={L.history_mode} refreshKey={tick}
-                          onChange={(r, m) => onSettings({ layout: { history_range: r, history_mode: m } })} />
+            <div className="sec-history"><HistoryChart range={L.history_range} mode={L.history_mode} refreshKey={tick}
+                          onChange={(r, m) => onSettings({ layout: { history_range: r, history_mode: m } })} /></div>
           )}
 
           {L.show_table && snap.holdings.length > 0 && (
-            <div className="card">
+            <div className="card sec-table">
               <div className="card-head"><h2>Holdings</h2><span className="muted small">{snap.holdings.length} positions · prices via {snap.provider}</span></div>
               <HoldingsTable holdings={snap.holdings} currency={cur} onEdit={setEditing} onTrades={setTrades} onDelete={del} compact={phoneUi()}
                              onOpen={onOpenStock ? (h) => onOpenStock(h.ticker) : undefined} />
@@ -159,7 +159,7 @@ function ExtMovers({ snap, onOpen }: { snap: Snapshot; onOpen?: (t: string) => v
   const quiet = eligible.filter((h) => h.ext_price == null);
   const when = (t?: number | null) => (t ? new Date(t * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }) : "");
   return (
-    <div className="card">
+    <div className="card sec-ext">
       <div className="card-head">
         <div><h2>{label}</h2>
           <p className="sub" style={{ margin: 0 }}>Each stock vs its last close.{snap.ext_change != null ? <> Total <b className={tone(snap.ext_change)}>{signedMoney(snap.ext_change, cur)}</b>.</> : ""}</p></div>

@@ -104,32 +104,21 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
   return (
     <>
       <div className="card">
-        <h2>This phone · version & updates</h2>
-        <p className="sub" style={{ margin: "0 0 10px" }}>Installed: ProjectInvest {__APP_BUILD__}. New versions install over this one (your data stays) as long as they are signed with the app key.</p>
-        <div className="row">
-          <div className="field"><label>Your repository</label><input value={d.github_repo} placeholder="owner/ProjectInvest" autoCapitalize="none"
-                 onChange={(e) => setD({ ...d, github_repo: e.target.value })} /></div>
-          <div className="field"><label>GitHub token (read-only)</label>
-            <input type="password" value={ghToken} onChange={(e) => setGhToken(e.target.value)} placeholder="github_pat_…" /></div>
-        </div>
-        <p className="hint small muted" style={{ marginTop: 0 }}>A private repo needs a fine-grained token: only this repository, “Contents: Read-only”. Stored only on this phone.</p>
-        <div className="row" style={{ flexWrap: "wrap" }}>
-          <button className="btn" style={{ flex: "none" }} onClick={checkUpdate}>Check for updates</button>
-          {updateUrl && <button className="btn primary" style={{ flex: "none" }} onClick={() => Browser.open({ url: updateUrl })}>Download update</button>}
-        </div>
-        {msg.upd && <p className="small muted" style={{ marginTop: 8 }}>{msg.upd}</p>}
+        <h2>Privacy & backup</h2>
+        <label className="check"><input type="checkbox" checked={d.lock} onChange={(e) => toggleLock(e.target.checked)} /> Lock the app with fingerprint / phone PIN</label>
+        {msg.lock && <p className="small muted">{msg.lock}</p>}
+        <label className="check"><input type="checkbox" checked={d.hide_amounts} onChange={async (e) => { const on = e.target.checked; await set({ hide_amounts: on }); setHideAmounts(on); onSourceChanged(); }} /> Hide money amounts on screen (show %)</label>
+        {d.mode === "phone" && (
+          <div className="row" style={{ marginTop: 6 }}>
+            <button className="btn" onClick={backup}>Copy backup</button>
+            <button className="btn" onClick={restore}>Restore from clipboard</button>
+          </div>
+        )}
+        {msg.bk && <p className="small muted">{msg.bk}</p>}
       </div>
 
       <div className="card">
-        <h2>This phone · connection</h2>
-        <p className="sub" style={{ margin: "0 0 10px" }}>Data: {d.mode === "phone" ? "on this phone (Yahoo)" : "my PC server"}</p>
-        <button className="btn" onClick={testConnection}>Test connection to Yahoo</button>
-        {msg.net && <pre className="small" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", marginTop: 10 }}>{msg.net}</pre>}
-        {msg.net && msg.net.includes("✗") && <p className="small muted">Identity sent: {userAgentInUse().slice(0, 80)}</p>}
-      </div>
-
-      <div className="card">
-        <h2>This phone · data source</h2>
+        <h2>Where your data lives</h2>
         <p className="sub">Phone: your portfolio is stored only on this phone and prices come straight from Yahoo. PC: use your home ProjectInvest server instead.</p>
         <div className="seg" style={{ marginBottom: 12 }}>
           <button className={d.mode === "phone" ? "on" : ""} onClick={() => saveSource("phone")}>On this phone</button>
@@ -148,17 +137,28 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
       </div>
 
       <div className="card">
-        <h2>This phone · security</h2>
-        <label className="check"><input type="checkbox" checked={d.lock} onChange={(e) => toggleLock(e.target.checked)} /> Lock the app with fingerprint / phone PIN</label>
-        {msg.lock && <p className="small muted">{msg.lock}</p>}
-        <label className="check"><input type="checkbox" checked={d.hide_amounts} onChange={async (e) => { const on = e.target.checked; await set({ hide_amounts: on }); setHideAmounts(on); onSourceChanged(); }} /> Hide money amounts on screen (show %)</label>
-        {d.mode === "phone" && (
-          <div className="row" style={{ marginTop: 6 }}>
-            <button className="btn" onClick={backup}>Copy backup</button>
-            <button className="btn" onClick={restore}>Restore from clipboard</button>
-          </div>
-        )}
-        {msg.bk && <p className="small muted">{msg.bk}</p>}
+        <h2>Connection</h2>
+        <p className="sub" style={{ margin: "0 0 10px" }}>Data: {d.mode === "phone" ? "on this phone (Yahoo)" : "my PC server"}</p>
+        <button className="btn" onClick={testConnection}>Test connection to Yahoo</button>
+        {msg.net && <pre className="small" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", marginTop: 10 }}>{msg.net}</pre>}
+        {msg.net && msg.net.includes("✗") && <p className="small muted">Identity sent: {userAgentInUse().slice(0, 80)}</p>}
+      </div>
+
+      <div className="card">
+        <h2>App version & updates</h2>
+        <p className="sub" style={{ margin: "0 0 10px" }}>Installed: ProjectInvest {__APP_BUILD__}. New versions install over this one (your data stays) as long as they are signed with the app key.</p>
+        <div className="row">
+          <div className="field"><label>Your repository</label><input value={d.github_repo} placeholder="owner/ProjectInvest" autoCapitalize="none"
+                 onChange={(e) => setD({ ...d, github_repo: e.target.value })} /></div>
+          <div className="field"><label>GitHub token (read-only)</label>
+            <input type="password" value={ghToken} onChange={(e) => setGhToken(e.target.value)} placeholder="github_pat_…" /></div>
+        </div>
+        <p className="hint small muted" style={{ marginTop: 0 }}>A private repo needs a fine-grained token: only this repository, “Contents: Read-only”. Stored only on this phone.</p>
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          <button className="btn" style={{ flex: "none" }} onClick={checkUpdate}>Check for updates</button>
+          {updateUrl && <button className="btn primary" style={{ flex: "none" }} onClick={() => Browser.open({ url: updateUrl })}>Download update</button>}
+        </div>
+        {msg.upd && <p className="small muted" style={{ marginTop: 8 }}>{msg.upd}</p>}
       </div>
     </>
   );

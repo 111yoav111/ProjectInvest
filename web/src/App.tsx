@@ -25,6 +25,9 @@ const ICON: Record<Tab, string> = {
 const ALL_TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["advisor", "Advisor"], ["settings", "Settings"]];
 // The advisor runs Claude Code on the PC; the phone app is portfolio, watchlist and settings only.
 const PHONE_TABS = ALL_TABS.filter(([t]) => t !== "advisor");
+// Phone bottom bar: the three sections plus Search (the app is for looking things up).
+const SEARCH_ICON = "M10.5 4a6.5 6.5 0 1 0 4.1 11.6l4.4 4.4 1.4-1.4-4.4-4.4A6.5 6.5 0 0 0 10.5 4zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z";
+const PULL_TRIGGER = 72;
 const RELOCK_AFTER_MS = 60_000;
 
 type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean };
@@ -57,6 +60,8 @@ export default function App() {
   const [tick, setTick] = useState(0);
   const [, forceRender] = useState(0);
   const inflight = useRef(false);
+  const [pull, setPull] = useState(0);            // phone: pull-to-refresh distance (px)
+  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async (force = false) => {
     if (inflight.current) return;
@@ -104,6 +109,34 @@ export default function App() {
     window.addEventListener("hashchange", f);
     return () => window.removeEventListener("hashchange", f);
   }, [TABS]);
+
+  // Phone: pull down at the top of a page to refresh prices.
+  useEffect(() => {
+    if (!phone) return;
+    let startY: number | null = null, dist = 0;
+    const start = (e: TouchEvent) => {
+      startY = window.scrollY <= 0 && !document.querySelector(".overlay") ? e.touches[0].clientY : null;
+      dist = 0;
+    };
+    const move = (e: TouchEvent) => {
+      if (startY == null) return;
+      dist = Math.max(0, (e.touches[0].clientY - startY) * 0.5);
+      if (window.scrollY > 0) { startY = null; dist = 0; }
+      setPull(Math.min(dist, 110));
+    };
+    const end = async () => {
+      const go = dist >= PULL_TRIGGER;
+      startY = null; dist = 0;
+      setPull(0);
+      if (!go) return;
+      setRefreshing(true);
+      try { await load(true); setTick((t) => t + 1); } finally { setRefreshing(false); }
+    };
+    window.addEventListener("touchstart", start, { passive: true });
+    window.addEventListener("touchmove", move, { passive: true });
+    window.addEventListener("touchend", end);
+    return () => { window.removeEventListener("touchstart", start); window.removeEventListener("touchmove", move); window.removeEventListener("touchend", end); };
+  }, [phone, load]);
 
   // "/" opens search from anywhere (unless you are typing).
   useEffect(() => {
@@ -188,10 +221,12 @@ export default function App() {
           </nav>
         )}
         <div className="spacer" />
-        <button className="icon-btn" onClick={openSearch} aria-label="Search stocks" title={phone ? "Search stocks" : "Search stocks ( / )"}>
-          <svg viewBox="0 0 24 24" aria-hidden><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
-            <path d="M16.5 16.5L21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
-        </button>
+        {!phone && (
+          <button className="icon-btn" onClick={openSearch} aria-label="Search stocks" title="Search stocks ( / )">
+            <svg viewBox="0 0 24 24" aria-hidden><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
+              <path d="M16.5 16.5L21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+          </button>
+        )}
         {snap && (
           <div className="status">
             <span className={`dot-live ${stale ? "stale" : ""}`} />
@@ -201,6 +236,11 @@ export default function App() {
         )}
       </header>
 
+      {phone && (pull > 0 || refreshing) && (
+        <div className={`pull ${pull >= PULL_TRIGGER || refreshing ? "ready" : ""}`} style={{ transform: `translate(-50%, ${refreshing ? 14 : Math.min(pull, 90) - 30}px)` }} aria-live="polite">
+          <span className={refreshing ? "spinner" : "pull-arrow"} aria-hidden />{refreshing ? "Refreshing…" : pull >= PULL_TRIGGER ? "Release to refresh" : "Pull to refresh"}
+        </div>
+      )}
       {err && <div className="err">{err}</div>}
       <div className="shell">
       <main key={window.location.hash} className="page-enter">
@@ -209,7 +249,7 @@ export default function App() {
       ) : !settings || !snap ? (
         !err && <p className="muted">Loading…</p>
       ) : route.search ? (
-        <SearchPage holdings={snap.holdings} onOpen={openStock} onBack={back} />
+        <SearchPage holdings={snap.holdings} onOpen={openStock} onBack={back} tab={phone} />
       ) : route.sector ? (
         <SectorPage key={route.sector} name={route.sector} holdings={snap.holdings} total={snap.total_value} base={snap.base_currency}
                     onBack={back} onOpenStock={openStock} onAsk={phone ? undefined : ask} />
@@ -234,14 +274,17 @@ export default function App() {
       </div>
       {phone && (
         <nav className="bottom-nav" aria-label="Sections">
-          {TABS.map(([t, l]) => (
-            <button key={t} className={tab === t ? "on" : ""} onClick={() => go(t)} aria-current={tab === t ? "page" : undefined}>
-              <svg className="ico" viewBox="0 0 24 24" aria-hidden>
-                <path d={ICON[t]} fill={t === "settings" ? "none" : "currentColor"} stroke={t === "settings" ? "currentColor" : "none"}
-                      strokeWidth={2} strokeLinecap="round" />
-              </svg>{l}
-            </button>
-          ))}
+          {([["portfolio", "Portfolio"], ["search", "Search"], ["watchlist", "Watchlist"], ["settings", "Settings"]] as const).map(([t, l]) => {
+            const on = t === "search" ? !!route.search : !route.search && tab === t;
+            return (
+              <button key={t} className={on ? "on" : ""} onClick={() => (t === "search" ? openSearch() : go(t))} aria-current={on ? "page" : undefined}>
+                <svg className="ico" viewBox="0 0 24 24" aria-hidden>
+                  <path d={t === "search" ? SEARCH_ICON : ICON[t]} fill={t === "settings" ? "none" : "currentColor"} stroke={t === "settings" ? "currentColor" : "none"}
+                        strokeWidth={2} strokeLinecap="round" />
+                </svg><span>{l}</span>
+              </button>
+            );
+          })}
         </nav>
       )}
     </div>
