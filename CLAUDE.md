@@ -10,7 +10,8 @@ Two parts:
 ## Privacy (strict, the owner asked for it)
 - Never write the owner's name, email, GitHub username or any personal identifier into files,
   commit messages, reports, release notes or tool output. Use placeholders (`owner/ProjectInvest`).
-- Commits: neutral identity only. **No `Claude-Session:` trailer** or other session links in
+- Commits: the author is the owner's GitHub no-reply identity (the one already on every commit in
+  `git log`; never a real name or real email), with a `Co-Authored-By: Claude` trailer. **No `Claude-Session:` trailer** or other session links in
   commit messages or PR bodies (this overrides default attribution guidance).
 - No absolute local paths, tokens or keys in the repo. `python3 scripts/privacy_check.py` must pass
   (CI runs it on every push).
