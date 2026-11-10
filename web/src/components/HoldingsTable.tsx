@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Holding } from "../api";
-import { money, num, pct, signedMoney, tone } from "../format";
+import { money, pct, price, shares, signedMoney, tone } from "../format";
 
 type Key = "ticker" | "value" | "weight" | "change_pct" | "day_change" | "pl" | "pl_pct";
 
@@ -29,7 +29,7 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
           <button className="hold-item" key={h.ticker} onClick={() => onOpen?.(h)} aria-label={`Open ${h.ticker}`}>
             <div><span className="tk">{h.ticker}</span> <span className="muted small">{pct(h.weight, false, 1)}</span></div>
             <div className="r">{money(h.value, currency)}</div>
-            <div className="sub">{num(h.shares)} × {money(h.price, h.currency)} · {h.name}</div>
+            <div className="sub">{shares(h.shares)} × {price(h.price, h.currency)} · {h.name}</div>
             <div className="r small"><span className={tone(h.change_pct)}>{pct(h.change_pct)}</span>{" · "}
               <span className={tone(h.pl_pct)} title="Total return">{pct(h.pl_pct)}</span></div>
             {h.ext_price != null && <ExtBadge h={h} />}
@@ -63,12 +63,12 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
                 <div className="tk">{h.ticker}</div>
                 <div className="tk-name">{h.name}{h.sector ? ` · ${h.sector}` : ""}</div>
               </td>
-              <td>{num(h.shares)}</td>
-              <td>{money(h.price, h.currency)}</td>
+              <td>{shares(h.shares)}</td>
+              <td>{price(h.price, h.currency)}</td>
               <td className={tone(h.change_pct)}>
                 {pct(h.change_pct)}
                 {h.ext_price != null && (
-                  <div className={`small ${tone(h.ext_change_pct)}`} title={`${h.ext_session === "pre" ? "Pre-market" : "After hours"}: ${money(h.ext_price, h.currency)}`}>
+                  <div className={`small ${tone(h.ext_change_pct)}`} title={`${h.ext_session === "pre" ? "Pre-market" : "After hours"}: ${price(h.ext_price, h.currency)}`}>
                     {h.ext_session === "pre" ? "pre " : "after "}{pct(h.ext_change_pct)}</div>
                 )}
               </td>
@@ -99,7 +99,7 @@ export function ExtBadge({ h }: { h: Holding }) {
   return (
     <div className={`ext-badge ${tone(h.ext_change_pct)}`}>
       <span className="ext-tag">{h.ext_session === "pre" ? "PRE-MARKET" : "AFTER HOURS"}</span>
-      <span>{money(h.ext_price, h.currency)}</span>
+      <span>{price(h.ext_price, h.currency)}</span>
       <b>{pct(h.ext_change_pct)}</b>
       {h.ext_time ? <span className="muted">{new Date(h.ext_time * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}</span> : null}
     </div>

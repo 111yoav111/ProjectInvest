@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Holding, type LookupHit, type Snapshot, type Trade } from "../api";
-import { money, num } from "../format";
+import { money, shares } from "../format";
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
@@ -221,7 +221,7 @@ export function TradesModal({ holding, onClose, onChanged }: { holding: Holding;
             <tbody>
               {trades.map((t) => (
                 <tr key={t.id}>
-                  <td>{t.date}</td><td>{t.side}</td><td>{num(t.shares)}</td>
+                  <td>{t.date}</td><td>{t.side}</td><td>{shares(t.shares)}</td>
                   <td>{t.cost_known ? money(t.price, holding.currency) : "—"}</td>
                   <td className="muted small">{t.source}</td>
                   <td><button className="btn sm ghost danger" onClick={() => del(t.id)}>✕</button></td>

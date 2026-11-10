@@ -13,9 +13,18 @@ let hidden = false;
 /** "Hide money amounts" (phone setting): amounts show as dots, percentages stay. */
 export function setHideAmounts(h: boolean) { hidden = h; }
 
+export const amountsHidden = () => hidden;
+
+/** YOUR money (values, totals, P/L, cash, buy prices): hidden by "Hide money amounts". */
 export function money(v: number | null | undefined, cur = "USD", compact = false): string {
   if (v == null || !isFinite(v)) return "—";
   if (hidden) return "••••";
+  return price(v, cur, compact);
+}
+
+/** Public market prices (per share/unit): always shown. */
+export function price(v: number | null | undefined, cur = "USD", compact = false): string {
+  if (v == null || !isFinite(v)) return "—";
   const opts: Intl.NumberFormatOptions = { style: "currency", currency: cur };
   if (compact && Math.abs(v) >= 100_000) Object.assign(opts, { notation: "compact", maximumFractionDigits: 1 });
   else Object.assign(opts, { maximumFractionDigits: Math.abs(v) < 1 ? 4 : 2, minimumFractionDigits: 2 });
@@ -37,6 +46,17 @@ export function pct(v: number | null | undefined, signed = true, digits = 2): st
   const s = (Math.abs(v) * 100).toFixed(digits) + "%";
   if (!signed) return s;
   return (v > 0 ? "+" : v < 0 ? "−" : "") + s;
+}
+
+/** Share counts reveal position size: hidden with the amounts. */
+export function shares(v: number | null | undefined): string {
+  return hidden && v != null ? "••" : num(v);
+}
+
+/** Signed per-share price change, e.g. "+$6.04" (public, never hidden). */
+export function signedPrice(v: number | null | undefined, cur = "USD"): string {
+  if (v == null || !isFinite(v)) return "—";
+  return (v > 0 ? "+" : v < 0 ? "−" : "") + price(Math.abs(v), cur);
 }
 
 export function num(v: number | null | undefined, max = 4): string {

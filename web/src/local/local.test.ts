@@ -367,3 +367,21 @@ describe("stock page: about + analysis", () => {
     expect(d).toHaveProperty("technicals");
   });
 });
+
+describe("hide money amounts", () => {
+  it("hides your amounts and share counts, keeps market prices and percentages", async () => {
+    const f = await import("../format");
+    f.setHideAmounts(true);
+    try {
+      expect(f.money(1234.5)).toBe("••••");
+      expect(f.signedMoney(-50)).toBe("••••");
+      expect(f.shares(12)).toBe("••");
+      expect(f.price(186.64)).toBe("$186.64");
+      expect(f.signedPrice(-6.04)).toBe("−$6.04");
+      expect(f.pct(0.0123)).toBe("+1.23%");
+    } finally {
+      f.setHideAmounts(false);
+    }
+    expect(f.money(1234.5)).toBe("$1,234.50");
+  });
+});

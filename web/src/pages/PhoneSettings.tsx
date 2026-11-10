@@ -6,6 +6,7 @@ import { ServerBackend } from "../api";
 import { getDevice, initBackend, isNative, localBackend, patchDevice, secrets, type Device } from "../device";
 import { listRemoteReports } from "../local/advisor";
 import { probe, userAgentInUse } from "../local/http";
+import { setHideAmounts } from "../format";
 import { lockAvailable, unlock } from "../lock";
 
 export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void }) {
@@ -151,7 +152,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
         <h2>This phone · security</h2>
         <label className="check"><input type="checkbox" checked={d.lock} onChange={(e) => toggleLock(e.target.checked)} /> Lock the app with fingerprint / phone PIN</label>
         {msg.lock && <p className="small muted">{msg.lock}</p>}
-        <label className="check"><input type="checkbox" checked={d.hide_amounts} onChange={(e) => set({ hide_amounts: e.target.checked })} /> Hide money amounts on screen (show %)</label>
+        <label className="check"><input type="checkbox" checked={d.hide_amounts} onChange={async (e) => { const on = e.target.checked; await set({ hide_amounts: on }); setHideAmounts(on); onSourceChanged(); }} /> Hide money amounts on screen (show %)</label>
         {d.mode === "phone" && (
           <div className="row" style={{ marginTop: 6 }}>
             <button className="btn" onClick={backup}>Copy backup</button>

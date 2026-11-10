@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, STOCK_RANGES, type Holding, type StockDetail, type StockSeries } from "../api";
 import { HoldingModal, Modal, TradesModal } from "../components/Modals";
-import { money, num, pct, signedMoney, tone } from "../format";
+import { money, pct, price, shares, signedMoney, signedPrice, tone } from "../format";
 
 const SESSION = { pre: "Pre-market", post: "After hours" } as const;
 const STATE = { open: "Market open", pre: "Pre-market", post: "After hours", closed: "Market closed", "24h": "Trades 24/7" } as const;
@@ -91,7 +91,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
           <div className="kv">
             <KV k="Value" v={money(holding.value, base)} />
             <KV k="Weight" v={pct(holding.weight, false, 1)} />
-            <KV k="Shares" v={num(holding.shares)} />
+            <KV k="Shares" v={shares(holding.shares)} />
             <KV k="Avg cost" v={money(holding.avg_cost, holding.currency)} />
             <KV k={open ? "Today" : "Last session"} v={signedMoney(holding.day_change, base)} t={tone(holding.day_change)} />
             {holding.ext_change != null && <KV k={SESSION[holding.ext_session ?? "post"]} v={signedMoney(holding.ext_change, base)} t={tone(holding.ext_change)} />}
@@ -111,7 +111,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
         <div className="card">
           <h2>Key numbers</h2>
           <div className="kv">
-            {d.day?.low != null && d.day?.high != null && <KV k="Day range" v={`${money(d.day.low, cur)} – ${money(d.day.high, cur)}`} />}
+            {d.day?.low != null && d.day?.high != null && <KV k="Day range" v={`${price(d.day.low, cur)} – ${price(d.day.high, cur)}`} />}
             {d.day?.volume != null && <KV k="Volume" v={compact(d.day.volume)} />}
             {d.stats && <>
               <KV k="1 month" v={pct(d.stats.ret_1m, true, 1)} t={tone(d.stats.ret_1m)} />
@@ -129,7 +129,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
             </>}
             {d.analysts?.target_mean != null && (
               <KV k={`Analyst target${d.analysts.n ? ` (${d.analysts.n})` : ""}`}
-                  v={`${money(d.analysts.target_mean, cur)} ${d.analysts.upside_pct != null ? `(${pct(d.analysts.upside_pct, true, 0)})` : ""}`} />
+                  v={`${price(d.analysts.target_mean, cur)} ${d.analysts.upside_pct != null ? `(${pct(d.analysts.upside_pct, true, 0)})` : ""}`} />
             )}
           </div>
           {d.range_52w && q && <RangeBar lo={d.range_52w[0]} hi={d.range_52w[1]} v={q.price} cur={cur} />}
@@ -206,8 +206,8 @@ function Analysis({ d, cur }: { d: StockDetail; cur: string }) {
           <div className="an-head">Trend <b className={t.trend === "up" ? "up" : t.trend === "down" ? "down" : ""}>{TREND[t.trend]}</b></div>
           <div className="muted small">{TREND_NOTE[t.trend]}</div>
           <div className="kv">
-            <KV k="vs 50-day average" v={`${pct(t.vs_sma50, true, 1)}${t.sma50 ? ` (${money(t.sma50, cur)})` : ""}`} t={tone(t.vs_sma50)} />
-            <KV k="vs 200-day average" v={`${pct(t.vs_sma200, true, 1)}${t.sma200 ? ` (${money(t.sma200, cur)})` : ""}`} t={tone(t.vs_sma200)} />
+            <KV k="vs 50-day average" v={`${pct(t.vs_sma50, true, 1)}${t.sma50 ? ` (${price(t.sma50, cur)})` : ""}`} t={tone(t.vs_sma50)} />
+            <KV k="vs 200-day average" v={`${pct(t.vs_sma200, true, 1)}${t.sma200 ? ` (${price(t.sma200, cur)})` : ""}`} t={tone(t.vs_sma200)} />
             {t.rsi14 != null && <KV k="RSI (14 days)" v={`${Math.round(t.rsi14)} · ${RSI_NOTE(t.rsi14)}`} />}
           </div>
         </div>
@@ -223,7 +223,7 @@ function Analysis({ d, cur }: { d: StockDetail; cur: string }) {
           <div className="mix-legend small muted">
             <span>Buy {mix.strong_buy + mix.buy}</span><span>Hold {mix.hold}</span><span>Sell {mix.sell + mix.strong_sell}</span>
           </div>
-          {a?.target_mean != null && <div className="kv"><KV k="Average target" v={`${money(a.target_mean, cur)} (${pct(a.upside_pct, true, 0)})`} t={tone(a.upside_pct)} /></div>}
+          {a?.target_mean != null && <div className="kv"><KV k="Average target" v={`${price(a.target_mean, cur)} (${pct(a.upside_pct, true, 0)})`} t={tone(a.upside_pct)} /></div>}
           {a?.recent && a.recent.length > 0 && (
             <div className="recent small">
               {a.recent.map((r, i) => <div key={i}><span className="muted">{r.date}</span> {r.firm}: {r.action === "up" ? "upgrade" : r.action === "down" ? "downgrade" : r.action === "init" ? "new coverage" : "reiterated"}{r.grade ? ` → ${r.grade}` : ""}</div>)}
@@ -256,9 +256,9 @@ export function QuoteBlock({ q, cur, extNote = "" }: { q: Q; cur: string; extNot
   const open = !q.market_state || q.market_state === "open" || q.market_state === "24h";
   return (
     <>
-      <div className="stock-price">{money(q.price, cur)}</div>
+      <div className="stock-price">{price(q.price, cur)}</div>
       <div className={tone(q.change_pct)} style={{ fontSize: 15 }}>
-        {pct(q.change_pct)}{q.prev_close ? ` (${signedMoney(q.price - q.prev_close, cur)})` : ""}{" "}
+        {pct(q.change_pct)}{q.prev_close ? ` (${signedPrice(q.price - q.prev_close, cur)})` : ""}{" "}
         <span className="muted">{open ? "today" : "last session"}</span>
       </div>
       {q.market_state && (
@@ -269,10 +269,10 @@ export function QuoteBlock({ q, cur, extNote = "" }: { q: Q; cur: string; extNot
         <div className={`ext-box ${tone(q.ext.change_pct)}`}>
           <div className="ext-label">{SESSION[q.ext.session]}{q.ext.time ? ` · ${timeOf(q.ext.time)}` : ""}</div>
           <div className="ext-row">
-            <span className="ext-price">{money(q.ext.price, cur)}</span>
-            <span>{pct(q.ext.change_pct)} ({signedMoney(q.ext.price - q.price, cur)})</span>
+            <span className="ext-price">{price(q.ext.price, cur)}</span>
+            <span>{pct(q.ext.change_pct)} ({signedPrice(q.ext.price - q.price, cur)})</span>
           </div>
-          <div className="muted small">vs the last close {money(q.price, cur)}{extNote}</div>
+          <div className="muted small">vs the last close {price(q.price, cur)}{extNote}</div>
         </div>
       )}
     </>
@@ -295,7 +295,7 @@ export function RangeBar({ lo, hi, v, cur }: { lo: number; hi: number; v: number
       <div className="muted small" style={{ marginBottom: 6 }}>52-week range</div>
       <div className="range-bar"><div className="range-fill" style={{ width: `${p * 100}%` }} /><div className="range-dot" style={{ left: `${p * 100}%` }} /></div>
       <div className="row small muted" style={{ justifyContent: "space-between", marginTop: 4 }}>
-        <span style={{ flex: "none" }}>{money(lo, cur)}</span><span style={{ flex: "none" }}>{money(hi, cur)}</span>
+        <span style={{ flex: "none" }}>{price(lo, cur)}</span><span style={{ flex: "none" }}>{price(hi, cur)}</span>
       </div>
     </div>
   );
@@ -342,7 +342,7 @@ export function PriceChart({ s, range }: { s: StockSeries | null; range: string 
               <div className="chart-tip">
                 <div className="t">{new Date(row.t * 1000).toLocaleString(undefined, { dateStyle: "medium", ...(intraday ? { timeStyle: "short" } : {}) })}
                   {row.reg == null && range === "1D" ? " · extended hours" : ""}</div>
-                <div className="v">{money(row.p, s.currency)}</div>
+                <div className="v">{price(row.p, s.currency)}</div>
               </div>
             );
           }} />

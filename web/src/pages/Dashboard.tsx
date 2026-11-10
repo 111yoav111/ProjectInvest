@@ -5,7 +5,7 @@ import { HistoryChart } from "../components/HistoryChart";
 import { HoldingsTable } from "../components/HoldingsTable";
 import { CashModal, HoldingModal, TradesModal } from "../components/Modals";
 import { phoneUi } from "../device";
-import { money, pct, signedMoney, tone } from "../format";
+import { money, pct, price, signedMoney, tone } from "../format";
 
 export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenStock, onOpenSector }: {
   snap: Snapshot; settings: Settings; tick: number;
@@ -160,7 +160,7 @@ function ExtMovers({ snap, onOpen }: { snap: Snapshot; onOpen?: (t: string) => v
         {traded.map((h) => (
           <button key={h.ticker} className="mover" onClick={() => onOpen?.(h.ticker)}>
             <span className="tk">{h.ticker}</span>
-            <span className="muted small">{money(h.ext_price, h.currency)}
+            <span className="muted small">{price(h.ext_price, h.currency)}
               {h.ext_session !== session || !snap.market || snap.market.state === "closed" ? <><br />{h.ext_session === "pre" ? "pre-market" : "after hours"} {when(h.ext_time)}</> : null}</span>
             <span className={`r ${tone(h.ext_change_pct)}`}><b>{pct(h.ext_change_pct)}</b></span>
             <span className={`r small ${tone(h.ext_change)}`}>{signedMoney(h.ext_change, cur)}</span>
@@ -171,7 +171,7 @@ function ExtMovers({ snap, onOpen }: { snap: Snapshot; onOpen?: (t: string) => v
             <span className="tk">{h.ticker}</span>
             <span className="muted small">no {label.toLowerCase()} trades yet</span>
             <span className="r muted">—</span>
-            <span className="r small muted">{money(h.price, h.currency)}</span>
+            <span className="r small muted">{price(h.price, h.currency)}</span>
           </button>
         ))}
       </div>
