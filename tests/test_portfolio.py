@@ -102,3 +102,42 @@ def test_minor_currency_units():
     assert normalize_currency("ILA", 13300) == ("ILS", 133.0)
     assert normalize_currency("GBp", 250) == ("GBP", 2.5)
     assert normalize_currency("usd", 1) == ("USD", 1)
+
+
+# ---------------------------------------------------------------- pre-market / after hours (PC)
+def test_us_market_state_by_new_york_time():
+    import pandas as pd
+    from invest.prices import us_market_state
+    at = lambda s: pd.Timestamp(s, tz="America/New_York")      # noqa: E731
+    assert us_market_state(at("2026-11-10 03:25")) == "closed"
+    assert us_market_state(at("2026-11-10 04:00")) == "pre"
+    assert us_market_state(at("2026-11-10 09:30")) == "open"
+    assert us_market_state(at("2026-11-10 16:30")) == "post"
+    assert us_market_state(at("2026-11-14 10:00")) == "closed"    # Saturday
+
+
+def test_ext_from_bars_takes_the_newest_bar_outside_regular_hours():
+    import pandas as pd
+    from invest.prices import ext_from_bars
+    idx = pd.DatetimeIndex(["2026-11-09 15:55", "2026-11-09 16:40"], tz="America/New_York")
+    e = ext_from_bars(pd.Series([100.0, 100.0], index=idx), 100.0)
+    assert e["session"] == "post" and e["change_pct"] == 0.0          # a real trade at the close price still counts
+    pre = pd.DatetimeIndex(["2026-11-10 07:50"], tz="America/New_York")
+    assert ext_from_bars(pd.Series([102.0], index=pre), 100.0)["session"] == "pre"
+    reg = pd.DatetimeIndex(["2026-11-10 11:00"], tz="America/New_York")
+    assert ext_from_bars(pd.Series([102.0], index=reg), 100.0) is None
+    assert ext_from_bars(pd.Series([], dtype=float, index=pd.DatetimeIndex([], tz="UTC")), 100.0) is None
+
+
+def test_snapshot_has_extended_hours_for_traded_and_quiet_stocks(db, provider):
+    import pandas as pd
+    idx = pd.DatetimeIndex(["2026-11-10 07:55"], tz="America/New_York")
+    provider.extended = lambda ts: {"AAPL": pd.Series([204.0], index=idx)}     # NVDA: no pre-market trades
+    p = pf(db, provider)
+    p.set_shares("AAPL", 10, 100)
+    p.set_shares("NVDA", 5, 100)
+    p.set_shares("BTC-USD", 0.1, 100)
+    hs = {h["ticker"]: h for h in p.snapshot(force=True)["holdings"]}
+    assert hs["AAPL"]["ext_session"] == "pre" and hs["AAPL"]["ext_change"] == pytest.approx(40)
+    assert hs["NVDA"]["ext_price"] is None and hs["NVDA"]["market_state"] in ("pre", "open", "post", "closed")
+    assert hs["BTC-USD"]["market_state"] == "24h"

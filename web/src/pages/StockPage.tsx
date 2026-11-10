@@ -2,8 +2,8 @@
 // key numbers and news. Opened by tapping a holding (pie, legend, list) or a watchlist row.
 import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, STOCK_RANGES, type Holding, type StockDetail, type StockSeries } from "../api";
-import { HoldingModal, TradesModal } from "../components/Modals";
+import { api, getBackend, STOCK_RANGES, type Holding, type StockDetail, type StockSeries } from "../api";
+import { HoldingModal, Modal, TradesModal } from "../components/Modals";
 import { money, num, pct, signedMoney, tone } from "../format";
 
 const SESSION = { pre: "Pre-market", post: "After hours" } as const;
@@ -23,6 +23,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
   const [serr, setSerr] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [trades, setTrades] = useState(false);
+  const [info, setInfo] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -61,7 +62,8 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
       <div className="stock-head">
         <button className="btn sm" onClick={onBack} aria-label="Back">← Back</button>
         <div style={{ minWidth: 0 }}>
-          <div className="stock-title"><b>{ticker}</b> <span className="muted">{d?.name ?? holding?.name ?? ""}</span></div>
+          <div className="stock-title"><b>{ticker}</b> <span className="muted">{d?.name ?? holding?.name ?? ""}</span>
+            {d && (d.about || d.profile) && <button className="info-btn" onClick={() => setInfo(true)} aria-label={`About ${ticker}`}>i</button>}</div>
           <div className="muted small">{[d?.exchange, d?.sector ?? holding?.sector, d?.industry].filter(Boolean).join(" · ")}</div>
         </div>
       </div>
@@ -135,6 +137,8 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
         </div>
       )}
 
+      {d && <Analysis d={d} cur={cur} />}
+
       {/* ---------- news ---------- */}
       {d && d.news.length > 0 && (
         <div className="card">
@@ -155,8 +159,93 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
       </button>
       {d && <p className="muted small" style={{ textAlign: "center" }}>Data: {d.source}. Not financial advice.</p>}
 
+      {info && d && <AboutSheet d={d} onClose={() => setInfo(false)} />}
       {editing && holding && <HoldingModal base={base} edit={holding} onClose={() => setEditing(false)} onSaved={onChanged} />}
       {trades && holding && <TradesModal holding={holding} onClose={() => setTrades(false)} onChanged={onChanged} />}
+    </div>
+  );
+}
+
+/** ⓘ: what the company does + basic profile. */
+function AboutSheet({ d, onClose }: { d: StockDetail; onClose: () => void }) {
+  const p = d.profile;
+  return (
+    <Modal title={`About ${d.name}`} onClose={onClose}>
+      <div className="muted small" style={{ marginBottom: 10 }}>{[d.ticker, d.exchange, d.sector, d.industry].filter(Boolean).join(" · ")}</div>
+      {d.about ? <p className="about-text">{d.about.summary}</p> : <p className="muted">No description available.</p>}
+      {p && (p.country || p.employees || p.website) && (
+        <div className="kv" style={{ marginTop: 6 }}>
+          {p.country && <KV k="Country" v={p.country} />}
+          {p.employees != null && <KV k="Employees" v={p.employees.toLocaleString()} />}
+          {p.website && /^https?:\/\//.test(p.website) && <div className="kv-item"><div className="muted small">Website</div>
+            <a href={p.website} target="_blank" rel="noreferrer noopener">{p.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")} ↗</a></div>}
+        </div>
+      )}
+      {d.about?.url && <p className="small muted" style={{ marginTop: 12 }}>Source: <a href={d.about.url} target="_blank" rel="noreferrer noopener">{d.about.source} ↗</a></p>}
+      <div className="modal-foot"><button className="btn" onClick={onClose}>Close</button></div>
+    </Modal>
+  );
+}
+
+const RSI_NOTE = (r: number) => (r >= 70 ? "high: rose fast recently" : r <= 30 ? "low: fell fast recently" : "neutral");
+const TREND = { up: "Uptrend", down: "Downtrend", mixed: "Mixed" } as const;
+const TREND_NOTE = { up: "price above its 50-day average, which is above the 200-day", down: "price below its 50-day average, which is below the 200-day", mixed: "the averages disagree" } as const;
+
+/** Facts for analysis: trend, analysts (when available), financial health. No opinion. */
+function Analysis({ d, cur }: { d: StockDetail; cur: string }) {
+  const t = d.technicals, a = d.analysts, f = d.fundamentals;
+  const mix = a?.mix;
+  const total = mix ? mix.strong_buy + mix.buy + mix.hold + mix.sell + mix.strong_sell : 0;
+  const hasHealth = f && [f.rev_growth, f.op_margin, f.net_margin, f.debt_to_equity, f.free_cash_flow].some((x) => x != null);
+  if (!t && !mix && !hasHealth) return null;
+  return (
+    <div className="card">
+      <h2>Analysis</h2>
+      {t && t.trend && (
+        <div className="an-block">
+          <div className="an-head">Trend <b className={t.trend === "up" ? "up" : t.trend === "down" ? "down" : ""}>{TREND[t.trend]}</b></div>
+          <div className="muted small">{TREND_NOTE[t.trend]}</div>
+          <div className="kv">
+            <KV k="vs 50-day average" v={`${pct(t.vs_sma50, true, 1)}${t.sma50 ? ` (${money(t.sma50, cur)})` : ""}`} t={tone(t.vs_sma50)} />
+            <KV k="vs 200-day average" v={`${pct(t.vs_sma200, true, 1)}${t.sma200 ? ` (${money(t.sma200, cur)})` : ""}`} t={tone(t.vs_sma200)} />
+            {t.rsi14 != null && <KV k="RSI (14 days)" v={`${Math.round(t.rsi14)} · ${RSI_NOTE(t.rsi14)}`} />}
+          </div>
+        </div>
+      )}
+      {mix && total > 0 && (
+        <div className="an-block">
+          <div className="an-head">Analysts <b>{total} ratings{a?.rating ? ` · ${a.rating.replace("_", " ")}` : ""}</b></div>
+          <div className="mix-bar" role="img" aria-label="Analyst ratings">
+            {([["strong_buy", "#1c5cab", "Strong buy"], ["buy", "#5598e7", "Buy"], ["hold", "#5f5e5a", "Hold"], ["sell", "#e66767", "Sell"], ["strong_sell", "#b52f2f", "Strong sell"]] as const)
+              .filter(([k]) => mix[k] > 0).map(([k, c, l]) => (
+                <div key={k} style={{ flex: mix[k], background: c }} title={`${l}: ${mix[k]}`} />))}
+          </div>
+          <div className="mix-legend small muted">
+            <span>Buy {mix.strong_buy + mix.buy}</span><span>Hold {mix.hold}</span><span>Sell {mix.sell + mix.strong_sell}</span>
+          </div>
+          {a?.target_mean != null && <div className="kv"><KV k="Average target" v={`${money(a.target_mean, cur)} (${pct(a.upside_pct, true, 0)})`} t={tone(a.upside_pct)} /></div>}
+          {a?.recent && a.recent.length > 0 && (
+            <div className="recent small">
+              {a.recent.map((r, i) => <div key={i}><span className="muted">{r.date}</span> {r.firm}: {r.action === "up" ? "upgrade" : r.action === "down" ? "downgrade" : r.action === "init" ? "new coverage" : "reiterated"}{r.grade ? ` → ${r.grade}` : ""}</div>)}
+            </div>
+          )}
+        </div>
+      )}
+      {!mix && <p className="muted small" style={{ marginTop: 10 }}>{getBackend().kind === "phone"
+        ? "Analyst ratings aren't in Yahoo's public data on the phone: use PC mode or ask the advisor."
+        : "Analyst ratings didn't load this time; reopen the page or ask the advisor."}</p>}
+      {hasHealth && (
+        <div className="an-block">
+          <div className="an-head">Financial health</div>
+          <div className="kv">
+            {f!.rev_growth != null && <KV k="Revenue growth (y/y)" v={pct(f!.rev_growth, true, 1)} t={tone(f!.rev_growth)} />}
+            {f!.op_margin != null && <KV k="Operating margin" v={pct(f!.op_margin, false, 1)} />}
+            {f!.net_margin != null && <KV k="Net margin" v={pct(f!.net_margin, false, 1)} />}
+            {f!.debt_to_equity != null && <KV k="Debt / equity" v={`${Math.round(f!.debt_to_equity)}%`} />}
+            {f!.free_cash_flow && <KV k="Free cash flow" v={`${cur} ${f!.free_cash_flow}`} />}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

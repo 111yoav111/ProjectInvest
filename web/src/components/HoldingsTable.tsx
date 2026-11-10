@@ -101,6 +101,7 @@ export function ExtBadge({ h }: { h: Holding }) {
       <span className="ext-tag">{h.ext_session === "pre" ? "PRE-MARKET" : "AFTER HOURS"}</span>
       <span>{money(h.ext_price, h.currency)}</span>
       <b>{pct(h.ext_change_pct)}</b>
+      {h.ext_time ? <span className="muted">{new Date(h.ext_time * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}</span> : null}
     </div>
   );
 }

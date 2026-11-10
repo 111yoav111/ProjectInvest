@@ -21,6 +21,6 @@ Two parts:
 - Tests must run offline: `pytest -q tests` and `(cd packages/pattern_engine && pytest -q)`.
 - Web: `cd web && npm test && npm run build` must pass (strict tsc). Phone logic lives in `web/src/local`
   (TypeScript port of the portfolio math: keep it in sync with `backend/invest/portfolio.py`).
-- Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity, and
-  more than 8 slices fold into "Other".
+- Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity. The owner wants
+  every holding as its own pie slice (no "Other"): past 8, `seriesColor()` uses lighter/darker steps.
 - Keep tool outputs compact: the agent reads them, and tokens cost time.

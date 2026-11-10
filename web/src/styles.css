@@ -347,3 +347,28 @@ a { color: var(--accent); }
 .compact-table { font-size: 13px; }
 .compact-table td, .compact-table th { padding: 8px 4px; }
 .compact-table .tk-name { max-width: 120px; }
+.mover.quiet .tk { color: var(--text-2); }
+
+/* ---------- search, info, analysis ---------- */
+.icon-btn { background: var(--glass-2); border: 1px solid var(--glass-border); color: var(--text-2); width: 36px; height: 36px; border-radius: 12px;
+            display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
+.icon-btn svg { width: 18px; height: 18px; }
+.icon-btn:active { transform: scale(0.95); }
+.search-input { flex: 1; font-size: 16px; padding: 11px 14px; border-radius: 14px; }
+.results { display: flex; flex-direction: column; }
+.result { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: baseline; text-align: left; padding: 12px 2px;
+          background: none; border: 0; border-bottom: 1px solid var(--grid); color: inherit; cursor: pointer; }
+.result .tk { grid-row: span 2; min-width: 70px; }
+.result:last-child { border-bottom: 0; }
+.result:active { transform: scale(0.99); }
+.info-btn { margin-left: 8px; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--glass-border); background: var(--glass-2);
+            color: var(--accent); font: italic 700 13px Georgia, serif; cursor: pointer; vertical-align: 3px; padding: 0; }
+.about-text { line-height: 1.6; color: var(--text-2); }
+.an-block { padding: 12px 0; border-bottom: 1px solid var(--grid); }
+.an-block:last-child { border-bottom: 0; padding-bottom: 0; }
+.an-head { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; margin-bottom: 2px; }
+.mix-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; gap: 2px; margin-top: 10px; }
+.mix-legend { display: flex; justify-content: space-between; margin-top: 4px; }
+.recent { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+
+.modal { background: rgba(22, 22, 25, 0.97); }

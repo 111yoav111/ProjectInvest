@@ -77,7 +77,7 @@ export function snapshot(args: {
       weight: 0, first_date: p.first_date,
       market_state: q.market_state as Holding["market_state"], market_time: q.market_time ?? null,
       ext_session: q.ext?.session ?? null, ext_price: q.ext?.price ?? null, ext_change_pct: q.ext?.change_pct ?? null,
-      ext_change: q.ext ? p.shares * (q.ext.price - q.price) * r : null,
+      ext_change: q.ext ? p.shares * (q.ext.price - q.price) * r : null, ext_time: q.ext?.time ?? null,
     });
   }
   const cashRows = Object.entries(cash).map(([currency, amount]) => {
@@ -102,7 +102,9 @@ export function snapshot(args: {
     last_trade: Math.max(...traded.map((h) => h.market_time ?? 0)) || null,
   } : undefined;
   const extH = holdings.filter((h) => h.ext_change != null);
-  const extSession = extH.some((h) => h.ext_session === "post") ? "post" : extH.length ? "pre" : null;
+  // Session label: the market's own state when it's in pre/post, else what the trades were.
+  const extSession = market?.state === "pre" || market?.state === "post" ? market.state
+    : extH.some((h) => h.ext_session === "post") ? "post" : extH.length ? "pre" : null;
   return {
     market, ext_change: extH.length ? extH.reduce((a, h) => a + (h.ext_change ?? 0), 0) : null, ext_session: extSession,
     base_currency: base, total_value: total, invested_value: invested, cash_value: cashTotal,

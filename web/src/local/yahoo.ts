@@ -135,7 +135,8 @@ export function parseQuote(ticker: string, res: ChartResult, now = Date.now() / 
       const session = ts[i] >= reg.end ? "post" : ts[i] < reg.start ? "pre" : null;
       if (session) {
         const [, v] = normCurrency(m.currency, c);
-        if (v && Math.abs(v / price! - 1) > 1e-9) ext = { session, price: v, change_pct: v / price! - 1, time: ts[i] };
+        // A real trade outside regular hours: show it even when it equals the close (0.00%).
+        if (v) ext = { session, price: v, change_pct: v / price! - 1, time: ts[i] };
       }
       break;              // only the newest bar matters
     }
@@ -252,8 +253,16 @@ export async function stockDetail(ticker: string, quote: Quote | null): Promise<
   const lo = norm(m.fiftyTwoWeekLow) ?? (closes.length ? Math.min(...closes) : null);
   const hit = found.quotes?.find((q) => q.symbol === ticker);
   const kind = KIND[m.instrumentType ?? ""] ?? "other";
+  const name = m.longName || m.shortName || ticker;
+  const [about, byName] = await Promise.all([
+    wikiAbout(name, kind),
+    name !== ticker ? getJson<SearchResp>(`${HOSTS[1]}/v1/finance/search?q=${encodeURIComponent(name)}&quotesCount=0&newsCount=6&listsCount=0`, HEADERS)
+      .catch(() => ({} as SearchResp)) : Promise.resolve({} as SearchResp),
+  ]);
+  const seen = new Set<string>();
+  const allNews = [...(found.news ?? []), ...(byName.news ?? [])].filter((n) => n.title && !seen.has(n.title) && !!seen.add(n.title));
   return {
-    ticker, name: m.longName || m.shortName || ticker, exchange: m.fullExchangeName || m.exchangeName || null,
+    ticker, name, exchange: m.fullExchangeName || m.exchangeName || null,
     currency: normCurrency(m.currency, null)[0], kind,
     sector: hit?.sectorDisp || hit?.sector || (kind === "crypto" ? "Crypto" : kind === "etf" ? "ETF" : null),
     industry: hit?.industryDisp || hit?.industry || null,
@@ -263,7 +272,10 @@ export async function stockDetail(ticker: string, quote: Quote | null): Promise<
     range_52w: hi != null && lo != null ? [lo, hi] : null,
     stats: { ret_1m: back(21), ret_3m: back(63), ret_1y: closes.length > 200 ? last / closes[0] - 1 : null,
              off_high: hi ? (quote?.price ?? last) / hi - 1 : null, volatility: vol },
-    news: (found.news ?? []).filter((n) => n.title && n.link && /^https?:\/\//.test(n.link)).slice(0, 6)
+    technicals: closes.length > 30 ? technicals(closes) : null,
+    about,
+    news: allNews.filter((n) => n.title && n.link && /^https?:\/\//.test(n.link))
+      .sort((a, b) => (b.providerPublishTime ?? 0) - (a.providerPublishTime ?? 0)).slice(0, 8)
       .map((n) => ({ title: n.title!, publisher: n.publisher ?? null, url: n.link!, time: n.providerPublishTime ?? null })),
     source: "Yahoo Finance (public data)",
   };
@@ -328,4 +340,48 @@ export async function sectorDetail(name: string, etfQuote: Quote | null, extra: 
     members: members.filter((x): x is DailyStats => !!x).map(({ ret_1m: _r, ...m }) => m),
     news, source: "Yahoo Finance (public data)",
   };
+}
+
+// ---------------------------------------------------------------- analysis + about
+/** Moving averages, RSI and a plain trend label from daily closes (oldest first). */
+export function technicals(closes: number[]): NonNullable<StockDetail["technicals"]> {
+  const last = closes[closes.length - 1];
+  const sma = (n: number) => (closes.length >= n ? closes.slice(-n).reduce((a, b) => a + b, 0) / n : null);
+  const s50 = sma(50), s200 = sma(200);
+  let rsi: number | null = null;
+  if (closes.length > 15) {
+    let up = 0, dn = 0;
+    const a = 1 / 14;
+    for (let i = 1; i < closes.length; i++) {            // Wilder's smoothing
+      const d = closes[i] - closes[i - 1];
+      up = up + a * (Math.max(d, 0) - up);
+      dn = dn + a * (Math.max(-d, 0) - dn);
+    }
+    rsi = dn === 0 ? 100 : 100 - 100 / (1 + up / dn);
+  }
+  const trend = s50 && s200 ? (last > s50 && s50 > s200 ? "up" : last < s50 && s50 < s200 ? "down" : "mixed") : null;
+  return { sma50: s50, sma200: s200, vs_sma50: s50 ? last / s50 - 1 : null, vs_sma200: s200 ? last / s200 - 1 : null, rsi14: rsi, trend };
+}
+
+const WIKI = "https://en.wikipedia.org";
+type WikiSearch = { pages?: { key: string; title: string; description?: string | null }[] };
+type WikiSummary = { extract?: string; type?: string; content_urls?: { desktop?: { page?: string } } };
+
+/** What the company does, from Wikipedia (free, public). Picks the result that
+ *  Wikipedia itself describes as a company/fund/currency. */
+export async function wikiAbout(name: string, kind: string): Promise<StockDetail["about"]> {
+  const q = name.replace(/,?\s+(Inc\.?|Corporation|Corp\.?|Ltd\.?|plc|Holdings?|Class [A-Z])$/i, "").trim();
+  if (!q) return null;
+  try {
+    const r = await getJson<WikiSearch>(`${WIKI}/w/rest.php/v1/search/page?q=${encodeURIComponent(q)}&limit=5`);
+    const want = kind === "crypto" ? /currency|crypto|blockchain/i : kind === "etf" ? /fund|ETF|index/i
+      : /compan|corporation|conglomerate|manufacturer|bank|retailer|insurer|firm|business|group|airline|maker|provider|operator|developer|producer/i;
+    const page = (r.pages ?? []).find((p) => want.test(p.description ?? "")) ?? null;
+    if (!page) return null;
+    const s = await getJson<WikiSummary>(`${WIKI}/api/rest_v1/page/summary/${encodeURIComponent(page.key)}`);
+    if (!s.extract || s.type === "disambiguation") return null;
+    return { summary: s.extract, url: s.content_urls?.desktop?.page ?? null, source: "Wikipedia" };
+  } catch {
+    return null;
+  }
 }

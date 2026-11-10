@@ -206,7 +206,10 @@ class Portfolio:
                 "pl": None if cost is None else value - cost,
                 "pl_pct": None if not cost else value / cost - 1.0,
                 "day_change": day, "realized": p.realized * r, "first_date": p.first_date,
-                "quote_time": q.fetched_at,
+                "quote_time": q.fetched_at, "market_state": q.market_state,
+                "ext_session": q.ext["session"] if q.ext else None, "ext_price": q.ext["price"] if q.ext else None,
+                "ext_change_pct": q.ext["change_pct"] if q.ext else None, "ext_time": q.ext["time"] if q.ext else None,
+                "ext_change": p.shares * (q.ext["price"] - q.price) * r if q.ext else None,
             })
         cash = [{"currency": c["currency"], "amount": c["amount"],
                  "value": c["amount"] * fx[c["currency"]] if fx.get(c["currency"]) else None} for c in cash_rows]
@@ -219,7 +222,19 @@ class Portfolio:
         known = [h for h in holdings if h["cost"] is not None]
         day = sum(h["day_change"] or 0 for h in holdings)
         prev = invested - day
+        # Market summary over exchange-traded holdings (same rules as the phone app).
+        traded = [h for h in holdings if h.get("market_state") and h["market_state"] != "24h"]
+        states = {h["market_state"] for h in traded}
+        market = None
+        if traded:
+            st = next(x for x in ("open", "post", "pre", "closed") if x in states or x == "closed")
+            market = {"state": st, "last_trade": None}
+        ext_h = [h for h in holdings if h.get("ext_change") is not None]
+        ext_session = (market["state"] if market and market["state"] in ("pre", "post")
+                       else "post" if any(h["ext_session"] == "post" for h in ext_h) else "pre" if ext_h else None)
         return {
+            "market": market, "ext_change": sum(h["ext_change"] for h in ext_h) if ext_h else None,
+            "ext_session": ext_session,
             "base_currency": base,
             "total_value": total, "invested_value": invested, "cash_value": cash_total,
             "day_change": day, "day_change_pct": day / prev if prev else None,

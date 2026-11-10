@@ -140,24 +140,38 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
 }
 
 /** Pre-market / after-hours, per stock: what moved, by how much, and what it means for you. */
+/** Pre-market / after-hours for EVERY exchange-traded holding: the move and its $ effect,
+ *  or "no trades yet" (thinly traded stocks often have none early in the session). */
 function ExtMovers({ snap, onOpen }: { snap: Snapshot; onOpen?: (t: string) => void }) {
-  const rows = snap.holdings.filter((h) => h.ext_price != null)
-    .sort((a, b) => Math.abs(b.ext_change ?? 0) - Math.abs(a.ext_change ?? 0));
-  const label = snap.ext_session === "pre" ? "Pre-market" : "After hours";
+  const session = snap.ext_session ?? "pre";
+  const label = session === "pre" ? "Pre-market" : "After hours";
   const cur = snap.base_currency;
+  const eligible = snap.holdings.filter((h) => h.market_state && h.market_state !== "24h" && h.kind !== "crypto");
+  const traded = eligible.filter((h) => h.ext_price != null).sort((a, b) => Math.abs(b.ext_change ?? 0) - Math.abs(a.ext_change ?? 0));
+  const quiet = eligible.filter((h) => h.ext_price == null);
+  const when = (t?: number | null) => (t ? new Date(t * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }) : "");
   return (
     <div className="card">
       <div className="card-head">
-        <div><h2>{label} movers</h2>
-          <p className="sub" style={{ margin: 0 }}>Trades outside regular hours, vs each stock's last close. Total {signedMoney(snap.ext_change, cur)}.</p></div>
+        <div><h2>{label}</h2>
+          <p className="sub" style={{ margin: 0 }}>Each stock vs its last close.{snap.ext_change != null ? <> Total <b className={tone(snap.ext_change)}>{signedMoney(snap.ext_change, cur)}</b>.</> : ""}</p></div>
       </div>
       <div className="movers">
-        {rows.map((h) => (
+        {traded.map((h) => (
           <button key={h.ticker} className="mover" onClick={() => onOpen?.(h.ticker)}>
             <span className="tk">{h.ticker}</span>
-            <span className="muted small">{money(h.price, h.currency)} → {money(h.ext_price, h.currency)}</span>
+            <span className="muted small">{money(h.ext_price, h.currency)}
+              {h.ext_session !== session || !snap.market || snap.market.state === "closed" ? <><br />{h.ext_session === "pre" ? "pre-market" : "after hours"} {when(h.ext_time)}</> : null}</span>
             <span className={`r ${tone(h.ext_change_pct)}`}><b>{pct(h.ext_change_pct)}</b></span>
             <span className={`r small ${tone(h.ext_change)}`}>{signedMoney(h.ext_change, cur)}</span>
+          </button>
+        ))}
+        {quiet.map((h) => (
+          <button key={h.ticker} className="mover quiet" onClick={() => onOpen?.(h.ticker)}>
+            <span className="tk">{h.ticker}</span>
+            <span className="muted small">no {label.toLowerCase()} trades yet</span>
+            <span className="r muted">—</span>
+            <span className="r small muted">{money(h.price, h.currency)}</span>
           </button>
         ))}
       </div>

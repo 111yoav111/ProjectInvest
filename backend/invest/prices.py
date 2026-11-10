@@ -30,6 +30,8 @@ class Quote:
     prev_close: Optional[float]
     currency: str
     fetched_at: float
+    market_state: Optional[str] = None      # open | pre | post | closed | 24h (US-listed and crypto only)
+    ext: Optional[dict] = None              # {"session": "pre"|"post", "price", "change_pct", "time"}
 
     @property
     def change_pct(self) -> Optional[float]:
@@ -123,6 +125,15 @@ class YFinanceProvider:
     def search(self, query: str) -> list[dict]:
         return yf_search(query)
 
+    def extended(self, tickers: list[str]) -> dict[str, pd.Series]:
+        """Today's 5-minute closes incl. pre/after hours, all tickers in one request."""
+        import yfinance as yf
+        df = yf.download(tickers, period="1d", interval="5m", prepost=True, progress=False,
+                         auto_adjust=False, threads=True)["Close"]
+        if isinstance(df, pd.Series):
+            df = df.to_frame(tickers[0])
+        return {t: df[t] for t in tickers if t in df}
+
     def meta(self, ticker: str) -> dict:
         import yfinance as yf
         try:
@@ -157,6 +168,38 @@ def yf_search(query: str, limit: int = 8) -> list[dict]:
              "kind": KIND_MAP.get(r.get("quoteType", ""), "other")} for r in res if r.get("symbol")]
 
 
+NY = "America/New_York"
+
+
+def us_extended_eligible(t: str) -> bool:
+    """US-listed stocks/ETFs trade pre-market and after hours (no exchange suffix)."""
+    return "." not in t and "=" not in t and "^" not in t and not t.endswith(("-USD", "-EUR", "-GBP"))
+
+
+def us_market_state(now: Optional[pd.Timestamp] = None) -> str:
+    """Regular 9:30-16:00, pre 4:00-9:30, after hours 16:00-20:00 New York time, Mon-Fri.
+    (Exchange holidays read as their normal session times.)"""
+    now = (now or pd.Timestamp.now(tz=NY)).tz_convert(NY)
+    if now.weekday() >= 5:
+        return "closed"
+    m = now.hour * 60 + now.minute
+    return "pre" if 240 <= m < 570 else "open" if 570 <= m < 960 else "post" if 960 <= m < 1200 else "closed"
+
+
+def ext_from_bars(closes: pd.Series, regular_close: Optional[float]) -> Optional[dict]:
+    """Newest 5-minute bar outside 9:30-16:00 New York = the pre-market / after-hours trade."""
+    closes = closes.dropna()
+    if closes.empty or not regular_close:
+        return None
+    idx = closes.index.tz_convert(NY) if closes.index.tz is not None else closes.index.tz_localize("UTC").tz_convert(NY)
+    t, c = idx[-1], float(closes.iloc[-1])
+    m = t.hour * 60 + t.minute
+    session = "pre" if m < 570 else "post" if m >= 960 else None
+    if session is None:
+        return None
+    return {"session": session, "price": c, "change_pct": c / regular_close - 1, "time": int(t.timestamp())}
+
+
 class QuoteCache:
     """TTL cache in front of a provider. Thread-safe; concurrent callers for the
     same stale tickers share one fetch."""
@@ -180,10 +223,32 @@ class QuoteCache:
                              or time.time() - self._q[t].fetched_at > self.ttl]
                 if stale:
                     fresh = self.provider.quotes(stale)
+                    self._add_extended(fresh)
                     with self._lock:
                         self._q.update(fresh)
         with self._lock:
             return {t: self._q[t] for t in tickers if t in self._q}
+
+    def _add_extended(self, quotes: dict[str, "Quote"]) -> None:
+        """Market state + pre/after-hours trade for US stocks (one batch request)."""
+        for q in quotes.values():
+            if q.ticker.endswith("-USD"):
+                q.market_state = "24h"
+        us = [t for t, q in quotes.items() if us_extended_eligible(t) and q.currency == "USD"]
+        fn = getattr(self.provider, "extended", None)
+        if not us or fn is None:
+            return
+        try:
+            bars = fn(us)
+        except Exception as e:   # extended hours are a bonus; never break prices for it
+            log.warning("extended-hours fetch failed: %s", e)
+            return
+        state = us_market_state()
+        for t in us:
+            q = quotes[t]
+            q.market_state = state
+            if t in bars:
+                q.ext = ext_from_bars(bars[t], q.price)
 
     def fx(self, frm: str, to: str) -> Optional[float]:
         """Units of `to` per 1 `frm`."""

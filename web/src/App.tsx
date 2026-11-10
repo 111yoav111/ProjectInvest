@@ -9,6 +9,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { PhoneAdvisor } from "./pages/PhoneAdvisor";
 import { PhoneSettings } from "./pages/PhoneSettings";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SearchPage } from "./pages/SearchPage";
 import { SectorPage } from "./pages/SectorPage";
 import { StockPage } from "./pages/StockPage";
 import { Watchlist } from "./pages/Watchlist";
@@ -24,13 +25,14 @@ const ICON: Record<Tab, string> = {
 const TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["advisor", "Advisor"], ["settings", "Settings"]];
 const RELOCK_AFTER_MS = 60_000;
 
-type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null };
+type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; search?: boolean };
 /** #/portfolio · #/stock/NVDA · #/advisor?q=Full%20scan%3A%20NVDA */
 function parseHash(): Route {
   const h = window.location.hash.replace(/^#\/?/, "");
   const [path, query] = h.split("?");
   const q = new URLSearchParams(query || "").get("q");
   if (path.startsWith("stock/")) return { tab: "portfolio", stock: decodeURIComponent(path.slice(6)).toUpperCase() || null, sector: null, q: null };
+  if (path === "search") return { tab: "portfolio", stock: null, sector: null, q: null, search: true };
   if (path.startsWith("sector/")) return { tab: "portfolio", stock: null, sector: decodeURIComponent(path.slice(7)) || null, q: null };
   const tab = TABS.some(([t]) => t === path) ? (path as Tab) : "portfolio";
   return { tab, stock: null, sector: null, q };
@@ -127,6 +129,7 @@ export default function App() {
   const stale = snap ? Date.now() / 1000 - snap.as_of > (settings?.refresh_seconds ?? 60) * 2 : true;
   const go = (t: Tab) => { inApp.current = true; window.location.hash = `#/${t}`; };
   const openStock = (t: string) => { inApp.current = true; window.location.hash = `#/stock/${encodeURIComponent(t)}`; };
+  const openSearch = () => { inApp.current = true; window.location.hash = "#/search"; };
   const openSector = (n: string) => { inApp.current = true; window.location.hash = `#/sector/${encodeURIComponent(n)}`; };
   const back = () => { if (inApp.current && window.history.length > 1) window.history.back(); else go("portfolio"); };
   const ask = (question: string) => { inApp.current = true; window.location.hash = `#/advisor?q=${encodeURIComponent(question)}`; };
@@ -163,6 +166,10 @@ export default function App() {
           </nav>
         )}
         <div className="spacer" />
+        <button className="icon-btn" onClick={openSearch} aria-label="Search stocks" title="Search stocks">
+          <svg viewBox="0 0 24 24" aria-hidden><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
+            <path d="M16.5 16.5L21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+        </button>
         {snap && (
           <div className="status">
             <span className={`dot-live ${stale ? "stale" : ""}`} />
@@ -178,6 +185,8 @@ export default function App() {
         <PhoneSettings onSourceChanged={sourceChanged} />    /* always reachable, e.g. to fix an unreachable PC */
       ) : !settings || !snap ? (
         !err && <p className="muted">Loading…</p>
+      ) : route.search ? (
+        <SearchPage holdings={snap.holdings} onOpen={openStock} onBack={back} />
       ) : route.sector ? (
         <SectorPage key={route.sector} name={route.sector} holdings={snap.holdings} total={snap.total_value} base={snap.base_currency}
                     onBack={back} onOpenStock={openStock} onAsk={ask} />

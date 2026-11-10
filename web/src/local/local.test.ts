@@ -4,7 +4,7 @@ import { LocalBackend } from "./backend";
 import { setHttp } from "./http";
 import { buildPositions, historySeries, snapshot, type Tx } from "./portfolio";
 import { memoryKV, setKV } from "./storage";
-import { normCurrency, parseQuote, previousClose, quoteWithMeta, search, sectorConfig, series } from "./yahoo";
+import { normCurrency, parseQuote, previousClose, quoteWithMeta, search, sectorConfig, series, technicals, wikiAbout } from "./yahoo";
 import { guessCurrency } from "./backend";
 
 // ---------------------------------------------------------------- fake Yahoo
@@ -58,6 +58,16 @@ function fakeYahoo() {
     const u = new URL(url);
     if (FAIL[u.host] === 0) throw new Error("timeout");
     if (FAIL[u.host]) return { status: FAIL[u.host], data: "Too Many Requests" };
+    if (u.host === "en.wikipedia.org") {
+      if (u.pathname.includes("/search/page")) {
+        const q = u.searchParams.get("q") || "";
+        return { status: 200, data: { pages: [
+          { key: `${q}_(film)`, title: `${q} (film)`, description: "2019 film" },
+          { key: q.replace(/ /g, "_"), title: q, description: q.includes("Bitcoin") ? "Decentralized cryptocurrency" : "American multinational technology company" }] } };
+      }
+      const key = decodeURIComponent(u.pathname.split("/").pop()!);
+      return { status: 200, data: { type: "standard", extract: `${key} makes things.`, content_urls: { desktop: { page: `https://en.wikipedia.org/wiki/${key}` } } } };
+    }
     if (u.pathname.startsWith("/v8/finance/chart/")) {
       const sym = decodeURIComponent(u.pathname.split("/").pop()!);
       return PX[sym] ? { status: 200, data: chartJson(sym, url) }
@@ -305,7 +315,8 @@ describe("stock page data (phone)", () => {
     expect(d.quote?.ext?.session).toBe("post");
     expect(d.range_52w).toEqual([190, 200]);
     expect(d.stats?.off_high).toBeCloseTo(0);
-    expect(d.news.map((n) => n.title)).toEqual(["AAPL beats estimates"]);   // javascript: link dropped
+    expect(d.news.map((n) => n.title)).toContain("AAPL beats estimates");     // by ticker (+ by company name)
+    expect(d.news.every((n) => n.url.startsWith("https://"))).toBe(true);       // javascript: link dropped
   });
   it("detail works for a stock you don't own (watchlist)", async () => {
     const d = await new LocalBackend().stock("NVDA");
@@ -331,5 +342,28 @@ describe("sector page data (phone)", () => {
     const d = await new LocalBackend().sector("Space Mining");
     expect(d.etf).toBeNull();
     expect(d.members).toEqual([]);
+  });
+});
+
+describe("stock page: about + analysis", () => {
+  it("trend facts follow the same rules as the PC server", () => {
+    const up = Array.from({ length: 260 }, (_, i) => 100 + i);
+    const t = technicals(up);
+    expect(t.trend).toBe("up");
+    expect(t.rsi14).toBe(100);
+    expect(t.vs_sma200!).toBeGreaterThan(t.vs_sma50!);
+    expect(technicals([...up].reverse()).trend).toBe("down");
+    expect(technicals(up.slice(0, 20)).sma50).toBeNull();
+  });
+  it("about: picks the company article, not a film with the same name", async () => {
+    const a = await wikiAbout("Apple Inc.", "stock");
+    expect(a?.summary).toBe("Apple makes things.");
+    expect(a?.source).toBe("Wikipedia");
+    expect((await wikiAbout("Bitcoin USD", "crypto"))?.url).toContain("Bitcoin");
+  });
+  it("stock detail includes about + technicals", async () => {
+    const d = await new LocalBackend().stock("AAPL");
+    expect(d.about?.summary).toContain("makes things");
+    expect(d).toHaveProperty("technicals");
   });
 });

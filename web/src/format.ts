@@ -59,4 +59,21 @@ export function ago(ts: number): string {
 // Categorical palette, dark-surface steps (validated order; see docs/ui.md).
 export const SERIES = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"];
 export const OTHER = "#5f5e5a";
+
+function mix(hex: string, to: number, amt: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => Math.round(c + (to - c) * amt));
+  return "#" + ch.map((c) => c.toString(16).padStart(2, "0")).join("");
+}
+/** Color for the i-th entity: the 8 validated hues, then lighter and darker
+ *  versions of them (9-16 lighter, 17-24 darker, ...), so every holding gets
+ *  its own slice. Identity is also carried by the legend labels. */
+export function seriesColor(i: number): string {
+  const base = SERIES[i % SERIES.length];
+  const round = Math.floor(i / SERIES.length);
+  if (round === 0) return base;
+  const steps = [[255, 0.38], [0, 0.32], [255, 0.6], [0, 0.5]] as const;
+  const [to, amt] = steps[(round - 1) % steps.length];
+  return mix(base, to, amt);
+}
 export const CASH = "#a8a79f";

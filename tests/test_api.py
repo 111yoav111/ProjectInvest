@@ -135,3 +135,13 @@ def test_sector_endpoint_passes_my_holdings(client, monkeypatch):
     monkeypatch.setattr(sector, "detail", lambda n, c, mine: got.update(n=n, mine=mine) or {"sector": n, "members": [], "news": []})
     assert client.get("/api/sector/Technology").json()["sector"] == "Technology"
     assert got == {"n": "Technology", "mine": ["AAPL"]}
+
+
+def test_technicals_same_rules_as_phone():
+    from invest.stock import technicals
+    up = [100 + i for i in range(260)]
+    t = technicals(up)
+    assert t["trend"] == "up" and t["rsi14"] == 100.0 and t["vs_sma50"] > 0 and t["vs_sma200"] > t["vs_sma50"]
+    down = list(reversed(up))
+    assert technicals(down)["trend"] == "down" and technicals(down)["rsi14"] < 1
+    assert technicals(up[:20])["sma50"] is None

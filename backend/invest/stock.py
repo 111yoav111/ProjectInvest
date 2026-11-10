@@ -73,7 +73,9 @@ def detail(ticker: str, quotes) -> dict:
         "sector": i.get("sector") or i.get("category"), "industry": i.get("industry"),
         "quote": {"price": price, "prev_close": prev, "change_pct": (price / prev - 1) if prev else None,
                   "market_state": STATE.get(i.get("marketState", ""), "closed") if i.get("quoteType") != "CRYPTOCURRENCY" else "24h",
-                  "market_time": i.get("regularMarketTime"), "ext": ext_from_info(i, price, div)},
+                  "market_time": i.get("regularMarketTime"),
+                  # Yahoo's quote fields first; else the 5-minute-bar trade the price cache found.
+                  "ext": ext_from_info(i, price, div) or (q.ext if q else None)},
         "day": {"high": (_f(i.get("dayHigh")) or 0) / div or None, "low": (_f(i.get("dayLow")) or 0) / div or None,
                 "volume": _f(i.get("volume"))},
         "range_52w": [lo / div, hi / div] if lo and hi else None,
@@ -82,14 +84,54 @@ def detail(ticker: str, quotes) -> dict:
                   "volatility": pct(m.get("volatility_ann_pct"))},
         "fundamentals": {"market_cap": _big(i.get("marketCap")), "pe_ttm": _f(i.get("trailingPE")), "pe_fwd": _f(i.get("forwardPE")),
                          "dividend_yield_pct": _f(i.get("dividendYield")), "beta": _f(i.get("beta")),
-                         "about": about[:500] + ("…" if len(about) > 500 else "")},
+                         "about": about[:500] + ("…" if len(about) > 500 else ""),
+                         "rev_growth": _f(i.get("revenueGrowth")), "op_margin": _f(i.get("operatingMargins")),
+                         "net_margin": _f(i.get("profitMargins")), "debt_to_equity": _f(i.get("debtToEquity")),
+                         "free_cash_flow": _big(i.get("freeCashflow"))},
         "analysts": {"n": i.get("numberOfAnalystOpinions"), "target_mean": target / div if target else None,
                      "upside_pct": (target / div / price - 1) if target and price else None,
-                     "buy_pct": None, "rating": i.get("recommendationKey")},
+                     "rating": i.get("recommendationKey"), **analyst_mix(ticker)},
+        "about": {"summary": about, "url": f"https://finance.yahoo.com/quote/{ticker}/profile", "source": "Yahoo Finance"}
+                 if about else None,
+        "profile": {"country": i.get("country"), "employees": i.get("fullTimeEmployees"), "website": i.get("website")},
+        "technicals": technicals((hist / div).tolist()) if len(hist) > 30 else None,
         "news": [{"title": h["title"], "publisher": h.get("publisher"), "url": h["url"], "time": None}
                  for h in headlines if h.get("title") and str(h.get("url", "")).startswith("http")],
         "source": "Yahoo Finance via yfinance",
     }
+
+
+def technicals(closes: list[float]) -> dict:
+    """50/200-day averages, RSI(14) and a plain trend label (same rules as the phone app)."""
+    last = closes[-1]
+    sma = lambda n: sum(closes[-n:]) / n if len(closes) >= n else None      # noqa: E731
+    s50, s200 = sma(50), sma(200)
+    up = dn = 0.0
+    for a, b in zip(closes, closes[1:]):        # Wilder's smoothing
+        d = b - a
+        up += (max(d, 0) - up) / 14
+        dn += (max(-d, 0) - dn) / 14
+    rsi = None if len(closes) <= 15 else (100.0 if dn == 0 else 100 - 100 / (1 + up / dn))
+    trend = None
+    if s50 and s200:
+        trend = "up" if last > s50 > s200 else "down" if last < s50 < s200 else "mixed"
+    return {"sma50": s50, "sma200": s200, "vs_sma50": last / s50 - 1 if s50 else None,
+            "vs_sma200": last / s200 - 1 if s200 else None, "rsi14": rsi, "trend": trend}
+
+
+def analyst_mix(ticker: str) -> dict:
+    """Buy/hold/sell counts + latest up/downgrades (best effort)."""
+    try:
+        from .tools.yahoo import ratings
+        r = ratings(ticker)
+    except Exception:
+        return {"mix": None, "recent": [], "buy_pct": None}
+    a = r.get("analysts_now") or {}
+    mix = {"strong_buy": a.get("strongBuy", 0), "buy": a.get("buy", 0), "hold": a.get("hold", 0),
+           "sell": a.get("sell", 0), "strong_sell": a.get("strongSell", 0)} if a else None
+    recent = [{"date": x.get("date"), "firm": x.get("firm"), "action": x.get("action"), "grade": x.get("grade")}
+              for x in (r.get("recent_actions") or {}).get("latest", [])[:5]]
+    return {"mix": mix, "recent": recent, "buy_pct": (r.get("share_buy_pct") or 0) / 100 if r.get("share_buy_pct") is not None else None}
 
 
 def series(ticker: str, rng: str) -> dict:

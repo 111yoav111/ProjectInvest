@@ -6,6 +6,7 @@ export type Holding = {
   // Phone app (Yahoo intraday data); absent from the PC server.
   market_state?: MarketState; market_time?: number | null;
   ext_session?: "pre" | "post" | null; ext_price?: number | null; ext_change_pct?: number | null; ext_change?: number | null;
+  ext_time?: number | null;
 };
 export type MarketState = "open" | "pre" | "post" | "closed" | "24h";
 export type Group = { name: string; value: number; weight: number };
@@ -32,8 +33,19 @@ export type StockDetail = {
   range_52w?: [number, number] | null;
   stats?: { ret_1m: number | null; ret_3m: number | null; ret_1y: number | null; off_high: number | null; volatility: number | null } | null;
   fundamentals?: { market_cap?: string | null; pe_ttm?: number | null; pe_fwd?: number | null; dividend_yield_pct?: number | null;
-                   beta?: number | null; about?: string | null } | null;
-  analysts?: { buy_pct?: number | null; target_mean?: number | null; upside_pct?: number | null; n?: number | null } | null;
+                   beta?: number | null; about?: string | null;
+                   rev_growth?: number | null; op_margin?: number | null; net_margin?: number | null;
+                   debt_to_equity?: number | null; free_cash_flow?: string | null } | null;
+  analysts?: { buy_pct?: number | null; target_mean?: number | null; upside_pct?: number | null; n?: number | null;
+               rating?: string | null;
+               mix?: { strong_buy: number; buy: number; hold: number; sell: number; strong_sell: number } | null;
+               recent?: { date: string; firm: string; action: string; grade: string | null }[] } | null;
+  /** What the company does (the ⓘ panel). */
+  about?: { summary: string; url: string | null; source: string } | null;
+  profile?: { country?: string | null; employees?: number | null; website?: string | null } | null;
+  /** Trend facts from daily prices (no opinion). */
+  technicals?: { sma50: number | null; sma200: number | null; vs_sma50: number | null; vs_sma200: number | null;
+                 rsi14: number | null; trend: "up" | "down" | "mixed" | null } | null;
   news: { title: string; publisher: string | null; url: string; time: number | null }[];
   source: string;
 };
