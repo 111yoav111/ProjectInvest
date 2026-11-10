@@ -385,3 +385,17 @@ describe("hide money amounts", () => {
     expect(f.money(1234.5)).toBe("$1,234.50");
   });
 });
+
+describe("app updates", () => {
+  it("finds the newest phone build among releases", async () => {
+    const { parseReleases } = await import("./advisor");
+    const r = parseReleases([
+      { tag_name: "phone-v0.1.5-b8", html_url: "u8", published_at: "2026-11-10T08:00:00Z" },
+      { tag_name: "phone-v0.1.6-b10", html_url: "u10", published_at: "2026-11-10T08:38:00Z" },
+      { tag_name: "v9.9.9", html_url: "x", published_at: "2026-11-11T00:00:00Z" },
+      { tag_name: "phone-v0.2.0-b12", html_url: "u12", published_at: null, draft: true },
+    ]);
+    expect(r).toMatchObject({ tag: "phone-v0.1.6-b10", build: 10, version: "0.1.6", url: "u10" });
+    expect(parseReleases([])).toBeNull();
+  });
+});

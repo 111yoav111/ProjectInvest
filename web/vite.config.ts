@@ -9,7 +9,7 @@ const BUILD = `${pkg.version}${process.env.PI_VERSION_CODE ? ` (build ${process.
 
 export default defineConfig({
   plugins: [react()],
-  define: { __APP_BUILD__: JSON.stringify(BUILD) },
+  define: { __APP_BUILD__: JSON.stringify(BUILD), __APP_BUILD_NUM__: JSON.stringify(Number(process.env.PI_VERSION_CODE || 0)) },
   server: { host: "127.0.0.1", proxy: { "/api": "http://127.0.0.1:8765" } },
   build: { chunkSizeWarningLimit: 900 },
   test: { environment: "node", include: ["src/**/*.test.ts"] },

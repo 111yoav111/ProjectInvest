@@ -26,7 +26,7 @@ PATTERNS = {
     "AWS key": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     "Anthropic key": re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
 }
-SKIP_SUFFIX = (".png", ".jpg", ".jar", ".lock", "package-lock.json", "Cargo.lock")
+SKIP_SUFFIX = (".png", ".jpg", ".jar", ".lock", "package-lock.json", "Cargo.lock", ".enc")
 
 
 def git(*a: str) -> str:

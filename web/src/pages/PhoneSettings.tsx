@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { Clipboard } from "@capacitor/clipboard";
 import { ServerBackend } from "../api";
 import { getDevice, initBackend, isNative, localBackend, patchDevice, secrets, type Device } from "../device";
-import { listRemoteReports } from "../local/advisor";
+import { latestPhoneRelease, listRemoteReports } from "../local/advisor";
+import { Browser } from "@capacitor/browser";
 import { probe, userAgentInUse } from "../local/http";
 import { setHideAmounts } from "../format";
 import { lockAvailable, unlock } from "../lock";
@@ -13,6 +14,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
   const [d, setD] = useState<Device | null>(null);
   const [srvToken, setSrvToken] = useState("");
   const [ghToken, setGhToken] = useState("");
+  const [updateUrl, setUpdateUrl] = useState<string | null>(null);
   const [msg, setMsg] = useState<Record<string, string>>({});
   const note = (k: string, v: string) => setMsg((m) => ({ ...m, [k]: v }));
 
@@ -92,11 +94,35 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
     note("net", lines.join("\n"));
   }
 
+  async function checkUpdate() {
+    note("upd", "Checking…");
+    const repo = d!.github_repo.trim();
+    if (!repo) return note("upd", "Set your repository (owner/name) under AI advisor → Automatic via GitHub, or open the Releases page on GitHub.");
+    try {
+      const r = await latestPhoneRelease(repo, (await secrets.githubToken()) || "");
+      if (!r) return note("upd", "No phone releases found yet.");
+      const mine = __APP_BUILD_NUM__;
+      if (mine && r.build <= mine) return note("upd", `Up to date (build ${mine}).`);
+      note("upd", `New version ${r.version} (build ${r.build}) is available.`);
+      setUpdateUrl(r.url);
+    } catch (e) { note("upd", (e as Error).message); }
+  }
+
   return (
     <>
       <div className="card">
-        <h2>This phone · version & connection</h2>
-        <p className="sub" style={{ margin: "0 0 10px" }}>ProjectInvest {__APP_BUILD__} · data: {d.mode === "phone" ? "on this phone (Yahoo)" : "my PC server"}</p>
+        <h2>This phone · version & updates</h2>
+        <p className="sub" style={{ margin: "0 0 10px" }}>Installed: ProjectInvest {__APP_BUILD__}. New versions install over this one (your data stays) as long as they are signed with the app key.</p>
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          <button className="btn" style={{ flex: "none" }} onClick={checkUpdate}>Check for updates</button>
+          {updateUrl && <button className="btn primary" style={{ flex: "none" }} onClick={() => Browser.open({ url: updateUrl })}>Download update</button>}
+        </div>
+        {msg.upd && <p className="small muted" style={{ marginTop: 8 }}>{msg.upd}</p>}
+      </div>
+
+      <div className="card">
+        <h2>This phone · connection</h2>
+        <p className="sub" style={{ margin: "0 0 10px" }}>Data: {d.mode === "phone" ? "on this phone (Yahoo)" : "my PC server"}</p>
         <button className="btn" onClick={testConnection}>Test connection to Yahoo</button>
         {msg.net && <pre className="small" style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", marginTop: 10 }}>{msg.net}</pre>}
         {msg.net && msg.net.includes("✗") && <p className="small muted">Identity sent: {userAgentInUse().slice(0, 80)}</p>}

@@ -47,27 +47,48 @@ jobs:
           npm run build
           npx cap sync android
           echo "PI_VERSION_NAME=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
-      - name: Keep the debug signing key between builds (so debug updates install over each other)
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: android-debug-keystore-v1
-      - name: Signing key (from repository secrets, if set)
+      - name: Signing key (one permanent key, so new versions install as updates)
+        # Android only installs an update if it is signed with the SAME key as the
+        # installed app. With the PI_KEY_PASSWORD secret set, the first branch build
+        # creates the key, encrypts it with that password (AES-256) and commits only
+        # the encrypted file; every later build decrypts and reuses it.
+        # (Advanced alternative: your own key in PI_KEYSTORE_B64 + passwords.)
         env:
           KEY_B64: ${{ secrets.PI_KEYSTORE_B64 }}
+          KEY_PASS: ${{ secrets.PI_KEY_PASSWORD }}
         run: |
+          ENC=web/android/signing/release.jks.enc
           if [ -n "$KEY_B64" ]; then
             echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/pi.jks"
-            echo "PI_KEYSTORE=$RUNNER_TEMP/pi.jks" >> "$GITHUB_ENV"
-            echo "SIGNED=1" >> "$GITHUB_ENV"
+          elif [ -n "$KEY_PASS" ]; then
+            if [ ! -f "$ENC" ]; then
+              if [ "$GITHUB_REF_TYPE" != "branch" ]; then
+                echo "::error::The signing key is created on the first build from a branch ([apk] commit), not from a tag."; exit 1
+              fi
+              keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/pi.jks" -storetype JKS -alias projectinvest \
+                -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=ProjectInvest" -storepass "$KEY_PASS" -keypass "$KEY_PASS"
+              mkdir -p "$(dirname "$ENC")"
+              openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$RUNNER_TEMP/pi.jks" -out "$ENC" -pass env:KEY_PASS
+              git config user.name "ProjectInvest build"
+              git config user.email "build@projectinvest.local"
+              git add "$ENC"
+              git commit -m "Add the app signing key (encrypted with the PI_KEY_PASSWORD secret)"
+              git push origin "HEAD:$GITHUB_REF_NAME"
+            else
+              openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$ENC" -out "$RUNNER_TEMP/pi.jks" -pass env:KEY_PASS \
+                || { echo "::error::Can't decrypt the signing key: PI_KEY_PASSWORD changed? Restore the old password."; exit 1; }
+            fi
           else
-            echo "::warning::No PI_KEYSTORE_B64 secret: building a DEBUG apk. Its key is kept in the Actions cache, but the cache expires after ~7 days without builds; then an update needs an uninstall first (back up your portfolio first: Settings > This phone > Copy backup). See README > Android app > Signing key."
+            echo "::warning::No PI_KEY_PASSWORD secret: building a DEBUG apk with a throwaway key. Installing it requires uninstalling the previous version (back up first: Settings > This phone > Copy backup). Set the secret once (docs/PHONE.md) and every later version installs as an update."
+            exit 0
           fi
+          echo "PI_KEYSTORE=$RUNNER_TEMP/pi.jks" >> "$GITHUB_ENV"
+          echo "SIGNED=1" >> "$GITHUB_ENV"
       - name: Build APK
         working-directory: web/android
         env:
-          PI_KEYSTORE_PASSWORD: ${{ secrets.PI_KEYSTORE_PASSWORD }}
-          PI_KEY_ALIAS: ${{ secrets.PI_KEY_ALIAS }}
+          PI_KEYSTORE_PASSWORD: ${{ secrets.PI_KEYSTORE_PASSWORD || secrets.PI_KEY_PASSWORD }}
+          PI_KEY_ALIAS: ${{ secrets.PI_KEY_ALIAS || 'projectinvest' }}
           PI_KEY_PASSWORD: ${{ secrets.PI_KEY_PASSWORD }}
         run: |
           if [ "${SIGNED:-}" = "1" ]; then
@@ -94,7 +115,7 @@ jobs:
           else
             tag="phone-v${PI_VERSION_NAME}-b${PI_VERSION_CODE}"      # created by the API, on this commit
           fi
-          note="Android app ${PI_VERSION_NAME} (build ${PI_VERSION_CODE}). On your phone: open this page, download the .apk, allow installing from your browser, install. $([ "${SIGNED:-}" = 1 ] && echo 'Signed with your key.' || echo 'DEBUG build: no signing key set (see docs/PHONE.md, Signing key).')"
+          note="Android app ${PI_VERSION_NAME} (build ${PI_VERSION_CODE}). On your phone: open this page, download the .apk, allow installing from your browser, install. $([ "${SIGNED:-}" = 1 ] && echo 'Signed with the app key: installs as an update over the previous version.' || echo 'DEBUG build: no signing key set (see docs/PHONE.md, Signing key); needs an uninstall first.')"
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release upload "$tag" "$RUNNER_TEMP"/out/*.apk --clobber      # release you created on GitHub
           else

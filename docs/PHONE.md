@@ -83,29 +83,26 @@ Builds run on GitHub only when you ask, so normal CI stays cheap. Any of these w
 
 About 6–10 minutes later the APK is on the **Releases** page (also under Actions → artifacts).
 
-### Signing key (one time, recommended)
+### Updates without reinstalling (one-time setup)
 
-Android only installs an update over the app if both are signed with the **same key**.
-Without your own key, each build gets a throwaway debug key, and updating means uninstalling
-first, which deletes the on-phone portfolio (back it up first). Set a key once:
+Android only installs a new version **over** the old one (keeping your data) if both are signed
+with the **same key**. Set that up once:
 
-```bash
-keytool -genkeypair -v -keystore projectinvest.jks -alias projectinvest \
-  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=ProjectInvest"
-base64 -w0 projectinvest.jks > projectinvest.jks.b64
-```
-(`keytool` comes with Java: on Arch, `sudo pacman -S jdk-openjdk`.) Then on GitHub: repo →
-**Settings → Secrets and variables → Actions → New repository secret**:
+1. On GitHub: your repo → **Settings → Secrets and variables → Actions → New repository secret**.
+   Name: `PI_KEY_PASSWORD`. Value: a long password you choose (save it in your password manager).
+2. Start one build: **Actions → android-apk → Run workflow →** branch `ProjectInvest-Phone`
+   (or ask Claude to push an `[apk]` commit).
+3. That build creates the app's signing key, encrypts it with your password (AES-256) and commits
+   only the encrypted file (`web/android/signing/release.jks.enc`). Every later build reuses it.
+4. Uninstall the old app **one last time** (back up first: Settings → This phone → Copy backup),
+   install the new signed build, and restore.
 
-| Secret | Value |
-|---|---|
-| `PI_KEYSTORE_B64` | contents of `projectinvest.jks.b64` |
-| `PI_KEYSTORE_PASSWORD` | the password you chose |
-| `PI_KEY_ALIAS` | `projectinvest` |
-| `PI_KEY_PASSWORD` | the same password (unless you set a different key password) |
+From then on: **Settings → This phone → Check for updates** → Download → Install. Android shows
+"update", not a new install, and your portfolio stays.
 
-Keep `projectinvest.jks` somewhere safe and **never commit it**. If you install a debug build
-first, uninstall it once before installing the first signed build.
+Keep the password: without it, future builds can't reuse the key (you'd need a reinstall once more).
+Advanced: to use your own keystore instead, set `PI_KEYSTORE_B64`, `PI_KEYSTORE_PASSWORD`,
+`PI_KEY_ALIAS` and `PI_KEY_PASSWORD`.
 
 ## 6. Development
 
