@@ -50,7 +50,8 @@ def main() -> int:
                 problems.append(f"{path}:{line}: {name}")
     for row in git("log", "-50", "--format=%ae|%ce").splitlines():
         for e in row.split("|"):
-            if e and e not in ALLOWED_EMAILS and not RESERVED.search(e):
+            # GitHub's private no-reply address is the owner's chosen commit identity (hides the real email).
+            if e and e not in ALLOWED_EMAILS and not RESERVED.search(e) and not e.endswith("@users.noreply.github.com"):
                 problems.append(f"commit metadata: author/committer email {e!r}")
     if problems:
         print("Privacy check FAILED:\n  " + "\n  ".join(sorted(set(problems))))
