@@ -66,6 +66,8 @@ class WatchIn(BaseModel):
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     session_id: Optional[str] = Field(None, max_length=100, pattern=r"^[A-Za-z0-9-]+$")
+    mode: Literal["quick", "full"] = "full"          # quick = side panel: short answer, no report
+    context: Optional[str] = Field(None, max_length=80)   # what the user is looking at, e.g. "the NVDA stock page"
 
 
 class ReportIn(BaseModel):
@@ -292,7 +294,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
             raise HTTPException(403, "Web chat is turned off in Settings.")
 
         async def gen():
-            async for ev in runner.run(c.message, c.session_id):
+            async for ev in runner.run(c.message, c.session_id, c.mode, c.context):
                 yield f"data: {json.dumps(ev)}\n\n"
 
         return StreamingResponse(gen(), media_type="text/event-stream",

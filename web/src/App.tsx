@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
-import { api, getBackend, type Settings, type Snapshot } from "./api";
+import { api, type Settings, type Snapshot } from "./api";
+import { QuickAsk, useDockOpen, useWide } from "./components/QuickAsk";
 import { getDevice, initBackend, isNative, phoneUi } from "./device";
 import { ago, setHideAmounts } from "./format";
 import { unlock } from "./lock";
 import { Advisor } from "./pages/Advisor";
 import { Dashboard } from "./pages/Dashboard";
-import { PhoneAdvisor } from "./pages/PhoneAdvisor";
 import { PhoneSettings } from "./pages/PhoneSettings";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SearchPage } from "./pages/SearchPage";
@@ -22,27 +22,34 @@ const ICON: Record<Tab, string> = {
   advisor: "M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8z M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z",
   settings: "M4 6h16M4 12h16M4 18h16 M8 4v4 M15 10v4 M10 16v4",
 };
-const TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["advisor", "Advisor"], ["settings", "Settings"]];
+const ALL_TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["advisor", "Advisor"], ["settings", "Settings"]];
+// The advisor runs Claude Code on the PC; the phone app is portfolio, watchlist and settings only.
+const PHONE_TABS = ALL_TABS.filter(([t]) => t !== "advisor");
 const RELOCK_AFTER_MS = 60_000;
 
-type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; search?: boolean };
-/** #/portfolio · #/stock/NVDA · #/advisor?q=Full%20scan%3A%20NVDA */
-function parseHash(): Route {
+type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean };
+/** #/portfolio · #/stock/NVDA · #/advisor?q=Full%20scan%3A%20NVDA · #/advisor?report=12 */
+function parseHash(tabs: [Tab, string][]): Route {
   const h = window.location.hash.replace(/^#\/?/, "");
   const [path, query] = h.split("?");
-  const q = new URLSearchParams(query || "").get("q");
+  const params = new URLSearchParams(query || "");
+  const q = params.get("q");
   if (path.startsWith("stock/")) return { tab: "portfolio", stock: decodeURIComponent(path.slice(6)).toUpperCase() || null, sector: null, q: null };
   if (path === "search") return { tab: "portfolio", stock: null, sector: null, q: null, search: true };
   if (path.startsWith("sector/")) return { tab: "portfolio", stock: null, sector: decodeURIComponent(path.slice(7)) || null, q: null };
-  const tab = TABS.some(([t]) => t === path) ? (path as Tab) : "portfolio";
-  return { tab, stock: null, sector: null, q };
+  const tab = tabs.some(([t]) => t === path) ? (path as Tab) : "portfolio";
+  return { tab, stock: null, sector: null, q, report: params.get("report") ? Number(params.get("report")) : null };
 }
 
 export default function App() {
   const [ready, setReady] = useState(false);
   const [locked, setLocked] = useState(false);
-  const [route, setRoute] = useState<Route>(parseHash);
+  const phone = phoneUi();
+  const TABS = phone ? PHONE_TABS : ALL_TABS;
+  const [route, setRoute] = useState<Route>(() => parseHash(TABS));
   const tab = route.tab;
+  const wide = useWide();
+  const [dockOpen, setDockOpen] = useDockOpen(wide);
   const inApp = useRef(false);            // did we navigate inside the app (so "back" has somewhere to go)?
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -50,7 +57,6 @@ export default function App() {
   const [tick, setTick] = useState(0);
   const [, forceRender] = useState(0);
   const inflight = useRef(false);
-  const phone = phoneUi();
 
   const load = useCallback(async (force = false) => {
     if (inflight.current) return;
@@ -94,9 +100,22 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const f = () => { setRoute(parseHash()); window.scrollTo(0, 0); };
+    const f = () => { setRoute(parseHash(TABS)); window.scrollTo(0, 0); };
     window.addEventListener("hashchange", f);
     return () => window.removeEventListener("hashchange", f);
+  }, [TABS]);
+
+  // "/" opens search from anywhere (unless you are typing).
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      e.preventDefault();
+      inApp.current = true;
+      window.location.hash = "#/search";
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
   }, []);
 
   // Live updates: poll while visible. Quotes are cached for the same interval,
@@ -133,6 +152,9 @@ export default function App() {
   const openSector = (n: string) => { inApp.current = true; window.location.hash = `#/sector/${encodeURIComponent(n)}`; };
   const back = () => { if (inApp.current && window.history.length > 1) window.history.back(); else go("portfolio"); };
   const ask = (question: string) => { inApp.current = true; window.location.hash = `#/advisor?q=${encodeURIComponent(question)}`; };
+  const openReport = (id: number) => { inApp.current = true; window.location.hash = `#/advisor?report=${id}`; };
+  // Quick-ask panel: PC only, everywhere except the Advisor tab (the same chat is already there).
+  const dock = !phone && !!settings?.agent.web_chat && !!snap && !(tab === "advisor" && !route.stock && !route.sector && !route.search);
 
   if (!ready) return <div className="app"><p className="muted" style={{ paddingTop: 40 }}>Loading…</p></div>;
   if (locked) {
@@ -149,7 +171,7 @@ export default function App() {
   }
 
   return (
-    <div className={`app ${phone ? "phone" : ""}`}>
+    <div className={`app ${phone ? "phone" : ""} ${dock && wide && dockOpen ? "with-dock" : ""}`}>
       <header className="topbar">
         <div className="brand">
           <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden>
@@ -166,7 +188,7 @@ export default function App() {
           </nav>
         )}
         <div className="spacer" />
-        <button className="icon-btn" onClick={openSearch} aria-label="Search stocks" title="Search stocks">
+        <button className="icon-btn" onClick={openSearch} aria-label="Search stocks" title={phone ? "Search stocks" : "Search stocks ( / )"}>
           <svg viewBox="0 0 24 24" aria-hidden><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
             <path d="M16.5 16.5L21 21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
         </button>
@@ -180,6 +202,7 @@ export default function App() {
       </header>
 
       {err && <div className="err">{err}</div>}
+      <div className="shell">
       <main key={window.location.hash} className="page-enter">
       {phone && tab === "settings" && (!settings || !snap) ? (
         <PhoneSettings onSourceChanged={sourceChanged} />    /* always reachable, e.g. to fix an unreachable PC */
@@ -189,18 +212,16 @@ export default function App() {
         <SearchPage holdings={snap.holdings} onOpen={openStock} onBack={back} />
       ) : route.sector ? (
         <SectorPage key={route.sector} name={route.sector} holdings={snap.holdings} total={snap.total_value} base={snap.base_currency}
-                    onBack={back} onOpenStock={openStock} onAsk={ask} />
+                    onBack={back} onOpenStock={openStock} onAsk={phone ? undefined : ask} />
       ) : route.stock ? (
         <StockPage key={route.stock} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
-                   base={snap.base_currency} onBack={back} onChanged={reload} onAsk={ask} />
+                   base={snap.base_currency} onBack={back} onChanged={reload} onAsk={phone ? undefined : ask} />
       ) : tab === "portfolio" ? (
         <Dashboard snap={snap} settings={settings} tick={tick} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector} />
       ) : tab === "watchlist" ? (
         <Watchlist tick={tick} onOpenStock={openStock} />
-      ) : tab === "advisor" ? (
-        getBackend().kind === "phone"
-          ? <PhoneAdvisor key={route.q ?? ""} settings={settings} initialQuestion={route.q ?? ""} />
-          : <Advisor key={route.q ?? ""} settings={settings} initialQuestion={route.q ?? ""} />
+      ) : tab === "advisor" && !phone ? (
+        <Advisor settings={settings} initialQuestion={route.q ?? ""} openReport={route.report ?? null} />
       ) : (
         <div className="stack">
           {phone && <PhoneSettings onSourceChanged={sourceChanged} />}
@@ -209,6 +230,8 @@ export default function App() {
       )}
 
       </main>
+      {dock && <QuickAsk wide={wide} open={dockOpen} onToggle={setDockOpen} ticker={route.stock} sector={route.sector} onOpenAdvisor={() => go("advisor")} onOpenReport={openReport} />}
+      </div>
       {phone && (
         <nav className="bottom-nav" aria-label="Sections">
           {TABS.map(([t, l]) => (

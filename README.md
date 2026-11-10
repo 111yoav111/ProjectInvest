@@ -28,6 +28,10 @@ use the **Advisor** tab in the web app, which needs the `claude` CLI logged in.
 
 ## Portfolio
 
+**Import** adds many holdings at once: paste lines like `AAPL 10 150`, paste rows from a
+spreadsheet, or drop your broker's CSV export. Company names are matched to symbols, and you
+check the list before anything is saved. Settings → **Backup & move** exports a backup or CSV.
+
 There are three ways to enter a holding, and you can mix them per stock:
 
 | Mode | You type | Notes |
@@ -57,7 +61,13 @@ claude            # in this folder, then:  /invest analyze NVDA
 
 The **Advisor** tab in the web app has a chat box that runs `claude -p` (headless Claude Code)
 on your machine and streams the answer back. Every analysis is saved as a report you can
-reopen later.
+reopen later. On wide screens a **Quick ask** panel sits on the right of every page (a button
+on smaller ones): short answers with live data, in the same conversation as the Advisor tab.
+
+**Accuracy guards.** `quote` gives live prices with the time of the last trade; every `brief`
+lists what is stale and must be re-checked (`freshness.must_check`); and `report save` compares
+the report's prices with the market and refuses a report that is off by more than 1.5% or states
+facts without a source. Saved reports show the verified price and time.
 
 ### What it scans for each stock
 
@@ -113,7 +123,7 @@ add this to `.claude/settings.local.json` (git-ignored) yourself:
 ## Android app
 
 The same app runs on Android with **no server**: the portfolio lives on the phone, prices
-come straight from Yahoo, and the AI runs as Claude Code cloud sessions from the Claude app.
+come straight from Yahoo. The phone app is portfolio, watchlist and settings; the advisor is PC only.
 Install, modes and setup: **[docs/PHONE.md](docs/PHONE.md)**. APKs are built on demand by
 pushing a `phone-v*` tag.
 

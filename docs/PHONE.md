@@ -7,15 +7,15 @@ straight from Yahoo, the same source as the PC app.
 | Part | Where it runs |
 |---|---|
 | Portfolio, prices, charts | On the phone (or, optionally, your PC server) |
-| AI advisor (`/invest`) | Claude Code **cloud session** started from the Claude app, on your Claude plan |
-| Reports back to the app | Your private GitHub repo (automatic) **or** a pasted code (no setup) |
+| AI advisor (`/invest`) | **PC only.** The phone app is portfolio, watchlist and settings |
 
 ## 1. Install
 
 1. Get the APK: on GitHub, **Releases** → the latest `phone-v…` → download the `.apk` on your phone.
    (New builds: push a tag, see §5.)
 2. Open it and allow "install unknown apps" for your browser when Android asks.
-3. Open **ProjectInvest** → **+ Add holding**. Use shares, a money amount, or a trade log, exactly as on the PC.
+3. Open **ProjectInvest** → **Import** (paste your holdings, a broker CSV, or a backup copied from the PC:
+   PC Settings → Backup & move → Copy backup for the phone) or **+ Add holding** for one at a time.
 
 Everything stays in the app's private storage: no Google cloud backup (it's switched off),
 nothing uploaded. To move to a new phone: **Settings → This phone → Copy backup** /
@@ -24,8 +24,7 @@ nothing uploaded. To move to a new phone: **Settings → This phone → Copy bac
 ## 2. Data source modes (Settings → This phone)
 
 - **On this phone** (default): no setup.
-- **My PC server**: the app shows your home ProjectInvest instead (same data as the PC,
-  including the PC's web-chat advisor). Run the server with a token on your PC:
+- **My PC server**: the app shows your home ProjectInvest instead (same portfolio as the PC). Run the server with a token on your PC:
   ```bash
   python -m invest serve --host 0.0.0.0 --token <a long random token>
   ```
@@ -34,35 +33,10 @@ nothing uploaded. To move to a new phone: **Settings → This phone → Copy bac
   anywhere, and the connection is encrypted. Without a token the server refuses to listen
   beyond your PC.
 
-## 3. Ask the AI advisor from the phone
+## 3. The advisor
 
-1. **Advisor** tab → type a question, or tap a suggestion → choose **Share % only** (default)
-   or **Share amounts** → **Copy & open Claude**.
-2. In the Claude app: **Code** → pick your **ProjectInvest** repo → paste → send.
-   The `/invest` skill sees `[phone …]` and runs the full scan in the cloud.
-3. Get the report back:
-   - **Paste a code** (default): Claude ends with a `PIR1:…` line → copy it →
-     **Advisor → Import code**.
-   - **Automatic**: Claude commits the report to the `phone-reports` branch of your private
-     repo → **Advisor → ↻ Sync**. One-time setup in **Settings → This phone → AI advisor**:
-     repo `owner/ProjectInvest`, and a fine-grained GitHub token with access to only this
-     repository and **Contents: Read-only**. It's stored only on the phone.
-
-**What the AI sees**: you see it too. **Advisor → "Exactly what was shared"** shows the full text.
-With "% only" it's tickers, weights, P/L % and sectors, with no money amounts. Reports never
-list your holdings.
-
-**Token use**: the prompt is about 15 tokens per holding, the scan uses the same compact data
-tools as on the PC, and the chat reply is capped at 4 lines. The detail goes into the report,
-not the chat.
-
-**Cloud environment**: the session needs network access to `query1/query2.finance.yahoo.com`,
-`api.usaspending.gov`, `www.sec.gov`, `www.quiverquant.com`, `raw.githubusercontent.com`,
-`en.wikipedia.org`, `www.nasdaqtrader.com` and PyPI. A setup script that installs the
-Python packages saves time on each run:
-```bash
-pip install -e ProjectInvest -e "ProjectInvest/packages/pattern_engine"
-```
+The AI advisor is not in the phone app: it runs Claude Code on your PC (the **Advisor** tab and
+the quick-ask panel of the PC app, or `/invest` in a terminal).
 
 ## 4. Security options (Settings → This phone)
 
@@ -108,7 +82,7 @@ Advanced: to use your own keystore instead, set `PI_KEYSTORE_B64`, `PI_KEYSTORE_
 
 ```bash
 cd web
-npm test                 # phone logic (portfolio math, Yahoo parsing, report codes)
+npm test                 # phone logic (portfolio math, Yahoo parsing, import, updates)
 npm run dev              # then open http://127.0.0.1:5173/?phone  (phone UI in the browser)
 npx cap sync android     # after npm run build, to update the Android project
 ```

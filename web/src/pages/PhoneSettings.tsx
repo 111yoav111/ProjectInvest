@@ -1,10 +1,10 @@
-// "This phone" settings: data source, AI sharing, report sync, lock, backup.
+// "This phone" settings: updates, data source, lock, backup.
 // Stored on this device only.
 import { useEffect, useState } from "react";
 import { Clipboard } from "@capacitor/clipboard";
 import { ServerBackend } from "../api";
 import { getDevice, initBackend, isNative, localBackend, patchDevice, secrets, type Device } from "../device";
-import { latestPhoneRelease, listRemoteReports } from "../local/advisor";
+import { latestPhoneRelease } from "../local/updates";
 import { Browser } from "@capacitor/browser";
 import { probe, userAgentInUse } from "../local/http";
 import { setHideAmounts } from "../format";
@@ -43,15 +43,6 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
     await initBackend();
     onSourceChanged();
     note("src", mode === "server" ? "Connected to your PC." : "Using this phone's data.");
-  }
-
-  async function testGithub() {
-    await secrets.setGithubToken(ghToken.trim());
-    try {
-      const n = (await listRemoteReports({ repo: d!.github_repo.trim(), branch: d!.github_branch.trim() || "phone-reports", token: ghToken.trim() })).length;
-      await set({ github_repo: d!.github_repo.trim(), reports_via: "github" });
-      note("gh", `Works. ${n} report${n === 1 ? "" : "s"} on the branch so far.`);
-    } catch (e) { note("gh", (e as Error).message); }
   }
 
   async function toggleLock(on: boolean) {
@@ -97,9 +88,11 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
   async function checkUpdate() {
     note("upd", "Checking…");
     const repo = d!.github_repo.trim();
-    if (!repo) return note("upd", "Set your repository (owner/name) under AI advisor → Automatic via GitHub, or open the Releases page on GitHub.");
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return note("upd", 'Enter your repository below, like "owner/ProjectInvest".');
+    await secrets.setGithubToken(ghToken.trim());
+    await set({ github_repo: repo });
     try {
-      const r = await latestPhoneRelease(repo, (await secrets.githubToken()) || "");
+      const r = await latestPhoneRelease(repo, ghToken.trim());
       if (!r) return note("upd", "No phone releases found yet.");
       const mine = __APP_BUILD_NUM__;
       if (mine && r.build <= mine) return note("upd", `Up to date (build ${mine}).`);
@@ -113,6 +106,13 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
       <div className="card">
         <h2>This phone · version & updates</h2>
         <p className="sub" style={{ margin: "0 0 10px" }}>Installed: ProjectInvest {__APP_BUILD__}. New versions install over this one (your data stays) as long as they are signed with the app key.</p>
+        <div className="row">
+          <div className="field"><label>Your repository</label><input value={d.github_repo} placeholder="owner/ProjectInvest" autoCapitalize="none"
+                 onChange={(e) => setD({ ...d, github_repo: e.target.value })} /></div>
+          <div className="field"><label>GitHub token (read-only)</label>
+            <input type="password" value={ghToken} onChange={(e) => setGhToken(e.target.value)} placeholder="github_pat_…" /></div>
+        </div>
+        <p className="hint small muted" style={{ marginTop: 0 }}>A private repo needs a fine-grained token: only this repository, “Contents: Read-only”. Stored only on this phone.</p>
         <div className="row" style={{ flexWrap: "wrap" }}>
           <button className="btn" style={{ flex: "none" }} onClick={checkUpdate}>Check for updates</button>
           {updateUrl && <button className="btn primary" style={{ flex: "none" }} onClick={() => Browser.open({ url: updateUrl })}>Download update</button>}
@@ -145,33 +145,6 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
           </>
         )}
         {msg.src && <p className="small muted">{msg.src}</p>}
-      </div>
-
-      <div className="card">
-        <h2>This phone · AI advisor</h2>
-        <div className="field"><label>Default for what the AI sees</label>
-          <select value={d.share} onChange={(e) => set({ share: e.target.value as Device["share"] })}>
-            <option value="weights">Percentages only (no money amounts)</option>
-            <option value="full">Full details (shares, prices, amounts)</option>
-          </select><span className="hint">You can still switch it for each question.</span></div>
-        <div className="field"><label>How reports come back</label>
-          <select value={d.reports_via} onChange={(e) => set({ reports_via: e.target.value as Device["reports_via"] })}>
-            <option value="code">Paste a code (no setup)</option>
-            <option value="github">Automatic via my private GitHub repo</option>
-          </select></div>
-        {d.reports_via === "github" && (
-          <>
-            <div className="row">
-              <div className="field"><label>Private repo</label><input value={d.github_repo} placeholder="owner/ProjectInvest" onChange={(e) => setD({ ...d, github_repo: e.target.value })} /></div>
-              <div className="field" style={{ flex: "0 0 40%" }}><label>Branch</label><input value={d.github_branch} onChange={(e) => setD({ ...d, github_branch: e.target.value })} /></div>
-            </div>
-            <div className="field"><label>GitHub token (read-only)</label>
-              <input type="password" value={ghToken} onChange={(e) => setGhToken(e.target.value)} placeholder="github_pat_…" />
-              <span className="hint">Create a fine-grained token: only this repository, permission “Contents: Read-only”. Stored only on this phone.</span></div>
-            <button className="btn" onClick={testGithub}>Save & test</button>
-            {msg.gh && <p className="small muted">{msg.gh}</p>}
-          </>
-        )}
       </div>
 
       <div className="card">

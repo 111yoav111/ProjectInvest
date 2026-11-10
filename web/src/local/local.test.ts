@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { buildPrompt, decodeReport, encodeReport } from "./advisor";
 import { LocalBackend } from "./backend";
 import { setHttp } from "./http";
 import { buildPositions, historySeries, snapshot, type Tx } from "./portfolio";
@@ -179,44 +178,8 @@ describe("LocalBackend (phone mode)", () => {
     await b.portfolio(true);
     expect(calls.every((u) => u.includes("AAPL"))).toBe(true);
   });
-  it("imports reports once (dedupe by id)", async () => {
-    const b = new LocalBackend();
-    const r = { title: "NVDA", body: { summary: "x", sections: [] } };
-    expect(await b.addReport(r, "sha1")).toBeTypeOf("number");
-    expect(await b.addReport(r, "sha1")).toBeNull();
-    expect((await b.reports()).length).toBe(1);
-  });
-});
-
-describe("advisor handoff", () => {
-  it("weights-only prompt has no money amounts; full has them", async () => {
-    const b = new LocalBackend();
-    await b.setHolding({ mode: "shares", ticker: "AAPL", shares: 10, avg_cost: 150 });
-    await b.setCash("USD", 1000);
-    const snap = await b.portfolio();
-    const settings = await b.settings();
-    const wq = buildPrompt({ question: "What to buy?", snap, settings, watchlist: ["NVDA"], share: "weights", reportsVia: "code", date: "2026-11-09" });
-    expect(wq).toContain("/invest [phone reports=code] What to buy?");
-    expect(wq).toContain("AAPL 66.7% pl+33%");
-    expect(wq).not.toMatch(/2000|1000|USD,? total|=\d/);
-    expect(wq).toContain("Profile: not set");
-    const fq = buildPrompt({ question: "x", snap, settings, watchlist: [], share: "full", reportsVia: "github" });
-    expect(fq).toContain("10sh @150USD =2000USD");
-    expect(wq.length).toBeLessThan(400);                // compact: costs few tokens
-  });
-  it("report codes round-trip", async () => {
-    const p = { v: 1 as const, title: "T", body: { summary: "hello", sections: [{ title: "1", signal: "neutral" as const }] } };
-    const code = await encodeReport(p);
-    expect(code.startsWith("PIR1:")).toBe(true);
-    expect((await decodeReport(`blah ${code} blah`)).body.summary).toBe("hello");
-    await expect(decodeReport("PIR1:abc")).rejects.toThrow(/incomplete/);
-  });
-  it("decodes codes made by the Python tool (invest.tools report pack)", async () => {
-    const fromPython = "PIR1:PY4xCgIxFESvEqbehcRCMJ1gKwiWskhMoht2k0gSxbDsKWw9hxfwJp7EpBGm-DP_ff5MuIOzBsmkUYNjl4kVSqPBYJwqgXBizNFEVEYOOkTwA9bbDboGMmiRtDqKVMgFXSxbxlq6IoxyWlWOTl5l8AnxZq0IZcRe9p-3I9_Xk5yDt-SaU-9dQaOWyXhXH0z_QqwuzKW0KMaah1aYu3n-AQ";
-    const p = await decodeReport(fromPython);
-    expect(p.title).toBe("Py made");
-    expect(p.body.summary).toBe("Schön ✓ from python");
-    expect(p.tickers).toEqual(["AMD"]);
+  it("has no advisor reports (the advisor is PC-only)", async () => {
+    expect(await new LocalBackend().reports()).toEqual([]);
   });
 });
 
@@ -388,7 +351,7 @@ describe("hide money amounts", () => {
 
 describe("app updates", () => {
   it("finds the newest phone build among releases", async () => {
-    const { parseReleases } = await import("./advisor");
+    const { parseReleases } = await import("./updates");
     const r = parseReleases([
       { tag_name: "phone-v0.1.5-b8", html_url: "u8", published_at: "2026-11-10T08:00:00Z" },
       { tag_name: "phone-v0.1.6-b10", html_url: "u10", published_at: "2026-11-10T08:38:00Z" },

@@ -54,7 +54,7 @@ def _adhoc_store(ticker: str) -> Path:
     from .peers import find_peers
     path = _stores() / f"adhoc_{ticker.replace('=', '_').replace('^', '_')}"
     npz = path.with_suffix(".npz")
-    if npz.exists() and time.time() - npz.stat().st_mtime < 7 * 86400:
+    if npz.exists() and time.time() - npz.stat().st_mtime < 20 * 3600:
         return path
     try:
         peers = find_peers(ticker, n=10)["peers"]
@@ -92,6 +92,14 @@ def search(ticker: str, window: str = "3m", end: Optional[str] = None, universe:
     res = svc.summary(ticker=ticker, start=start_d.isoformat(), end=end_d.isoformat(),
                       universe="all", horizons=list(horizons), top_k=6)
     res["searched"] = scope
+    try:        # how recent the price history behind this search is
+        through = str(svc.engine.daily.dates[-1])[:10]
+        res["data_through"] = through
+        if (dt.date.today() - dt.date.fromisoformat(through)).days > 7:
+            res["stale"] = (f"This price store ends {through}: the recent weeks are missing, so the 'current' shape is old. "
+                            "Refresh with `patterns-build` before relying on it.")
+    except Exception:
+        pass
     res["how_to_read"] = ("verdict per horizon: above/below_baseline = matches did better/worse than random "
                           "windows; no_clear_edge = NOT a forecast. Use news_lookup_window to explain past moves.")
     return res

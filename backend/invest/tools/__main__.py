@@ -1,16 +1,16 @@
 """Data tools for the Claude Code advisor. Every command prints ONE compact JSON
 document (small on purpose: tokens are time and money).
 
+  python -m invest.tools now                        today's date, New York time, market open/closed
+  python -m invest.tools quote NVDA AMD             LIVE prices with the time of the last trade (never cached)
   python -m invest.tools portfolio                  holdings, weights, P/L + profile + watchlist
-  python -m invest.tools brief NVDA                 all structured scan areas at once (parallel)
+  python -m invest.tools brief NVDA                 all structured scan areas at once + live quote + freshness checks
   python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov NVDA
   python -m invest.tools patterns NVDA [--window 3m] [--end YYYY-MM-DD]
   python -m invest.tools scan [--universe sp500] [--style dip|long_term|momentum|value] [--top 12]
   python -m invest.tools alerts                     big moves / upcoming earnings on holdings
   python -m invest.tools report save .inbox/report.json --title "..." [--kind analysis] [--source terminal]
   python -m invest.tools report list
-  python -m invest.tools report publish .inbox/report.json --title "..."   (phone: to the phone-reports branch)
-  python -m invest.tools report pack .inbox/report.json --title "..."      (phone: a paste-in code)
   python -m invest.tools peers-set NVDA --add AMD --remove INTC
   python -m invest.tools patterns-build --universe sp500          (one-time, a few minutes)
 
@@ -56,7 +56,9 @@ def cmd_portfolio() -> dict:
     s = _portfolio(db).snapshot()
     st = get_settings(db)
     wl = [r["ticker"] for r in db.all("SELECT ticker FROM watchlist ORDER BY added_at DESC")]
+    from . import fresh
     return {
+        "as_of": fresh.now(), "prices_fetched": "live at this call",
         "base_currency": s["base_currency"], "total": round(s["total_value"], 2), "cash": round(s["cash_value"], 2),
         "day_change_pct": s["day_change_pct"] and round(s["day_change_pct"] * 100, 2),
         "total_pl_pct": s["total_pl_pct"] and round(s["total_pl_pct"] * 100, 1),
@@ -73,11 +75,12 @@ def cmd_portfolio() -> dict:
 
 
 def cmd_brief(ticker: str, skip: set[str]) -> dict:
-    from . import gov, patterns, peers, yahoo
+    from . import fresh, gov, patterns, peers, yahoo
     t0 = time.time()
     co = safe(lambda: yahoo.company(ticker), "company")
     name = co.get("name") if isinstance(co, dict) else None
     jobs = {
+        "quote": lambda: fresh.quote([ticker])["quotes"].get(ticker) or {"error": "no live price"},
         "price": lambda: yahoo.price_stats(ticker),
         "ratings": lambda: yahoo.ratings(ticker),
         "insiders": lambda: yahoo.insiders(ticker),
@@ -88,11 +91,12 @@ def cmd_brief(ticker: str, skip: set[str]) -> dict:
         (lambda: {"skipped": "non-US company: US federal contracts not applicable; search local government spending on the web"}),
         "patterns": lambda: patterns.search(ticker),
     }
-    jobs = {k: v for k, v in jobs.items() if k not in skip}
+    jobs = {k: v for k, v in jobs.items() if k not in skip or k == "quote"}
     with ThreadPoolExecutor(len(jobs)) as ex:
         futs = {k: ex.submit(safe, fn, k) for k, fn in jobs.items()}
         res = {k: f.result() for k, f in futs.items()}
-    return {"ticker": ticker, "company": co, **res,
+    full = {"ticker": ticker, "company": co, **res}
+    return {"as_of": fresh.now(), "ticker": ticker, "freshness": fresh.freshness(full), "company": co, **res,
             "still_needed_from_web": [
                 "7A world: rates/inflation/tariffs/wars affecting this business",
                 f"7B country: news from {co.get('country') if isinstance(co, dict) else 'the home country'}",
@@ -160,22 +164,12 @@ def cmd_report(a) -> dict:
         return {"reports": [{k: x[k] for k in ("id", "created_at", "title", "kind", "tickers")} for x in Reports(_db()).list(20)]}
     body = json.loads(Path(a.file).read_text() if a.file != "-" else sys.stdin.read())
     title = a.title or body.get("title") or "Advisor report"
-    if a.action == "save":
-        from ..reports import Reports
-        out = {"saved": Reports(_db()).add(title, body, a.kind, body.get("tickers"), a.source)}
-        out["view"] = f"http://127.0.0.1:8765/#/advisor (report {out['saved']})"
-    else:                                   # phone: pack (code) / publish (GitHub branch, falls back to code)
-        from . import phone
-        p = phone.payload(body, title, a.kind)
-        if a.action == "pack":
-            out = {"code": phone.pack(p), "tell_user": "Paste this code in the app: Advisor > Import code"}
-        else:
-            try:
-                out = phone.publish(p, branch=a.branch)
-                out["tell_user"] = "Report sent. In the app: Advisor > Sync"
-            except Exception as e:  # no push access etc.: the code always works
-                out = {"publish_failed": str(e)[:200], "code": phone.pack(p),
-                       "tell_user": "GitHub sync failed; paste this code in the app: Advisor > Import code"}
+    from ..reports import Reports, validate_body
+    from . import fresh
+    validate_body(body)
+    body["checked"] = fresh.check_report(body, a.kind)     # raises with what to fix; the draft stays for a retry
+    out = {"saved": Reports(_db()).add(title, body, a.kind, body.get("tickers"), a.source), "checked": body["checked"]}
+    out["view"] = f"http://127.0.0.1:8765/#/advisor?report={out['saved']}"
     if a.file != "-" and Path(a.file).resolve().parent.name == ".inbox":
         Path(a.file).unlink(missing_ok=True)  # drafts are consumed once used
     return out
@@ -185,6 +179,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="invest.tools", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("portfolio")
+    sub.add_parser("now")
+    p = sub.add_parser("quote"); p.add_argument("tickers", nargs="+")
     b = sub.add_parser("brief"); b.add_argument("ticker"); b.add_argument("--skip", default="", help="comma list, e.g. patterns,gov_contracts")
     for c in ("company", "ratings", "insiders", "financials", "news", "price", "peers", "gov"):
         p = sub.add_parser(c); p.add_argument("ticker")
@@ -195,8 +191,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("universe"); p.add_argument("name"); p.add_argument("--refresh", action="store_true")
     sub.add_parser("alerts")
     p = sub.add_parser("peers-set"); p.add_argument("ticker"); p.add_argument("--add", nargs="*", default=[]); p.add_argument("--remove", nargs="*", default=[])
-    p = sub.add_parser("report"); p.add_argument("action", choices=["save", "list", "pack", "publish"]); p.add_argument("file", nargs="?")
-    p.add_argument("--branch", default="phone-reports")
+    p = sub.add_parser("report"); p.add_argument("action", choices=["save", "list"]); p.add_argument("file", nargs="?")
     p.add_argument("--title"); p.add_argument("--kind", default="analysis"); p.add_argument("--source", default="terminal")
     e = sub.add_parser("edit"); e.add_argument("what", choices=["holding", "trade", "cash", "watch", "remove"])
     e.add_argument("ticker", help="ticker, or currency for cash"); e.add_argument("rest", nargs="*")
@@ -207,13 +202,17 @@ def main(argv=None) -> int:
 
     # Libraries (yfinance) print errors to stdout; keep stdout pure JSON for the agent.
     sys.stdout = sys.stderr
-    from . import gov, patterns, peers, scan, universe, yahoo
+    from . import fresh, gov, patterns, peers, scan, universe, yahoo
     t = getattr(a, "ticker", None)
     if t and a.cmd != "edit":
         t = a.ticker = t.strip().upper()
     try:
         if a.cmd == "portfolio":
             out(cmd_portfolio())
+        elif a.cmd == "now":
+            out(fresh.now())
+        elif a.cmd == "quote":
+            out(fresh.quote(a.tickers))
         elif a.cmd == "brief":
             out(cmd_brief(t, {s.strip() for s in a.skip.split(",") if s.strip()}))
         elif a.cmd in ("company", "ratings", "insiders", "financials", "news"):

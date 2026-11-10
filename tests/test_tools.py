@@ -114,6 +114,9 @@ def cli(tmp_path, monkeypatch, provider):
     from invest.prices import QuoteCache
     from invest.tools import __main__ as m
     monkeypatch.setattr(m, "_portfolio", lambda db=None: Portfolio(db or m._db(), QuoteCache(provider)))
+    from invest.tools import fresh
+    monkeypatch.setattr(fresh, "_provider", lambda: provider)
+    monkeypatch.setattr(fresh, "_trade_time", lambda t: None)
     buf = io.StringIO()
     monkeypatch.setattr(m, "_REAL_STDOUT", buf)
 
@@ -130,9 +133,10 @@ def cli(tmp_path, monkeypatch, provider):
 
 
 def test_cli_report_save_from_stdin(cli):
-    body = {"summary": "x", "tickers": ["AAPL"], "sections": [{"title": "t", "signal": "neutral"}]}
+    body = {"summary": "x", "tickers": ["AAPL"], "prices": {"AAPL": 200.5}, "sections": [{"title": "t", "signal": "neutral"}]}
     code, res = cli("report", "save", "-", "--title", "Test", stdin=json.dumps(body))
     assert code == 0 and res["saved"] == 1
+    assert res["checked"]["prices"]["AAPL"]["price"] == 200.0          # stamped with the market price at save time
     code, res = cli("report", "list")
     assert res["reports"][0]["title"] == "Test"
 
@@ -160,3 +164,40 @@ def test_cli_report_save_consumes_inbox_draft(cli, tmp_path):
     f.write_text(json.dumps({"summary": "s", "sections": []}))
     code, res = cli("report", "save", str(f), "--title", "Draft")
     assert code == 0 and res["saved"] and not f.exists()
+
+
+def test_report_is_refused_when_its_price_is_stale_or_unsourced(cli):
+    """Money decisions: a report must match the market and cite its facts."""
+    stale = {"summary": "AAPL at 150 looks cheap", "tickers": ["AAPL"], "prices": {"AAPL": 150}, "sections": []}
+    code, res = cli("report", "save", "-", "--title", "Old price", stdin=json.dumps(stale))
+    assert code == 1 and "the market says 200" in res["error"]
+    code, res = cli("report", "save", "-", "--title", "No price", stdin=json.dumps({"summary": "x", "tickers": ["AAPL"]}))
+    assert code == 1 and '"prices" is missing AAPL' in res["error"]
+    unsourced = {"summary": "x", "sections": [{"title": "6 · Reported data", "signal": "bullish", "points": ["Revenue +40%"]}]}
+    code, res = cli("report", "save", "-", "--title", "No source", stdin=json.dumps(unsourced))
+    assert code == 1 and "without a source" in res["error"]
+    assert cli("report", "list")[1] == {"reports": []} or not cli("report", "list")[1].get("reports")
+
+
+def test_quote_tool_is_live_and_flags_missing(cli):
+    code, res = cli("quote", "aapl", "NOPE")
+    assert code == 0 and res["quotes"]["AAPL"]["price"] == 200.0 and res["missing"] == ["NOPE"]
+    code, res = cli("now")
+    assert res["today"] and res["us_market"] in ("open", "pre", "post", "closed")
+
+
+def test_freshness_flags_old_quarters_and_past_earnings():
+    import datetime as dt
+    from invest.tools import fresh
+    old = (dt.date.today() - dt.timedelta(days=200)).isoformat()
+    past = (dt.date.today() - dt.timedelta(days=3)).isoformat()
+    f = fresh.freshness({"quote": {"price": 10, "last_trade": "x", "age_min": 5},
+                         "financials": {"quarterly": [{"period": old}], "next_earnings": {"date": past}},
+                         "news": {"headlines": []}, "ratings": {"error": "boom"}})
+    text = " ".join(f["must_check"])
+    assert "newer earnings report" in text and "already past" in text and "search the web for recent news" in text and "ratings failed" in text
+    ok = fresh.freshness({"quote": {"price": 10, "last_trade": "x", "age_min": 5},
+                          "financials": {"quarterly": [{"period": (dt.date.today() - dt.timedelta(days=40)).isoformat()}]},
+                          "news": {"headlines": [{"date": dt.date.today().isoformat()}]}})
+    assert "must_check" not in ok
+    assert "No live price" in " ".join(fresh.freshness({})["must_check"])

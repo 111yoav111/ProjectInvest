@@ -18,13 +18,18 @@ def _t(ticker: str):
     return yf.Ticker(ticker)
 
 
-def _info(ticker: str) -> dict:
-    return cached(f"info:{ticker}", 6 * 3600, lambda: _t(ticker).info or {})
+def _info(ticker: str, ttl_s: float = 6 * 3600) -> dict:
+    """Yahoo's company snapshot. Bulk users (screens, peer tables) accept 6 hours;
+    the stock being analyzed asks for FRESH (15 minutes)."""
+    return cached(f"info:{ticker}", ttl_s, lambda: _t(ticker).info or {})
+
+
+FRESH = 15 * 60
 
 
 # --------------------------------------------------------------------------- #2
 def company(ticker: str) -> dict:
-    i = _info(ticker)
+    i = _info(ticker, FRESH)
     if not i or (i.get("quoteType") is None and i.get("shortName") is None):
         raise ValueError(f"No data for {ticker}")
     desc = (i.get("longBusinessSummary") or "")
@@ -34,7 +39,6 @@ def company(ticker: str) -> dict:
         "exchange": i.get("exchange"), "currency": i.get("currency"), "employees": i.get("fullTimeEmployees"),
         "website": i.get("website"),
         "about": desc[:420] + ("…" if len(desc) > 420 else ""),
-        "price": r(i.get("currentPrice") or i.get("regularMarketPrice")),
         "market_cap": big(i.get("marketCap")),
         "range_52w": [r(i.get("fiftyTwoWeekLow")), r(i.get("fiftyTwoWeekHigh"))],
         "off_52w_high_pct": pct((i.get("currentPrice") or 0) / i["fiftyTwoWeekHigh"] - 1) if i.get("fiftyTwoWeekHigh") and i.get("currentPrice") else None,
@@ -52,6 +56,7 @@ def company(ticker: str) -> dict:
                     "debt_to_equity": r(i.get("debtToEquity"), 0), "current_ratio": r(i.get("currentRatio"), 2)},
         "dividend_yield_pct": r(i.get("dividendYield"), 2), "beta": r(i.get("beta"), 2),
         "short_pct_float": pct(i.get("shortPercentOfFloat")),
+        "note": "Ratios are a snapshot (up to 15 min old) and no price is given here: take the price from `quote`.",
         "sources": [yahoo_url(ticker, "profile"), yahoo_url(ticker, "key-statistics")],
     })
 
@@ -59,7 +64,7 @@ def company(ticker: str) -> dict:
 # --------------------------------------------------------------------------- #3
 def ratings(ticker: str) -> dict:
     t = _t(ticker)
-    i = _info(ticker)
+    i = _info(ticker, FRESH)
     out: dict[str, Any] = {"ticker": ticker}
     try:
         rs = t.recommendations_summary
@@ -272,6 +277,7 @@ def news(ticker: str, limit: int = 8) -> dict:
         out.append({"date": (c.get("pubDate") or "")[:10], "title": c.get("title"),
                     "publisher": (c.get("provider") or {}).get("displayName") or c.get("publisher"),
                     "summary": (c.get("summary") or "")[:140], "url": url})
+    out.sort(key=lambda h: h.get("date") or "", reverse=True)
     return clean({"ticker": ticker, "headlines": out, "as_of": dt.date.today().isoformat(),
                   "note": "Company headlines only. World/country/sector news: use web search."})
 
@@ -281,7 +287,9 @@ def price_stats(ticker: str, bench: str = "SPY") -> dict:
     """Trend + drawdown context from 2y of daily closes (for dips/momentum)."""
     import yfinance as yf
     df = yf.download([ticker, bench], period="2y", auto_adjust=True, progress=False)["Close"]
-    return clean(price_metrics(df[ticker].dropna(), df[bench].dropna()))
+    px = df[ticker].dropna()
+    return clean({**price_metrics(px, df[bench].dropna()), "last_bar": str(px.index[-1])[:10] if len(px) else None,
+                  "note": "`last` is the newest DAILY close in this series, for trend math. The current price comes from `quote`."})
 
 
 def price_metrics(px: pd.Series, bench: Optional[pd.Series] = None) -> dict:

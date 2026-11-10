@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { api, getBackend, ServerBackend, type Report, type ReportMeta, type Settings } from "../api";
+import { useCallback, useEffect, useState } from "react";
+import { api, type Report, type ReportMeta, type Settings } from "../api";
+import { onChatReport } from "../chatStore";
+import { ChatBox } from "../components/ChatBox";
 import { ReportView } from "../components/ReportView";
-
-type Msg = { role: "user" | "assistant" | "tool"; text: string };
 
 const QUICK = [
   "Analyze my portfolio: what needs my attention?",
@@ -11,17 +11,18 @@ const QUICK = [
   "Full scan: NVDA",
 ];
 
-export function Advisor({ settings, initialQuestion = "" }: { settings: Settings; initialQuestion?: string }) {
+export function Advisor({ settings, initialQuestion = "", openReport = null }: { settings: Settings; initialQuestion?: string; openReport?: number | null }) {
   const [list, setList] = useState<ReportMeta[]>([]);
   const [sel, setSel] = useState<Report | null>(null);
   const [view, setView] = useState<"chat" | "report">("chat");
-  const loadList = () => api.reports().then(setList).catch(() => {});
-  useEffect(() => { loadList(); }, []);
-
-  async function open(id: number) {
-    setSel(await api.report(id));
-    setView("report");
-  }
+  const loadList = useCallback(() => api.reports().then(setList).catch(() => {}), []);
+  const open = useCallback(async (id: number) => {
+    try { setSel(await api.report(id)); setView("report"); } catch { /* deleted meanwhile */ }
+  }, []);
+  useEffect(() => { loadList(); }, [loadList]);
+  useEffect(() => { if (openReport != null) open(openReport); }, [openReport, open]);
+  // A report saved by the chat (here or in the quick-ask panel) shows up at once.
+  useEffect(() => onChatReport((id) => { loadList(); open(id); }), [loadList, open]);
 
   return (
     <div className="grid" style={{ gridTemplateColumns: "minmax(220px, 300px) minmax(0, 1fr)" }}>
@@ -47,91 +48,19 @@ export function Advisor({ settings, initialQuestion = "" }: { settings: Settings
             <ReportView report={sel} />
           </>
         ) : (
-          <Chat enabled={settings.agent.web_chat} initial={initialQuestion} onReport={(id) => { loadList(); open(id); }} />
+          !settings.agent.web_chat
+            ? <div className="empty"><h2>Web chat is off</h2><p>Turn it on in Settings, or use <code>/invest</code> in Claude Code.</p></div>
+            : (
+              <>
+                <div className="card-head">
+                  <div><h2>Ask the advisor</h2><p className="sub" style={{ margin: 0 }}>Runs Claude Code on this machine with live data. Full scans take a few minutes and save a report.</p></div>
+                </div>
+                <ChatBox mode="full" chips={QUICK} initial={initialQuestion} onOpenReport={open} placeholder="e.g. Should I add to AMD now, or wait?" />
+              </>
+            )
         )}
       </div>
     </div>
   );
 }
 
-function Chat({ enabled, onReport, initial = "" }: { enabled: boolean; onReport: (id: number) => void; initial?: string }) {
-  const [msgs, setMsgs] = useState<Msg[]>([]);
-  const [input, setInput] = useState(initial);
-  const [busy, setBusy] = useState(false);
-  const [session, setSession] = useState<string | null>(null);
-  const [status, setStatus] = useState<{ available: boolean; reason?: string } | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  const logRef = useRef<HTMLDivElement>(null);
-
-  const srv = getBackend() instanceof ServerBackend ? (getBackend() as ServerBackend) : new ServerBackend("");
-  useEffect(() => { fetch(srv.base + "/api/chat/status", { headers: srv.headers() }).then((r) => r.json()).then(setStatus).catch(() => setStatus({ available: false, reason: "Server not reachable" })); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { logRef.current?.scrollTo(0, logRef.current.scrollHeight); }, [msgs]);
-
-  async function send(text: string) {
-    if (!text.trim() || busy) return;
-    setInput("");
-    setBusy(true);
-    setMsgs((m) => [...m, { role: "user", text }]);
-    const ctl = new AbortController();
-    abort.current = ctl;
-    try {
-      const r = await fetch(srv.base + "/api/chat", {
-        method: "POST", headers: srv.headers(true),
-        body: JSON.stringify({ message: text, session_id: session }), signal: ctl.signal,
-      });
-      if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).detail ?? r.statusText);
-      const reader = r.body.getReader();
-      const dec = new TextDecoder();
-      let buf = "";
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let i;
-        while ((i = buf.indexOf("\n\n")) >= 0) {
-          const line = buf.slice(0, i).replace(/^data: /, "");
-          buf = buf.slice(i + 2);
-          if (!line.trim()) continue;
-          const ev = JSON.parse(line);
-          if (ev.type === "session") setSession(ev.session_id);
-          else if (ev.type === "text") setMsgs((m) => [...m, { role: "assistant", text: ev.text }]);
-          else if (ev.type === "tool") setMsgs((m) => [...m, { role: "tool", text: `· ${ev.label}` }]);
-          else if (ev.type === "report") onReport(ev.id);
-          else if (ev.type === "error") setMsgs((m) => [...m, { role: "assistant", text: `Error: ${ev.message}` }]);
-        }
-      }
-    } catch (e) {
-      if ((e as Error).name !== "AbortError") setMsgs((m) => [...m, { role: "assistant", text: `Error: ${(e as Error).message}` }]);
-    } finally {
-      setBusy(false);
-      abort.current = null;
-    }
-  }
-
-  if (!enabled) return <div className="empty"><h2>Web chat is off</h2><p>Turn it on in Settings, or use <code>/invest</code> in Claude Code.</p></div>;
-
-  return (
-    <div className="chat">
-      <div className="card-head">
-        <div><h2>Ask the advisor</h2><p className="sub" style={{ margin: 0 }}>Runs Claude Code on this machine. Full scans can take a few minutes.</p></div>
-        {session && <button className="btn sm ghost" onClick={() => { setSession(null); setMsgs([]); }}>New chat</button>}
-      </div>
-      {status && !status.available && <div className="note" style={{ marginBottom: 12 }}>{status.reason}</div>}
-      <div className="chat-log" ref={logRef}>
-        {msgs.length === 0 && (
-          <div className="chips" style={{ marginTop: 8 }}>
-            {QUICK.map((q) => <button key={q} className="chip" onClick={() => send(q)}>{q}</button>)}
-          </div>
-        )}
-        {msgs.map((m, i) => <div key={i} className={`msg ${m.role}`}>{m.text}</div>)}
-        {busy && <div className="msg tool">· working…</div>}
-      </div>
-      <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-        <textarea value={input} placeholder="e.g. Should I add to AMD now, or wait?" onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }} />
-        {busy ? <button type="button" className="btn" onClick={() => abort.current?.abort()}>Stop</button>
-              : <button className="btn primary" disabled={!input.trim() || (status !== null && !status.available)}>Send</button>}
-      </form>
-    </div>
-  );
-}

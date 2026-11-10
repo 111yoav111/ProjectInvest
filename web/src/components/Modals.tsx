@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type Holding, type LookupHit, type Snapshot, type Trade } from "../api";
 import { money, shares } from "../format";
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -10,7 +10,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   }, [onClose]);
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-label={title}>
+      <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-label={title}>
         <h3>{title}</h3>
         {children}
       </div>
@@ -20,50 +20,71 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 
 const looksLikeSymbol = (v: string) => /^[A-Za-z0-9.\-=^]{1,15}$/.test(v.trim());
 
-export function TickerInput({ value, onChange, autoFocus }: { value: string; onChange: (v: string) => void; autoFocus?: boolean }) {
+/** Symbol box with live search. Arrow keys move, Enter (or a click) picks; `onPick`
+ *  fires with the chosen symbol so callers can act at once (e.g. add to the watchlist). */
+export function TickerInput({ value, onChange, autoFocus, onPick }: {
+  value: string; onChange: (v: string) => void; autoFocus?: boolean; onPick?: (ticker: string) => void;
+}) {
   const [hits, setHits] = useState<LookupHit[]>([]);
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<"idle" | "searching" | "done" | "error">("idle");
   const [err, setErr] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
   const timer = useRef<number>(0);
   const seq = useRef(0);
   useEffect(() => {
     window.clearTimeout(timer.current);
     const q = value.trim();
     if (!open || q.length < 1) { setHits([]); setState("idle"); return; }
+    setState("searching");
     timer.current = window.setTimeout(() => {
       const my = ++seq.current;
-      setState("searching");
       api.lookup(q)
-        .then((h) => { if (my === seq.current) { setHits(h); setState("done"); setErr(null); } })
+        .then((h) => { if (my === seq.current) { setHits(h); setState("done"); setErr(null); setActive(0); } })
         .catch((e) => { if (my === seq.current) { setHits([]); setState("error"); setErr((e as Error).message); } });
-    }, 350);
+    }, 250);
+    return () => window.clearTimeout(timer.current);
   }, [value, open]);
 
   const typed = value.trim().toUpperCase();
-  const showTyped = looksLikeSymbol(typed) && !hits.some((h) => h.ticker === typed);
-  // Touch-friendly: act on pointer down (before the input loses focus and the list closes).
-  const pick = (t: string) => (e: React.PointerEvent) => { e.preventDefault(); onChange(t); setOpen(false); };
+  // The exact symbol first, then the other matches, then "use what I typed" as a last resort.
+  const options: { ticker: string; name: string; meta: string }[] = [
+    ...[...hits].sort((a, b) => Number(b.ticker === typed) - Number(a.ticker === typed))
+      .map((h) => ({ ticker: h.ticker, name: h.name ?? "", meta: [h.exchange, h.kind].filter(Boolean).join(" · ") })),
+    ...(looksLikeSymbol(typed) && !hits.some((h) => h.ticker === typed)
+      ? [{ ticker: typed, name: "Use this symbol as typed", meta: state === "searching" ? "searching…" : "" }] : []),
+  ];
+  const choose = (t: string) => { onChange(t); setOpen(false); onPick?.(t); };
+  function onKey(e: React.KeyboardEvent) {
+    if (!open || !options.length) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => (a + 1) % options.length); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a - 1 + options.length) % options.length); }
+    else if (e.key === "Escape") { e.stopPropagation(); setOpen(false); }
+    else if (e.key === "Enter" && state !== "searching") {
+      const o = options[Math.min(active, options.length - 1)];
+      // Enter on a company name picks the top match instead of submitting the name.
+      if (o.ticker !== typed || onPick) { e.preventDefault(); choose(o.ticker); }
+    }
+  }
 
   return (
-    <div>
-      <input value={value} autoFocus={autoFocus} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+    <div className="ticker-input">
+      <input value={value} autoFocus={autoFocus} autoCapitalize="characters" autoCorrect="off" spellCheck={false} role="combobox"
+             aria-expanded={open && options.length > 0} aria-autocomplete="list"
              placeholder="Company name or symbol: apple, AAPL, TEVA.TA, BTC-USD"
-             onChange={(e) => { onChange(e.target.value); setOpen(true); }} onFocus={() => value && setOpen(true)}
+             onChange={(e) => { onChange(e.target.value); setOpen(true); }} onFocus={() => value && setOpen(true)} onKeyDown={onKey}
              onBlur={() => setTimeout(() => setOpen(false), 200)} />
       {open && typed && (
-        <div className="suggest">
-          {hits.map((h) => (
-            <button key={h.ticker} type="button" onPointerDown={pick(h.ticker)}>
-              <b>{h.ticker}</b><span>{h.name}</span><small>{h.exchange} · {h.kind}</small>
+        <div className="suggest" role="listbox">
+          {options.map((o, i) => (
+            // Act on pointer down, before the input loses focus and the list closes (mouse and touch).
+            <button key={o.ticker} type="button" role="option" aria-selected={i === active} className={i === active ? "on" : ""}
+                    onPointerDown={(e) => { e.preventDefault(); choose(o.ticker); }} onMouseEnter={() => setActive(i)}>
+              <b>{o.ticker}</b><span>{o.name}</span><small>{o.meta}</small>
             </button>
           ))}
-          {showTyped && (
-            <button type="button" onPointerDown={pick(typed)}>
-              <b>{typed}</b><span>Use this symbol</span><small>{state === "searching" ? "searching…" : ""}</small>
-            </button>
-          )}
-          {state === "done" && !hits.length && !showTyped && <div className="suggest-msg">No matches. Try the company name or the exact symbol.</div>}
+          {state === "searching" && !options.length && <div className="suggest-msg">Searching…</div>}
+          {state === "done" && !options.length && <div className="suggest-msg">No matches. Try the company name or the exact symbol.</div>}
           {state === "error" && <div className="suggest-msg">Search unavailable: {err} You can still type the exact symbol.</div>}
         </div>
       )}

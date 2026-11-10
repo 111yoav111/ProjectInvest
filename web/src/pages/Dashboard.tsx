@@ -3,6 +3,7 @@ import { api, type Holding, type Settings, type Snapshot } from "../api";
 import { Donut, type Slice } from "../components/Donut";
 import { HistoryChart } from "../components/HistoryChart";
 import { HoldingsTable } from "../components/HoldingsTable";
+import { ImportModal } from "../components/ImportModal";
 import { CashModal, HoldingModal, TradesModal } from "../components/Modals";
 import { phoneUi } from "../device";
 import { money, pct, price, signedMoney, tone } from "../format";
@@ -16,6 +17,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
   const [editing, setEditing] = useState<Holding | null>(null);
   const [trades, setTrades] = useState<Holding | null>(null);
   const [cash, setCash] = useState(false);
+  const [importing, setImporting] = useState(false);
   const cur = snap.base_currency;
   const L = settings.layout;
 
@@ -63,6 +65,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
         <Tile label="Cash" value={money(snap.cash_value, cur)} />
         <div className="hero-actions">
           <button className="btn" onClick={() => setCash(true)}>Cash</button>
+          <button className="btn" onClick={() => setImporting(true)} title="Paste or drop a list / broker file to add many holdings at once">Import</button>
           <button className="btn primary" onClick={() => setAdding(true)}>+ Add holding</button>
         </div>
       </section>
@@ -83,8 +86,12 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
       {empty ? (
         <div className="card empty">
           <h2>Your portfolio is empty</h2>
-          <p>Add a stock by shares, by money amount, or log each trade. Tel Aviv: <code>TEVA.TA</code> · Crypto: <code>BTC-USD</code>.</p>
-          <button className="btn primary" onClick={() => setAdding(true)}>+ Add your first holding</button>
+          <p>The fastest way in: paste your holdings (or drop your broker's CSV export) and import them all at once.</p>
+          <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+            <button className="btn primary" onClick={() => setImporting(true)}>Import my holdings</button>
+            <button className="btn" onClick={() => setAdding(true)}>+ Add one by one</button>
+          </div>
+          <p className="muted small" style={{ marginTop: 12 }}>Tel Aviv: <code>TEVA.TA</code> · Crypto: <code>BTC-USD</code>.</p>
         </div>
       ) : (
         <div className="stack">
@@ -134,6 +141,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
       {adding && <HoldingModal base={cur} onClose={() => setAdding(false)} onSaved={onReload} />}
       {editing && <HoldingModal base={cur} edit={editing} onClose={() => setEditing(null)} onSaved={onReload} />}
       {trades && <TradesModal holding={trades} onClose={() => setTrades(null)} onChanged={onReload} />}
+      {importing && <ImportModal snap={snap} onClose={() => setImporting(false)} onSaved={onReload} />}
       {cash && <CashModal snap={snap} onClose={() => setCash(false)} onSaved={onReload} />}
     </>
   );

@@ -14,7 +14,7 @@ export const timeOf = (t: number | null | undefined) =>
 
 export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
   ticker: string; holding: Holding | null; base: string;
-  onBack: () => void; onChanged: () => void; onAsk: (question: string) => void;
+  onBack: () => void; onChanged: () => void; onAsk?: (question: string) => void;
 }) {
   const [d, setD] = useState<StockDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -154,9 +154,11 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
         </div>
       )}
 
-      <button className="btn primary big" onClick={() => onAsk(`Full scan: ${ticker}`)}>
-        ✦ Ask the advisor about {ticker}
-      </button>
+      {onAsk && (
+        <button className="btn primary big" onClick={() => onAsk(`Full scan: ${ticker}`)}>
+          ✦ Ask the advisor about {ticker}
+        </button>
+      )}
       {d && <p className="muted small" style={{ textAlign: "center" }}>Data: {d.source}. Not financial advice.</p>}
 
       {info && d && <AboutSheet d={d} onClose={() => setInfo(false)} />}
@@ -232,7 +234,7 @@ function Analysis({ d, cur }: { d: StockDetail; cur: string }) {
         </div>
       )}
       {!mix && <p className="muted small" style={{ marginTop: 10 }}>{getBackend().kind === "phone"
-        ? "Analyst ratings aren't in Yahoo's public data on the phone: use PC mode or ask the advisor."
+        ? "Analyst ratings aren't in Yahoo's public data on the phone: use PC mode to see them."
         : "Analyst ratings didn't load this time; reopen the page or ask the advisor."}</p>}
       {hasHealth && (
         <div className="an-block">

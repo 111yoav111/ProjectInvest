@@ -1,0 +1,215 @@
+// Bulk import: turn whatever the user pastes (a broker export, a spreadsheet,
+// plain typed lines, or a ProjectInvest backup) into holdings to add.
+// Pure functions, no network: the modal resolves names to symbols afterwards.
+import { buildPositions, type Tx } from "./local/portfolio";
+
+export type ImportRow = {
+  kind: "holding" | "cash";
+  ticker: string;                 // symbol, or "" when only a company name is known (see `query`)
+  query?: string;                 // company name to look up when no symbol was given
+  shares?: number;
+  avg_cost?: number | null;       // per share, in the stock's currency
+  amount?: number;                // money mode ("AAPL $5000") or the cash amount
+  currency?: string;              // for cash
+  date?: string | null;
+  line: number;
+};
+export type Parsed = {
+  format: "backup" | "table" | "text" | "empty";
+  rows: ImportRow[];
+  skipped: { line: number; text: string; why: string }[];
+};
+
+const SYMBOL = /^[A-Z0-9][A-Z0-9.\-=^]{0,14}$/;
+const CUR_SYMBOL: Record<string, string> = { $: "USD", "€": "EUR", "£": "GBP", "₪": "ILS" };
+const NOISE = new Set(["shares", "share", "sh", "shs", "at", "x", "of", "bought", "buy", "stock", "stocks", "units", "unit", "for", "each",
+  "price", "avg", "average", "cost", "per", "on", "and", "the", "i", "have", "own", "in", "worth", "pcs", "qty", "quantity"]);
+
+/** "1,234.56" · "1.234,56" · "$1 234" · "(12.5)" · "12'000" -> number (NaN if not one). */
+export function parseNumber(raw: string): number {
+  let s = raw.trim().replace(/[$€£₪\s']/g, "");
+  let neg = false;
+  if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
+  if (s.startsWith("-")) { neg = !neg; s = s.slice(1); } else if (s.startsWith("+")) s = s.slice(1);
+  if (!/^\d[\d.,]*$/.test(s)) return NaN;
+  const lastDot = s.lastIndexOf("."), lastComma = s.lastIndexOf(",");
+  if (lastDot >= 0 && lastComma >= 0) {
+    const dec = lastDot > lastComma ? "." : ",";                 // the later one is the decimal mark
+    s = s.split(dec === "." ? "," : ".").join("").replace(dec, ".");
+  } else if (lastComma >= 0) {
+    s = /^\d{1,3}(,\d{3})+$/.test(s) ? s.replace(/,/g, "") : s.replace(",", ".");
+  } else if ((s.match(/\./g) || []).length > 1) {
+    s = s.replace(/\./g, "");                                      // 1.234.567
+  }
+  const v = Number(s);
+  return neg ? -v : v;
+}
+
+/** "NASDAQ:AAPL" · "AAPL US" · "aapl" (in a symbol column) -> "AAPL" */
+export function cleanSymbol(raw: string): string {
+  let s = raw.trim().toUpperCase();
+  if (s.includes(":")) s = s.split(":").pop()!.trim();
+  s = s.replace(/\s+(US|UW|UN|UQ|EQUITY)$/, "");
+  return SYMBOL.test(s) ? s : "";
+}
+
+function splitCsv(line: string, delim: string): string[] {
+  if (delim === "  ") return line.trim().split(/\s{2,}|\t/);
+  const out: string[] = [];
+  let cur = "", q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (q) {
+      if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === delim) { out.push(cur); cur = ""; } else cur += ch;
+  }
+  out.push(cur);
+  return out.map((c) => c.trim());
+}
+
+type Cols = { ticker?: number; name?: number; shares?: number; avg?: number; total?: number; date?: number };
+function mapHeader(cells: string[]): Cols | null {
+  const c: Cols = {};
+  cells.forEach((raw, i) => {
+    const h = raw.toLowerCase().replace(/[^a-z %/]/g, " ").replace(/\s+/g, " ").trim();
+    if (!h) return;
+    const free = (k: keyof Cols) => c[k] === undefined;
+    if (free("ticker") && /^(symbol|ticker|instrument|code|stock symbol|ticker symbol|security id)$/.test(h)) c.ticker = i;
+    else if (free("shares") && /(^| )(shares|quantity|qty|units|position|no of shares|holding|holdings)( |$)/.test(h) && !/value|price|cost/.test(h)) c.shares = i;
+    else if (free("avg") && /(avg|average|purchase|buy|paid|open|unit|cost) ?(price|cost)|cost ?\/ ?share|cost per share|price paid|avg cost|average cost|cost basis per/.test(h) && !/total|current|market|last/.test(h)) c.avg = i;
+    else if (free("total") && /^(cost basis|total cost|book value|book cost|cost|invested|amount invested|cost basis total)$/.test(h)) c.total = i;
+    else if (free("date") && /date/.test(h)) c.date = i;
+    else if (free("name") && /(name|description|company|security|asset|stock)/.test(h)) c.name = i;
+  });
+  return (c.ticker !== undefined || c.name !== undefined) && c.shares !== undefined ? c : null;
+}
+
+const isoDate = (s: string | undefined): string | null => {
+  if (!s) return null;
+  const m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  const us = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);            // broker exports: month/day/year
+  return us ? `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}` : null;
+};
+
+function parseTable(lines: string[], headerAt: number, delim: string, cols: Cols, out: Parsed) {
+  for (let i = headerAt + 1; i < lines.length; i++) {
+    const text = lines[i];
+    if (!text.trim()) continue;
+    const cells = splitCsv(text, delim);
+    const rawT = cols.ticker !== undefined ? cells[cols.ticker] ?? "" : "";
+    const name = cols.name !== undefined ? cells[cols.name] ?? "" : "";
+    const shares = parseNumber(cells[cols.shares!] ?? "");
+    if (/^(total|totals|cash|account total|pending)/i.test(rawT || name)) { out.skipped.push({ line: i + 1, text, why: "summary row" }); continue; }
+    if (!(shares > 0)) { out.skipped.push({ line: i + 1, text, why: "no share count" }); continue; }
+    const ticker = cleanSymbol(rawT);
+    if (!ticker && !name.trim()) { out.skipped.push({ line: i + 1, text, why: "no symbol" }); continue; }
+    let avg: number | null = cols.avg !== undefined ? parseNumber(cells[cols.avg] ?? "") : NaN;
+    if (!(avg >= 0) && cols.total !== undefined) {
+      const total = parseNumber(cells[cols.total] ?? "");
+      avg = total > 0 ? total / shares : NaN;
+    }
+    out.rows.push({ kind: "holding", ticker, query: ticker ? undefined : name.trim(), shares, avg_cost: avg >= 0 ? avg : null,
+                    date: cols.date !== undefined ? isoDate(cells[cols.date]) : null, line: i + 1 });
+  }
+}
+
+function parseLine(text: string, line: number, out: Parsed) {
+  let s = text.trim();
+  if (!s || /^(#|\/\/)/.test(s)) return;
+  const date = isoDate(s);
+  if (date) s = s.replace(/\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}\/\d{4}/, " ");
+  const nums: { v: number; money: boolean }[] = [];
+  // Symbols may contain digits/dots (BRK.B, 0700.HK, BTC-USD): take word tokens first, numbers from the rest.
+  const words: string[] = [];
+  for (const tok of s.replace(/[,;:|\t]+(?=\s|$)|[:|\t]/g, " ").replace(/@/g, " @ ").split(/\s+/).filter(Boolean)) {
+    const bare = tok.replace(/^[($€£₪]+|[)]+$/g, "");
+    const n = parseNumber(tok);
+    if (/^[\d.,']+$/.test(bare) && isFinite(n)) nums.push({ v: n, money: /[$€£₪]/.test(tok) });
+    else if (tok !== "@" && tok !== "×" && tok !== "*") words.push(tok.replace(/^[^\w^]+|[^\w]+$/g, ""));
+  }
+  // "AAPL x10" / "10x AAPL" / "10sh"
+  const kept: string[] = [];
+  for (const w of words) {
+    const m = w.match(/^x?(\d[\d.,]*)(x|sh|shares)?$/i);
+    if (m && (w.toLowerCase().startsWith("x") || m[2])) { nums.unshift({ v: parseNumber(m[1]), money: false }); continue; }
+    if (w && !NOISE.has(w.toLowerCase())) kept.push(w);
+  }
+  if (!kept.length && !nums.length) return;
+  if (kept.some((w) => /^cash$/i.test(w))) {
+    const cur = kept.find((w) => /^[A-Za-z]{3}$/.test(w) && !/^cash$/i.test(w))?.toUpperCase()
+      ?? Object.entries(CUR_SYMBOL).find(([sym]) => text.includes(sym))?.[1];
+    if (nums.length) out.rows.push({ kind: "cash", ticker: "", amount: nums[0].v, currency: cur, line });
+    else out.skipped.push({ line, text, why: "cash line without an amount" });
+    return;
+  }
+  if (!nums.length) { out.skipped.push({ line, text, why: "no share count" }); return; }
+  if (!kept.length) { out.skipped.push({ line, text, why: "no symbol" }); return; }
+  // One token written like a symbol (AAPL, TEVA.TA, BTC-USD) is the ticker; anything else is a company name to look up.
+  const one = kept.length === 1 ? kept[0] : "";
+  const looksSymbol = one && SYMBOL.test(one.toUpperCase()) && (one === one.toUpperCase() || /[.\-=^\d]/.test(one));
+  const row: ImportRow = { kind: "holding", ticker: looksSymbol ? one.toUpperCase() : "", line, date };
+  if (!looksSymbol) row.query = kept.join(" ");
+  if (nums.length === 1 && nums[0].money) row.amount = nums[0].v;           // "AAPL $5000": money mode
+  else { row.shares = nums[0].v; row.avg_cost = nums.length > 1 ? nums[1].v : null; }
+  if ((row.shares ?? row.amount ?? 0) <= 0) { out.skipped.push({ line, text, why: "amount must be above zero" }); return; }
+  out.rows.push(row);
+}
+
+function parseBackup(text: string): Parsed | null {
+  let d: { v?: number; txs?: Tx[]; cash?: Record<string, number> };
+  try { d = JSON.parse(text); } catch { return null; }
+  if (!d || d.v !== 1 || !Array.isArray(d.txs)) return null;
+  const out: Parsed = { format: "backup", rows: [], skipped: [] };
+  let n = 0;
+  for (const p of buildPositions(d.txs).values()) {
+    n++;
+    if (p.shares <= 1e-9) continue;
+    out.rows.push({ kind: "holding", ticker: p.ticker, shares: +p.shares.toFixed(8), avg_cost: p.cost_known ? p.cost / p.shares : null, date: p.first_date, line: n });
+  }
+  for (const [currency, amount] of Object.entries(d.cash ?? {})) if (amount) out.rows.push({ kind: "cash", ticker: "", amount, currency, line: ++n });
+  return out;
+}
+
+/** Same stock on several lines (several accounts / lots): one position, weighted average cost. */
+function merge(rows: ImportRow[]): ImportRow[] {
+  const out: ImportRow[] = [];
+  const seen = new Map<string, ImportRow>();
+  for (const r of rows) {
+    const key = r.kind === "cash" ? `cash:${r.currency ?? ""}` : r.ticker ? `t:${r.ticker}` : `q:${(r.query ?? "").toLowerCase()}`;
+    const prev = seen.get(key);
+    if (!prev || (r.kind === "holding" && (r.amount != null || prev.amount != null))) { seen.set(key, r); out.push(r); continue; }
+    if (r.kind === "cash") { prev.amount = (prev.amount ?? 0) + (r.amount ?? 0); continue; }
+    const a = prev.shares ?? 0, b = r.shares ?? 0;
+    prev.avg_cost = prev.avg_cost != null && r.avg_cost != null ? (prev.avg_cost * a + r.avg_cost * b) / (a + b) : null;
+    prev.shares = a + b;
+    if (r.date && (!prev.date || r.date < prev.date)) prev.date = r.date;
+  }
+  return out;
+}
+
+export function parseImport(text: string): Parsed {
+  const src = text.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
+  if (!src.trim()) return { format: "empty", rows: [], skipped: [] };
+  if (src.trim().startsWith("{")) {
+    const b = parseBackup(src);
+    if (b) return b;
+  }
+  const lines = src.split("\n");
+  // A table: some line in the first few is a header we understand (broker files often start with a title).
+  for (let i = 0; i < Math.min(lines.length, 12); i++) {
+    for (const delim of ["\t", ";", ",", "  "]) {
+      if (delim !== "  " && !lines[i].includes(delim)) continue;
+      const cols = mapHeader(splitCsv(lines[i], delim));
+      if (cols) {
+        const out: Parsed = { format: "table", rows: [], skipped: [] };
+        parseTable(lines, i, delim, cols, out);
+        return { ...out, rows: merge(out.rows) };
+      }
+    }
+  }
+  const out: Parsed = { format: "text", rows: [], skipped: [] };
+  lines.forEach((l, i) => parseLine(l, i + 1, out));
+  return { ...out, rows: merge(out.rows) };
+}

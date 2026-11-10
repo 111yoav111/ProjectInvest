@@ -10,7 +10,7 @@ const RANGES = ["1M", "6M", "1Y", "5Y"] as const;
 
 export function SectorPage({ name, holdings, total, base, onBack, onOpenStock, onAsk }: {
   name: string; holdings: Holding[]; total: number; base: string;
-  onBack: () => void; onOpenStock: (t: string) => void; onAsk: (q: string) => void;
+  onBack: () => void; onOpenStock: (t: string) => void; onAsk?: (q: string) => void;
 }) {
   const [d, setD] = useState<SectorDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -115,11 +115,11 @@ export function SectorPage({ name, holdings, total, base, onBack, onOpenStock, o
         </div>
       )}
 
-      <button className="btn primary big" onClick={() => onAsk(d?.etf
+      {onAsk && <button className="btn primary big" onClick={() => onAsk(d?.etf
         ? `Sector check: ${name}. Should I invest through the index fund ${d.etf.ticker} or in specific stocks? Compare them for my portfolio.`
         : `Sector check: ${name}. What matters for this sector now?`)}>
         ✦ Ask the advisor: index or a stock?
-      </button>
+      </button>}
       {d && <p className="muted small" style={{ textAlign: "center" }}>Data: {d.source}. Not financial advice.</p>}
     </div>
   );
@@ -159,7 +159,7 @@ function IndexOrStock({ d, exposure }: { d: SectorDetail; exposure: number }) {
   return (
     <div className="card">
       <h2>Index or a stock?</h2>
-      <p className="sub" style={{ margin: "4px 0 10px" }}>The facts from the data. You decide; the advisor can weigh them for your portfolio.</p>
+      <p className="sub" style={{ margin: "4px 0 10px" }}>The facts from the data. You decide.</p>
       <div className="facts">
         {rows.map((r) => (
           <div key={r.k} className="fact">

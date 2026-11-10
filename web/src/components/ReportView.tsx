@@ -17,6 +17,17 @@ export function ReportView({ report }: { report: Report }) {
         </div>
       </div>
       <p className="summary">{b.summary}</p>
+      {b.checked && (
+        <div className="report-check" title="When this report was saved, its prices were compared with the live market.">
+          <span>✓ Checked {b.checked.at}</span>
+          {Object.entries(b.checked.prices ?? {}).map(([t, p]) => (
+            <span key={t}><b>{t}</b> {p.price} {p.currency ?? ""}{p.last_trade ? ` · last trade ${p.last_trade}` : ""}</span>
+          ))}
+          {b.checked.unverified?.length ? <span className="warn-text">No live price to check: {b.checked.unverified.join(", ")}</span> : null}
+          {b.checked.sources != null && <span>{b.checked.sources} sources</span>}
+          <span>Prices move: this is a snapshot of that moment.</span>
+        </div>
+      )}
 
       {(b.sections ?? []).length > 0 && (
         <div className="table-wrap" style={{ marginBottom: 8 }}>

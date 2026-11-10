@@ -1,6 +1,6 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
-import type { Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportBody, ReportMeta, Settings, Snapshot, Trade, WatchItem } from "../api";
+import type { Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Snapshot, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
 import { historySeries, openPositions, snapshot, type Asset, type Tx } from "./portfolio";
@@ -8,15 +8,14 @@ import * as yahoo from "./yahoo";
 
 const KEY = "pi.data.v1";
 
-export type LocalReport = ReportMeta & { body: ReportBody; ext_id?: string };
 export type Data = {
   v: 1; next_id: number;
   txs: Tx[]; cash: Record<string, number>; assets: Record<string, Asset>;
   watchlist: { ticker: string; note: string | null; added_at: string }[];
-  settings: Partial<Settings>; reports: LocalReport[];
+  settings: Partial<Settings>;
 };
 
-export const emptyData = (): Data => ({ v: 1, next_id: 1, txs: [], cash: {}, assets: {}, watchlist: [], settings: {}, reports: [] });
+export const emptyData = (): Data => ({ v: 1, next_id: 1, txs: [], cash: {}, assets: {}, watchlist: [], settings: {} });
 
 const today = () => new Date().toISOString().slice(0, 10);
 const nowSql = () => new Date().toISOString().slice(0, 19).replace("T", " ");
@@ -271,16 +270,10 @@ export class LocalBackend implements Backend {
     return this.settings();
   }
 
-  async reports(): Promise<ReportMeta[]> {
-    return (await this.load()).reports.map(({ body, ext_id: _e, ...m }) => ({ ...m, summary: body.summary ?? "" }))
-      .sort((a, b) => b.id - a.id);
-  }
-  async report(id: number): Promise<Report> {
-    const r = (await this.load()).reports.find((x) => x.id === id);
-    if (!r) throw new Error("report not found");
-    return r;
-  }
-  deleteReport(id: number) { return this.mutate((d) => { d.reports = d.reports.filter((r) => r.id !== id); return { ok: true }; }); }
+  // The advisor runs on the PC only; the phone app has no reports.
+  async reports(): Promise<ReportMeta[]> { return []; }
+  async report(_id: number): Promise<Report> { throw new Error("Reports are part of the PC app"); }
+  async deleteReport(_id: number) { return { ok: true }; }
 
   async stock(ticker: string): Promise<StockDetail> {
     const t = validTicker(ticker);
@@ -298,18 +291,5 @@ export class LocalBackend implements Backend {
     const cfg = yahoo.sectorConfig(name);
     const q = cfg ? (await this.quotes([cfg.etf]))[cfg.etf] ?? null : null;
     return yahoo.sectorDetail(name, q, mine);
-  }
-
-  /** Store a report produced by the advisor (GitHub sync or pasted code). Dedupes by ext_id. */
-  addReport(r: { title: string; kind?: string; tickers?: string[]; created_at?: string; body: ReportBody }, extId?: string): Promise<number | null> {
-    if (!r?.body || typeof r.body.summary !== "string") return Promise.reject(new Error("Not a ProjectInvest report"));
-    return this.mutate((d) => {
-      if (extId && d.reports.some((x) => x.ext_id === extId)) return null;
-      const id = d.next_id++;
-      d.reports.push({ id, created_at: r.created_at || nowSql(), title: String(r.title || "Advisor report").slice(0, 200),
-                       kind: r.kind || "analysis", tickers: (r.tickers ?? r.body.tickers ?? []).map((t) => t.toUpperCase()),
-                       source: extId ? "github" : "import", summary: r.body.summary, body: r.body, ext_id: extId });
-      return id;
-    });
   }
 }

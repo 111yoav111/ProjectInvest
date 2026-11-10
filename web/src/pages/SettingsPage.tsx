@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { Settings } from "../api";
+import { api, type Settings } from "../api";
+import { phoneUi } from "../device";
 
 const STYLES = [
   ["long_term", "Long-term hold"], ["buy_the_dip", "Buy the dip"], ["growth", "Growth"],
@@ -121,10 +122,63 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
         <label className="check"><input type="checkbox" checked={s.layout.show_table} onChange={(e) => setS({ ...s, layout: { ...s.layout, show_table: e.target.checked } })} /> Holdings table</label>
       </div>
 
+      {!phoneUi() && <BackupCard />}
+
       <div className="row" style={{ alignItems: "center" }}>
         <button className="btn primary" style={{ flex: "none" }} onClick={save}>Save settings</button>
         <span className="muted">{msg}</span>
       </div>
+    </div>
+  );
+}
+
+/** PC: take the portfolio out as a file. The backup also restores in the phone app
+ *  (Settings → Restore from clipboard) and in Import on any ProjectInvest. */
+function BackupCard() {
+  const [msg, setMsg] = useState("");
+  async function build() {
+    const [txs, snap, watch] = await Promise.all([api.trades(), api.portfolio(), api.watchlist()]);
+    return { txs, snap, watch };
+  }
+  function download(name: string, text: string, type: string) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+  async function backup(copy: boolean) {
+    try {
+      const { txs, snap, watch } = await build();
+      const assets = Object.fromEntries(snap.holdings.map((h) => [h.ticker, { ticker: h.ticker, name: h.name ?? h.ticker, kind: h.kind ?? "stock",
+        currency: h.currency, exchange: null, sector: h.sector ?? null, industry: null, country: null }]));
+      const data = { v: 1, next_id: Math.max(0, ...txs.map((t) => t.id)) + 1, txs, cash: Object.fromEntries(snap.cash.map((c) => [c.currency, c.amount])),
+        assets, watchlist: watch.map((w) => ({ ticker: w.ticker, note: w.note, added_at: w.added_at })), settings: {} };
+      const text = JSON.stringify(data);
+      if (copy) { await navigator.clipboard.writeText(text); setMsg("Backup copied. In the phone app: Settings → Restore from clipboard."); }
+      else { download("projectinvest-backup.json", text, "application/json"); setMsg("Backup saved. Keep it private: it holds your portfolio."); }
+    } catch (e) { setMsg((e as Error).message); }
+  }
+  async function csv() {
+    try {
+      const { snap } = await build();
+      const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const rows = [["Symbol", "Name", "Shares", "Average cost", "Currency", "First bought"],
+        ...snap.holdings.map((h) => [h.ticker, h.name ?? "", h.shares, h.avg_cost ?? "", h.currency, h.first_date ?? ""])];
+      download("projectinvest-holdings.csv", rows.map((r) => r.map(q).join(",")).join("\n"), "text/csv");
+      setMsg("CSV saved.");
+    } catch (e) { setMsg((e as Error).message); }
+  }
+  return (
+    <div className="card">
+      <h2>Backup & move</h2>
+      <p className="sub">Your portfolio as a file. Bring it back with Portfolio → Import, on this PC or the phone app.</p>
+      <div className="row" style={{ flexWrap: "wrap" }}>
+        <button className="btn" style={{ flex: "none" }} onClick={() => backup(false)}>Download backup</button>
+        <button className="btn" style={{ flex: "none" }} onClick={() => backup(true)}>Copy backup for the phone</button>
+        <button className="btn" style={{ flex: "none" }} onClick={csv}>Download holdings (CSV)</button>
+      </div>
+      {msg && <p className="small muted" style={{ marginTop: 8 }}>{msg}</p>}
     </div>
   );
 }

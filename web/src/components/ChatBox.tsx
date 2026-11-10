@@ -1,0 +1,64 @@
+// The advisor conversation (shared state in chatStore): used full-size in the
+// Advisor tab and compact in the quick-ask panel.
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { checkChatStatus, resetChat, sendChat, stopChat, useChat, type ChatMode } from "../chatStore";
+
+/** Minimal formatting for replies: **bold** and `code`. Everything else stays plain text. */
+function rich(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g).map((part, i) =>
+    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? <b key={i}>{part.slice(2, -2)}</b>
+      : part.startsWith("`") && part.endsWith("`") && part.length > 2 ? <code key={i}>{part.slice(1, -1)}</code>
+      : <Fragment key={i}>{part}</Fragment>);
+}
+
+function Elapsed({ since }: { since: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const id = window.setInterval(() => tick((n) => n + 1), 1000); return () => window.clearInterval(id); }, []);
+  const s = Math.max(0, Math.round((Date.now() - since) / 1000));
+  return <>{s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`}</>;
+}
+
+export function ChatBox({ mode, context, chips, initial = "", placeholder, compact = false, onOpenReport }: {
+  mode: ChatMode; context?: string; chips: string[]; initial?: string; placeholder: string; compact?: boolean;
+  onOpenReport?: (id: number) => void;
+}) {
+  const chat = useChat();
+  const [input, setInput] = useState(initial);
+  const logRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (!chat.status) checkChatStatus(); }, [chat.status]);
+  useEffect(() => { logRef.current?.scrollTo(0, logRef.current.scrollHeight); }, [chat.msgs, chat.busy]);
+  useEffect(() => { setInput(initial); }, [initial]);
+
+  const send = (text: string) => { setInput(""); sendChat(text, mode, context); };
+  const off = chat.status !== null && !chat.status.available;
+
+  return (
+    <div className={`chat ${compact ? "compact" : ""}`}>
+      {off && <div className="note" style={{ marginBottom: 10 }}>{chat.status?.reason}</div>}
+      <div className="chat-log" ref={logRef} aria-live="polite">
+        {chat.msgs.length === 0 && (
+          <div className="chips" style={{ marginTop: 4 }}>
+            {chips.map((q) => <button key={q} className="chip" disabled={off} onClick={() => send(q)}>{q}</button>)}
+          </div>
+        )}
+        {chat.msgs.map((m, i) => m.role === "tool" ? (
+          <div key={i} className="msg tool">
+            {m.report != null && onOpenReport
+              ? <button className="link" onClick={() => onOpenReport(m.report!)}>▸ Report saved: open it</button>
+              : <>· {m.text}</>}
+          </div>
+        ) : <div key={i} className={`msg ${m.role}`}>{m.role === "assistant" ? rich(m.text) : m.text}</div>)}
+        {chat.busy && <div className="msg tool working"><span className="spinner" /> working · {chat.started && <Elapsed since={chat.started} />}</div>}
+      </div>
+      <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>
+        <textarea value={input} placeholder={placeholder} rows={1} onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }} />
+        {chat.busy ? <button type="button" className="btn" onClick={stopChat}>Stop</button>
+                   : <button className="btn primary" disabled={!input.trim() || off}>Send</button>}
+      </form>
+      {chat.msgs.length > 0 && !chat.busy && (
+        <button className="link small muted" style={{ alignSelf: "flex-start", marginTop: 6 }} onClick={resetChat}>Start a new chat</button>
+      )}
+    </div>
+  );
+}

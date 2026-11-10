@@ -1,0 +1,178 @@
+// Add many holdings at once: paste or drop anything (broker CSV, spreadsheet rows,
+// typed lines, a ProjectInvest backup), check the preview, import.
+import { useMemo, useRef, useState } from "react";
+import { api, type Snapshot } from "../api";
+import { parseImport, type ImportRow } from "../importer";
+import { num, price } from "../format";
+import { Modal } from "./Modals";
+
+type Row = ImportRow & { name?: string | null; state: "new" | "checking" | "ok" | "unknown" | "saving" | "saved" | "error"; error?: string; skip?: boolean };
+
+const EXAMPLE = "AAPL 10 150\nNVDA 5 @ 120.50\nMicrosoft 3\nTEVA.TA 100\ncash 2500 USD";
+
+/** Run `fn` over items, a few at a time (the price source rate-limits). */
+async function pool<T>(items: T[], n: number, fn: (x: T, i: number) => Promise<void>) {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (next < items.length) { const i = next++; await fn(items[i], i); }
+  }));
+}
+
+export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClose: () => void; onSaved: () => void }) {
+  const [text, setText] = useState("");
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<{ ok: number; failed: number } | null>(null);
+  const [replaceAll, setReplaceAll] = useState(false);
+  const [drag, setDrag] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const parsed = useMemo(() => parseImport(text), [text]);
+  const owned = useMemo(() => new Set(snap.holdings.map((h) => h.ticker)), [snap]);
+  const patch = (i: number, p: Partial<Row>) => setRows((rs) => rs && rs.map((r, j) => (j === i ? { ...r, ...p } : r)));
+
+  async function readFile(f: File | undefined) {
+    if (!f) return;
+    if (f.size > 2_000_000) return alert("That file is too large for a holdings list.");
+    setText(await f.text());
+  }
+
+  /** Step 2: confirm every symbol exists and turn company names into symbols. */
+  async function review() {
+    const start: Row[] = parsed.rows.map((r) => ({ ...r, state: r.kind === "cash" ? "ok" : "checking" }));
+    setRows(start);
+    await pool(start, 4, async (r, i) => {
+      if (r.kind === "cash") return;
+      await check(i, r.ticker || r.query || "");
+    });
+  }
+  async function check(i: number, term: string) {
+    const q = term.trim();
+    if (!q) return patch(i, { state: "unknown", ticker: "" });
+    patch(i, { state: "checking" });
+    try {
+      const hits = await api.lookup(q);
+      const exact = hits.find((h) => h.ticker === q.toUpperCase());
+      const hit = exact ?? (/\s/.test(q) || q !== q.toUpperCase() || !hits.length ? hits[0] : undefined);
+      if (hit) patch(i, { ticker: hit.ticker, name: hit.name, state: "ok" });
+      // Search can miss a valid symbol (some funds, new listings): keep it, the server checks the price on import.
+      else patch(i, /^[A-Z0-9.\-=^]{1,15}$/.test(q) ? { ticker: q, name: null, state: "ok" } : { ticker: "", state: "unknown" });
+    } catch {
+      patch(i, /^[A-Z0-9.\-=^]{1,15}$/.test(q.toUpperCase()) ? { ticker: q.toUpperCase(), state: "ok" } : { state: "unknown" });
+    }
+  }
+
+  async function run() {
+    if (!rows) return;
+    setBusy(true);
+    let ok = 0, failed = 0;
+    const todo = rows.map((r, i) => [r, i] as const).filter(([r]) => !r.skip && r.state !== "saved" && (r.kind === "cash" || r.ticker));
+    if (replaceAll) {
+      const keep = new Set(todo.map(([r]) => r.ticker));
+      for (const h of snap.holdings) if (!keep.has(h.ticker)) await api.deleteHolding(h.ticker).catch(() => undefined);
+    }
+    await pool(todo, 3, async ([r, i]) => {
+      patch(i, { state: "saving", error: undefined });
+      try {
+        if (r.kind === "cash") await api.setCash(r.currency || snap.base_currency, r.amount ?? 0);
+        else if (r.amount != null && r.shares == null) await api.setHolding({ mode: "amount", ticker: r.ticker, amount: r.amount, currency: snap.base_currency, date: r.date || undefined });
+        else await api.setHolding({ mode: "shares", ticker: r.ticker, shares: r.shares, avg_cost: r.avg_cost ?? undefined, date: r.date || undefined });
+        ok++;
+        patch(i, { state: "saved" });
+      } catch (e) {
+        failed++;
+        patch(i, { state: "error", error: (e as Error).message });
+      }
+    });
+    setBusy(false);
+    setDone({ ok, failed });
+    onSaved();
+  }
+
+  const ready = rows?.filter((r) => !r.skip && (r.kind === "cash" || r.ticker) && r.state !== "saved") ?? [];
+  const checking = rows?.some((r) => r.state === "checking");
+
+  return (
+    <Modal title="Import holdings" onClose={busy ? () => undefined : onClose} wide>
+      {!rows ? (
+        <>
+          <p className="sub" style={{ margin: "0 0 10px" }}>Paste your holdings in any shape, or drop a file exported from your broker (CSV). One line per stock is enough:
+            symbol or company name, number of shares, and the price you paid if you know it.</p>
+          <div className={`drop ${drag ? "over" : ""}`}
+               onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+               onDrop={(e) => { e.preventDefault(); setDrag(false); readFile(e.dataTransfer.files[0]); }}>
+            <textarea className="import-text" autoFocus value={text} spellCheck={false} placeholder={EXAMPLE} onChange={(e) => setText(e.target.value)} />
+          </div>
+          <div className="import-bar">
+            <button className="btn sm" onClick={() => file.current?.click()}>Choose a file…</button>
+            <input ref={file} type="file" accept=".csv,.tsv,.txt,.json,text/*" hidden onChange={(e) => readFile(e.target.files?.[0])} />
+            <button className="btn sm ghost" onClick={async () => { try { setText(await navigator.clipboard.readText()); } catch { /* blocked: paste by hand */ } }}>Paste from clipboard</button>
+            <span className="muted small" style={{ marginLeft: "auto" }}>
+              {parsed.format === "empty" ? "Nothing leaves this device." : <>
+                Found <b>{parsed.rows.length}</b> {parsed.rows.length === 1 ? "line" : "lines"}
+                {parsed.format === "table" ? " in a table" : parsed.format === "backup" ? " in a ProjectInvest backup" : ""}
+                {parsed.skipped.length ? `, ${parsed.skipped.length} skipped` : ""}</>}
+            </span>
+          </div>
+          {parsed.skipped.length > 0 && (
+            <details className="small muted" style={{ marginTop: 8 }}>
+              <summary>Skipped lines ({parsed.skipped.length})</summary>
+              {parsed.skipped.slice(0, 12).map((s) => <div key={s.line}>Line {s.line}: {s.why} · <code>{s.text.trim().slice(0, 60)}</code></div>)}
+            </details>
+          )}
+          <div className="modal-foot">
+            <button className="btn ghost" onClick={onClose}>Cancel</button>
+            <button className="btn primary" disabled={!parsed.rows.length} onClick={review}>Review {parsed.rows.length || ""} →</button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="sub" style={{ margin: "0 0 10px" }}>Check the list. You can fix a symbol or untick a line. A stock you already hold is replaced by the line here.</p>
+          <div className="table-wrap import-table">
+            <table>
+              <thead><tr><th /><th>Symbol</th><th>Company</th><th>Shares</th><th>Buy price</th><th>Status</th></tr></thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={i} className={r.skip ? "off" : ""}>
+                    <td><input type="checkbox" checked={!r.skip} disabled={busy || r.state === "saved"} onChange={(e) => patch(i, { skip: !e.target.checked })} aria-label="Include this line" /></td>
+                    <td>{r.kind === "cash" ? <b>Cash</b> : (
+                      <input className="cell-input" value={r.ticker} placeholder={r.query ? "symbol?" : ""} disabled={busy || r.state === "saved"} spellCheck={false}
+                             onChange={(e) => patch(i, { ticker: e.target.value.toUpperCase(), state: "new" })}
+                             onBlur={(e) => r.state === "new" && check(i, e.target.value)} />)}</td>
+                    <td className="tk-name">{r.kind === "cash" ? r.currency || snap.base_currency : r.name ?? r.query ?? ""}</td>
+                    <td>{r.kind === "cash" ? "" : r.shares != null ? num(r.shares) : "by amount"}</td>
+                    <td>{r.kind === "cash" || (r.amount != null && r.shares == null) ? price(r.amount, r.currency || snap.base_currency) : r.avg_cost != null ? num(r.avg_cost, 4) : <span className="muted">—</span>}</td>
+                    <td className="small">
+                      {r.state === "checking" ? <span className="muted">checking…</span>
+                        : r.state === "saving" ? <span className="muted">saving…</span>
+                        : r.state === "saved" ? <span className="up">✓ imported</span>
+                        : r.state === "error" ? <span className="down" title={r.error}>✗ {r.error?.slice(0, 48)}</span>
+                        : r.state === "unknown" ? <span className="warn-text">Not found: type the symbol</span>
+                        : r.kind === "holding" && owned.has(r.ticker) ? <span className="muted">replaces current</span>
+                        : <span className="muted">ready</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!done && snap.holdings.length > 0 && (
+            <label className="check small" style={{ marginTop: 12 }}>
+              <input type="checkbox" checked={replaceAll} onChange={(e) => setReplaceAll(e.target.checked)} />
+              This is my whole portfolio: remove holdings that are not in this list
+            </label>
+          )}
+          {done && <div className="note" style={{ marginTop: 12 }}>{done.ok} imported{done.failed ? `, ${done.failed} failed (fix the symbol and press Import again)` : ""}.</div>}
+          <div className="modal-foot">
+            {!done && <button className="btn ghost" disabled={busy} onClick={() => setRows(null)}>← Back</button>}
+            <button className="btn ghost" disabled={busy} onClick={onClose}>{done ? "Close" : "Cancel"}</button>
+            {(!done || done.failed > 0) && (
+              <button className="btn primary" disabled={busy || checking || !ready.length} onClick={run}>
+                {busy ? "Importing…" : checking ? "Checking symbols…" : `Import ${ready.length}`}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}

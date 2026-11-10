@@ -105,6 +105,9 @@ export type ReportBody = {
   summary: string; tickers?: string[]; sections?: Section[];
   ai_opinion?: { stance?: string; text: string; risks?: string[]; confidence?: string };
   data_gaps?: string[];
+  prices?: Record<string, number>;
+  /** Stamped by `report save`: prices checked against the market when the report was saved. */
+  checked?: { at: string; prices?: Record<string, { price: number; currency?: string; last_trade?: string }>; unverified?: string[]; sources?: number };
 };
 export type ReportMeta = { id: number; created_at: string; title: string; kind: string; tickers: string[]; source: string; summary: string };
 export type Report = ReportMeta & { body: ReportBody };

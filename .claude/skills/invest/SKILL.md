@@ -37,11 +37,49 @@ picture, fast**: facts, numbers and sources first, then (only if asked) your opi
    search snippet isn't enough.
 10. Not financial advice. Say it once, in the report footer (the app does this already).
 
+## Accuracy rules (this is someone's money)
+
+Wrong or old numbers are the main way this job fails. These rules outrank speed.
+
+1. **Nothing from memory.** Your training data is old. Every price, date, ratio, rating,
+   earnings date, CEO name and "latest" event must come from a tool call or a web page
+   opened in THIS conversation. If you catch yourself knowing a number without a tool
+   having printed it, look it up or leave it out.
+2. **Today's date comes from the tools** (`as_of` in `brief`/`portfolio`, or `now`). Use it to
+   judge how old everything else is. Put the current month and year in web searches
+   ("NVDA guidance November 2026"), and write the publication date next to every web fact
+   ("(Nov 6)"). A result without a visible date, or older than ~30 days, is background, not news.
+3. **Price = `quote`, always with its time.** Only `quote` (and the `quote` block inside `brief`)
+   is live. `company`, `ratings`, `peers`, `scan` and `price` hold snapshots or daily closes:
+   never quote a current price from them. When the market is closed say "last close", and
+   name pre-market / after-hours prices as such. If a conversation runs longer than ~10
+   minutes, run `quote` again before stating a price.
+4. **Work through `freshness.must_check`.** Every line there is a task: do it (usually one web
+   search) or copy it into `data_gaps`. Typical: the newest quarter in the data is old, so a
+   newer earnings report exists; earnings are days away; no recent headlines.
+5. **Two sources for anything that moves the decision** (earnings date, guidance, M&A, lawsuits,
+   dividend cuts, contract wins): the company's own site / SEC filing, plus one more. One source
+   only: write "(single source)". Sources disagree: show both numbers and say they disagree.
+6. **Prefer primary sources:** company investor-relations pages, SEC filings (sec.gov), exchange
+   notices, government sites. Blogs, forums and AI-written summaries are leads to verify,
+   never sources.
+7. **Units and periods on every number:** currency, per share or total, quarter or year
+   (with the period's end date), TTM or forward, GAAP or adjusted when you know it.
+8. **Check before saving.** Reread each point: is the number in a tool output or on a page you
+   opened? Does it have a date and a source? Does the summary agree with the sections? Remove
+   what fails. `report save` then compares your `prices` with the live market and refuses the
+   report if they are off; when that happens, re-run `quote` and fix every number built on the price.
+9. **Say what you don't know.** "Not found" or "could not verify" is a correct answer.
+   Confidence in `ai_opinion` is `low` whenever a `must_check` item is unresolved or earnings
+   are within two weeks.
+
 ## Tools (run from the repo root)
 
 ```bash
-python -m invest.tools portfolio                     # holdings, weights, P/L, profile, watchlist
-python -m invest.tools brief TICKER                  # areas 1,2,3,4,5(contracts),6,7(company news),8(numbers)
+python -m invest.tools now                           # today's date, New York time, market open/closed
+python -m invest.tools quote TICKER [TICKER ...]     # LIVE price + time of last trade + pre/after hours
+python -m invest.tools portfolio                     # holdings, weights, P/L, profile, watchlist (live prices)
+python -m invest.tools brief TICKER                  # live quote + freshness checks + areas 1,2,3,4,5(contracts),6,7(company news),8(numbers)
 python -m invest.tools scan --style dip|long_term|momentum|value [--universe sp500|nasdaq100|us_all|watchlist] [--top 12]
 python -m invest.tools patterns TICKER --window 1m|2m|3m|6m|1y [--end YYYY-MM-DD]
 python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov TICKER
@@ -74,14 +112,21 @@ buys, and note 10b5-1 plans if known.
 
 **Single stock** ("analyze NVDA", "should I buy AMD now?"):
 1. `portfolio` (do they own it? what weight? profile) → 2. `brief TICKER` →
-3. web research for the gaps in `still_needed_from_web` → 4. write the report JSON → `report save`
+3. resolve every `freshness.must_check` line, then web research for `still_needed_from_web` →
+4. write the report JSON (with `prices`) → `report save` (fix and retry if it refuses)
 → 5. reply in chat with the summary + the 8 signal lines + "full report saved in the Advisor tab".
+
+**Quick question** (the app's side panel, or any short factual question like "why is AMD down
+today?", "when does MSFT report?"): no report. Answer in ≤ 6 lines with the numbers, each with its
+time and source. Use the smallest tool set (`quote`, `portfolio`, `alerts`, `news`, one or two
+searches). If a real answer needs the full scan, give what you can verify now, say what is not
+checked, and offer the full scan.
 
 **What should I buy now / dips / long-term ideas:**
 1. `portfolio` (profile, avoid sectors, what they already own: avoid doubling up a concentrated sector)
 2. `scan --style ...` on the user's default universe (or what they named)
 3. Pick the top 3–5 *after* skipping names that break the profile; run `brief` on each
-   (`--skip patterns` if time is tight)
+   (`--skip patterns` if time is tight). Screen prices are cached daily closes: the `brief` quote is the live one.
 4. One report: a comparison table section first (chart: bar of the scores or upside), then a short
    section per candidate with its 8 signals. Say why the others on the screen list were dropped.
 
@@ -91,32 +136,13 @@ big movers, upcoming earnings, and the weakest 1–3 holdings by the data. `brie
 **Daily report / alerts** (when run by the scheduler, kind `daily`/`alert`): `portfolio` + `alerts` +
 company news for holdings that moved. Keep it under ~15 bullet points total.
 
-## Phone mode (message starts with `/invest [phone reports=github|code]`)
-
-The user is on the ProjectInvest Android app, which pasted their portfolio into the message.
-This runs in a Claude Code **cloud session**: there is no local app database.
-
-- **Don't call `portfolio`**: use the holdings in the message. "weights only" means you know
-  percentages, not money. Never ask for or guess amounts; size advice in % of portfolio.
-- Same research rules as above. Phone reports are read on a small screen, so keep them tighter:
-  max 3 points per section, summary ≤ 3 lines.
-- Never put the user's holdings list or money amounts in the report. Mention a holding only
-  where it matters for the advice (e.g. "you already hold 12% NVDA").
-- Deliver the report (write `.inbox/report.json` first, as above):
-  - `reports=github` → `python -m invest.tools report publish .inbox/report.json --title "..."`.
-    If the output has `code` (the push failed), give that code instead.
-  - `reports=code` → `python -m invest.tools report pack .inbox/report.json --title "..."`.
-- **Final chat reply: max 4 lines.** The answer in one line, the signal counts
-  (e.g. `3 bullish · 2 mixed · 1 bearish`), and either "Open the app → Advisor → Sync" or the
-  `PIR1:` code alone on the last line (no backticks, so it copies cleanly). The full detail lives
-  in the report. Don't repeat it in chat; that's what saves tokens.
-
 ## Report JSON (what `report save` takes)
 
 ```json
 {
   "summary": "2-4 lines: the answer, with the key numbers.",
   "tickers": ["NVDA"],
+  "prices": {"NVDA": 186.64},
   "sections": [
     {"id": "patterns", "title": "1 · Pattern history", "signal": "neutral",
      "points": ["Last 3m shape matched 32 independent past periods; no edge vs random at any horizon (historical context only)."],
@@ -130,7 +156,11 @@ This runs in a Claude Code **cloud session**: there is no local app database.
 }
 ```
 
+- `prices`: for every ticker in `tickers`, the price you used, straight from `quote`. `report save` checks
+  each against the live market (1.5% tolerance) and stamps the report with the verified price and time.
 - Sections in order 1–8 with titles like `"4 · Insiders & funds"`. 2–5 points each, one line per point.
+  A section that states facts needs at least one source URL, or the save is refused.
+- Web facts carry their date in the point: `"Raised FY guidance to $X (Nov 6, company release)"`.
 - `chart` is optional: `bar` (labels/values) or `line` (`series: [{name, points: [[date, value], ...]}]`).
   Add one only where it explains faster than text (pattern outcomes, peer comparison, revenue trend).
 - `sources[].url` must be http(s). Write the JSON with the Write tool to `.inbox/report.json` (repo root,
@@ -141,7 +171,7 @@ This runs in a Claude Code **cloud session**: there is no local app database.
 ## Chat reply format (terminal or web chat)
 
 ```
-NVDA · $186.64 · you own 12.2% of portfolio
+NVDA · $186.64 (last close, Nov 10 16:00 ET) · you own 12.2% of portfolio
 <2-3 line summary>
 
 1 Patterns    neutral   no edge vs random (context only)

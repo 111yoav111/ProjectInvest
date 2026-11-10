@@ -165,6 +165,7 @@ def run(universe: str = "sp500", style: str = "long_term", top: int = 12, avoid_
         })
     out.sort(key=lambda x: -(x["score"] or 0))
     return clean({
+        "prices_through": str(px.index[-1])[:10], "prices_note": "Screen prices are daily closes cached up to 6 h: run `quote` on the names you keep.",
         "universe": universe, "style": style, "scanned": n_scanned, "shortlisted": len(cand),
         "results": out[:top], "seconds": round(time.time() - t0, 1),
         "method": {"dip": "uptrend (12-1m momentum > 0) now 10-45% below 52w high, then quality checks",
