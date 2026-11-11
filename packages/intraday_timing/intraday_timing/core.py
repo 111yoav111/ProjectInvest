@@ -28,7 +28,7 @@ from typing import Any, Optional, Sequence
 
 import numpy as np
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 MIN_DAYS = 20
 WINDOW_MINUTES = (60, 90, 120, 180)      # candidate window lengths
 TRAIN_SHARE = 0.6
@@ -266,6 +266,59 @@ def analyze(open_: Sequence, high: Sequence, low: Sequence, close: Sequence, *, 
     return out
 
 
+# --------------------------------------------------------------------------- overnight vs daytime
+MIN_NIGHTS = 120
+OVERNIGHT_MIN_PCT = 0.03          # per night; below this the gap is smaller than a typical spread
+
+
+def _mean_t(x: np.ndarray) -> tuple[float, float]:
+    m = float(x.mean())
+    return m, m / max(float(x.std(ddof=1)) / np.sqrt(len(x)), 1e-12)
+
+
+def overnight(open_: Sequence, close: Sequence, dates: Sequence[str]) -> dict:
+    """Daily bars, oldest first. Compares the move from each close to the next open ("night")
+    with the move from open to close ("day"). Many stocks earn most of their return overnight,
+    which answers a practical question: is it usually cheaper to buy near the close than to
+    wait for the next morning's open?
+
+    One question, asked once (no search), so the plain t-test p-value is the honest one. It is
+    called a tendency only if it is strong (p < 0.01), big enough to matter, and the newest 40%
+    of nights show it too."""
+    import math
+    o, c = np.asarray(open_, dtype=float), np.asarray(close, dtype=float)
+    ok = np.isfinite(o) & np.isfinite(c) & (o > 0) & (c > 0)
+    o, c, dates = o[ok], c[ok], [d for d, k in zip(dates, ok) if k]
+    n = len(o) - 1
+    if n < MIN_NIGHTS:
+        return {"level": "insufficient", "nights": int(max(n, 0)), "reason": f"need at least {MIN_NIGHTS} nights of daily prices"}
+    night, day = np.log(o[1:] / c[:-1]), np.log(c[1:] / o[1:])
+    mn, tn = _mean_t(night)
+    md, td = _mean_t(day)
+    p = math.erfc(abs(tn) / math.sqrt(2))
+    k = int(round(n * TRAIN_SHARE))
+    m_old, t_old = _mean_t(night[:k])
+    m_new, t_new = _mean_t(night[k:])
+    pct = lambda x: _r(np.expm1(x) * 100, 3)
+    big = abs(np.expm1(mn) * 100) >= OVERNIGHT_MIN_PCT
+    confirmed = bool(np.sign(m_new) == np.sign(mn) and abs(t_new) > 1.64)
+    level = "tendency" if p < 0.01 and big and confirmed else "weak" if p < 0.05 and big else "none"
+    years = []
+    yr = np.array([str(d)[:4] for d in dates[1:]])
+    for y in sorted(set(yr)):
+        sel = yr == y
+        if sel.sum() >= 20:
+            years.append({"year": y, "nights": int(sel.sum()), "night_pct": pct(night[sel].mean()), "day_pct": pct(day[sel].mean()),
+                          "night_total_pct": _r(np.expm1(night[sel].sum()) * 100, 1), "day_total_pct": _r(np.expm1(day[sel].sum()) * 100, 1)})
+    return {"level": level, "direction": "up" if mn > 0 else "down", "nights": int(n), "from": str(dates[0]), "to": str(dates[-1]),
+            "night_pct": pct(mn), "night_t": _r(tn, 2), "p": _r(p), "night_up_share": _r((night > 0).mean()),
+            "day_pct": pct(md), "day_t": _r(td, 2), "day_up_share": _r((day > 0).mean()),
+            "night_total_pct": _r(np.expm1(night.sum()) * 100, 1), "day_total_pct": _r(np.expm1(day.sum()) * 100, 1),
+            "older": {"nights": int(k), "night_pct": pct(m_old), "t": _r(t_old, 2)},
+            "newer": {"nights": int(n - k), "night_pct": pct(m_new), "t": _r(t_new, 2)},
+            "confirmed": confirmed, "years": years}
+
+
 def describe(res: dict, ticker: str = "The stock") -> list[str]:
     """Plain-English lines (for the advisor / CLI). The apps build their own text from the numbers."""
     v = res.get("verdict", {})
@@ -286,4 +339,9 @@ def describe(res: dict, ticker: str = "The stock") -> list[str]:
         lines.append(f"No reliable time-of-day pattern: the best window ({h['start']}-{h['end']}) is what chance gives (p={h['p']:.2f}).")
     lines.append(f"Cheapest entry on average: {e['slot']} ({e['vs_day_avg_pct']:+.2f}% vs the day's average price, cheaper on {pc(e['cheaper_share'])} of days, "
                  f"p={e['p']:.2f}{'' if e['p'] < P_STRONG else ': not distinguishable from chance'}).")
+    ov = res.get("overnight")
+    if ov and ov.get("level") not in (None, "insufficient"):
+        word = {"tendency": "Real tendency", "weak": "Weak hint", "none": "No reliable difference"}[ov["level"]]
+        lines.append(f"Close vs next open ({ov['nights']} nights, {ov['from']} to {ov['to']}): {word}. The next open was above the close on "
+                     f"{pc(ov['night_up_share'])} of nights, {ov['night_pct']:+.3f}% on average (p={ov['p']:.3f}); open-to-close averaged {ov['day_pct']:+.3f}%.")
     return lines

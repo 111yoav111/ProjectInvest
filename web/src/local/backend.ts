@@ -4,7 +4,7 @@ import type { Backend, History, SectorDetail, StockDetail, StockSeries, LookupHi
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
 import { historySeries, openPositions, snapshot, type Asset, type Tx } from "./portfolio";
-import { analyzeTiming, toDays } from "./timing";
+import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as yahoo from "./yahoo";
 
 const KEY = "pi.data.v1";
@@ -291,10 +291,10 @@ export class LocalBackend implements Backend {
     const t = validTicker(ticker), key = `${t}|${view}`;
     const hit = this.timingCache.get(key);
     if (hit && Date.now() - hit.at < 600_000) return hit.res;
-    const { bars, step, timezone } = await yahoo.intradayBars(t, view);
+    const [{ bars, step, timezone }, daily] = await Promise.all([yahoo.intradayBars(t, view), yahoo.dailyOpenClose(t).catch(() => null)]);
     const d = toDays(bars, step);
     if (!d.dates.length) throw new Error(`No complete trading days for ${t}`);
-    const res: Timing = { ...analyzeTiming(d), ticker: t, view, timezone, dropped_days: d.dropped_days, source: "Yahoo Finance (on phone)", fetched_at: Date.now() / 1000 };
+    const res: Timing = { ...analyzeTiming(d), overnight: daily ? overnightGap(daily.open, daily.close, daily.dates) : null, ticker: t, view, timezone, dropped_days: d.dropped_days, source: "Yahoo Finance (on phone)", fetched_at: Date.now() / 1000 };
     this.timingCache.set(key, { at: Date.now(), res });
     return res;
   }

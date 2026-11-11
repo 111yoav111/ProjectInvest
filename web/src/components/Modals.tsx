@@ -32,16 +32,30 @@ export function TickerInput({ value, onChange, autoFocus, onPick }: {
   const [active, setActive] = useState(0);
   const timer = useRef<number>(0);
   const seq = useRef(0);
+  const enterPending = useRef(false);      // Enter was pressed before the results arrived: pick when they do
   useEffect(() => {
     window.clearTimeout(timer.current);
     const q = value.trim();
-    if (!open || q.length < 1) { setHits([]); setState("idle"); return; }
+    if (!open || q.length < 1) { setHits([]); setState("idle"); enterPending.current = false; return; }
     setState("searching");
     timer.current = window.setTimeout(() => {
       const my = ++seq.current;
       api.lookup(q)
-        .then((h) => { if (my === seq.current) { setHits(h); setState("done"); setErr(null); setActive(0); } })
-        .catch((e) => { if (my === seq.current) { setHits([]); setState("error"); setErr((e as Error).message); } });
+        .then((h) => {
+          if (my !== seq.current) return;
+          setHits(h); setState("done"); setErr(null); setActive(0);
+          if (enterPending.current) {
+            enterPending.current = false;
+            const Q = q.toUpperCase();
+            const pick = h.find((x) => x.ticker === Q)?.ticker ?? h[0]?.ticker ?? (looksLikeSymbol(Q) ? Q : null);
+            if (pick) choose(pick);
+          }
+        })
+        .catch((e) => {
+          if (my !== seq.current) return;
+          setHits([]); setState("error"); setErr((e as Error).message);
+          if (enterPending.current) { enterPending.current = false; if (looksLikeSymbol(q.toUpperCase())) choose(q.toUpperCase()); }
+        });
     }, 250);
     return () => window.clearTimeout(timer.current);
   }, [value, open]);
@@ -56,10 +70,14 @@ export function TickerInput({ value, onChange, autoFocus, onPick }: {
   ];
   const choose = (t: string) => { onChange(t); setOpen(false); onPick?.(t); };
   function onKey(e: React.KeyboardEvent) {
+    if (e.key === "Enter" && onPick && value.trim() && (!open || (!options.length && state === "searching"))) {
+      e.preventDefault(); setOpen(true); enterPending.current = true; return;      // typed fast, list not up yet
+    }
     if (!open || !options.length) return;
     if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => (a + 1) % options.length); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a - 1 + options.length) % options.length); }
     else if (e.key === "Escape") { e.stopPropagation(); setOpen(false); }
+    else if (e.key === "Enter" && state === "searching" && onPick) { e.preventDefault(); enterPending.current = true; }
     else if (e.key === "Enter" && state !== "searching") {
       const o = options[Math.min(active, options.length - 1)];
       // Enter on a company name picks the top match instead of submitting the name.

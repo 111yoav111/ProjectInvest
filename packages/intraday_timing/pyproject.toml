@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "intraday-timing"
-version = "1.0.0"
+version = "1.1.0"
 description = "When during the trading day is a stock usually at its low? Honest statistics: chance baseline, multiple-testing correction, out-of-sample check"
 readme = "README.md"
 requires-python = ">=3.10"

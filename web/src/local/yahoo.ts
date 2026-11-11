@@ -259,6 +259,14 @@ export async function intradayBars(ticker: string, view: TimingView): Promise<{ 
            step: cfg.step, timezone: m.exchangeTimezoneName ?? null };
 }
 
+/** Five years of daily opens and closes (for the close-vs-next-open comparison). */
+export async function dailyOpenClose(ticker: string): Promise<{ dates: string[]; open: (number | null)[]; close: (number | null)[] }> {
+  const res = await chart(ticker, "range=5y&interval=1d");
+  const q = res.indicators?.quote?.[0], ts = res.timestamp ?? [];
+  const clock = localClock(ts, res.meta.exchangeTimezoneName, res.meta.gmtoffset ?? 0);
+  return { dates: clock.date, open: ts.map((_, i) => q?.open?.[i] ?? null), close: ts.map((_, i) => q?.close?.[i] ?? null) };
+}
+
 export async function series(ticker: string, range: string): Promise<StockSeries> {
   const params = SERIES[range];
   if (!params) throw new Error(`range must be one of ${Object.keys(SERIES).join(", ")}`);

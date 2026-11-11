@@ -3,7 +3,7 @@ and must NOT report one in a pattern-free market (even with a volatile open)."""
 import numpy as np
 import pytest
 
-from intraday_timing import analyze, describe
+from intraday_timing import analyze, describe, overnight
 
 STARTS = [570 + 30 * i for i in range(13)]          # 09:30 ... 15:30
 
@@ -74,3 +74,20 @@ def test_today_overlay_and_determinism():
     a = analyze(o, h, l, c, dates=dates, slot_starts=STARTS, close_min=960, today=today, n_sims=300)
     b = analyze(o, h, l, c, dates=dates, slot_starts=STARTS, close_min=960, today=today, n_sims=300)
     assert a == b and a["today"]["bars"] == 5 and a["today"]["from_open_pct"][0] == 0
+
+
+def daily(n=600, night_drift=0.0, seed=0):
+    rng = np.random.default_rng(seed)
+    night = rng.normal(night_drift, 0.008, n); day = rng.normal(0, 0.012, n)
+    c = 100 * np.exp(np.cumsum(night + day)); o = c * np.exp(-day)
+    dates = [str(np.datetime64("2024-01-01") + np.timedelta64(int(i * 1.45), "D")) for i in range(n)]
+    return o, c, dates
+
+
+def test_overnight_gap_found_and_not_invented():
+    r = overnight(*daily(night_drift=0.0015, seed=1))
+    assert r["level"] == "tendency" and r["direction"] == "up" and r["night_pct"] > 0.1 and r["confirmed"] and r["years"]
+    assert r["night_up_share"] > 0.52 and abs(r["day_pct"]) < 0.15
+    levels = [overnight(*daily(seed=50 + s))["level"] for s in range(200)]
+    assert levels.count("tendency") <= 3                       # no drift: almost never called a tendency
+    assert overnight(*daily(n=50))["level"] == "insufficient"

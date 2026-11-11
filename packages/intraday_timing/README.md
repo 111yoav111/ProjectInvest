@@ -46,6 +46,25 @@ on 45% of days and 60 days of data, 93% are labelled `tendency`. (`tests/test_co
 The same checks apply to the entry price ("buying at 15:00 was 0.2% cheaper than the day's
 average"): `res["entry"]` with its own corrected p-value and hold-out.
 
+## Close or next morning? (`overnight`)
+
+```python
+from intraday_timing import overnight
+res = overnight(daily_open, daily_close, dates)      # years of daily bars
+```
+
+Compares the move from each close to the next open with the move from open to close. Many
+stocks earn most of their return overnight, so "buy near the close rather than at the next
+open" is sometimes a real, measurable habit even when no hour of the day is cheaper. One
+question asked once (no search): `tendency` needs p < 0.01, at least 0.03% a night, and the
+newest 40% of nights agreeing. On 40 large US stocks over five years, 2 were `tendency` and
+4 `weak`; on pattern-free synthetic prices fewer than 1.5% are.
+
+**Tried and left out**, because they did not beat chance on 40 stocks over two years: the low's
+time split by weekday, and split by whether the stock opened above or below the previous close.
+Their "tendency" rates (2.5 to 3.5%) matched the false-alarm rate, so showing them would only
+manufacture patterns.
+
 ## What it cannot do
 
 It describes the past. A tendency that was real for two years can stop. It does not know about

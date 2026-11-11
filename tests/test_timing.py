@@ -38,6 +38,10 @@ def test_to_days_drops_half_days_and_keeps_today():
 
 def test_timing_endpoint_and_tool(db, provider, monkeypatch, tmp_path):
     monkeypatch.setattr(timing, "fetch_bars", lambda t, v: fake_bars())
+    rng = np.random.default_rng(3)
+    closes = 100 * np.exp(np.cumsum(rng.normal(0.001, 0.01, 300)))
+    monkeypatch.setattr(timing, "fetch_daily", lambda t: {"dates": [f"2025-{1 + i // 28:02d}-{1 + i % 28:02d}" for i in range(300)],
+                                                          "open": (closes * 0.999).tolist(), "close": closes.tolist()})
     monkeypatch.setattr(timing.time, "time", lambda: fake_bars()["t"][-1] + 60)
     timing._cache.clear()
     c = TestClient(create_app(db=db, provider=provider, serve_web=False, background=False))
@@ -45,7 +49,8 @@ def test_timing_endpoint_and_tool(db, provider, monkeypatch, tmp_path):
     assert r["ticker"] == "AAPL" and r["days"] == 29 and r["n_slots"] == 13 and len(r["slots"]) == 13
     assert r["verdict"]["level"] in ("none", "weak", "tendency") and 0 < r["most_common"]["share"] <= 1
     assert r["most_common"]["minutes"] == 120 and r["today"]["bars"] == 4
+    assert r["overnight"]["nights"] == 299 and r["overnight"]["level"] in ("none", "weak", "tendency")
     assert c.get("/api/timing/AAPL?view=2m").status_code == 400
     from invest.tools.__main__ import cmd_timing
     out = cmd_timing("AAPL", "30m")
-    assert out["plain"] and out["verdict"]["level"] == r["verdict"]["level"] and "slots" not in out
+    assert out["plain"] and out["verdict"]["level"] == r["verdict"]["level"] and "slots" not in out and out["close_vs_next_open"]["nights"] == 299

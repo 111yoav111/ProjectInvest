@@ -4,23 +4,27 @@
 // what chance alone would give, so a busy opening hour cannot pass for a cheap one.
 import { useEffect, useMemo, useState } from "react";
 import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, getBackend, ServerBackend, type Holding, type PatternPage, type Timing, type TimingView } from "../api";
+import { api, getBackend, ServerBackend, type Holding, type Overnight, type PatternPage, type Timing, type TimingView } from "../api";
 import { TickerInput } from "../components/Modals";
 import { phoneUi } from "../device";
 
 const LOW = "#3987e5", HIGH = "#d95926", TODAY = "#c98500";      // palette slots 1, 2, 4 (see format.ts)
 const VIEWS: [TimingView, string, string][] = [["30m", "30 min", "60 days"], ["15m", "15 min", "60 days"], ["1h", "1 hour", "2 years"]];
-const LAST_KEY = "pi.timing.last";
+const LAST_KEY = "pi.timing.last", VIEW_KEY = "pi.timing.view";
 const pc0 = (x: number | null | undefined) => (x == null ? "—" : `${Math.round(x * 100)}%`);
 const sgn = (x: number | null | undefined, d = 2) => (x == null ? "—" : `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}%`);
-const pTxt = (p: number | null | undefined) => (p == null ? "—" : p < 0.001 ? "< 0.001" : p.toFixed(p < 0.01 ? 3 : 2));
+const pEq = (p: number | null | undefined) => (p == null ? "p unknown" : p < 0.001 ? "p < 0.001" : `p = ${p.toFixed(p < 0.01 ? 3 : 2)}`);
 const axis = { tick: { fill: "var(--muted)", fontSize: 11 }, tickLine: false } as const;
 
 export function TimingPage({ ticker, holdings, onPick, onOpenStock }: {
   ticker: string | null; holdings: Holding[]; onPick: (t: string) => void; onOpenStock: (t: string) => void;
 }) {
   const [typed, setTyped] = useState("");
-  const [view, setView] = useState<TimingView>("30m");
+  const [view, setViewState] = useState<TimingView>(() => {
+    try { const v = localStorage.getItem(VIEW_KEY); if (v === "15m" || v === "30m" || v === "1h") return v; } catch { /* private mode */ }
+    return "30m";
+  });
+  const setView = (v: TimingView) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } };
   const [res, setRes] = useState<Timing | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -60,7 +64,10 @@ export function TimingPage({ ticker, holdings, onPick, onOpenStock }: {
             ))}
           </div>
         </div>
-        <TickerInput value={typed} onChange={setTyped} onPick={(t) => { setTyped(""); onPick(t); }} />
+        <form className="row" style={{ alignItems: "flex-start" }} onSubmit={(e) => e.preventDefault()}>
+          <TickerInput value={typed} onChange={setTyped} onPick={(t) => { setTyped(""); onPick(t); }} />
+        </form>
+        <p className="hint small muted" style={{ margin: "6px 0 0" }}>Type a company or symbol and press Enter, or tap a result.{ticker ? <> Showing: <b style={{ color: "var(--text)" }}>{ticker}</b>.</> : null}</p>
         {holdings.length > 0 && (
           <div className="chips" style={{ marginTop: 10 }}>
             {holdings.map((h) => <button key={h.ticker} className={`chip ${h.ticker === ticker ? "on" : ""}`} onClick={() => onPick(h.ticker)}>{h.ticker}</button>)}
@@ -115,15 +122,17 @@ function Results({ r, ticker, phone, dim, onOpenStock }: { r: Timing; ticker: st
         </div>
         <p className="timing-why">
           {tend && <>The low lands here far more often than chance: <b>{pc0(h.share)}</b> against <b>{pc0(h.chance)}</b> for a market with the same swings and no habit
-            (p = {pTxt(h.p)}, already corrected for having tried every window). It also held on the newest {ho.test_days} days, which were not used to find it:
+            ({pEq(h.p)}, already corrected for having tried every window). It also held on the newest {ho.test_days} days, which were not used to find it:
             {" "}{pc0(ho.window?.share)} against {pc0(ho.window?.chance)} by chance. History can still change, so treat it as a tendency, not a promise.</>}
-          {weak && <>There is a hint, not a pattern: <b>{pc0(h.share)}</b> against <b>{pc0(h.chance)}</b> by chance (p = {pTxt(h.p)}, corrected for trying every window)
+          {weak && <>There is a hint, not a pattern: <b>{pc0(h.share)}</b> against <b>{pc0(h.chance)}</b> by chance ({pEq(h.p)}, corrected for trying every window)
             {v.holdout_confirms ? ", and the newest days lean the same way." : `, but the newest ${ho.test_days} days do not confirm it.`} Not enough to plan a purchase around.</>}
           {!tend && !weak && <>{pc0(mc.share)} sounds like a pattern, but a market with the same swings and no habit would put the low here on {pc0(mc.chance)} of days.
             {mc.high_share != null && mc.high_share >= mc.share - 0.12 ? <> The day's <b>high</b> also falls here on {pc0(mc.high_share)} of days: this is when {ticker} moves the most, not when it is cheap.</> : null}
-            {" "}No window beat chance (best: {h.start}–{h.end}, p = {pTxt(h.p)}).</>}
+            {" "}No window beat chance (best: {h.start}–{h.end}, {pEq(h.p)}).</>}
         </p>
       </div>
+
+      {r.overnight && r.overnight.level !== "insufficient" && <OvernightCard o={r.overnight} ticker={ticker} phone={phone} />}
 
       {/* ---------- when lows and highs happened ---------- */}
       <div className="card">
@@ -177,9 +186,9 @@ function Results({ r, ticker, phone, dim, onOpenStock }: { r: Timing; ticker: st
           </div>
           <p className="small muted" style={{ margin: "8px 0 0" }}>
             Cheapest on average: <b style={{ color: "var(--text)" }}>{r.entry.slot}</b>, {sgn(r.entry.vs_day_avg_pct)} against the day's average, cheaper on {pc0(r.entry.cheaper_share)} of days.{" "}
-            {v.entry_level === "tendency" ? `That is unlikely to be luck (p = ${pTxt(r.entry.p)}) and it held on the newest days.`
-              : v.entry_level === "weak" ? `A hint at most (p = ${pTxt(r.entry.p)}).`
-              : `That small a gap is what chance produces (p = ${pTxt(r.entry.p)}).`}
+            {v.entry_level === "tendency" ? `That is unlikely to be luck (${pEq(r.entry.p)}) and it held on the newest days.`
+              : v.entry_level === "weak" ? `A hint at most (${pEq(r.entry.p)}).`
+              : `That small a gap is what chance produces (${pEq(r.entry.p)}).`}
           </p>
         </div>
 
@@ -238,12 +247,72 @@ function Results({ r, ticker, phone, dim, onOpenStock }: { r: Timing; ticker: st
             with the same bar sizes at the same times but a random direction, {r.n_sims.toLocaleString()} times. Only a real habit of dipping at a certain time beats it.</li>
           <li><b>No cherry-picking.</b> Every window of 1 to 3 hours is tried; the p-value compares the best one with the best window of each random replay, so the search itself is paid for.</li>
           <li><b>Unseen days.</b> The window is chosen on the older {ho.train_days} days and must hold on the newest {ho.test_days}.
-            {ho.window ? ` Here: ${ho.window.start}–${ho.window.end}, low there on ${pc0(ho.window.share)} of the unseen days against ${pc0(ho.window.chance)} by chance (p = ${pTxt(ho.window.p)}).` : ""}</li>
+            {ho.window ? ` Here: ${ho.window.start}–${ho.window.end}, low there on ${pc0(ho.window.share)} of the unseen days against ${pc0(ho.window.chance)} by chance (${pEq(ho.window.p)}).` : ""}</li>
           <li>"Real tendency" needs all of it: p under 0.05, at least 5 points above chance, and confirmed on the unseen days. About 1 pattern-free stock in 40 still gets the label by luck.</li>
+          <li><b>Close or next morning</b> is one question asked once, on about five years of daily prices: "real tendency" there needs p under 0.01, at least 0.03% a night, and the newest 40% of nights agreeing.</li>
           <li>Older half vs newer half, same window ({h.start}–{h.end}): {pc0(r.halves[0].share)} then {pc0(r.halves[1].share)}.</li>
         </ol>
         <p className="small muted" style={{ marginBottom: 0 }}>Data: {r.source}{r.dropped_days ? ` · ${r.dropped_days} half or incomplete days left out` : ""}. A description of the past, not a forecast and not financial advice.</p>
       </details>
+    </div>
+  );
+}
+
+const NIGHT = "#9085e9", DAY = "#c98500";       // palette slots 7 and 4
+
+/** Buy near the close, or wait for the morning? Close -> next open against open -> close, over years of daily prices. */
+function OvernightCard({ o, ticker, phone }: { o: Overnight; ticker: string; phone: boolean }) {
+  const tend = o.level === "tendency", weak = o.level === "weak", up = o.direction === "up";
+  const chip = tend ? ["Real tendency", "up"] : weak ? ["Weak hint", "warn"] : ["No reliable difference", "flat"];
+  const years = (o.years ?? []).map((y) => ({ year: y.year, night: y.night_total_pct, day: y.day_total_pct }));
+  return (
+    <div className="card">
+      <div className="card-head">
+        <div>
+          <h2>Close, or the next morning?</h2>
+          <p className="sub" style={{ margin: 0 }}>Overnight (close → next open) against daytime (open → close) · {o.nights.toLocaleString()} nights, {o.from} → {o.to}</p>
+        </div>
+        <span className={`verdict-chip ${chip[1]}`}>{chip[0]}</span>
+      </div>
+      <p className="timing-answer" style={{ fontSize: phone ? 17 : 19 }}>
+        On <b>{pc0(o.night_up_share)}</b> of nights, {ticker} opened <b>{up ? "higher" : "lower"}</b> than it had closed: <b>{sgn(o.night_pct, 3)}</b> a night on average.
+      </p>
+      <div className="timing-facts">
+        <Fact label="Overnight, average" value={sgn(o.night_pct, 3)} note={`all nights together: ${sgn(o.night_total_pct, 0)}`} color={NIGHT} />
+        <Fact label="Daytime, average" value={sgn(o.day_pct, 3)} note={`all days together: ${sgn(o.day_total_pct, 0)}`} color={DAY} />
+        <Fact label="Newest nights only" value={sgn(o.newer?.night_pct, 3)} note={`the last ${o.newer?.nights ?? 0} nights, checked separately`} />
+      </div>
+      <p className="timing-why">
+        {tend && (up
+          ? <>Over these years, buying near the close has been cheaper than waiting for the next morning's open, and the gap is unlikely to be luck ({pEq(o.p)}). The newest {o.newer?.nights} nights show it too. It is an average: on {pc0(1 - (o.night_up_share ?? 0))} of nights the open was lower.</>
+          : <>Over these years the stock has tended to open lower than it closed, so the morning open has been the cheaper moment ({pEq(o.p)}), and the newest {o.newer?.nights} nights show it too. It is an average, not a rule for any single night.</>)}
+        {weak && <>The overnight move leans {up ? "up" : "down"} ({pEq(o.p)}), but {o.confirmed ? "it is too small or too recent to rely on" : "the newest nights do not clearly confirm it"}. Treat it as a hint.</>}
+        {!tend && !weak && <>The average overnight move ({sgn(o.night_pct, 3)}) is within what chance produces ({pEq(o.p)}): no reliable difference between buying at the close and at the next open.</>}
+        {" "}One overnight gap of {sgn(o.night_pct, 3)} is small next to a normal day's swing; it matters most if you buy regularly.
+      </p>
+      {years.length > 1 && (
+        <>
+          <div style={{ height: 180, marginTop: 12 }}>
+            <ResponsiveContainer>
+              <ComposedChart data={years} margin={{ top: 8, right: 18, bottom: 0, left: 0 }} barGap={2}>
+                <CartesianGrid vertical={false} stroke="var(--grid)" />
+                <XAxis dataKey="year" {...axis} axisLine={{ stroke: "var(--axis)" }} />
+                <YAxis {...axis} axisLine={false} width={48} tickFormatter={(x: number) => `${x}%`} />
+                <ReferenceLine y={0} stroke="var(--axis)" />
+                <Tooltip cursor={{ fill: "rgba(255,255,255,0.04)" }} content={({ active, payload }) => active && payload?.length ? (
+                  <div className="chart-tip">
+                    <div className="t">{payload[0].payload.year}</div>
+                    <div><span className="dot" style={{ background: NIGHT }} />All nights: <b>{sgn(payload[0].payload.night, 1)}</b></div>
+                    <div><span className="dot" style={{ background: DAY }} />All days: <b>{sgn(payload[0].payload.day, 1)}</b></div>
+                  </div>) : null} />
+                <Bar dataKey="night" fill={NIGHT} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                <Bar dataKey="day" fill={DAY} radius={[3, 3, 0, 0]} isAnimationActive={false} />
+              </ComposedChart>
+            </ResponsiveContainer>
+          </div>
+          <Legend items={[[NIGHT, "Return earned overnight, per year"], [DAY, "Return earned during the day"]]} />
+        </>
+      )}
     </div>
   );
 }

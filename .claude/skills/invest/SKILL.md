@@ -95,7 +95,8 @@ Tickers: US `AAPL`, Tel Aviv `TEVA.TA`, London `.L`, crypto `BTC-USD`.
 **"When during the day should I buy X?"** → `timing TICKER`. Report the share of days AND the chance
 figure together. Only `verdict.level == "tendency"` may be called a pattern; for `weak`/`none` say
 plainly that there is no reliable time of day, and that the open is simply when the stock moves most.
-Never turn it into a promise of a better price.
+`close_vs_next_open` in the same output is a separate question (buy near the close or at the next open?) with its own level.
+Never turn either into a promise of a better price.
 
 ## The 8 scan areas (for each stock)
 

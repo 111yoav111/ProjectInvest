@@ -81,6 +81,15 @@ export type TimingSlot = {
   vs_day_avg_pct: number; se_pct: number; t: number; cheaper_share: number; p25_pct: number; p75_pct: number;
   from_open_pct: number[];                    // p10, p25, median, p75, p90 of the move since the open
 };
+/** Close -> next open ("night") against open -> close ("day"), from years of daily prices. */
+export type Overnight = {
+  level: "tendency" | "weak" | "none" | "insufficient"; nights: number; reason?: string;
+  direction?: "up" | "down"; from?: string; to?: string;
+  night_pct?: number; night_t?: number; p?: number; night_up_share?: number; day_pct?: number; day_t?: number; day_up_share?: number;
+  night_total_pct?: number; day_total_pct?: number; confirmed?: boolean;
+  older?: { nights: number; night_pct: number; t: number }; newer?: { nights: number; night_pct: number; t: number };
+  years?: { year: string; nights: number; night_pct: number; day_pct: number; night_total_pct: number; day_total_pct: number }[];
+};
 export type TimingView = "15m" | "30m" | "1h";
 export type Timing = {
   version: string; days: number; n_slots: number; slot_minutes: number | null; from: string | null; to: string | null;
@@ -97,6 +106,7 @@ export type Timing = {
              holdout_confirms: boolean; entry_level: "tendency" | "weak" | "none" };
   recent: { date: string; low_slot: number; high_slot: number; rel_pct: number[]; day_range_pct: number }[];
   today?: { date: string; bars: number; from_open_pct: number[]; last_pct: number; low_so_far: string; high_so_far: string };
+  overnight?: Overnight | null;
   ticker?: string; view?: TimingView; timezone?: string | null; dropped_days?: number; source?: string; fetched_at?: number;
 };
 

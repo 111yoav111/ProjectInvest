@@ -8,9 +8,9 @@
 // at the open in every stock; the baseline reproduces that, so only a real
 // directional habit beats it. The p-value is corrected for searching all windows,
 // and the window must also hold on the newest 40% of days it was not chosen on.
-import type { Timing, TimingWindow } from "../api";
+import type { Overnight, Timing, TimingWindow } from "../api";
 
-export const TIMING_VERSION = "1.0.0";
+export const TIMING_VERSION = "1.1.0";
 const MIN_DAYS = 20;
 const WINDOW_MINUTES = [60, 90, 120, 180];
 const TRAIN_SHARE = 0.6;
@@ -338,4 +338,50 @@ export function toDays(b: RawBars, step: number, now = Date.now() / 1000): Timin
   }
   return { open: grid("o"), high: grid("h"), low: grid("l"), close: grid("c"), dates: full, slot_starts: shape, close_min: closeMin, today,
            dropped_days: dates.length - full.length - (today ? 1 : 0) };
+}
+
+// ---------------------------------------------------------------- overnight vs daytime (port of core.overnight)
+const MIN_NIGHTS = 120, OVERNIGHT_MIN_PCT = 0.03;
+/** Complementary error function (Numerical Recipes erfc; relative error < 1.2e-7). */
+function erfc(x: number): number {
+  const z = Math.abs(x), t = 1 / (1 + 0.5 * z);
+  const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 +
+            t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+  return x >= 0 ? r : 2 - r;
+}
+function meanT(x: number[]): [number, number] {
+  const m = x.reduce((a, b) => a + b, 0) / x.length;
+  const sd = Math.sqrt(x.reduce((a, b) => a + (b - m) ** 2, 0) / (x.length - 1));
+  return [m, m / Math.max(sd / Math.sqrt(x.length), 1e-12)];
+}
+
+export function overnightGap(open: (number | null)[], close: (number | null)[], dates: string[]): Overnight {
+  const o: number[] = [], c: number[] = [], ds: string[] = [];
+  open.forEach((v, i) => { const w = close[i]; if (v != null && w != null && isFinite(v) && isFinite(w) && v > 0 && w > 0) { o.push(v); c.push(w); ds.push(dates[i]); } });
+  const n = o.length - 1;
+  if (n < MIN_NIGHTS) return { level: "insufficient", nights: Math.max(n, 0), reason: `need at least ${MIN_NIGHTS} nights of daily prices` };
+  const night: number[] = [], day: number[] = [];
+  for (let i = 1; i <= n; i++) { night.push(Math.log(o[i] / c[i - 1])); day.push(Math.log(c[i] / o[i])); }
+  const [mn, tn] = meanT(night), [md, td] = meanT(day);
+  const p = erfc(Math.abs(tn) / Math.SQRT2);
+  const k = Math.round(n * TRAIN_SHARE);
+  const [mOld, tOld] = meanT(night.slice(0, k)), [mNew, tNew] = meanT(night.slice(k));
+  const pct = (x: number) => rd(Math.expm1(x) * 100, 3)!;
+  const sum = (x: number[]) => x.reduce((a, b) => a + b, 0);
+  const big = Math.abs(Math.expm1(mn) * 100) >= OVERNIGHT_MIN_PCT;
+  const confirmed = Math.sign(mNew) === Math.sign(mn) && Math.abs(tNew) > 1.64;
+  const level = p < 0.01 && big && confirmed ? "tendency" : p < 0.05 && big ? "weak" : "none";
+  const years: NonNullable<Overnight["years"]> = [];
+  const yr = ds.slice(1).map((d) => d.slice(0, 4));
+  for (const y of [...new Set(yr)].sort()) {
+    const ni = night.filter((_, i) => yr[i] === y), di = day.filter((_, i) => yr[i] === y);
+    if (ni.length >= 20) years.push({ year: y, nights: ni.length, night_pct: pct(sum(ni) / ni.length), day_pct: pct(sum(di) / di.length),
+      night_total_pct: rd(Math.expm1(sum(ni)) * 100, 1)!, day_total_pct: rd(Math.expm1(sum(di)) * 100, 1)! });
+  }
+  return { level, direction: mn > 0 ? "up" : "down", nights: n, from: ds[0], to: ds[ds.length - 1],
+    night_pct: pct(mn), night_t: rd(tn, 2)!, p: rd(p)!, night_up_share: rd(night.filter((x) => x > 0).length / n)!,
+    day_pct: pct(md), day_t: rd(td, 2)!, day_up_share: rd(day.filter((x) => x > 0).length / n)!,
+    night_total_pct: rd(Math.expm1(sum(night)) * 100, 1)!, day_total_pct: rd(Math.expm1(sum(day)) * 100, 1)!,
+    older: { nights: k, night_pct: pct(mOld), t: rd(tOld, 2)! }, newer: { nights: n - k, night_pct: pct(mNew), t: rd(tNew, 2)! },
+    confirmed, years };
 }

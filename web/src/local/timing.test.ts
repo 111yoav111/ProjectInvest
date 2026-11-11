@@ -1,9 +1,11 @@
 // The phone port must give the same numbers as the Python package.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { analyzeTiming, toDays, type TimingInput } from "./timing";
+import { analyzeTiming, overnightGap, toDays, type TimingInput } from "./timing";
 
-const fx = JSON.parse(readFileSync(new URL("../../../packages/intraday_timing/tests/fixture.json", import.meta.url), "utf8")) as { input: TimingInput; expected: Record<string, unknown> };
+const fx = JSON.parse(readFileSync(new URL("../../../packages/intraday_timing/tests/fixture.json", import.meta.url), "utf8")) as {
+  input: TimingInput; expected: Record<string, unknown>;
+  overnight_input: { open: number[]; close: number[]; dates: string[] }; overnight_expected: Record<string, unknown> };
 // Fields that depend on the random no-pattern simulations (each language has its own generator).
 const SIMULATED = new Set(["chance", "excess", "z", "p", "p_single", "low_chance", "high_chance", "high_chance", "p_search_corrected", "holdout_p"]);
 
@@ -27,6 +29,11 @@ describe("time-of-day statistics (port of packages/intraday_timing)", () => {
     compare(res, fx.expected, "timing");
     expect(res.verdict.level).toBe((fx.expected.verdict as { level: string }).level);
     expect(res.headline.start).toBe((fx.expected.headline as { start: string }).start);
+  });
+  it("close vs next open matches the Python package", () => {
+    const n = fx.overnight_input;
+    compare(overnightGap(n.open, n.close, n.dates), fx.overnight_expected, "overnight");
+    expect(overnightGap(n.open.slice(0, 40), n.close.slice(0, 40), n.dates.slice(0, 40)).level).toBe("insufficient");
   });
   it("is fast enough for a phone (2 years of hourly bars)", () => {
     const D = 500, S = 7;

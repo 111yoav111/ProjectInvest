@@ -119,6 +119,7 @@ def cmd_timing(ticker: str, view: str) -> dict:
     return {"ticker": ticker, "view": view, "days": r["days"], "from": r["from"], "to": r["to"], "timezone": r.get("timezone"),
             "verdict": r["verdict"], "most_common_low_window": {k: r["most_common"].get(k) for k in keep},
             "best_window_vs_chance": {k: r["headline"].get(k) for k in keep}, "cheapest_entry": r["entry"],
+            "close_vs_next_open": r.get("overnight") and {k: v for k, v in r["overnight"].items() if k != "years"},
             "newest_days_check": r["holdout"].get("window") and {k: r["holdout"]["window"].get(k) for k in keep},
             "plain": describe(r, ticker),
             "how_to_read": "level 'tendency' = beat a volatility-matched chance baseline after search correction AND held on unseen days. "

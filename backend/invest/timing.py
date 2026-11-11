@@ -40,6 +40,13 @@ def fetch_bars(ticker: str, view: str) -> dict:
             "close_min": close_min, "tz": str(idx.tz)}
 
 
+def fetch_daily(ticker: str) -> dict:
+    """Five years of daily opens and closes (for the close-vs-next-open comparison)."""
+    import yfinance as yf
+    df = yf.Ticker(ticker).history(period="5y", interval="1d", auto_adjust=True).dropna(subset=["Open", "Close"])
+    return {"dates": [str(d)[:10] for d in df.index], "open": df["Open"].tolist(), "close": df["Close"].tolist()}
+
+
 def to_days(b: dict, step: int, now: Optional[float] = None) -> dict:
     """Group bars into full trading days (same bar times every day). Half days and
     days with missing bars are left out; an unfinished last day becomes `today`."""
@@ -73,7 +80,7 @@ def to_days(b: dict, step: int, now: Optional[float] = None) -> dict:
 
 
 def timing(ticker: str, view: str = "30m", force: bool = False) -> dict:
-    from intraday_timing import analyze
+    from intraday_timing import analyze, overnight
     if view not in VIEWS:
         raise ValueError(f"view must be one of {list(VIEWS)}")
     key = (ticker, view)
@@ -89,6 +96,12 @@ def timing(ticker: str, view: str = "30m", force: bool = False) -> dict:
         raise KeyError(f"No complete trading days for {ticker}")
     res = analyze(np.array(d["open"]), np.array(d["high"]), np.array(d["low"]), np.array(d["close"]), dates=d["dates"],
                   slot_starts=d["slot_starts"], close_min=d["close_min"], today=d["today"])
+    try:
+        dd = fetch_daily(ticker)
+        res["overnight"] = overnight(dd["open"], dd["close"], dd["dates"])
+    except Exception as e:      # the time-of-day result stands on its own
+        res["overnight"] = None
+        res["overnight_error"] = f"{type(e).__name__}: {str(e)[:120]}"
     res.update(ticker=ticker, view=view, timezone=raw.get("tz"), dropped_days=d["dropped_days"], source="Yahoo Finance",
                fetched_at=time.time(), ms={"fetch": round((t1 - t0) * 1000), "compute": round((time.perf_counter() - t1) * 1000)})
     with _lock:

@@ -5,6 +5,6 @@
     res["headline"]   # {"start": "12:00", "end": "14:00", "share": 0.6, "chance": 0.31, "p": 0.004, ...}
     res["verdict"]    # {"level": "tendency" | "weak" | "none" | "insufficient", ...}
 """
-from .core import analyze, describe, VERSION
+from .core import analyze, describe, overnight, VERSION
 
-__all__ = ["analyze", "describe", "VERSION"]
+__all__ = ["analyze", "describe", "overnight", "VERSION"]
