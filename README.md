@@ -61,7 +61,8 @@ claude            # in this folder, then:  /invest analyze NVDA
 
 The **Advisor** tab in the web app has a chat box that runs `claude -p` (headless Claude Code)
 on your machine and streams the answer back. Every analysis is saved as a report you can
-reopen later. On wide screens a **Quick ask** panel sits on the right of every page (a button
+reopen later. Chats are saved on your PC the moment you send a message (Advisor → Chats): the
+advisor keeps working if you close the page, and any chat can be reopened and continued. On wide screens a **Quick ask** panel sits on the right of every page (a button
 on smaller ones): short answers with live data, in the same conversation as the Advisor tab.
 
 **Accuracy guards.** `quote` gives live prices with the time of the last trade; every `brief`

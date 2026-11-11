@@ -1,7 +1,7 @@
 // The advisor conversation (shared state in chatStore): used full-size in the
 // Advisor tab and compact in the quick-ask panel.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { checkChatStatus, resetChat, sendChat, stopChat, useChat, type ChatMode } from "../chatStore";
+import { bootChats, checkChatStatus, newChat, sendChat, stopChat, useChat, type ChatMode } from "../chatStore";
 
 /** Minimal formatting for replies: **bold** and `code`. Everything else stays plain text. */
 function rich(text: string): ReactNode[] {
@@ -26,6 +26,7 @@ export function ChatBox({ mode, context, chips, initial = "", placeholder, compa
   const [input, setInput] = useState(initial);
   const logRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!chat.status) checkChatStatus(); }, [chat.status]);
+  useEffect(() => { bootChats(); }, []);
   useEffect(() => { logRef.current?.scrollTo(0, logRef.current.scrollHeight); }, [chat.msgs, chat.busy]);
   useEffect(() => { setInput(initial); }, [initial]);
 
@@ -57,7 +58,7 @@ export function ChatBox({ mode, context, chips, initial = "", placeholder, compa
                    : <button className="btn primary" disabled={!input.trim() || off}>Send</button>}
       </form>
       {chat.msgs.length > 0 && !chat.busy && (
-        <button className="link small muted" style={{ alignSelf: "flex-start", marginTop: 6 }} onClick={resetChat}>Start a new chat</button>
+        <button className="link small muted" style={{ alignSelf: "flex-start", marginTop: 6 }} onClick={newChat}>Start a new chat <span className="muted">(this one stays saved)</span></button>
       )}
     </div>
   );

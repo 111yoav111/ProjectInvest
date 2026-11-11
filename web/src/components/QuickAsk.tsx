@@ -59,7 +59,7 @@ export function QuickAsk({ wide, open, onToggle, ticker, sector, onOpenAdvisor, 
       <div className="dock-head">
         <div>
           <h2>Quick ask</h2>
-          <p className="sub">Short answers with live data{ticker ? ` · about ${ticker}` : ""}</p>
+          <p className="sub">Short answers with live data{ticker ? ` · about ${ticker}` : ""} · saved under Advisor → Chats</p>
         </div>
         <button className="btn sm ghost" onClick={onOpenAdvisor} title="Full scans, reports and the same chat">Advisor ↗</button>
         <button className="btn sm ghost" onClick={() => toggle(false)} aria-label="Close quick ask">✕</button>

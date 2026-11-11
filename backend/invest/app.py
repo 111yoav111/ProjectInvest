@@ -65,7 +65,8 @@ class WatchIn(BaseModel):
 
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
-    session_id: Optional[str] = Field(None, max_length=100, pattern=r"^[A-Za-z0-9-]+$")
+    session_id: Optional[str] = Field(None, max_length=100, pattern=r"^[A-Za-z0-9-]+$")    # legacy, unused
+    chat_id: Optional[str] = Field(None, max_length=40, pattern=r"^[a-f0-9]+$")            # continue this saved chat
     mode: Literal["quick", "full"] = "full"          # quick = side panel: short answer, no report
     context: Optional[str] = Field(None, max_length=80)   # what the user is looking at, e.g. "the NVDA stock page"
 
@@ -305,12 +306,51 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         if not get_settings(db)["agent"]["web_chat"]:
             raise HTTPException(403, "Web chat is turned off in Settings.")
 
+        cid = c.chat_id
+        if cid and not runner.chats.row(cid):
+            raise HTTPException(404, "chat not found")
+        if cid and runner.running(cid):
+            raise HTTPException(409, "This chat is still working on the previous message.")
+        if not cid:
+            cid = runner.chats.create(c.message, c.mode)       # listed at once, before any answer
+        q = runner.subscribe(cid)
+        runner.start(cid, c.message, c.mode, c.context)
+
         async def gen():
-            async for ev in runner.run(c.message, c.session_id, c.mode, c.context):
-                yield f"data: {json.dumps(ev)}\n\n"
+            # The run goes on in the background if this page is closed; the stream is only a live view.
+            try:
+                yield f"data: {json.dumps({'type': 'chat', 'chat_id': cid})}\n\n"
+                while True:
+                    ev = await q.get()
+                    yield f"data: {json.dumps(ev)}\n\n"
+                    if ev["type"] == "done":
+                        break
+            finally:
+                runner.unsubscribe(cid, q)
 
         return StreamingResponse(gen(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    @app.get("/api/chats")
+    async def chats_list():
+        return runner.chats.list()
+
+    @app.get("/api/chats/{cid}")
+    async def chat_get(cid: str):
+        r = runner.chats.get(cid)
+        if not r:
+            raise HTTPException(404, "chat not found")
+        return r
+
+    @app.post("/api/chats/{cid}/stop")
+    async def chat_stop(cid: str):
+        return {"stopped": runner.stop(cid)}
+
+    @app.delete("/api/chats/{cid}")
+    async def chat_delete(cid: str):
+        runner.stop(cid)
+        runner.chats.delete(cid)
+        return {"ok": True}
 
     @app.get("/api/health")
     async def health():

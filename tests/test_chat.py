@@ -74,9 +74,22 @@ def test_chat_endpoint_streams_and_finds_new_report(fake_claude, provider):
     with c.stream("POST", "/api/chat", json={"message": "analyze AAPL"}) as r:
         events = [json.loads(line[6:]) for line in r.iter_lines() if line.startswith("data: ")]
     types = [e["type"] for e in events]
-    assert types[0] == "session" and "tool" in types and types[-1] == "done"
+    assert types[0] == "chat" and "tool" in types and types[-1] == "done"
     assert {"type": "text", "text": "Echo: analyze AAPL"} in events
     assert any(e["type"] == "report" for e in events)
+    # the chat is saved with everything that happened, and can be continued
+    cid = events[0]["chat_id"]
+    listed = c.get("/api/chats").json()
+    assert listed[0]["id"] == cid and listed[0]["title"] == "analyze AAPL" and listed[0]["status"] == "idle" and listed[0]["preview"].startswith("Echo")
+    saved = c.get(f"/api/chats/{cid}").json()
+    assert [m["role"] for m in saved["messages"]][0] == "user" and any(m["report"] for m in saved["messages"]) and "session_id" not in saved
+    assert db.one("SELECT session_id FROM chats WHERE id=?", (cid,))["session_id"] == "s-42"
+    with c.stream("POST", "/api/chat", json={"message": "and MSFT?", "chat_id": cid}) as r:
+        more = [json.loads(line[6:]) for line in r.iter_lines() if line.startswith("data: ")]
+    assert more[0] == {"type": "chat", "chat_id": cid} and {"type": "text", "text": "Echo: and MSFT?"} in more
+    assert len(c.get("/api/chats").json()) == 1 and "Echo: and MSFT?" in [m["text"] for m in c.get(f"/api/chats/{cid}").json()["messages"]]
+    assert c.post("/api/chat", json={"message": "x", "chat_id": "abc123"}).status_code == 404
+    assert c.delete(f"/api/chats/{cid}").json() == {"ok": True} and c.get("/api/chats").json() == []
     # turning web chat off blocks it
     update_settings(db, {"agent": {"web_chat": False}})
     assert c.post("/api/chat", json={"message": "x"}).status_code == 403
@@ -114,3 +127,38 @@ def test_daily_due(db):
     assert not scheduler.daily_due(db, now.replace(hour=8, minute=0))
     db.set_json(scheduler.STATE_KEY, {"daily_done": "2026-11-09"})
     assert not scheduler.daily_due(db, now)
+
+
+def test_chat_is_saved_the_moment_it_is_sent_and_survives_a_closed_page(db):
+    """The user's message is listed before any answer, and the run finishes without a listener."""
+    async def scenario():
+        r = chat.ChatRunner(db)
+        gate = asyncio.Event()
+
+        async def slow_run(message, session_id=None, mode="full", context=None):
+            yield {"type": "session", "session_id": "s-1"}
+            await gate.wait()
+            yield {"type": "text", "text": "late answer"}
+            yield {"type": "done"}
+        r.run = slow_run
+        cid = r.chats.create("is NVDA cheap?", "quick")
+        r.start(cid, "is NVDA cheap?", "quick")
+        await asyncio.sleep(0.01)
+        first = r.chats.list()[0]                      # nobody is subscribed: "the page was closed"
+        assert first["title"] == "is NVDA cheap?" and first["status"] == "running" and first["messages"] == 1 and r.running(cid)
+        gate.set()
+        await asyncio.sleep(0.02)
+        saved = r.chats.get(cid)
+        assert saved["status"] == "idle" and [m["text"] for m in saved["messages"]] == ["is NVDA cheap?", "late answer"]
+        # Stop: the chat keeps what it had and says it was stopped
+        gate.clear()
+        r.start(cid, "more", "quick")
+        await asyncio.sleep(0.01)
+        assert r.stop(cid)
+        await asyncio.sleep(0.02)
+        assert r.chats.get(cid)["messages"][-1]["text"] == "Stopped" and r.chats.row(cid)["status"] == "idle"
+    asyncio.run(scenario())
+    # a restart clears a stale "running" flag
+    with db.tx() as c:
+        c.execute("UPDATE chats SET status='running'")
+    assert chat.Chats(db).list()[0]["status"] == "idle"

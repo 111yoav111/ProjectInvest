@@ -152,12 +152,126 @@ def parse_line(line: str) -> list[dict]:
     return out
 
 
+class Chats:
+    """Saved conversations. A chat exists from the user's first message, whether or not
+    the advisor has answered yet, so it can always be found again and continued."""
+
+    def __init__(self, db: DB):
+        self.db = db
+        with db.tx() as c:          # a server restart ends any run that was in flight
+            c.execute("UPDATE chats SET status='idle' WHERE status='running'")
+
+    def create(self, message: str, mode: str = "full") -> str:
+        import uuid
+        cid = uuid.uuid4().hex[:16]
+        title = " ".join(message.split())[:90] or "New chat"
+        with self.db.tx() as c:
+            c.execute("INSERT INTO chats(id, title, mode) VALUES(?,?,?)", (cid, title, mode))
+        return cid
+
+    def add(self, cid: str, role: str, text: str, report_id: Optional[int] = None) -> None:
+        with self.db.tx() as c:
+            c.execute("INSERT INTO chat_messages(chat_id, role, text, report_id) VALUES(?,?,?,?)", (cid, role, text, report_id))
+            c.execute("UPDATE chats SET updated_at=datetime('now') WHERE id=?", (cid,))
+
+    def set(self, cid: str, **fields) -> None:
+        keys = [k for k in fields if k in ("status", "session_id", "title")]
+        if keys:
+            with self.db.tx() as c:
+                c.execute(f"UPDATE chats SET {', '.join(k + '=?' for k in keys)}, updated_at=datetime('now') WHERE id=?",
+                          (*[fields[k] for k in keys], cid))
+
+    def row(self, cid: str) -> Optional[dict]:
+        return self.db.one("SELECT * FROM chats WHERE id=?", (cid,))
+
+    def list(self, limit: int = 60) -> list[dict]:
+        return self.db.all(
+            "SELECT c.id, c.title, c.mode, c.status, c.created_at, c.updated_at, "
+            "(SELECT COUNT(*) FROM chat_messages m WHERE m.chat_id=c.id AND m.role!='tool') AS messages, "
+            "(SELECT substr(m.text, 1, 120) FROM chat_messages m WHERE m.chat_id=c.id AND m.role='assistant' ORDER BY m.id DESC LIMIT 1) AS preview "
+            "FROM chats c ORDER BY c.updated_at DESC, c.rowid DESC LIMIT ?", (int(limit),))
+
+    def get(self, cid: str) -> Optional[dict]:
+        r = self.row(cid)
+        if r:
+            r.pop("session_id", None)
+            r["messages"] = self.db.all("SELECT id, role, text, report_id AS report, created_at FROM chat_messages WHERE chat_id=? ORDER BY id", (cid,))
+        return r
+
+    def delete(self, cid: str) -> None:
+        with self.db.tx() as c:
+            c.execute("DELETE FROM chats WHERE id=?", (cid,))
+
+
 class ChatRunner:
     """One Claude Code run at a time (they're heavy, and share the user's quota)."""
 
     def __init__(self, db: DB):
         self.db = db
         self.lock = asyncio.Lock()
+        self.chats = Chats(db)
+        self._tasks: dict[str, asyncio.Task] = {}
+        self._subs: dict[str, set[asyncio.Queue]] = {}
+
+    # ---- saved chats: the run belongs to the server, not to the browser tab that started it ----
+    def subscribe(self, cid: str) -> asyncio.Queue:
+        q: asyncio.Queue = asyncio.Queue()
+        self._subs.setdefault(cid, set()).add(q)
+        return q
+
+    def unsubscribe(self, cid: str, q: asyncio.Queue) -> None:
+        self._subs.get(cid, set()).discard(q)
+
+    def _publish(self, cid: str, ev: dict) -> None:
+        for q in list(self._subs.get(cid, ())):
+            q.put_nowait(ev)
+
+    def running(self, cid: str) -> bool:
+        t = self._tasks.get(cid)
+        return bool(t and not t.done())
+
+    def start(self, cid: str, message: str, mode: str = "full", context: Optional[str] = None) -> None:
+        """Save the user's message and run the advisor in the background. Closing the page
+        does not stop it; the answer is saved to the chat either way."""
+        self.chats.add(cid, "user", message)
+        self.chats.set(cid, status="running")
+        self._tasks[cid] = asyncio.create_task(self._drive(cid, message, mode, context))
+
+    def stop(self, cid: str) -> bool:
+        t = self._tasks.get(cid)
+        if t and not t.done():
+            t.cancel()
+            return True
+        return False
+
+    async def _drive(self, cid: str, message: str, mode: str, context: Optional[str]) -> None:
+        session = (self.chats.row(cid) or {}).get("session_id")
+        try:
+            async for ev in self.run(message, session, mode, context):
+                t = ev["type"]
+                if t == "session":
+                    self.chats.set(cid, session_id=ev["session_id"])
+                    continue
+                if t == "text":
+                    self.chats.add(cid, "assistant", ev["text"])
+                elif t == "tool":
+                    self.chats.add(cid, "tool", ev["label"])
+                elif t == "report":
+                    self.chats.add(cid, "tool", "Report saved", ev["id"])
+                elif t == "error":
+                    self.chats.add(cid, "assistant", f"Error: {ev['message']}")
+                if t != "done":
+                    self._publish(cid, ev)
+        except asyncio.CancelledError:
+            self.chats.add(cid, "tool", "Stopped")
+            self._publish(cid, {"type": "tool", "label": "Stopped"})
+        except Exception as e:      # never leave a chat stuck on "running"
+            self.chats.add(cid, "assistant", f"Error: {type(e).__name__}: {str(e)[:200]}")
+            self._publish(cid, {"type": "error", "message": str(e)[:200]})
+        finally:
+            self.chats.set(cid, status="idle")
+            self._tasks.pop(cid, None)
+            self._publish(cid, {"type": "done"})
 
     def _env(self) -> dict:
         env = dict(os.environ)

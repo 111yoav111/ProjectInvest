@@ -66,6 +66,26 @@ CREATE TABLE IF NOT EXISTS reports (
     source     TEXT NOT NULL DEFAULT 'terminal',   -- terminal | web | schedule
     body       TEXT NOT NULL                       -- JSON report document
 );
+
+-- Advisor conversations: saved the moment the user sends, so a chat can be reopened and continued.
+CREATE TABLE IF NOT EXISTS chats (
+    id         TEXT PRIMARY KEY,
+    title      TEXT NOT NULL,
+    mode       TEXT NOT NULL DEFAULT 'full',       -- full | quick (where it was started)
+    status     TEXT NOT NULL DEFAULT 'idle',       -- idle | running
+    session_id TEXT,                               -- Claude Code session, for --resume
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id    TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL,                      -- user | assistant | tool
+    text       TEXT NOT NULL,
+    report_id  INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages(chat_id, id);
 """
 
 

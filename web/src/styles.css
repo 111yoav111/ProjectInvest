@@ -491,3 +491,13 @@ details.card > summary .muted { margin-left: 6px; }
 .app.phone .timing-facts .tile:first-child { grid-column: 1 / -1; }
 .app.phone .dg-cell { height: 15px; font-size: 9px; }
 .bottom-nav button span { white-space: nowrap; }
+
+/* ---------- saved chats ---------- */
+.chat-list { max-height: 46vh; overflow-y: auto; }
+.chat-item { display: flex; align-items: center; gap: 2px; padding: 0; }
+.chat-open { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 10px 12px; cursor: pointer; color: inherit; }
+.chat-item .ttl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-item > .btn { opacity: 0; }
+.chat-item:hover > .btn, .chat-item > .btn:focus-visible { opacity: 1; }
+.working-tag { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
+.card-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

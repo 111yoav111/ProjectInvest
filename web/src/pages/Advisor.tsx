@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type Report, type ReportMeta, type Settings } from "../api";
-import { onChatReport } from "../chatStore";
+import { deleteChat, loadChats, newChat, onChatReport, openChat, useChat } from "../chatStore";
 import { ChatBox } from "../components/ChatBox";
 import { ReportView } from "../components/ReportView";
 
@@ -15,6 +15,12 @@ export function Advisor({ settings, initialQuestion = "", openReport = null }: {
   const [list, setList] = useState<ReportMeta[]>([]);
   const [sel, setSel] = useState<Report | null>(null);
   const [view, setView] = useState<"chat" | "report">("chat");
+  const chat = useChat();
+  useEffect(() => { loadChats(); }, []);
+  const when = (t: string) => {
+    const d = new Date(t.replace(" ", "T") + "Z"), now = new Date();
+    return d.toDateString() === now.toDateString() ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  };
   const loadList = useCallback(() => api.reports().then(setList).catch(() => {}), []);
   const open = useCallback(async (id: number) => {
     try { setSel(await api.report(id)); setView("report"); } catch { /* deleted meanwhile */ }
@@ -26,23 +32,46 @@ export function Advisor({ settings, initialQuestion = "", openReport = null }: {
 
   return (
     <div className="grid" style={{ gridTemplateColumns: "minmax(220px, 300px) minmax(0, 1fr)" }}>
-      <div className="card" style={{ alignSelf: "start" }}>
-        <div className="card-head"><h2>Reports</h2><button className="btn sm" onClick={() => setView("chat")}>+ Ask</button></div>
-        {list.length === 0 ? <p className="muted small">No reports yet. Ask the advisor here, or run <code>/invest</code> in Claude Code.</p> : (
-          <div className="report-list">
-            {list.map((r) => (
-              <button key={r.id} className={`report-item ${sel?.id === r.id && view === "report" ? "on" : ""}`} onClick={() => open(r.id)}>
-                <div className="ttl">{r.title}</div>
-                <div className="meta">{new Date(r.created_at + "Z").toLocaleDateString()} · {r.kind}{r.tickers.length ? ` · ${r.tickers.slice(0, 4).join(", ")}` : ""}</div>
-              </button>
-            ))}
-          </div>
-        )}
+      <div className="stack" style={{ alignSelf: "start" }}>
+        <div className="card">
+          <div className="card-head"><h2>Chats</h2><button className="btn sm" onClick={() => { newChat(); setView("chat"); }}>+ New chat</button></div>
+          {chat.chats.length === 0 ? <p className="muted small">Your questions appear here as soon as you send them, so you can come back to any of them.</p> : (
+            <div className="report-list chat-list">
+              {chat.chats.map((c) => (
+                <div key={c.id} className={`report-item chat-item ${chat.chatId === c.id && view === "chat" ? "on" : ""}`}>
+                  <button className="chat-open" onClick={() => { openChat(c.id); setView("chat"); }}>
+                    <div className="ttl">{c.title}</div>
+                    <div className="meta">
+                      {c.status === "running" ? <span className="working-tag"><span className="spinner" /> working…</span> : when(c.updated_at)}
+                      {c.mode === "quick" ? " · quick" : ""}{c.messages > 1 ? ` · ${c.messages} messages` : c.status !== "running" && !c.preview ? " · no answer yet" : ""}
+                    </div>
+                  </button>
+                  <button className="btn sm ghost danger" aria-label={`Delete chat: ${c.title}`} title="Delete this chat"
+                          onClick={() => { if (confirm("Delete this chat?")) deleteChat(c.id); }}>✕</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="card">
+          <div className="card-head"><h2>Reports</h2></div>
+          {list.length === 0 ? <p className="muted small">No reports yet. Ask for a full scan here, or run <code>/invest</code> in Claude Code.</p> : (
+            <div className="report-list">
+              {list.map((r) => (
+                <button key={r.id} className={`report-item ${sel?.id === r.id && view === "report" ? "on" : ""}`} onClick={() => open(r.id)}>
+                  <div className="ttl">{r.title}</div>
+                  <div className="meta">{new Date(r.created_at + "Z").toLocaleDateString()} · {r.kind}{r.tickers.length ? ` · ${r.tickers.slice(0, 4).join(", ")}` : ""}</div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
       <div className="card">
         {view === "report" && sel ? (
           <>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+              <button className="btn sm" onClick={() => setView("chat")}>← Back to the chat</button>
               <button className="btn sm ghost danger" onClick={async () => { await api.deleteReport(sel.id); setSel(null); setView("chat"); loadList(); }}>Delete</button>
             </div>
             <ReportView report={sel} />
@@ -53,7 +82,7 @@ export function Advisor({ settings, initialQuestion = "", openReport = null }: {
             : (
               <>
                 <div className="card-head">
-                  <div><h2>Ask the advisor</h2><p className="sub" style={{ margin: 0 }}>Runs Claude Code on this machine with live data. Full scans take a few minutes and save a report.</p></div>
+                  <div><h2>{chat.chatId ? chat.chats.find((c) => c.id === chat.chatId)?.title ?? "Chat" : "Ask the advisor"}</h2><p className="sub" style={{ margin: 0 }}>Runs Claude Code on this machine with live data. Full scans take a few minutes and save a report.</p></div>
                 </div>
                 <ChatBox mode="full" chips={QUICK} initial={initialQuestion} onOpenReport={open} placeholder="e.g. Should I add to AMD now, or wait?" />
               </>
