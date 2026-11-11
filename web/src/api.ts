@@ -70,6 +70,53 @@ export type SectorDetail = {
   source: string;
 };
 
+/** Time-of-day statistics (packages/intraday_timing; the phone computes the same in web/src/local/timing.ts). */
+export type TimingWindow = {
+  start: string; end: string; slot_from: number; slot_to: number; minutes: number;
+  share: number; count: number; days: number; chance: number; excess: number;
+  z?: number; p?: number; high_share?: number; high_chance?: number; p_single?: number;
+};
+export type TimingSlot = {
+  label: string; end: string; low_share: number; low_chance: number; high_share: number; high_chance: number;
+  vs_day_avg_pct: number; se_pct: number; t: number; cheaper_share: number; p25_pct: number; p75_pct: number;
+  from_open_pct: number[];                    // p10, p25, median, p75, p90 of the move since the open
+};
+export type TimingView = "15m" | "30m" | "1h";
+export type Timing = {
+  version: string; days: number; n_slots: number; slot_minutes: number | null; from: string | null; to: string | null;
+  labels: string[]; close_label: string; n_sims: number;
+  headline: TimingWindow;                     // the window that beats chance the most (p is corrected for the search)
+  most_common: TimingWindow;                  // the two-hour window that most often held the day's low
+  high_window: TimingWindow;
+  holdout: { train_days: number; test_days: number; window?: TimingWindow; same_as_headline?: boolean; headline_in_test?: TimingWindow;
+             entry?: { slot: string; vs_day_avg_pct: number; cheaper_share: number; t: number } };
+  halves: { from: string; to: string; share: number }[];
+  entry: { slot: string; slot_index: number; vs_day_avg_pct: number; cheaper_share: number; t: number; p: number };
+  slots: TimingSlot[];
+  verdict: { level: "tendency" | "weak" | "none" | "insufficient"; reason?: string; p_search_corrected: number; holdout_p: number | null;
+             holdout_confirms: boolean; entry_level: "tendency" | "weak" | "none" };
+  recent: { date: string; low_slot: number; high_slot: number; rel_pct: number[]; day_range_pct: number }[];
+  today?: { date: string; bars: number; from_open_pct: number[]; last_pct: number; low_so_far: string; high_so_far: string };
+  ticker?: string; view?: TimingView; timezone?: string | null; dropped_days?: number; source?: string; fetched_at?: number;
+};
+
+/** Pattern history (packages/pattern_engine, PC only): past periods shaped like the recent one, and what followed. */
+export type PatternHorizon = {
+  horizon_days: number; verdict: "insufficient_data" | "no_clear_edge" | "above_baseline" | "below_baseline";
+  independent_periods: number; matches: number; median_return: string | null; range_p10_p90: (string | null)[];
+  share_up: number | null; baseline_median: string | null; baseline_share_up: number | null;
+  edge_vs_market?: string | null; edge_vs_market_95ci?: (string | null)[] | null; edge_vs_baseline?: string | null;
+};
+export type PatternMatch = {
+  ticker: string; start: string; end: string; similarity: number; window_path: (number | null)[]; forward_path: (number | null)[];
+  forward_days: number; after: Record<string, number | null>;
+};
+export type PatternPage = {
+  interpretation: string; window_bars: number; outcomes_by_horizon: PatternHorizon[]; matches: PatternMatch[];
+  query_path: (number | null)[] | null; query_dates?: string[]; cone?: Record<"p10" | "p25" | "p50" | "p75" | "p90", (number | null)[]>; cone_days?: number;
+  searched: string; data_through?: string; stale?: string; warnings?: string[]; seconds: number;
+};
+
 export type Trade = {
   id: number; ticker: string; side: "buy" | "sell"; shares: number; price: number; fee: number;
   date: string; cost_known: number; source: string; note: string | null;
@@ -134,6 +181,7 @@ export interface Backend {
   stock(ticker: string): Promise<StockDetail>;
   stockSeries(ticker: string, range: string): Promise<StockSeries>;
   sector(name: string): Promise<SectorDetail>;
+  timing(ticker: string, view: TimingView): Promise<Timing>;
 }
 
 /** Talks to the Python server: same origin on the PC, or your PC's address
@@ -185,6 +233,8 @@ export class ServerBackend implements Backend {
   stock = (t: string) => this.req<StockDetail>("GET", `/api/stock/${encodeURIComponent(t)}`);
   stockSeries = (t: string, range: string) => this.req<StockSeries>("GET", `/api/stock/${encodeURIComponent(t)}/series?range=${range}`);
   sector = (name: string) => this.req<SectorDetail>("GET", `/api/sector/${encodeURIComponent(name)}`);
+  patterns = (t: string, window: string) => this.req<PatternPage>("GET", `/api/patterns/${encodeURIComponent(t)}?window=${window}`);
+  timing = (t: string, view: TimingView) => this.req<Timing>("GET", `/api/timing/${encodeURIComponent(t)}?view=${view}`);
 }
 
 let active: Backend = new ServerBackend();
@@ -220,4 +270,5 @@ export const api: Omit<Backend, "kind"> = {
   stock: (t) => active.stock(t),
   stockSeries: (t, r) => active.stockSeries(t, r),
   sector: (n) => active.sector(n),
+  timing: (t, v) => active.timing(t, v),
 };

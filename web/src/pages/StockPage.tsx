@@ -12,9 +12,9 @@ const STATE = { open: "Market open", pre: "Pre-market", post: "After hours", clo
 export const timeOf = (t: number | null | undefined) =>
   t ? new Date(t * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
 
-export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
+export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onTiming }: {
   ticker: string; holding: Holding | null; base: string;
-  onBack: () => void; onChanged: () => void; onAsk?: (question: string) => void;
+  onBack: () => void; onChanged: () => void; onAsk?: (question: string) => void; onTiming?: (ticker: string) => void;
 }) {
   const [d, setD] = useState<StockDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -168,6 +168,9 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk }: {
         </div>
       )}
 
+      {onTiming && (
+        <button className="btn big" onClick={() => onTiming(ticker)}>◷ Time of day: when is {ticker} usually at its low?</button>
+      )}
       {onAsk && (
         <button className="btn primary big" onClick={() => onAsk(`Full scan: ${ticker}`)}>
           ✦ Ask the advisor about {ticker}

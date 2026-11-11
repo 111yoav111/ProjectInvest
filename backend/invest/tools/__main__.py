@@ -7,6 +7,7 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools brief NVDA                 all structured scan areas at once + live quote + freshness checks
   python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov NVDA
   python -m invest.tools patterns NVDA [--window 3m] [--end YYYY-MM-DD]
+  python -m invest.tools timing NVDA [--view 30m|15m|1h]   time of day the low usually falls (with chance baseline)
   python -m invest.tools scan [--universe sp500] [--style dip|long_term|momentum|value] [--top 12]
   python -m invest.tools alerts                     big moves / upcoming earnings on holdings
   python -m invest.tools report save .inbox/report.json --title "..." [--kind analysis] [--source terminal]
@@ -107,6 +108,25 @@ def cmd_brief(ticker: str, skip: set[str]) -> dict:
             "seconds": round(time.time() - t0, 1)}
 
 
+def cmd_timing(ticker: str, view: str) -> dict:
+    """Compact: the verdict and the sentences, not the per-slot tables."""
+    from intraday_timing import describe
+    from .. import timing
+    r = timing.timing(ticker, view)
+    if r["verdict"]["level"] == "insufficient":
+        return {"ticker": ticker, "view": view, "verdict": r["verdict"]}
+    keep = ("start", "end", "share", "chance", "p", "high_share")
+    return {"ticker": ticker, "view": view, "days": r["days"], "from": r["from"], "to": r["to"], "timezone": r.get("timezone"),
+            "verdict": r["verdict"], "most_common_low_window": {k: r["most_common"].get(k) for k in keep},
+            "best_window_vs_chance": {k: r["headline"].get(k) for k in keep}, "cheapest_entry": r["entry"],
+            "newest_days_check": r["holdout"].get("window") and {k: r["holdout"]["window"].get(k) for k in keep},
+            "plain": describe(r, ticker),
+            "how_to_read": "level 'tendency' = beat a volatility-matched chance baseline after search correction AND held on unseen days. "
+                           "'weak'/'none' = do not present a best time to buy; say there is no reliable time-of-day pattern. "
+                           "share = fraction of days the low fell in the window; chance = what a no-pattern market gives.",
+            "sources": [f"https://finance.yahoo.com/quote/{ticker}/chart"]}
+
+
 def cmd_alerts() -> dict:
     from ..settings import get_settings
     from . import yahoo
@@ -185,6 +205,7 @@ def main(argv=None) -> int:
     for c in ("company", "ratings", "insiders", "financials", "news", "price", "peers", "gov"):
         p = sub.add_parser(c); p.add_argument("ticker")
     p = sub.add_parser("patterns"); p.add_argument("ticker"); p.add_argument("--window", default="3m"); p.add_argument("--end")
+    p = sub.add_parser("timing"); p.add_argument("ticker"); p.add_argument("--view", default="1h", choices=["15m", "30m", "1h"])
     p = sub.add_parser("patterns-build"); p.add_argument("--universe", default="sp500")
     p = sub.add_parser("scan"); p.add_argument("--universe", default=None); p.add_argument("--style", default="long_term")
     p.add_argument("--top", type=int, default=12)
@@ -225,6 +246,8 @@ def main(argv=None) -> int:
             out(gov.contracts(yahoo.company(t)["name"]))
         elif a.cmd == "patterns":
             out(patterns.search(t, a.window, a.end))
+        elif a.cmd == "timing":
+            out(cmd_timing(t, a.view))
         elif a.cmd == "patterns-build":
             out(patterns.build_store(a.universe))
         elif a.cmd == "scan":

@@ -1,9 +1,10 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
-import type { Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Snapshot, Trade, WatchItem } from "../api";
+import type { Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
 import { historySeries, openPositions, snapshot, type Asset, type Tx } from "./portfolio";
+import { analyzeTiming, toDays } from "./timing";
 import * as yahoo from "./yahoo";
 
 const KEY = "pi.data.v1";
@@ -283,6 +284,20 @@ export class LocalBackend implements Backend {
     return { ...d, sector: d.sector ?? a?.sector ?? null, industry: d.industry ?? a?.industry ?? null };
   }
   stockSeries(ticker: string, range: string): Promise<StockSeries> { return yahoo.series(validTicker(ticker), range); }
+
+  /** Time-of-day statistics, computed on the phone (same algorithm as the PC: packages/intraday_timing). */
+  private timingCache = new Map<string, { at: number; res: Timing }>();
+  async timing(ticker: string, view: TimingView): Promise<Timing> {
+    const t = validTicker(ticker), key = `${t}|${view}`;
+    const hit = this.timingCache.get(key);
+    if (hit && Date.now() - hit.at < 600_000) return hit.res;
+    const { bars, step, timezone } = await yahoo.intradayBars(t, view);
+    const d = toDays(bars, step);
+    if (!d.dates.length) throw new Error(`No complete trading days for ${t}`);
+    const res: Timing = { ...analyzeTiming(d), ticker: t, view, timezone, dropped_days: d.dropped_days, source: "Yahoo Finance (on phone)", fetched_at: Date.now() / 1000 };
+    this.timingCache.set(key, { at: Date.now(), res });
+    return res;
+  }
 
   /** Sector page: its index fund, big companies (plus the ones you hold) and news. */
   async sector(name: string): Promise<SectorDetail> {

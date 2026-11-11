@@ -16,10 +16,11 @@ fi
 source .venv/bin/activate
 
 STAMP=.venv/.installed
-if [ ! -f "$STAMP" ] || [ pyproject.toml -nt "$STAMP" ] || [ packages/pattern_engine/pyproject.toml -nt "$STAMP" ]; then
+if [ ! -f "$STAMP" ] || [ pyproject.toml -nt "$STAMP" ] || [ packages/pattern_engine/pyproject.toml -nt "$STAMP" ] || [ packages/intraday_timing/pyproject.toml -nt "$STAMP" ]; then
   echo "→ installing Python packages"
   pip install -q --upgrade pip
   pip install -q -e ".[dev]"
+  pip install -q -e packages/intraday_timing
   # The pattern engine (advisor scan #1) uses numba; if no wheel exists for your
   # Python yet, it still works in pure-numpy mode.
   pip install -q -e "packages/pattern_engine[api]" || {

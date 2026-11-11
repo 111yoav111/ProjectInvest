@@ -83,6 +83,7 @@ python -m invest.tools brief TICKER                  # live quote + freshness ch
 python -m invest.tools scan --style dip|long_term|momentum|value [--universe sp500|nasdaq100|us_all|watchlist] [--top 12]
 python -m invest.tools patterns TICKER --window 1m|2m|3m|6m|1y [--end YYYY-MM-DD]
 python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov TICKER
+python -m invest.tools timing TICKER [--view 1h|30m|15m]   # time of day the low usually falls, vs chance (also the app's Timing page)
 python -m invest.tools alerts                        # big moves + earnings within 7 days on holdings
 python -m invest.tools peers-set TICKER --add X --remove Y      # only when the user asks
 python -m invest.tools report save .inbox/report.json --title "..." --kind analysis|scan|daily|alert
@@ -90,6 +91,11 @@ python -m invest.tools report save .inbox/report.json --title "..." --kind analy
 
 If `python` can't import `invest`, use `.venv/bin/python`. Outputs are compact JSON.
 Tickers: US `AAPL`, Tel Aviv `TEVA.TA`, London `.L`, crypto `BTC-USD`.
+
+**"When during the day should I buy X?"** → `timing TICKER`. Report the share of days AND the chance
+figure together. Only `verdict.level == "tendency"` may be called a pattern; for `weak`/`none` say
+plainly that there is no reliable time of day, and that the open is simply when the stock moves most.
+Never turn it into a promise of a better price.
 
 ## The 8 scan areas (for each stock)
 

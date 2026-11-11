@@ -120,6 +120,21 @@ add this to `.claude/settings.local.json` (git-ignored) yourself:
     "ask": ["Bash(python -m invest.tools edit:*)"] } }
 ```
 
+## Timing page
+
+**Timing** answers "at what time of day is this stock usually at its lowest?" for any symbol:
+"On 60% of days the low came between 12:00 and 14:00", with charts that compare the days.
+It runs without the AI, on the PC and on the phone.
+
+Every share of days is shown next to what chance alone would give. Stocks swing most right after
+the open, so the day's low *and* high land there in every stock; the baseline keeps that clock and
+only a real habit of dipping at a certain time beats it. A window is labelled a **real tendency**
+only if it beats that baseline after correcting for having tried every window, and also holds on
+the newest days it was not chosen on. Details: [packages/intraday_timing](packages/intraday_timing/README.md).
+
+On the PC the same page has **Pattern history**: past periods whose price moved like the stock's
+recent stretch, what followed, and whether that differs from any random period.
+
 ## Android app
 
 The same app runs on Android with **no server**: the portfolio lives on the phone, prices
@@ -143,7 +158,8 @@ backend/invest/tools/    advisor data tools (python -m invest.tools)
 .claude/skills/invest/   the /invest Claude Code skill
 web/                     React + Vite + Recharts dashboard (+ phone mode in web/src/local)
 web/android/             Capacitor Android project (APK)
-packages/pattern_engine/ historical pattern search (advisor scan #1)
+packages/pattern_engine/ historical pattern search (advisor scan #1, and the Timing page)
+packages/intraday_timing/ time-of-day statistics for the Timing page (ported to the phone in web/src/local/timing.ts)
 tests/                   offline tests (fake price provider)
 start.sh                 one-command start
 ```
@@ -154,6 +170,7 @@ start.sh                 one-command start
 source .venv/bin/activate
 pytest -q tests                           # backend, offline
 (cd packages/pattern_engine && pytest -q) # pattern engine
+(cd packages/intraday_timing && pytest -q) # time-of-day statistics
 ./start.sh --dev                          # Vite hot reload on :5173, API on :8765
 ```
 

@@ -206,6 +206,18 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         from . import stock
         return await run(stock.series, _ticker(ticker), range.upper())
 
+    @app.get("/api/timing/{ticker}")
+    async def timing_ep(ticker: str, view: str = "30m", force: bool = False):
+        """When during the day is this stock usually at its low? (packages/intraday_timing)"""
+        from . import timing
+        return await run(timing.timing, _ticker(ticker), view, force)
+
+    @app.get("/api/patterns/{ticker}")
+    async def patterns_ep(ticker: str, window: str = "3m"):
+        """Past periods shaped like the last `window`, and what followed (packages/pattern_engine)."""
+        from .tools import patterns
+        return await run(patterns.page, _ticker(ticker), window)
+
     @app.get("/api/sector/{name}")
     async def sector_detail(name: str):
         from . import sector

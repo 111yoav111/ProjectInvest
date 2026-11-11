@@ -51,7 +51,7 @@ READ_TOOLS = ["Read", "Glob", "Grep", "Skill", "WebSearch", "WebFetch",
               # the only place the agent may write: report drafts (git-ignored)
               "Write(/.inbox/**)", "Edit(/.inbox/**)",
               "Bash(python -m invest.tools portfolio:*)", "Bash(python -m invest.tools brief:*)",
-              "Bash(python -m invest.tools quote:*)", "Bash(python -m invest.tools now:*)",
+              "Bash(python -m invest.tools quote:*)", "Bash(python -m invest.tools timing:*)", "Bash(python -m invest.tools now:*)",
               "Bash(python -m invest.tools company:*)", "Bash(python -m invest.tools ratings:*)",
               "Bash(python -m invest.tools insiders:*)", "Bash(python -m invest.tools financials:*)",
               "Bash(python -m invest.tools news:*)", "Bash(python -m invest.tools price:*)",

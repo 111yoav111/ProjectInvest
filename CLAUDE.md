@@ -19,7 +19,12 @@ Two parts:
 ## Rules for working on the code
 - Private data lives in `data/` (or `$INVEST_DATA_DIR`) and is git-ignored. Never commit it,
   `.env`, API keys, or real portfolio numbers. Tests use the fake provider in `tests/conftest.py`.
-- Tests must run offline: `pytest -q tests` and `(cd packages/pattern_engine && pytest -q)`.
+- Tests must run offline: `pytest -q tests`, `(cd packages/pattern_engine && pytest -q)` and
+  `(cd packages/intraday_timing && pytest -q)`.
+- Timing page: the algorithm is `packages/intraday_timing` (Python, PC) and its line-by-line port
+  `web/src/local/timing.ts` (phone). Change both together; `packages/intraday_timing/tests/fixture.json`
+  pins them to the same numbers (regenerate with `python tests/make_fixture.py`). Never show a share of
+  days without its chance baseline, and never call something a pattern below the "tendency" level.
 - Web: `cd web && npm test && npm run build` must pass (strict tsc). Phone logic lives in `web/src/local`
   (TypeScript port of the portfolio math: keep it in sync with `backend/invest/portfolio.py`).
 - Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity. The owner wants

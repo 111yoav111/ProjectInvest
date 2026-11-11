@@ -11,18 +11,20 @@ import { PhoneSettings } from "./pages/PhoneSettings";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SectorPage } from "./pages/SectorPage";
+import { TimingPage } from "./pages/TimingPage";
 import { StockPage } from "./pages/StockPage";
 import { Watchlist } from "./pages/Watchlist";
 
-type Tab = "portfolio" | "watchlist" | "advisor" | "settings";
+type Tab = "portfolio" | "watchlist" | "timing" | "advisor" | "settings";
 // Drawn icons (Unicode symbols render inconsistently across Android fonts).
 const ICON: Record<Tab, string> = {
   portfolio: "M12 3a9 9 0 1 0 9 9h-9z M14 1.5v8.5h8.5A8.5 8.5 0 0 0 14 1.5z",
   watchlist: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",
+  timing: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2a7 7 0 1 1 0 14 7 7 0 0 1 0-14zm-1 2.5v5.1l3.9 2.3 1-1.7-2.9-1.7V7.5z",
   advisor: "M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8z M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z",
   settings: "M4 6h16M4 12h16M4 18h16 M8 4v4 M15 10v4 M10 16v4",
 };
-const ALL_TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["advisor", "Advisor"], ["settings", "Settings"]];
+const ALL_TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["timing", "Timing"], ["advisor", "Advisor"], ["settings", "Settings"]];
 // The advisor runs Claude Code on the PC; the phone app is portfolio, watchlist and settings only.
 const PHONE_TABS = ALL_TABS.filter(([t]) => t !== "advisor");
 // Phone bottom bar: the three sections plus Search (the app is for looking things up).
@@ -30,7 +32,7 @@ const SEARCH_ICON = "M10.5 4a6.5 6.5 0 1 0 4.1 11.6l4.4 4.4 1.4-1.4-4.4-4.4A6.5 
 const PULL_TRIGGER = 72;
 const RELOCK_AFTER_MS = 60_000;
 
-type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean };
+type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null };
 /** #/portfolio · #/stock/NVDA · #/advisor?q=Full%20scan%3A%20NVDA · #/advisor?report=12 */
 function parseHash(tabs: [Tab, string][]): Route {
   const h = window.location.hash.replace(/^#\/?/, "");
@@ -38,6 +40,7 @@ function parseHash(tabs: [Tab, string][]): Route {
   const params = new URLSearchParams(query || "");
   const q = params.get("q");
   if (path.startsWith("stock/")) return { tab: "portfolio", stock: decodeURIComponent(path.slice(6)).toUpperCase() || null, sector: null, q: null };
+  if (path.startsWith("timing/")) return { tab: "timing", stock: null, sector: null, q: null, timing: decodeURIComponent(path.slice(7)).toUpperCase() || null };
   if (path === "search") return { tab: "portfolio", stock: null, sector: null, q: null, search: true };
   if (path.startsWith("sector/")) return { tab: "portfolio", stock: null, sector: decodeURIComponent(path.slice(7)) || null, q: null };
   const tab = tabs.some(([t]) => t === path) ? (path as Tab) : "portfolio";
@@ -182,6 +185,7 @@ export default function App() {
   const go = (t: Tab) => { inApp.current = true; window.location.hash = `#/${t}`; };
   const openStock = (t: string) => { inApp.current = true; window.location.hash = `#/stock/${encodeURIComponent(t)}`; };
   const openSearch = () => { inApp.current = true; window.location.hash = "#/search"; };
+  const openTiming = (t: string) => { inApp.current = true; window.location.hash = `#/timing/${encodeURIComponent(t)}`; };
   const openSector = (n: string) => { inApp.current = true; window.location.hash = `#/sector/${encodeURIComponent(n)}`; };
   const back = () => { if (inApp.current && window.history.length > 1) window.history.back(); else go("portfolio"); };
   const ask = (question: string) => { inApp.current = true; window.location.hash = `#/advisor?q=${encodeURIComponent(question)}`; };
@@ -255,11 +259,13 @@ export default function App() {
                     onBack={back} onOpenStock={openStock} onAsk={phone ? undefined : ask} />
       ) : route.stock ? (
         <StockPage key={route.stock} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
-                   base={snap.base_currency} onBack={back} onChanged={reload} onAsk={phone ? undefined : ask} />
+                   base={snap.base_currency} onBack={back} onChanged={reload} onAsk={phone ? undefined : ask} onTiming={openTiming} />
       ) : tab === "portfolio" ? (
         <Dashboard snap={snap} settings={settings} tick={tick} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector} />
       ) : tab === "watchlist" ? (
         <Watchlist tick={tick} onOpenStock={openStock} />
+      ) : tab === "timing" ? (
+        <TimingPage ticker={route.timing ?? null} holdings={snap.holdings} onPick={openTiming} onOpenStock={openStock} />
       ) : tab === "advisor" && !phone ? (
         <Advisor settings={settings} initialQuestion={route.q ?? ""} openReport={route.report ?? null} />
       ) : (
@@ -270,11 +276,11 @@ export default function App() {
       )}
 
       </main>
-      {dock && <QuickAsk wide={wide} open={dockOpen} onToggle={setDockOpen} ticker={route.stock} sector={route.sector} onOpenAdvisor={() => go("advisor")} onOpenReport={openReport} />}
+      {dock && <QuickAsk wide={wide} open={dockOpen} onToggle={setDockOpen} ticker={route.stock ?? route.timing ?? null} sector={route.sector} onOpenAdvisor={() => go("advisor")} onOpenReport={openReport} />}
       </div>
       {phone && (
         <nav className="bottom-nav" aria-label="Sections">
-          {([["portfolio", "Portfolio"], ["search", "Search"], ["watchlist", "Watchlist"], ["settings", "Settings"]] as const).map(([t, l]) => {
+          {([["portfolio", "Portfolio"], ["search", "Search"], ["watchlist", "Watchlist"], ["timing", "Timing"], ["settings", "Settings"]] as const).map(([t, l]) => {
             const on = t === "search" ? !!route.search : !route.search && tab === t;
             return (
               <button key={t} className={on ? "on" : ""} onClick={() => (t === "search" ? openSearch() : go(t))} aria-current={on ? "page" : undefined}>

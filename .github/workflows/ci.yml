@@ -29,11 +29,15 @@ jobs:
           cache-dependency-path: |
             pyproject.toml
             packages/pattern_engine/pyproject.toml
-      - run: pip install -e ".[dev]" -e "packages/pattern_engine[api,dev]"
+            packages/intraday_timing/pyproject.toml
+      - run: pip install -e ".[dev]" -e "packages/pattern_engine[api,dev]" -e "packages/intraday_timing[dev]"
       - name: backend + scanner tests
         run: pytest -q tests
       - name: pattern engine tests
         working-directory: packages/pattern_engine
+        run: pytest -q
+      - name: intraday timing tests
+        working-directory: packages/intraday_timing
         run: pytest -q
       - uses: actions/setup-node@v4
         with:

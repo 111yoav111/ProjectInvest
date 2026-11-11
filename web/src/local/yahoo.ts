@@ -1,7 +1,8 @@
 // Yahoo Finance public data for the phone build: the same source the PC app
 // uses (via yfinance), called with plain requests from the phone.
 // Only tickers you hold or watch are ever requested.
-import type { SectorDetail, SectorMember, StockDetail, StockSeries } from "../api";
+import type { SectorDetail, SectorMember, StockDetail, StockSeries, TimingView } from "../api";
+import type { RawBars } from "./timing";
 import SECTORS from "../sectors.json";
 import { getJson, HttpError, pool } from "./http";
 
@@ -34,7 +35,7 @@ type ChartResp = {
   chart: {
     result: {
       meta: {
-        symbol: string; currency?: string; regularMarketPrice?: number; regularMarketTime?: number; gmtoffset?: number;
+        symbol: string; currency?: string; regularMarketPrice?: number; regularMarketTime?: number; gmtoffset?: number; exchangeTimezoneName?: string;
         chartPreviousClose?: number; previousClose?: number; instrumentType?: string; longName?: string; shortName?: string;
         exchangeName?: string; fullExchangeName?: string; dataGranularity?: string;
         fiftyTwoWeekHigh?: number; fiftyTwoWeekLow?: number; regularMarketDayHigh?: number; regularMarketDayLow?: number;
@@ -43,7 +44,7 @@ type ChartResp = {
         tradingPeriods?: { pre?: Period[][]; regular?: Period[][]; post?: Period[][] } | Period[][];
       };
       timestamp?: number[];
-      indicators: { quote: { close: (number | null)[] }[]; adjclose?: { adjclose: (number | null)[] }[] };
+      indicators: { quote: { close: (number | null)[]; open?: (number | null)[]; high?: (number | null)[]; low?: (number | null)[] }[]; adjclose?: { adjclose: (number | null)[] }[] };
     }[] | null;
     error: { code?: string; description?: string } | null;
   };
@@ -213,6 +214,50 @@ const SERIES: Record<string, string> = {
   "1D": "range=1d&interval=5m&includePrePost=true", "5D": "range=5d&interval=30m",
   "1M": "range=1mo&interval=1d", "6M": "range=6mo&interval=1d", "1Y": "range=1y&interval=1d", "5Y": "range=5y&interval=1wk",
 };
+
+// ---------------------------------------------------------------- intraday bars for the time-of-day page
+const TIMING_VIEWS: Record<TimingView, { params: string; step: number }> = {
+  "15m": { params: "range=60d&interval=15m", step: 15 }, "30m": { params: "range=60d&interval=30m", step: 30 },
+  "1h": { params: "range=730d&interval=60m", step: 60 },
+};
+
+/** Local date and minute-of-day of each bar in the exchange's own time zone (handles summer/winter time). */
+export function localClock(timestamps: number[], timeZone: string | undefined, fallbackOffset = 0): { date: string[]; minute: number[] } {
+  const date: string[] = [], minute: number[] = [];
+  let fmt: Intl.DateTimeFormat | null = null;
+  try {
+    if (timeZone) fmt = new Intl.DateTimeFormat("en-CA", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  } catch { fmt = null; }
+  for (const t of timestamps) {
+    if (fmt) {
+      const p: Record<string, string> = {};
+      for (const x of fmt.formatToParts(new Date(t * 1000))) p[x.type] = x.value;
+      date.push(`${p.year}-${p.month}-${p.day}`); minute.push((Number(p.hour) % 24) * 60 + Number(p.minute));
+    } else {
+      const d = new Date((t + fallbackOffset) * 1000);
+      date.push(d.toISOString().slice(0, 10)); minute.push(d.getUTCHours() * 60 + d.getUTCMinutes());
+    }
+  }
+  return { date, minute };
+}
+
+export async function intradayBars(ticker: string, view: TimingView): Promise<{ bars: RawBars; step: number; timezone: string | null }> {
+  const cfg = TIMING_VIEWS[view];
+  if (!cfg) throw new Error(`view must be one of ${Object.keys(TIMING_VIEWS).join(", ")}`);
+  const res = await chart(ticker, cfg.params);
+  const m = res.meta, q = res.indicators?.quote?.[0];
+  const ts = res.timestamp ?? [];
+  const keep: number[] = [];
+  ts.forEach((_, i) => { if (q?.open?.[i] != null && q.high?.[i] != null && q.low?.[i] != null && q.close?.[i] != null) keep.push(i); });
+  if (!keep.length) throw new NotFoundError(`No intraday history for ${ticker}`);
+  const t = keep.map((i) => ts[i]);
+  const clock = localClock(t, m.exchangeTimezoneName, m.gmtoffset ?? 0);
+  const end = m.currentTradingPeriod?.regular?.end;
+  const closeMin = end ? localClock([end], m.exchangeTimezoneName, m.gmtoffset ?? 0).minute[0] || 1440 : null;
+  const col = (k: "open" | "high" | "low" | "close") => keep.map((i) => q![k]![i] as number);
+  return { bars: { t, minute: clock.minute, date: clock.date, o: col("open"), h: col("high"), l: col("low"), c: col("close"), close_min: closeMin },
+           step: cfg.step, timezone: m.exchangeTimezoneName ?? null };
+}
 
 export async function series(ticker: string, range: string): Promise<StockSeries> {
   const params = SERIES[range];
