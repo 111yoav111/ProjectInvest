@@ -70,3 +70,31 @@ describe("bulk import parser", () => {
     expect(p.skipped.map((s) => s.why)).toEqual(["no share count", "no symbol", "amount must be above zero"]);
   });
 });
+
+describe("transfer codes (Export on one device, Import on the other)", () => {
+  it("round-trips a backup through a short code, found inside surrounding chat text", async () => {
+    const { encodeTransfer, decodeTransfer, holdingsCsv } = await import("./transfer");
+    const backup = { v: 1 as const, next_id: 3, settings: {}, cash: { USD: 250 },
+      assets: { AAPL: { ticker: "AAPL", name: "Apple Inc.", kind: "stock", currency: "USD", exchange: null, sector: null, industry: null, country: null } },
+      watchlist: [{ ticker: "nvda", note: null, added_at: "2026-11-01 10:00:00" }],
+      txs: [
+        { id: 1, ticker: "AAPL", side: "buy" as const, shares: 10, price: 100, fee: 1, date: "2025-01-02", cost_known: 1 as const, source: "trade" as const, note: null },
+        { id: 2, ticker: "AAPL", side: "buy" as const, shares: 10, price: 200, fee: 0, date: "2025-03-02", cost_known: 1 as const, source: "trade" as const, note: null },
+      ] };
+    const code = await encodeTransfer(backup);
+    expect(code.startsWith("PIT1:")).toBe(true);
+    expect(code.length).toBeLessThan(JSON.stringify(backup).length);
+    const json = await decodeTransfer(`here it is ${code} \nsent from my phone`);
+    expect(JSON.parse(json!)).toEqual(backup);
+    const p = parseImport(json!);
+    expect(p.format).toBe("backup");
+    expect(p.rows).toEqual([
+      { kind: "holding", ticker: "AAPL", shares: 20, avg_cost: 150.05, date: "2025-01-02", line: 1 },
+      { kind: "cash", ticker: "", amount: 250, currency: "USD", line: 2 },
+      { kind: "watch", ticker: "NVDA", line: 3 },
+    ]);
+    expect(holdingsCsv(backup).split("\n")[1]).toBe('"AAPL","Apple Inc.","20","150.05","USD","2025-01-02"');
+    await expect(decodeTransfer(code.slice(0, 30))).rejects.toThrow(/cut off or damaged/);
+    expect(await decodeTransfer("AAPL 10 150")).toBeNull();
+  });
+});

@@ -443,7 +443,8 @@ a { color: var(--accent); }
 .app.phone .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; align-items: start; }
 .app.phone .hero-total, .app.phone .hero-actions { grid-column: 1 / -1; }
 .app.phone .hero .tile { background: var(--glass-2, rgba(255, 255, 255, 0.04)); border: 1px solid var(--glass-border, var(--border)); border-radius: 14px; padding: 10px 12px; }
-.app.phone .hero-actions { display: grid; grid-template-columns: 1fr 1fr 1.4fr; }
+.app.phone .hero-actions { display: grid; grid-template-columns: repeat(3, 1fr); }
+.app.phone .hero-actions .btn.primary { grid-column: 1 / -1; }
 .app.phone .stock-head { flex-wrap: wrap; }
 .watch-btn { margin-left: auto; white-space: nowrap; }
 .watch-btn.on { color: var(--warn); border-color: rgba(250, 178, 25, 0.4); }
@@ -501,3 +502,4 @@ details.card > summary .muted { margin-left: 6px; }
 .chat-item:hover > .btn, .chat-item > .btn:focus-visible { opacity: 1; }
 .working-tag { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
 .card-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.transfer-code { min-height: 92px; font-size: 11px; word-break: break-all; color: var(--text-2); }

@@ -30,7 +30,11 @@ use the **Advisor** tab in the web app, which needs the `claude` CLI logged in.
 
 **Import** adds many holdings at once: paste lines like `AAPL 10 150`, paste rows from a
 spreadsheet, or drop your broker's CSV export. Company names are matched to symbols, and you
-check the list before anything is saved. Settings → **Backup & move** exports a backup or CSV.
+check the list before anything is saved.
+
+**Export** (next to Import, on the PC and the phone) gives a short transfer code: copy it, send it
+to yourself, and paste it into **Import** on the other device. Trades, buy prices, cash and the
+watchlist all come along. On the PC, Export also saves a backup file or a CSV of your holdings.
 
 There are three ways to enter a holding, and you can mix them per stock:
 

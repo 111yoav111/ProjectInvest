@@ -4,7 +4,7 @@
 import { buildPositions, type Tx } from "./local/portfolio";
 
 export type ImportRow = {
-  kind: "holding" | "cash";
+  kind: "holding" | "cash" | "watch";
   ticker: string;                 // symbol, or "" when only a company name is known (see `query`)
   query?: string;                 // company name to look up when no symbol was given
   shares?: number;
@@ -158,7 +158,7 @@ function parseLine(text: string, line: number, out: Parsed) {
 }
 
 function parseBackup(text: string): Parsed | null {
-  let d: { v?: number; txs?: Tx[]; cash?: Record<string, number> };
+  let d: { v?: number; txs?: Tx[]; cash?: Record<string, number>; watchlist?: { ticker: string }[] };
   try { d = JSON.parse(text); } catch { return null; }
   if (!d || d.v !== 1 || !Array.isArray(d.txs)) return null;
   const out: Parsed = { format: "backup", rows: [], skipped: [] };
@@ -169,6 +169,7 @@ function parseBackup(text: string): Parsed | null {
     out.rows.push({ kind: "holding", ticker: p.ticker, shares: +p.shares.toFixed(8), avg_cost: p.cost_known ? p.cost / p.shares : null, date: p.first_date, line: n });
   }
   for (const [currency, amount] of Object.entries(d.cash ?? {})) if (amount) out.rows.push({ kind: "cash", ticker: "", amount, currency, line: ++n });
+  for (const w of d.watchlist ?? []) if (w?.ticker) out.rows.push({ kind: "watch", ticker: String(w.ticker).toUpperCase(), line: ++n });
   return out;
 }
 

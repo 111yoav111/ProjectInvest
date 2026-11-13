@@ -8,6 +8,7 @@ import { latestPhoneRelease } from "../local/updates";
 import { Browser } from "@capacitor/browser";
 import { probe, userAgentInUse } from "../local/http";
 import { setHideAmounts } from "../format";
+import { decodeTransfer, encodeTransfer } from "../transfer";
 import { lockAvailable, unlock } from "../lock";
 
 export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void }) {
@@ -56,15 +57,15 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
   }
 
   async function backup() {
-    const text = JSON.stringify(await localBackend.exportData());
+    const text = await encodeTransfer(await localBackend.exportData());
     if (isNative()) await Clipboard.write({ string: text }); else await navigator.clipboard.writeText(text);
-    note("bk", "Backup copied. Paste it somewhere private (e.g. a note only you can see).");
+    note("bk", "Backup copied as a transfer code. Keep it somewhere private; it also imports on the PC (Portfolio → Import).");
   }
   async function restore() {
     try {
       const text = isNative() ? (await Clipboard.read()).value : await navigator.clipboard.readText();
       if (!confirm("Replace this phone's portfolio with the backup from the clipboard?")) return;
-      await localBackend.importData(JSON.parse(text));
+      await localBackend.importData(JSON.parse((await decodeTransfer(text)) ?? text));
       onSourceChanged();
       note("bk", "Restored.");
     } catch (e) { note("bk", `Restore failed: ${(e as Error).message}`); }

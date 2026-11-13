@@ -3,6 +3,7 @@ import { api, type Holding, type Settings, type Snapshot } from "../api";
 import { Donut, type Slice } from "../components/Donut";
 import { HistoryChart } from "../components/HistoryChart";
 import { HoldingsTable } from "../components/HoldingsTable";
+import { ExportModal } from "../components/ExportModal";
 import { ImportModal } from "../components/ImportModal";
 import { CashModal, HoldingModal, TradesModal } from "../components/Modals";
 import { phoneUi } from "../device";
@@ -18,6 +19,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
   const [trades, setTrades] = useState<Holding | null>(null);
   const [cash, setCash] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const cur = snap.base_currency;
   const L = settings.layout;
 
@@ -65,7 +67,8 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
         <Tile label="Cash" value={money(snap.cash_value, cur)} />
         <div className="hero-actions">
           <button className="btn" onClick={() => setCash(true)}>Cash</button>
-          <button className="btn" onClick={() => setImporting(true)} title="Paste or drop a list / broker file to add many holdings at once">Import</button>
+          <button className="btn" onClick={() => setImporting(true)} title="Paste a list, a broker file or a transfer code to add many holdings at once">Import</button>
+          <button className="btn" onClick={() => setExporting(true)} title="Move this portfolio to another device (PC ↔ phone)">Export</button>
           <button className="btn primary" onClick={() => setAdding(true)}>+ Add holding</button>
         </div>
       </section>
@@ -141,6 +144,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
       {adding && <HoldingModal base={cur} onClose={() => setAdding(false)} onSaved={onReload} />}
       {editing && <HoldingModal base={cur} edit={editing} onClose={() => setEditing(null)} onSaved={onReload} />}
       {trades && <TradesModal holding={trades} onClose={() => setTrades(null)} onChanged={onReload} />}
+      {exporting && <ExportModal onClose={() => setExporting(false)} />}
       {importing && <ImportModal snap={snap} onClose={() => setImporting(false)} onSaved={onReload} />}
       {cash && <CashModal snap={snap} onClose={() => setCash(false)} onSaved={onReload} />}
     </>

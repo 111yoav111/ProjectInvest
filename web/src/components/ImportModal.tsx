@@ -1,14 +1,15 @@
 // Add many holdings at once: paste or drop anything (broker CSV, spreadsheet rows,
 // typed lines, a ProjectInvest backup), check the preview, import.
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Snapshot } from "../api";
 import { parseImport, type ImportRow } from "../importer";
+import { decodeTransfer } from "../transfer";
 import { num, price } from "../format";
 import { Modal } from "./Modals";
 
 type Row = ImportRow & { name?: string | null; state: "new" | "checking" | "ok" | "unknown" | "saving" | "saved" | "error"; error?: string; skip?: boolean };
 
-const EXAMPLE = "AAPL 10 150\nNVDA 5 @ 120.50\nMicrosoft 3\nTEVA.TA 100\ncash 2500 USD";
+const EXAMPLE = "AAPL 10 150\nNVDA 5 @ 120.50\nMicrosoft 3\nTEVA.TA 100\ncash 2500 USD\n\n…or a transfer code (PIT1:…) from Export";
 
 /** Run `fn` over items, a few at a time (the price source rate-limits). */
 async function pool<T>(items: T[], n: number, fn: (x: T, i: number) => Promise<void>) {
@@ -26,7 +27,19 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
   const [replaceAll, setReplaceAll] = useState(false);
   const [drag, setDrag] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  const parsed = useMemo(() => parseImport(text), [text]);
+  // A transfer code (PIT1:…) from Export on another device is unpacked to its backup first.
+  const [unpacked, setUnpacked] = useState<{ from: string; json: string } | null>(null);
+  const [codeErr, setCodeErr] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setCodeErr(null);
+    if (!/PIT1:/.test(text)) { setUnpacked(null); return; }
+    decodeTransfer(text).then((json) => { if (alive && json) setUnpacked({ from: text, json }); })
+      .catch((e) => { if (alive) { setUnpacked(null); setCodeErr((e as Error).message); } });
+    return () => { alive = false; };
+  }, [text]);
+  const source = unpacked && unpacked.from === text ? unpacked.json : /PIT1:/.test(text) ? "" : text;
+  const parsed = useMemo(() => parseImport(source), [source]);
   const owned = useMemo(() => new Set(snap.holdings.map((h) => h.ticker)), [snap]);
   const patch = (i: number, p: Partial<Row>) => setRows((rs) => rs && rs.map((r, j) => (j === i ? { ...r, ...p } : r)));
 
@@ -38,10 +51,10 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
 
   /** Step 2: confirm every symbol exists and turn company names into symbols. */
   async function review() {
-    const start: Row[] = parsed.rows.map((r) => ({ ...r, state: r.kind === "cash" ? "ok" : "checking" }));
+    const start: Row[] = parsed.rows.map((r) => ({ ...r, state: r.kind === "holding" ? "checking" : "ok" }));
     setRows(start);
     await pool(start, 4, async (r, i) => {
-      if (r.kind === "cash") return;
+      if (r.kind !== "holding") return;
       await check(i, r.ticker || r.query || "");
     });
   }
@@ -67,13 +80,14 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
     let ok = 0, failed = 0;
     const todo = rows.map((r, i) => [r, i] as const).filter(([r]) => !r.skip && r.state !== "saved" && (r.kind === "cash" || r.ticker));
     if (replaceAll) {
-      const keep = new Set(todo.map(([r]) => r.ticker));
+      const keep = new Set(todo.filter(([r]) => r.kind === "holding").map(([r]) => r.ticker));
       for (const h of snap.holdings) if (!keep.has(h.ticker)) await api.deleteHolding(h.ticker).catch(() => undefined);
     }
     await pool(todo, 3, async ([r, i]) => {
       patch(i, { state: "saving", error: undefined });
       try {
         if (r.kind === "cash") await api.setCash(r.currency || snap.base_currency, r.amount ?? 0);
+        else if (r.kind === "watch") await api.watch(r.ticker);
         else if (r.amount != null && r.shares == null) await api.setHolding({ mode: "amount", ticker: r.ticker, amount: r.amount, currency: snap.base_currency, date: r.date || undefined });
         else await api.setHolding({ mode: "shares", ticker: r.ticker, shares: r.shares, avg_cost: r.avg_cost ?? undefined, date: r.date || undefined });
         ok++;
@@ -95,7 +109,7 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
     <Modal title="Import holdings" onClose={busy ? () => undefined : onClose} wide>
       {!rows ? (
         <>
-          <p className="sub" style={{ margin: "0 0 10px" }}>Paste your holdings in any shape, or drop a file exported from your broker (CSV). One line per stock is enough:
+          <p className="sub" style={{ margin: "0 0 10px" }}>Paste your holdings in any shape, drop a file exported from your broker (CSV), or paste a transfer code from Export on another device. One line per stock is enough:
             symbol or company name, number of shares, and the price you paid if you know it.</p>
           <div className={`drop ${drag ? "over" : ""}`}
                onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
@@ -109,10 +123,11 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
             <span className="muted small" style={{ marginLeft: "auto" }}>
               {parsed.format === "empty" ? "Nothing leaves this device." : <>
                 Found <b>{parsed.rows.length}</b> {parsed.rows.length === 1 ? "line" : "lines"}
-                {parsed.format === "table" ? " in a table" : parsed.format === "backup" ? " in a ProjectInvest backup" : ""}
+                {parsed.format === "table" ? " in a table" : parsed.format === "backup" ? (unpacked ? " in a transfer code" : " in a ProjectInvest backup") : ""}
                 {parsed.skipped.length ? `, ${parsed.skipped.length} skipped` : ""}</>}
             </span>
           </div>
+          {codeErr && <div className="err" style={{ marginTop: 8 }}>{codeErr}</div>}
           {parsed.skipped.length > 0 && (
             <details className="small muted" style={{ marginTop: 8 }}>
               <summary>Skipped lines ({parsed.skipped.length})</summary>
@@ -134,13 +149,13 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
                 {rows.map((r, i) => (
                   <tr key={i} className={r.skip ? "off" : ""}>
                     <td><input type="checkbox" checked={!r.skip} disabled={busy || r.state === "saved"} onChange={(e) => patch(i, { skip: !e.target.checked })} aria-label="Include this line" /></td>
-                    <td>{r.kind === "cash" ? <b>Cash</b> : (
+                    <td>{r.kind === "cash" ? <b>Cash</b> : r.kind === "watch" ? <b>{r.ticker}</b> : (
                       <input className="cell-input" value={r.ticker} placeholder={r.query ? "symbol?" : ""} disabled={busy || r.state === "saved"} spellCheck={false}
                              onChange={(e) => patch(i, { ticker: e.target.value.toUpperCase(), state: "new" })}
                              onBlur={(e) => r.state === "new" && check(i, e.target.value)} />)}</td>
-                    <td className="tk-name">{r.kind === "cash" ? r.currency || snap.base_currency : r.name ?? r.query ?? ""}</td>
-                    <td>{r.kind === "cash" ? "" : r.shares != null ? num(r.shares) : "by amount"}</td>
-                    <td>{r.kind === "cash" || (r.amount != null && r.shares == null) ? price(r.amount, r.currency || snap.base_currency) : r.avg_cost != null ? num(r.avg_cost, 4) : <span className="muted">—</span>}</td>
+                    <td className="tk-name">{r.kind === "cash" ? r.currency || snap.base_currency : r.kind === "watch" ? "Watchlist" : r.name ?? r.query ?? ""}</td>
+                    <td>{r.kind !== "holding" ? "" : r.shares != null ? num(r.shares) : "by amount"}</td>
+                    <td>{r.kind === "watch" ? "" : r.kind === "cash" || (r.amount != null && r.shares == null) ? price(r.amount, r.currency || snap.base_currency) : r.avg_cost != null ? num(r.avg_cost, 4) : <span className="muted">—</span>}</td>
                     <td className="small">
                       {r.state === "checking" ? <span className="muted">checking…</span>
                         : r.state === "saving" ? <span className="muted">saving…</span>
