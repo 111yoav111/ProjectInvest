@@ -25,15 +25,18 @@ const CUR_SYMBOL: Record<string, string> = { $: "USD", "€": "EUR", "£": "GBP"
 const NOISE = new Set(["shares", "share", "sh", "shs", "at", "x", "of", "bought", "buy", "stock", "stocks", "units", "unit", "for", "each",
   "price", "avg", "average", "cost", "per", "on", "and", "the", "i", "have", "own", "in", "worth", "pcs", "qty", "quantity"]);
 
-/** "1,234.56" · "1.234,56" · "$1 234" · "(12.5)" · "12'000" -> number (NaN if not one). */
-export function parseNumber(raw: string): number {
+/** "1,234.56" · "1.234,56" · "$1 234" · "(12.5)" · "12'000" -> number (NaN if not one).
+ *  `comma`: the file/line is known to use a decimal comma (European), so "1.000" is a thousand. */
+export function parseNumber(raw: string, comma = false): number {
   let s = raw.trim().replace(/[$€£₪\s']/g, "");
   let neg = false;
   if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
   if (s.startsWith("-")) { neg = !neg; s = s.slice(1); } else if (s.startsWith("+")) s = s.slice(1);
   if (!/^\d[\d.,]*$/.test(s)) return NaN;
   const lastDot = s.lastIndexOf("."), lastComma = s.lastIndexOf(",");
-  if (lastDot >= 0 && lastComma >= 0) {
+  if (comma && lastComma < 0) {
+    s = s.replace(/\./g, "");                                      // 1.000 = one thousand
+  } else if (lastDot >= 0 && lastComma >= 0) {
     const dec = lastDot > lastComma ? "." : ",";                 // the later one is the decimal mark
     s = s.split(dec === "." ? "," : ".").join("").replace(dec, ".");
   } else if (lastComma >= 0) {
@@ -53,6 +56,10 @@ export function cleanSymbol(raw: string): string {
   return SYMBOL.test(s) ? s : "";
 }
 
+/** Does this text write decimals with a comma (European)? "120,50" / "72,5" say so; "1,500" alone does not. */
+const DEC_COMMA = /(^|[^\d.,])\d+,\d{1,2}(?![\d.,])/;
+const usesDecimalComma = (text: string) => DEC_COMMA.test(text) && !/\d\.\d{1,2}(?![\d.,])/.test(text.replace(/\d{4}-\d{1,2}-\d{1,2}/g, ""));
+
 function splitCsv(line: string, delim: string): string[] {
   if (delim === "  ") return line.trim().split(/\s{2,}|\t/);
   const out: string[] = [];
@@ -68,7 +75,7 @@ function splitCsv(line: string, delim: string): string[] {
   return out.map((c) => c.trim());
 }
 
-type Cols = { ticker?: number; name?: number; shares?: number; avg?: number; total?: number; date?: number };
+type Cols = { ticker?: number; name?: number; shares?: number; avg?: number; total?: number; date?: number; action?: number; price?: number };
 function mapHeader(cells: string[]): Cols | null {
   const c: Cols = {};
   cells.forEach((raw, i) => {
@@ -80,38 +87,83 @@ function mapHeader(cells: string[]): Cols | null {
     else if (free("avg") && /(avg|average|purchase|buy|paid|open|unit|cost) ?(price|cost)|cost ?\/ ?share|cost per share|price paid|avg cost|average cost|cost basis per/.test(h) && !/total|current|market|last/.test(h)) c.avg = i;
     else if (free("total") && /^(cost basis|total cost|book value|book cost|cost|invested|amount invested|cost basis total)$/.test(h)) c.total = i;
     else if (free("date") && /date/.test(h)) c.date = i;
+    else if (free("action") && /^(action|side|type|transaction|transaction type|buy sell|buy\/sell|activity|trade type)$/.test(h)) c.action = i;
+    else if (free("price") && /^(price|trade price|execution price|fill price|price per share)$/.test(h)) c.price = i;
     else if (free("name") && /(name|description|company|security|asset|stock)/.test(h)) c.name = i;
   });
   return (c.ticker !== undefined || c.name !== undefined) && c.shares !== undefined ? c : null;
 }
 
+/** A real calendar date as YYYY-MM-DD, or null. Slash dates are month/day/year (US brokers) unless the
+ *  first part can only be a day (25/03/2024); dots are always day.month.year (European). */
 const isoDate = (s: string | undefined): string | null => {
   if (!s) return null;
+  const ok = (y: number, mo: number, d: number) => {
+    const t = new Date(Date.UTC(y, mo - 1, d));
+    return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d
+      ? `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}` : null;
+  };
   const m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
-  const us = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);            // broker exports: month/day/year
-  return us ? `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}` : null;
+  if (m) return ok(+m[1], +m[2], +m[3]);
+  const sl = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (sl) return +sl[1] > 12 ? ok(+sl[3], +sl[2], +sl[1]) : ok(+sl[3], +sl[1], +sl[2]);
+  const dot = s.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+  return dot ? ok(+dot[3], +dot[2], +dot[1]) : null;
 };
 
 function parseTable(lines: string[], headerAt: number, delim: string, cols: Cols, out: Parsed) {
+  const body = lines.slice(headerAt + 1);
+  const comma = delim === ";" || usesDecimalComma(body.join("\n"));
+  const num = (cell: string | undefined) => parseNumber(cell ?? "", comma);
+  // A trade history (Buy/Sell rows) is replayed into positions with the average-cost method, not added up.
+  const history = cols.action !== undefined;
+  const txs: Tx[] = [];
+  const names = new Map<string, string>();
   for (let i = headerAt + 1; i < lines.length; i++) {
     const text = lines[i];
     if (!text.trim()) continue;
     const cells = splitCsv(text, delim);
     const rawT = cols.ticker !== undefined ? cells[cols.ticker] ?? "" : "";
     const name = cols.name !== undefined ? cells[cols.name] ?? "" : "";
-    const shares = parseNumber(cells[cols.shares!] ?? "");
+    const shares = num(cells[cols.shares!]);
     if (/^(total|totals|cash|account total|pending)/i.test(rawT || name)) { out.skipped.push({ line: i + 1, text, why: "summary row" }); continue; }
+    if (history) {
+      const act = (cells[cols.action!] ?? "").toLowerCase();
+      const side = /\b(buy|bought|purchase|reinvest)/.test(act) ? "buy" : /\b(sell|sold|sale)/.test(act) ? "sell" : null;
+      if (!side) { out.skipped.push({ line: i + 1, text, why: `not a buy or sell ("${act || "blank"}")` }); continue; }
+      const qty = Math.abs(shares);
+      const ticker = cleanSymbol(rawT);
+      if (!(qty > 0)) { out.skipped.push({ line: i + 1, text, why: "no share count" }); continue; }
+      if (!ticker) { out.skipped.push({ line: i + 1, text, why: "no symbol" }); continue; }
+      const px = Math.abs(cols.price !== undefined ? num(cells[cols.price]) : cols.avg !== undefined ? num(cells[cols.avg]) : NaN);
+      txs.push({ id: i, ticker, side, shares: qty, price: isFinite(px) ? px : 0, fee: 0, date: (cols.date !== undefined && isoDate(cells[cols.date])) || "1970-01-01",
+                 cost_known: isFinite(px) ? 1 : 0, source: "trade", note: null });
+      if (name) names.set(ticker, name);
+      continue;
+    }
+    if (shares < 0) { out.skipped.push({ line: i + 1, text, why: "negative amount (a short position or a sale?)" }); continue; }
     if (!(shares > 0)) { out.skipped.push({ line: i + 1, text, why: "no share count" }); continue; }
     const ticker = cleanSymbol(rawT);
     if (!ticker && !name.trim()) { out.skipped.push({ line: i + 1, text, why: "no symbol" }); continue; }
-    let avg: number | null = cols.avg !== undefined ? parseNumber(cells[cols.avg] ?? "") : NaN;
+    let avg: number | null = cols.avg !== undefined ? num(cells[cols.avg]) : NaN;
     if (!(avg >= 0) && cols.total !== undefined) {
-      const total = parseNumber(cells[cols.total] ?? "");
+      const total = num(cells[cols.total]);
       avg = total > 0 ? total / shares : NaN;
     }
     out.rows.push({ kind: "holding", ticker, query: ticker ? undefined : name.trim(), shares, avg_cost: avg >= 0 ? avg : null,
                     date: cols.date !== undefined ? isoDate(cells[cols.date]) : null, line: i + 1 });
+  }
+  if (history && txs.length) {
+    let pos: ReturnType<typeof buildPositions>;
+    try { pos = buildPositions(txs); } catch (e) {
+      out.skipped.push({ line: headerAt + 1, text: lines[headerAt], why: `trade history does not add up: ${(e as Error).message}` });
+      return;
+    }
+    for (const p of pos.values()) {
+      if (p.shares <= 1e-9) { out.skipped.push({ line: 0, text: p.ticker, why: "sold out: no shares left" }); continue; }
+      out.rows.push({ kind: "holding", ticker: p.ticker, shares: +p.shares.toFixed(8), avg_cost: p.cost_known ? p.cost / p.shares : null,
+                      date: p.first_date === "1970-01-01" ? null : p.first_date, line: 0 });
+    }
   }
 }
 
@@ -119,13 +171,14 @@ function parseLine(text: string, line: number, out: Parsed) {
   let s = text.trim();
   if (!s || /^(#|\/\/)/.test(s)) return;
   const date = isoDate(s);
-  if (date) s = s.replace(/\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}\/\d{4}/, " ");
+  s = s.replace(/\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}\/\d{4}|\d{1,2}\.\d{1,2}\.\d{4}/, " ");
+  const comma = usesDecimalComma(s);
   const nums: { v: number; money: boolean }[] = [];
   // Symbols may contain digits/dots (BRK.B, 0700.HK, BTC-USD): take word tokens first, numbers from the rest.
   const words: string[] = [];
   for (const tok of s.replace(/[,;:|\t]+(?=\s|$)|[:|\t]/g, " ").replace(/@/g, " @ ").split(/\s+/).filter(Boolean)) {
-    const bare = tok.replace(/^[($€£₪]+|[)]+$/g, "");
-    const n = parseNumber(tok);
+    const bare = tok.replace(/^[($€£₪]+|[)]+$/g, "").replace(/^[-+]/, "").replace(/^[$€£₪]+/, "");
+    const n = parseNumber(tok, comma);
     if (/^[\d.,']+$/.test(bare) && isFinite(n)) nums.push({ v: n, money: /[$€£₪]/.test(tok) });
     else if (tok !== "@" && tok !== "×" && tok !== "*") words.push(tok.replace(/^[^\w^]+|[^\w]+$/g, ""));
   }
@@ -151,8 +204,14 @@ function parseLine(text: string, line: number, out: Parsed) {
   const looksSymbol = one && SYMBOL.test(one.toUpperCase()) && (one === one.toUpperCase() || /[.\-=^\d]/.test(one));
   const row: ImportRow = { kind: "holding", ticker: looksSymbol ? one.toUpperCase() : "", line, date };
   if (!looksSymbol) row.query = kept.join(" ");
+  if (nums.some((n) => n.v < 0)) { out.skipped.push({ line, text, why: "negative amount (a short position or a sale?)" }); return; }
   if (nums.length === 1 && nums[0].money) row.amount = nums[0].v;           // "AAPL $5000": money mode
-  else { row.shares = nums[0].v; row.avg_cost = nums.length > 1 ? nums[1].v : null; }
+  else {
+    // Shares = the first number without a currency sign; price = a number with one, else the next number.
+    const qty = nums.find((n) => !n.money) ?? nums[0];
+    const px = nums.find((n) => n !== qty && n.money) ?? nums.find((n) => n !== qty);
+    row.shares = qty.v; row.avg_cost = px ? px.v : null;
+  }
   if ((row.shares ?? row.amount ?? 0) <= 0) { out.skipped.push({ line, text, why: "amount must be above zero" }); return; }
   out.rows.push(row);
 }

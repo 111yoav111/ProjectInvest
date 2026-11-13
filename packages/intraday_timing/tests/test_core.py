@@ -91,3 +91,15 @@ def test_overnight_gap_found_and_not_invented():
     levels = [overnight(*daily(seed=50 + s))["level"] for s in range(200)]
     assert levels.count("tendency") <= 3                       # no drift: almost never called a tendency
     assert overnight(*daily(n=50))["level"] == "insufficient"
+
+
+def test_tied_lows_go_to_the_first_bar():
+    """Cent-tick prices often hit the same low twice; float noise must not decide which bar 'wins'."""
+    rng = np.random.default_rng(5)
+    days, slots = 40, 13
+    c = np.round(100 + np.cumsum(rng.choice([-0.01, 0.0, 0.01], size=(days, slots)), axis=1), 2)
+    o = np.concatenate([np.full((days, 1), 100.0), c[:, :-1]], axis=1)
+    h, l = np.maximum(o, c), np.minimum(o, c)
+    res = analyze(o, h, l, c, dates=[f"d{i:02d}" for i in range(days)], slot_starts=STARTS, close_min=960, n_sims=200)
+    first = [int(np.flatnonzero(np.isclose(l[d], l[d].min()))[0]) for d in range(days)]
+    assert [r["low_slot"] for r in res["recent"]] == first

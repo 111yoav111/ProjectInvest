@@ -41,6 +41,12 @@ def _label(m: int) -> str:
     return f"{int(m) // 60:02d}:{int(m) % 60:02d}"
 
 
+def _tie(x: np.ndarray) -> np.ndarray:
+    """Equal prices must compare equal: the same low hit twice (common with cent ticks) goes to the
+    FIRST bar in both implementations, instead of to whichever float sum came out a hair lower."""
+    return np.round(x, 10)
+
+
 def _windows(slot_starts: np.ndarray, close_min: int) -> list[tuple[int, int]]:
     """All contiguous slot ranges [a, b) whose length matches a candidate duration
     (and is shorter than the whole session)."""
@@ -127,8 +133,8 @@ def analyze(open_: Sequence, high: Sequence, low: Sequence, close: Sequence, *, 
 
     # ---------------------------------------------------------------- what happened
     bo, bl, bh, bc = _paths(o, h, l, c)
-    low_slot = bl.argmin(axis=1)
-    high_slot = bh.argmax(axis=1)
+    low_slot = _tie(bl).argmin(axis=1)
+    high_slot = _tie(bh).argmax(axis=1)
     day_avg = bc.mean(axis=1, keepdims=True)
     rel = bo - day_avg                                   # entry price at each slot vs the day's average (log)
     obs_low = _win_counts(low_slot, wins, S)
@@ -146,8 +152,8 @@ def analyze(open_: Sequence, high: Sequence, low: Sequence, close: Sequence, *, 
         k = min(chunk, n_sims - i)
         signs = rng.integers(0, 2, size=(k, D, S), dtype=np.int8) * 2 - 1
         so, sl, sh, sc = _paths(o[None], h[None], l[None], c[None], signs)
-        sim_low[i:i + k] = sl.argmin(axis=2)
-        sim_high[i:i + k] = sh.argmax(axis=2)
+        sim_low[i:i + k] = _tie(sl).argmin(axis=2)
+        sim_high[i:i + k] = _tie(sh).argmax(axis=2)
         srel = so - sc.mean(axis=2, keepdims=True)
         sim_tmin[i:i + k] = (srel.mean(axis=1) / np.maximum(srel.std(axis=1, ddof=1) / np.sqrt(D), 1e-12)).min(axis=1)
 
@@ -262,7 +268,7 @@ def analyze(open_: Sequence, high: Sequence, low: Sequence, close: Sequence, *, 
         out["today"] = {"date": str(today.get("date")), "bars": int(n),
                         "from_open_pct": [_r(np.expm1(v) * 100, 3) for v in tbo[0]],
                         "last_pct": _r(np.expm1(np.log(tc[0, -1] / to[0, 0])) * 100, 3),
-                        "low_so_far": labels[int(tbl[0].argmin())], "high_so_far": labels[int(tbh[0].argmax())]}
+                        "low_so_far": labels[int(_tie(tbl[0]).argmin())], "high_so_far": labels[int(_tie(tbh[0]).argmax())]}
     return out
 
 

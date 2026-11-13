@@ -201,3 +201,16 @@ def test_freshness_flags_old_quarters_and_past_earnings():
                           "news": {"headlines": [{"date": dt.date.today().isoformat()}]}})
     assert "must_check" not in ok
     assert "No live price" in " ".join(fresh.freshness({})["must_check"])
+
+
+def test_price_check_handles_tiny_prices_nan_and_spaces():
+    from invest.tools import fresh
+    assert fresh._sig(0.0000098) == 0.0000098 and fresh._sig(0.00064123456) == 0.000641235 and fresh._sig(186.6449) == 186.64
+    live = lambda ts: {"quotes": {"PEPE-USD": {"price": fresh._sig(0.0000098), "currency": "USD"}, "AAPL": {"price": 200.0, "currency": "USD"}}}
+    ok = fresh.check_report({"summary": "x", "tickers": ["PEPE-USD"], "prices": {"PEPE-USD": 0.00000981}}, "analysis", live)
+    assert ok["prices"]["PEPE-USD"]["price"] == 0.0000098
+    for bad in ("nan", "inf", -5, 0, "abc"):
+        with pytest.raises(ValueError, match="positive number"):
+            fresh.check_report({"summary": "x", "tickers": ["AAPL"], "prices": {"AAPL": bad}}, "analysis", live)
+    with pytest.raises(ValueError, match="market says 200"):
+        fresh.check_report({"summary": "x", "tickers": [" aapl"], "prices": {" aapl ": 150}}, "analysis", live)

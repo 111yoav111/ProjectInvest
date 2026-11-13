@@ -37,7 +37,9 @@ def r(x: Any, nd: int = 2) -> Any:
     if isinstance(x, float):
         if math.isnan(x) or math.isinf(x):
             return None
-        return round(x, nd)
+        y = round(x, nd)
+        # Never round a real value to zero (a $0.0000098 coin, a 0.004% move): keep 3 significant digits.
+        return float(f"{x:.3g}") if y == 0 and x != 0 else y
     return x
 
 

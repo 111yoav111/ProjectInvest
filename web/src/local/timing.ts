@@ -23,6 +23,8 @@ export type TimingInput = {
   n_sims?: number; seed?: number; recent_days?: number;
 };
 
+/** Equal prices must compare equal: a low hit twice goes to the FIRST bar (same rule as core.py _tie). */
+const tie = (x: number) => Math.round(x * 1e10) / 1e10;
 const label = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const rd = (x: number | null | undefined, nd = 4): number | null => {
   if (x == null || !isFinite(x)) return null;
@@ -99,8 +101,8 @@ export function analyzeTiming(inp: TimingInput): Timing {
       bo[i] = level; bl[i] = level + LO[i]; bh[i] = level + HI[i];
       level += R[i];
       bc[i] = level; sumC += level;
-      if (bl[i] < mn) { mn = bl[i]; lowSlot[d] = s; }
-      if (bh[i] > mx) { mx = bh[i]; highSlot[d] = s; }
+      if (tie(bl[i]) < mn) { mn = tie(bl[i]); lowSlot[d] = s; }
+      if (tie(bh[i]) > mx) { mx = tie(bh[i]); highSlot[d] = s; }
     }
     const avg = sumC / S;
     for (let s = 0; s < S; s++) rel[d * S + s] = bo[d * S + s] - avg;
@@ -130,7 +132,7 @@ export function analyzeTiming(inp: TimingInput): Timing {
         const i = d * S + s;
         level += up ? GAP[i] : -GAP[i];
         so[s] = level;
-        const lo = level + (up ? LO[i] : -HI[i]), hi = level + (up ? HI[i] : -LO[i]);
+        const lo = tie(level + (up ? LO[i] : -HI[i])), hi = tie(level + (up ? HI[i] : -LO[i]));
         level += up ? R[i] : -R[i];
         sumC += level;
         if (lo < mn) { mn = lo; lowAt = s; }
@@ -296,8 +298,9 @@ export function analyzeTiming(inp: TimingInput): Timing {
       const o = t.open[s], c = t.close[s], h = Math.max(t.high[s], o, c), l = Math.min(t.low[s], o, c);
       if (s > 0) level += Math.log(o / t.close[s - 1]);
       path.push(rd(Math.expm1(level) * 100, 3)!);
-      if (level + Math.log(l / o) < mn) { mn = level + Math.log(l / o); lowAt = s; }
-      if (level + Math.log(h / o) > mx) { mx = level + Math.log(h / o); highAt = s; }
+      const lo = tie(level + Math.log(l / o)), hi = tie(level + Math.log(h / o));
+      if (lo < mn) { mn = lo; lowAt = s; }
+      if (hi > mx) { mx = hi; highAt = s; }
       level += Math.log(c / o);
     }
     out.today = { date: t.date, bars: n, from_open_pct: path, last_pct: rd((t.close[n - 1] / t.open[0] - 1) * 100, 3)!,

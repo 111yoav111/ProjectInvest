@@ -98,3 +98,35 @@ describe("transfer codes (Export on one device, Import on the other)", () => {
     expect(await decodeTransfer("AAPL 10 150")).toBeNull();
   });
 });
+
+describe("import never turns numbers into the wrong thing (review findings)", () => {
+  const rows = (t: string) => parseImport(t).rows.map((r) => [r.ticker || r.query, r.shares, r.avg_cost == null ? null : +r.avg_cost.toFixed(4), r.date ?? null]);
+  it("a trade history is replayed, sells subtract", () => {
+    expect(rows("Date,Action,Symbol,Quantity,Price\n01/05/2024,Buy,AAPL,10,150\n02/05/2024,Sell,AAPL,10,170\n03/01/2024,Buy,MSFT,4,400\n03/02/2024,Buy,MSFT,4,500\n03/09/2024,Sell,MSFT,2,450"))
+      .toEqual([["MSFT", 6, 450, "2024-03-01"]]);
+    const p = parseImport("Date,Action,Symbol,Quantity,Price\n01/05/2024,Sell,AAPL,10,150");
+    expect(p.rows).toEqual([]);
+    expect(p.skipped[0].why).toMatch(/does not add up/);
+  });
+  it("a number with a currency sign is the price, not the share count", () => {
+    expect(rows("AAPL\t$1,900.00\t10")).toEqual([["AAPL", 10, 1900, null]]);
+    expect(rows("AAPL $150 10")).toEqual([["AAPL", 10, 150, null]]);
+  });
+  it("negative amounts are skipped, never flipped into other columns", () => {
+    expect(rows("AAPL -10 150")).toEqual([]);
+    expect(parseImport("AAPL -10 150").skipped[0].why).toMatch(/negative/);
+    expect(rows("Symbol,Quantity\nAAPL,-5")).toEqual([]);
+  });
+  it("European files: 1.000 is a thousand when the file writes decimals with a comma", () => {
+    expect(rows("Symbol;Quantity;Avg Price\nSAP;1.000;120,50")).toEqual([["SAP", 1000, 120.5, null]]);
+    expect(rows("VOD.L 1.500 72,5")).toEqual([["VOD.L", 1500, 72.5, null]]);
+    expect(rows("AAPL 1,500 150.25")).toEqual([["AAPL", 1500, 150.25, null]]);
+  });
+  it("dates: day-first when it can only be a day, impossible dates dropped", () => {
+    expect(rows("Symbol,Quantity,Date\nAAPL,10,25/03/2024")).toEqual([["AAPL", 10, null, "2024-03-25"]]);
+    expect(rows("AAPL 10 150 13/01/2024")).toEqual([["AAPL", 10, 150, "2024-01-13"]]);
+    expect(rows("AAPL 10 150 03/01/2024")).toEqual([["AAPL", 10, 150, "2024-03-01"]]);
+    expect(rows("AAPL 10 150 2024-02-30")).toEqual([["AAPL", 10, 150, null]]);
+    expect(rows("SAP 10 120,5 15.03.2024")).toEqual([["SAP", 10, 120.5, "2024-03-15"]]);
+  });
+});

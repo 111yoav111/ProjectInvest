@@ -8,6 +8,7 @@ not match the market.
 from __future__ import annotations
 
 import datetime as dt
+import math
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Optional
 
@@ -18,6 +19,16 @@ PRICE_TOLERANCE = 0.015          # a report price may differ 1.5% from the live 
 STALE_QUARTER_DAYS = 135         # a quarter ends, ~45 days later it is reported, ~90 days later the next one ends
 STATE_TEXT = {"open": "US market open", "pre": "US pre-market", "post": "US after hours", "closed": "US market closed",
               "24h": "trades 24h"}
+
+
+def _sig(x, n: int = 6):
+    """Round to significant figures, so a $0.0000098 coin keeps its digits (2 decimals would make it 0)."""
+    if x is None:
+        return None
+    x = float(x)
+    if not math.isfinite(x):
+        return None
+    return float(f"{x:.{n}g}") if abs(x) < 1 else round(x, 4 if abs(x) < 10 else 2)
 
 
 def _provider():
@@ -64,7 +75,7 @@ def quote(tickers: list[str], trade_time: Callable[[str], Optional[float]] = _tr
     for t, q in qs.items():
         tt = times.get(t)
         row: dict[str, Any] = {
-            "price": r(q.price, 4 if (q.price or 0) < 1 else 2), "currency": q.currency, "prev_close": r(q.prev_close),
+            "price": _sig(q.price), "currency": q.currency, "prev_close": _sig(q.prev_close),
             "change_pct": pct(q.change_pct, 2), "market": q.market_state,
             "last_trade": _ny(tt).strftime("%Y-%m-%d %H:%M ET") if tt else None,
             "age_min": round((n.timestamp() - tt) / 60) if tt else None,
@@ -72,7 +83,7 @@ def quote(tickers: list[str], trade_time: Callable[[str], Optional[float]] = _tr
         if q.market_state in ("closed", "pre", "post"):
             row["read_as"] = "last close (regular session is over): say 'last close', not 'now'"
         if q.ext:
-            row["extended"] = {"session": "pre-market" if q.ext["session"] == "pre" else "after hours", "price": r(q.ext["price"]),
+            row["extended"] = {"session": "pre-market" if q.ext["session"] == "pre" else "after hours", "price": _sig(q.ext["price"]),
                                "change_vs_close_pct": pct(q.ext["change_pct"], 2),
                                "time": _ny(q.ext["time"]).strftime("%Y-%m-%d %H:%M ET"),
                                "note": "thin trading: indicative only"}
@@ -164,8 +175,8 @@ def check_report(body: dict, kind: str, quote_fn: Callable[[list[str]], dict] = 
         pts = [p for p in (s.get("points") or []) if str(p).strip()]
         if pts and s.get("signal", "n/a") != "n/a" and not [x for x in (s.get("sources") or []) if (x or {}).get("url")]:
             problems.append(f"section {s.get('title')!r} states facts without a source URL")
-    tickers = [str(t).upper() for t in (body.get("tickers") or [])][:12]
-    claimed = {str(k).upper(): v for k, v in (body.get("prices") or {}).items()}
+    tickers = [str(t).strip().upper() for t in (body.get("tickers") or [])][:12]
+    claimed = {str(k).strip().upper(): v for k, v in (body.get("prices") or {}).items()}
     need_prices = kind in ("analysis", "scan") and tickers
     if need_prices:
         miss = [t for t in tickers if t not in claimed]
@@ -185,10 +196,15 @@ def check_report(body: dict, kind: str, quote_fn: Callable[[list[str]], dict] = 
             try:
                 said_f = float(said)
             except (TypeError, ValueError):
-                problems.append(f"price for {t} is not a number: {said!r}")
+                said_f = float("nan")
+            if not math.isfinite(said_f) or said_f <= 0:
+                problems.append(f"price for {t} is not a positive number: {said!r}")
                 continue
-            refs = [row["price"]] + ([row["extended"]["price"]] if row.get("extended") else [])
-            if min(abs(said_f / p - 1) for p in refs if p) > PRICE_TOLERANCE:
+            refs = [p for p in [row["price"]] + ([row["extended"]["price"]] if row.get("extended") else []) if p]
+            if not refs:
+                stamp.setdefault("unverified", []).append(t)
+                continue
+            if min(abs(said_f / p - 1) for p in refs) > PRICE_TOLERANCE:
                 problems.append(f"{t}: the report uses {said_f:g} but the market says {row['price']:g} {row.get('currency', '')} "
                                 f"(last trade {row.get('last_trade') or 'time unknown'}). Run `quote {t}`, then fix the price and every "
                                 "number that was built on it (upside %, distance from high, P/E).")

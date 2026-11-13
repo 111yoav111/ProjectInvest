@@ -18,7 +18,8 @@ export type Data = {
 
 export const emptyData = (): Data => ({ v: 1, next_id: 1, txs: [], cash: {}, assets: {}, watchlist: [], settings: {} });
 
-const today = () => new Date().toISOString().slice(0, 10);
+/** Today's date where the user is (not UTC: an evening trade must not land on tomorrow). */
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const nowSql = () => new Date().toISOString().slice(0, 19).replace("T", " ");
 const RANGES: Record<string, number | null> = { "1M": 31, "3M": 92, "6M": 183, YTD: null, "1Y": 366, "3Y": 1098, "5Y": 1830, MAX: 14640 };
 
