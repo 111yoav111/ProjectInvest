@@ -69,6 +69,20 @@ class PriceProvider(Protocol):
     def meta(self, ticker: str) -> dict: ...
 
 
+def prev_close(fi) -> Optional[float]:
+    """The last REGULAR-session close. yfinance's fast_info["previousClose"] is built from bars that
+    include pre/after-hours and is wrong outside trading hours (NVDA showed +3.6% on a -4.3% day);
+    "regularMarketPreviousClose" is the exchange's own number. Fall back only if it is missing."""
+    for key in ("regularMarketPreviousClose", "previousClose"):
+        try:
+            v = fi[key]
+        except Exception:
+            continue
+        if v is not None and v == v and v > 0:
+            return float(v)
+    return None
+
+
 class YFinanceProvider:
     name = "yfinance"
 
@@ -81,7 +95,7 @@ class YFinanceProvider:
             fi = yf.Ticker(t).fast_info
             cur_raw = fi["currency"]
             cur, price = normalize_currency(cur_raw, fi["lastPrice"])
-            _, prev = normalize_currency(cur_raw, fi["previousClose"])
+            _, prev = normalize_currency(cur_raw, prev_close(fi))
             if price is None or price != price:  # NaN
                 return None
             return Quote(t, float(price), float(prev) if prev else None, cur, time.time())

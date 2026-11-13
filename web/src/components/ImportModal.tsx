@@ -176,7 +176,7 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
               This is my whole portfolio: remove holdings that are not in this list
             </label>
           )}
-          {done && <div className="note" style={{ marginTop: 12 }}>{done.ok} imported{done.failed ? `, ${done.failed} failed (fix the symbol and press Import again)` : ""}.</div>}
+          {done && <div className={done.failed ? "note" : "ok-note"} style={{ marginTop: 12 }}>{done.ok} imported{done.failed ? `, ${done.failed} failed (fix the symbol and press Import again)` : ""}.</div>}
           <div className="modal-foot">
             {!done && <button className="btn ghost" disabled={busy} onClick={() => setRows(null)}>← Back</button>}
             <button className="btn ghost" disabled={busy} onClick={onClose}>{done ? "Close" : "Cancel"}</button>

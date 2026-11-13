@@ -1,7 +1,11 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { api, type Holding, type Settings, type Snapshot } from "../api";
-import { Donut, type Slice } from "../components/Donut";
-import { HistoryChart } from "../components/HistoryChart";
+import type { Slice } from "../components/Donut";
+
+// The chart library is the biggest part of the app: load it beside the numbers, not before them.
+const Donut = lazy(() => import("../components/Donut").then((m) => ({ default: m.Donut })));
+const HistoryChart = lazy(() => import("../components/HistoryChart").then((m) => ({ default: m.HistoryChart })));
+const ChartSlot = ({ h }: { h: number }) => <div className="skeleton" style={{ height: h }} />;
 import { HoldingsTable } from "../components/HoldingsTable";
 import { ExportModal } from "../components/ExportModal";
 import { ImportModal } from "../components/ImportModal";
@@ -109,8 +113,8 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
                   ))}
                 </div>
               </div>
-              <Donut slices={bySlices[L.main_chart]} currency={cur} centerLabel="Total"
-                     onSelect={L.main_chart === "holdings" ? onOpenStock : L.main_chart === "sector" ? onOpenSector : undefined} />
+              <Suspense fallback={<ChartSlot h={300} />}><Donut slices={bySlices[L.main_chart]} currency={cur} centerLabel="Total"
+                     onSelect={L.main_chart === "holdings" ? onOpenStock : L.main_chart === "sector" ? onOpenSector : undefined} /></Suspense>
               {L.main_chart !== "kind" && <p className="muted small" style={{ margin: "8px 0 0" }}>
                 {L.main_chart === "holdings" ? "Tap a stock for details." : "Tap a sector for its index, news and big companies."}</p>}
             </div>
@@ -118,8 +122,8 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
               <div className="card sec-second">
                 <h2>{titles[second]}</h2>
                 <p className="sub">{second === "sector" ? "Tap a sector: its index vs the market, news, big companies" : "Share of total value"}</p>
-                <Donut slices={bySlices[second]} currency={cur} centerLabel="Total"
-                       onSelect={second === "holdings" ? onOpenStock : second === "sector" ? onOpenSector : undefined} />
+                <Suspense fallback={<ChartSlot h={300} />}><Donut slices={bySlices[second]} currency={cur} centerLabel="Total"
+                       onSelect={second === "holdings" ? onOpenStock : second === "sector" ? onOpenSector : undefined} /></Suspense>
               </div>
             )}
           </div>
@@ -127,8 +131,8 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
           {snap.ext_session && <ExtMovers snap={snap} onOpen={onOpenStock} />}
 
           {L.show_history && (
-            <div className="sec-history"><HistoryChart range={L.history_range} mode={L.history_mode} refreshKey={tick}
-                          onChange={(r, m) => onSettings({ layout: { history_range: r, history_mode: m } })} /></div>
+            <div className="sec-history"><Suspense fallback={<ChartSlot h={330} />}><HistoryChart range={L.history_range} mode={L.history_mode} refreshKey={tick}
+                          onChange={(r, m) => onSettings({ layout: { history_range: r, history_mode: m } })} /></Suspense></div>
           )}
 
           {L.show_table && snap.holdings.length > 0 && (

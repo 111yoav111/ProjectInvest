@@ -141,3 +141,12 @@ def test_snapshot_has_extended_hours_for_traded_and_quiet_stocks(db, provider):
     assert hs["AAPL"]["ext_session"] == "pre" and hs["AAPL"]["ext_change"] == pytest.approx(40)
     assert hs["NVDA"]["ext_price"] is None and hs["NVDA"]["market_state"] in ("pre", "open", "post", "closed")
     assert hs["BTC-USD"]["market_state"] == "24h"
+
+
+def test_prev_close_prefers_the_regular_session_close():
+    """fast_info['previousClose'] is wrong outside trading hours; the regular-session close is the right one."""
+    from invest.prices import prev_close
+    assert prev_close({"previousClose": 160.37, "regularMarketPreviousClose": 173.73}) == 173.73
+    assert prev_close({"previousClose": 101.5}) == 101.5
+    assert prev_close({"regularMarketPreviousClose": float("nan"), "previousClose": 99.0}) == 99.0
+    assert prev_close({}) is None

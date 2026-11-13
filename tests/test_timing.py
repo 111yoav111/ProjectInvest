@@ -43,7 +43,7 @@ def test_timing_endpoint_and_tool(db, provider, monkeypatch, tmp_path):
     monkeypatch.setattr(timing, "fetch_daily", lambda t: {"dates": [f"2025-{1 + i // 28:02d}-{1 + i % 28:02d}" for i in range(300)],
                                                           "open": (closes * 0.999).tolist(), "close": closes.tolist()})
     monkeypatch.setattr(timing.time, "time", lambda: fake_bars()["t"][-1] + 60)
-    timing._cache.clear()
+    timing._cache.clear(); timing._daily.clear()
     c = TestClient(create_app(db=db, provider=provider, serve_web=False, background=False))
     r = c.get("/api/timing/aapl?view=30m").json()
     assert r["ticker"] == "AAPL" and r["days"] == 29 and r["n_slots"] == 13 and len(r["slots"]) == 13

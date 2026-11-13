@@ -165,7 +165,8 @@ def series(ticker: str, rng: str) -> dict:
     prev = None
     if rng == "1D":
         try:
-            prev = (_f(t.fast_info["previousClose"]) or 0) / div or None
+            from .prices import prev_close
+            prev = (_f(prev_close(t.fast_info)) or 0) / div or None
         except Exception:
             prev = None
     return {"range": rng, "currency": cur, "prev_close": prev, "points": pts, "fetched_at": time.time()}

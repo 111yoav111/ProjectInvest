@@ -119,6 +119,13 @@ export function analyzeTiming(inp: TimingInput): Timing {
 
   // ---------------------------------------------------------------- no-pattern baseline (sign flips)
   const rand = mulberry32(inp.seed ?? 7);
+  // Both signs of every bar side by side ([2i] = mirrored, [2i+1] = as is), indexed by the random bit:
+  // no branch in the hot loop, and exact (negating a float is exact).
+  const G2 = new Float64Array(2 * N), L2 = new Float64Array(2 * N), H2 = new Float64Array(2 * N), R2 = new Float64Array(2 * N);
+  for (let i = 0; i < N; i++) {
+    G2[2 * i] = -GAP[i]; G2[2 * i + 1] = GAP[i]; L2[2 * i] = -HI[i]; L2[2 * i + 1] = LO[i];
+    H2[2 * i] = -LO[i]; H2[2 * i + 1] = HI[i]; R2[2 * i] = -R[i]; R2[2 * i + 1] = R[i];
+  }
   const simLow = new Int16Array(nSims * D), simHigh = new Int16Array(nSims * D), simTmin = new Float64Array(nSims);
   const sum = new Float64Array(S), sq = new Float64Array(S), so = new Float64Array(S);
   for (let k = 0; k < nSims; k++) {
@@ -127,13 +134,12 @@ export function analyzeTiming(inp: TimingInput): Timing {
       let level = 0, mn = Infinity, mx = -Infinity, sumC = 0, lowAt = 0, highAt = 0, bits = 0, left = 0;
       for (let s = 0; s < S; s++) {
         if (!left) { bits = rand(); left = 32; }
-        const up = (bits & 1) === 1;
+        const j = 2 * (d * S + s) + (bits & 1);
         bits >>>= 1; left--;
-        const i = d * S + s;
-        level += up ? GAP[i] : -GAP[i];
+        level += G2[j];
         so[s] = level;
-        const lo = tie(level + (up ? LO[i] : -HI[i])), hi = tie(level + (up ? HI[i] : -LO[i]));
-        level += up ? R[i] : -R[i];
+        const lo = tie(level + L2[j]), hi = tie(level + H2[j]);
+        level += R2[j];
         sumC += level;
         if (lo < mn) { mn = lo; lowAt = s; }
         if (hi > mx) { mx = hi; highAt = s; }
@@ -245,10 +251,13 @@ export function analyzeTiming(inp: TimingInput): Timing {
   let le = 0;
   for (let k = 0; k < nSims; k++) if (simTmin[k] <= obsT[sMin] + 1e-12) le++;
   const pEntry = (1 + le) / (nSims + 1);
+  const SL = new Float64Array(S), SH = new Float64Array(S);
+  for (let i = 0; i < nSims * D; i++) { SL[simLow[i]]++; SH[simHigh[i]]++; }
   const slots: Timing["slots"] = [];
   for (let s = 0; s < S; s++) {
     const col: number[] = [], fromOpen: number[] = [];
-    let nl = 0, nh = 0, cheaper = 0, sl = 0, sh = 0;
+    let nl = 0, nh = 0, cheaper = 0;
+    const sl = SL[s], sh = SH[s];
     for (let d = 0; d < D; d++) {
       const v = rel[d * S + s];
       col.push(v); fromOpen.push(bo[d * S + s] - bo[d * S]);
@@ -256,7 +265,6 @@ export function analyzeTiming(inp: TimingInput): Timing {
       if (highSlot[d] === s) nh++;
       if (v < 0) cheaper++;
     }
-    for (let i = 0; i < nSims * D; i++) { if (simLow[i] === s) sl++; if (simHigh[i] === s) sh++; }
     slots.push({
       label: labels[s], end: label(ends[s]),
       low_share: rd(nl / D)!, low_chance: rd(sl / (nSims * D))!, high_share: rd(nh / D)!, high_chance: rd(sh / (nSims * D))!,

@@ -83,7 +83,10 @@ export function HistoryChart({ range, mode, onChange, refreshKey }: {
             </AreaChart>
           </ResponsiveContainer>
         ) : (
-          <div className="empty small">{loading ? "Loading history…" : "Not enough history yet. Add holdings with a buy date, or switch to “Current holdings”."}</div>
+          <div className="empty small">{loading ? "Loading history…" : mode === "actual" ? (
+            <>Not enough history yet: your holdings have no earlier buy dates.<br />
+              <button className="btn sm" style={{ marginTop: 10 }} onClick={() => onChange(range, "current")}>Show today's holdings over time</button></>
+          ) : "No price history for these holdings yet."}</div>
         )}
       </div>
     </div>

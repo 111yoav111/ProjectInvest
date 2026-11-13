@@ -216,7 +216,7 @@ export class ServerBackend implements Backend {
       let msg = `${r.status} ${r.statusText}`;
       try {
         const j = await r.json();
-        msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail ?? j);
+        msg = typeof j.detail === "string" ? j.detail : readableDetail(j.detail ?? j);
       } catch { /* not json */ }
       throw new Error(msg);
     }
@@ -282,3 +282,15 @@ export const api: Omit<Backend, "kind"> = {
   sector: (n) => active.sector(n),
   timing: (t, v) => active.timing(t, v),
 };
+
+/** FastAPI validation errors ([{loc: ["body", "amount"], msg: "..."}]) as one sentence. */
+export function readableDetail(d: unknown): string {
+  if (Array.isArray(d)) {
+    return d.map((e: { loc?: (string | number)[]; msg?: string; type?: string }) => {
+      const field = String(e?.loc?.[e.loc.length - 1] ?? "value").replace(/_/g, " ");
+      const what = /float|int|number/.test(e?.type ?? "") ? "must be a number" : (e?.msg ?? "is not valid").replace(/^Input should be/, "should be");
+      return `${field[0].toUpperCase()}${field.slice(1)} ${what}.`;
+    }).join(" ");
+  }
+  return typeof d === "string" ? d : JSON.stringify(d);
+}

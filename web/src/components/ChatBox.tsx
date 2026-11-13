@@ -30,7 +30,8 @@ export function ChatBox({ mode, context, chips, initial = "", placeholder, compa
   useEffect(() => { logRef.current?.scrollTo(0, logRef.current.scrollHeight); }, [chat.msgs, chat.busy]);
   useEffect(() => { setInput(initial); }, [initial]);
 
-  const send = (text: string) => { setInput(""); sendChat(text, mode, context); };
+  // While the advisor is still answering, keep what was typed (it used to vanish unsent).
+  const send = (text: string) => { if (chat.busy || !text.trim()) return; setInput(""); sendChat(text, mode, context); };
   const off = chat.status !== null && !chat.status.available;
 
   return (

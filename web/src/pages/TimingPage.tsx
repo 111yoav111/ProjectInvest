@@ -430,7 +430,7 @@ function Patterns({ ticker }: { ticker: string }) {
       {!p && (
         <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
           <button className="btn primary" onClick={load} disabled={loading}>{loading ? "Searching 25 years of prices…" : "Find similar periods"}</button>
-          <span className="muted small">{loading && asked === key ? "The first search of the day downloads the price history (about 10 seconds); later ones are instant." : "Looks through about 75 companies since 2000."}</span>
+          <span className="muted small">{loading && asked === key ? "The first search of the day downloads 25 years of prices for about 75 companies: usually under a minute, longer if Yahoo is slow. Later searches are instant." : "Looks through about 75 companies since 2000."}</span>
         </div>
       )}
       {p && (

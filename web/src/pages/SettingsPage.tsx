@@ -118,7 +118,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
           <div className="chips">
             {([["blue", "Blue", "#3987e5"], ["emerald", "Emerald", "#1fae7a"], ["violet", "Violet", "#8f7cf0"]] as const).map(([k, l, c]) => (
               <button key={k} type="button" className={`chip ${(s.layout.accent ?? "blue") === k ? "on" : ""}`}
-                      onClick={() => { setS({ ...s, layout: { ...s.layout, accent: k } }); document.documentElement.dataset.accent = k; }}>
+                      onClick={() => { setS({ ...s, layout: { ...s.layout, accent: k } }); document.documentElement.dataset.accent = k; onSave({ layout: { accent: k } }).catch(() => undefined); }}>
                 <span className="swatch" style={{ background: c }} />{l}</button>
             ))}
           </div></div>

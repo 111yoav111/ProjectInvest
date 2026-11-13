@@ -81,6 +81,14 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
           <button className={`btn sm watch-btn ${watched ? "on" : ""}`} onClick={toggleWatch} aria-pressed={watched}>{watched ? "★ Watching" : "☆ Watch"}</button>
         )}
       </div>
+      {err && !d && !holding ? (
+        <div className="card empty">
+          <h2>No data for {ticker}</h2>
+          <p>{err}</p>
+          <p className="muted small">Check the symbol (Tel Aviv: TEVA.TA, London: VOD.L, crypto: BTC-USD), or search by company name.</p>
+          <button className="btn primary" onClick={() => { window.location.hash = "#/search"; }}>Search</button>
+        </div>
+      ) : <>
       {err && <div className="err">{err}</div>}
 
       {/* ---------- price ---------- */}
@@ -178,6 +186,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
       )}
       {d && <p className="muted small" style={{ textAlign: "center" }}>Data: {d.source}. Not financial advice.</p>}
 
+      </>}
       {info && d && <AboutSheet d={d} onClose={() => setInfo(false)} />}
       {editing && holding && <HoldingModal base={base} edit={holding} onClose={() => setEditing(false)} onSaved={onChanged} />}
       {trades && holding && <TradesModal holding={holding} onClose={() => setTrades(false)} onChanged={onChanged} />}

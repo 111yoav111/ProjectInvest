@@ -125,7 +125,7 @@ def tool_label(name: str, inp: dict) -> str:
         return f"Reading {urlparse(str(inp.get('url', ''))).netloc}"
     if name in ("Read", "Skill"):
         return "Loading advisor instructions" if "SKILL" in json.dumps(inp) or name == "Skill" else f"Reading {Path(str(inp.get('file_path', ''))).name}"
-    return name
+    return "Working" if name in ("ToolSearch", "Task", "TodoWrite", "Agent") else name
 
 
 def parse_line(line: str) -> list[dict]:

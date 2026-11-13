@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
 import { api, type Settings, type Snapshot } from "./api";
 import { QuickAsk, useDockOpen, useWide } from "./components/QuickAsk";
 import { getDevice, initBackend, isNative, phoneUi } from "./device";
 import { ago, setHideAmounts } from "./format";
 import { unlock } from "./lock";
-import { Advisor } from "./pages/Advisor";
 import { Dashboard } from "./pages/Dashboard";
-import { PhoneSettings } from "./pages/PhoneSettings";
-import { SettingsPage } from "./pages/SettingsPage";
-import { SearchPage } from "./pages/SearchPage";
-import { SectorPage } from "./pages/SectorPage";
-import { TimingPage } from "./pages/TimingPage";
-import { StockPage } from "./pages/StockPage";
-import { Watchlist } from "./pages/Watchlist";
+
+// Pages other than the dashboard load when first opened: a smaller app to start (phone and PC).
+const Advisor = lazy(() => import("./pages/Advisor").then((m) => ({ default: m.Advisor })));
+const PhoneSettings = lazy(() => import("./pages/PhoneSettings").then((m) => ({ default: m.PhoneSettings })));
+const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+const SearchPage = lazy(() => import("./pages/SearchPage").then((m) => ({ default: m.SearchPage })));
+const SectorPage = lazy(() => import("./pages/SectorPage").then((m) => ({ default: m.SectorPage })));
+const TimingPage = lazy(() => import("./pages/TimingPage").then((m) => ({ default: m.TimingPage })));
+const StockPage = lazy(() => import("./pages/StockPage").then((m) => ({ default: m.StockPage })));
+const Watchlist = lazy(() => import("./pages/Watchlist").then((m) => ({ default: m.Watchlist })));
 
 type Tab = "portfolio" | "watchlist" | "timing" | "advisor" | "settings";
 // Drawn icons (Unicode symbols render inconsistently across Android fonts).
@@ -248,6 +250,7 @@ export default function App() {
       {err && <div className="err">{err}</div>}
       <div className="shell">
       <main key={window.location.hash} className="page-enter">
+      <Suspense fallback={<div className="skeleton" style={{ height: 320 }} />}>
       {phone && tab === "settings" && (!settings || !snap) ? (
         <PhoneSettings onSourceChanged={sourceChanged} />    /* always reachable, e.g. to fix an unreachable PC */
       ) : !settings || !snap ? (
@@ -275,6 +278,7 @@ export default function App() {
         </div>
       )}
 
+      </Suspense>
       </main>
       {dock && <QuickAsk wide={wide} open={dockOpen} onToggle={setDockOpen} ticker={route.stock ?? route.timing ?? null} sector={route.sector} onOpenAdvisor={() => go("advisor")} onOpenReport={openReport} />}
       </div>

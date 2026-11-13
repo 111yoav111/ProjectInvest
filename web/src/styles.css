@@ -503,3 +503,8 @@ details.card > summary .muted { margin-left: 6px; }
 .working-tag { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
 .card-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .transfer-code { min-height: 92px; font-size: 11px; word-break: break-all; color: var(--text-2); }
+.ok-note { background: rgba(12, 163, 12, 0.10); border: 1px solid rgba(12, 163, 12, 0.35); color: #9be39b; padding: 10px 12px; border-radius: 8px; font-size: 13px; }
+/* phone: the import review keeps symbol, shares and price in view */
+.app.phone .import-table th:nth-child(3), .app.phone .import-table td:nth-child(3) { display: none; }
+.app.phone .import-table td, .app.phone .import-table th { padding: 6px 4px; font-size: 12px; }
+.app.phone .cell-input { width: 84px; }

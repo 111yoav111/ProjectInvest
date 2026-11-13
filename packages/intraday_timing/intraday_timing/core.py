@@ -147,15 +147,33 @@ def analyze(open_: Sequence, high: Sequence, low: Sequence, close: Sequence, *, 
     sim_low = np.empty((n_sims, D), dtype=np.int16)
     sim_high = np.empty((n_sims, D), dtype=np.int16)
     sim_tmin = np.empty(n_sims)
-    chunk = max(1, min(n_sims, 4_000_000 // max(1, D * S)))
-    for i in range(0, n_sims, chunk):
-        k = min(chunk, n_sims - i)
-        signs = rng.integers(0, 2, size=(k, D, S), dtype=np.int8) * 2 - 1
-        so, sl, sh, sc = _paths(o[None], h[None], l[None], c[None], signs)
-        sim_low[i:i + k] = _tie(sl).argmin(axis=2)
-        sim_high[i:i + k] = _tie(sh).argmax(axis=2)
-        srel = so - sc.mean(axis=2, keepdims=True)
+    # Per-bar pieces once; each chunk of replays only flips their signs. Chunks run on threads
+    # (numpy releases the GIL). The random signs are drawn in order on this thread, in chunks
+    # that are a multiple of 4 replays, so the stream (and every number) is the same as one big draw.
+    LO, HI, R = np.log(l / o), np.log(h / o), np.log(c / o)
+    GAP = np.zeros_like(R)
+    GAP[:, 1:] = np.log(o[:, 1:] / c[:, :-1])
+    NHI, NLO = -HI, -LO
+    chunk = max(4, min(n_sims, 250_000 // max(1, D * S)) // 4 * 4)
+
+    def _sim(i: int, signs: np.ndarray) -> None:
+        k = signs.shape[0]
+        pos = signs > 0
+        step = signs * R
+        start = np.cumsum(signs * GAP, axis=-1)
+        start += np.cumsum(step, axis=-1)
+        start -= step
+        sim_low[i:i + k] = _tie(start + np.where(pos, LO, NHI)).argmin(axis=2)
+        sim_high[i:i + k] = _tie(start + np.where(pos, HI, NLO)).argmax(axis=2)
+        srel = start - (start + step).mean(axis=2, keepdims=True)
         sim_tmin[i:i + k] = (srel.mean(axis=1) / np.maximum(srel.std(axis=1, ddof=1) / np.sqrt(D), 1e-12)).min(axis=1)
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(4) as ex:
+        futs = [ex.submit(_sim, i, rng.integers(0, 2, size=(min(chunk, n_sims - i), D, S), dtype=np.int8) * 2 - 1)
+                for i in range(0, n_sims, chunk)]
+        for f in futs:
+            f.result()
 
     def window_test(day_idx: np.ndarray, which: str):
         """z of every window on a subset of days, with the search-corrected p of the best one."""

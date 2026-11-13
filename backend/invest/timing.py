@@ -15,6 +15,7 @@ import numpy as np
 VIEWS = {"15m": ("60d", "15m", 15), "30m": ("60d", "30m", 30), "1h": ("730d", "60m", 60)}
 TTL = 600.0
 _cache: dict[tuple[str, str], tuple[float, dict]] = {}
+_daily: dict[str, tuple[float, dict]] = {}        # 5y daily bars per ticker: shared by all three views
 _lock = threading.Lock()
 
 
@@ -89,19 +90,31 @@ def timing(ticker: str, view: str = "30m", force: bool = False) -> dict:
     if hit and not force and time.time() - hit[0] < TTL:
         return hit[1]
     t0 = time.perf_counter()
-    raw = fetch_bars(ticker, view)
-    t1 = time.perf_counter()
+    from concurrent.futures import ThreadPoolExecutor
+    with _lock:
+        dh = _daily.get(ticker)
+    with ThreadPoolExecutor(2) as ex:        # intraday bars and the 5y daily bars download side by side
+        daily_f = None if dh and time.time() - dh[0] < 6 * 3600 else ex.submit(fetch_daily, ticker)
+        raw = fetch_bars(ticker, view)
+        t1 = time.perf_counter()
+        try:
+            dd = dh[1] if daily_f is None else daily_f.result()
+            if daily_f is not None:
+                with _lock:
+                    _daily[ticker] = (time.time(), dd)
+            daily_err = None
+        except Exception as e:
+            dd, daily_err = None, e
     d = to_days(raw, VIEWS[view][2])
     if len(d["dates"]) < 1:
         raise KeyError(f"No complete trading days for {ticker}")
     res = analyze(np.array(d["open"]), np.array(d["high"]), np.array(d["low"]), np.array(d["close"]), dates=d["dates"],
                   slot_starts=d["slot_starts"], close_min=d["close_min"], today=d["today"])
-    try:
-        dd = fetch_daily(ticker)
+    if dd is not None:
         res["overnight"] = overnight(dd["open"], dd["close"], dd["dates"])
-    except Exception as e:      # the time-of-day result stands on its own
+    else:                       # the time-of-day result stands on its own
         res["overnight"] = None
-        res["overnight_error"] = f"{type(e).__name__}: {str(e)[:120]}"
+        res["overnight_error"] = f"{type(daily_err).__name__}: {str(daily_err)[:120]}"
     res.update(ticker=ticker, view=view, timezone=raw.get("tz"), dropped_days=d["dropped_days"], source="Yahoo Finance",
                fetched_at=time.time(), ms={"fetch": round((t1 - t0) * 1000), "compute": round((time.perf_counter() - t1) * 1000)})
     with _lock:
