@@ -129,8 +129,10 @@ def test_ext_from_bars_takes_the_newest_bar_outside_regular_hours():
     assert ext_from_bars(pd.Series([], dtype=float, index=pd.DatetimeIndex([], tz="UTC")), 100.0) is None
 
 
-def test_snapshot_has_extended_hours_for_traded_and_quiet_stocks(db, provider):
+def test_snapshot_has_extended_hours_for_traded_and_quiet_stocks(db, provider, monkeypatch):
     import pandas as pd
+    from invest import prices
+    monkeypatch.setattr(prices, "us_market_state", lambda now=None: "pre")
     idx = pd.DatetimeIndex(["2026-11-10 07:55"], tz="America/New_York")
     provider.extended = lambda ts: {"AAPL": pd.Series([204.0], index=idx)}     # NVDA: no pre-market trades
     p = pf(db, provider)
@@ -150,3 +152,37 @@ def test_prev_close_prefers_the_regular_session_close():
     assert prev_close({"previousClose": 101.5}) == 101.5
     assert prev_close({"regularMarketPreviousClose": float("nan"), "previousClose": 99.0}) == 99.0
     assert prev_close({}) is None
+
+
+def test_extended_hours_download_is_skipped_when_it_cannot_change(db, provider, monkeypatch):
+    """Regular session: nothing to show, no download. Overnight: the last after-hours price is reused."""
+    import pandas as pd
+    from invest import prices
+    calls = []
+    idx = pd.DatetimeIndex(["2026-11-10 19:55"], tz="America/New_York")
+    provider.extended = lambda ts: calls.append(list(ts)) or {"AAPL": pd.Series([210.0], index=idx)}
+    monkeypatch.setattr(prices, "us_market_state", lambda now=None: "open")
+    p = pf(db, provider)
+    p.set_shares("AAPL", 10, 100)
+    h = p.snapshot(force=True)["holdings"][0]
+    assert calls == [] and h["market_state"] == "open" and h["ext_price"] is None
+    monkeypatch.setattr(prices, "us_market_state", lambda now=None: "closed")
+    assert p.snapshot(force=True)["holdings"][0]["ext_price"] == 210.0 and len(calls) == 1
+    assert p.snapshot(force=True)["holdings"][0]["ext_price"] == 210.0 and len(calls) == 1      # reused overnight
+    monkeypatch.setattr(prices, "us_market_state", lambda now=None: "post")
+    p.snapshot(force=True)
+    assert len(calls) == 2                                                                       # after hours: always live
+
+
+def test_history_reuses_downloaded_prices_when_switching_range(db, provider):
+    p = pf(db, provider)
+    p.set_shares("AAPL", 10, 100, "2026-01-05")
+    calls = []
+    orig = provider.history
+    provider.history = lambda ts, start: calls.append(start) or orig(ts, start)
+    wide = p.history("2025-12-01", "actual")
+    narrow = p.history("2025-12-20", "current")
+    assert len(calls) == 1 and narrow["points"] and wide["points"]
+    assert all(pt["date"] >= "2025-12-20" for pt in narrow["points"])
+    p.history("2025-06-01", "actual")                  # an older start than what is kept: fetch again
+    assert len(calls) == 2

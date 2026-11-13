@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { api, type Holding, type LookupHit, type Snapshot, type Trade } from "../api";
 import { money, shares } from "../format";
 
@@ -8,13 +9,16 @@ export function Modal({ title, onClose, children, wide = false }: { title: strin
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
-  return (
+  // Rendered at the end of <body>: the page's entrance animation creates its own layer, which kept
+  // the quick-ask panel drawn above dialogs. From here the dialog covers everything.
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-label={title}>
+      <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
         <h3>{title}</h3>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

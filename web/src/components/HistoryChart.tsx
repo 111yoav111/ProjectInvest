@@ -5,10 +5,13 @@ import { money, pct, tone } from "../format";
 
 const RANGES = ["1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "MAX"];
 
-export function HistoryChart({ range, mode, onChange, refreshKey }: {
-  range: string; mode: "actual" | "current"; refreshKey: number;
+/** `noPast`: no holding has a buy date before today (e.g. just imported), so "what you actually held"
+ *  would be empty: the chart shows today's holdings over time instead, and says so. */
+export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast = false }: {
+  range: string; mode: "actual" | "current"; refreshKey: number; noPast?: boolean;
   onChange: (range: string, mode: "actual" | "current") => void;
 }) {
+  const mode = noPast ? "current" : chosen;
   const [h, setH] = useState<History | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -35,14 +38,15 @@ export function HistoryChart({ range, mode, onChange, refreshKey }: {
         <div>
           <h2>Value over time</h2>
           <p className="sub" style={{ margin: 0 }}>
-            {mode === "actual" ? "What you actually held each day" : "Today's holdings, valued back in time"} · excludes cash
+            {noPast ? "Today's holdings, valued back in time (no earlier buy dates yet)" : mode === "actual" ? "What you actually held each day" : "Today's holdings, valued back in time"} · excludes cash
             {chg != null && <> · <span className={tone(chg)}>{pct(chg)}</span> this period</>}
           </p>
         </div>
         <div className="row" style={{ flex: "0 1 auto", gap: 8, minWidth: 0 }}>
           <div className="seg">
             {(["actual", "current"] as const).map((m) => (
-              <button key={m} className={mode === m ? "on" : ""} onClick={() => onChange(range, m)}>
+              <button key={m} className={mode === m ? "on" : ""} disabled={noPast && m === "actual"}
+                      title={noPast && m === "actual" ? "Add buy dates to your holdings to see this" : undefined} onClick={() => onChange(range, m)}>
                 {m === "actual" ? "Actual" : "Current holdings"}
               </button>
             ))}

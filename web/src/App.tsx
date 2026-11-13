@@ -93,6 +93,8 @@ export default function App() {
 
   useEffect(() => { boot(); }, [boot]);
   useEffect(() => { document.documentElement.dataset.accent = settings?.layout.accent ?? "blue"; }, [settings]);
+  // Phone styles also reach dialogs, which render at the end of <body> (outside .app).
+  useEffect(() => { document.body.classList.toggle("phone-ui", phone); }, [phone]);
 
   // Re-lock after the app has been in the background for a while.
   useEffect(() => {
@@ -210,7 +212,9 @@ export default function App() {
   }
 
   return (
-    <div className={`app ${phone ? "phone" : ""} ${dock && wide && dockOpen ? "with-dock" : ""}`}>
+    // One page width on every tab (it used to shrink on the Advisor tab and the logo and tabs jumped),
+    // and room at the bottom when the floating Ask button is shown, so it covers nothing.
+    <div className={`app ${phone ? "phone" : ""} ${!phone && wide && settings?.agent.web_chat ? "app-wide" : ""} ${dock && wide && dockOpen ? "with-dock" : ""} ${dock && !(wide && dockOpen) ? "has-fab" : ""}`}>
       <header className="topbar">
         <div className="brand">
           <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden>

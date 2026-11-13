@@ -25,6 +25,9 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ ok: number; failed: number } | null>(null);
   const [replaceAll, setReplaceAll] = useState(false);
+  const [boughtOn, setBoughtOn] = useState("");          // for lines without their own date
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const [drag, setDrag] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   // A transfer code (PIT1:…) from Export on another device is unpacked to its backup first.
@@ -88,8 +91,8 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
       try {
         if (r.kind === "cash") await api.setCash(r.currency || snap.base_currency, r.amount ?? 0);
         else if (r.kind === "watch") await api.watch(r.ticker);
-        else if (r.amount != null && r.shares == null) await api.setHolding({ mode: "amount", ticker: r.ticker, amount: r.amount, currency: snap.base_currency, date: r.date || undefined });
-        else await api.setHolding({ mode: "shares", ticker: r.ticker, shares: r.shares, avg_cost: r.avg_cost ?? undefined, date: r.date || undefined });
+        else if (r.amount != null && r.shares == null) await api.setHolding({ mode: "amount", ticker: r.ticker, amount: r.amount, currency: snap.base_currency, date: r.date || boughtOn || undefined });
+        else await api.setHolding({ mode: "shares", ticker: r.ticker, shares: r.shares, avg_cost: r.avg_cost ?? undefined, date: r.date || boughtOn || undefined });
         ok++;
         patch(i, { state: "saved" });
       } catch (e) {
@@ -170,6 +173,13 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
               </tbody>
             </table>
           </div>
+          {!done && rows.some((r) => r.kind === "holding" && !r.date) && (
+            <div className="field" style={{ marginTop: 12, marginBottom: 0 }}>
+              <label>Bought on (for the lines above without a date, optional)</label>
+              <input type="date" max={today} value={boughtOn} onChange={(e) => setBoughtOn(e.target.value)} style={{ maxWidth: 220 }} />
+              <span className="hint">Leave empty if you don't know: they count from today, and “Value over time” shows today's holdings instead.</span>
+            </div>
+          )}
           {!done && snap.holdings.length > 0 && (
             <label className="check small" style={{ marginTop: 12 }}>
               <input type="checkbox" checked={replaceAll} onChange={(e) => setReplaceAll(e.target.checked)} />

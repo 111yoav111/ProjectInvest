@@ -32,10 +32,11 @@ export function Donut({ slices, currency, centerLabel, onSelect }: {
 
   return (
     <div className="donut-wrap">
-      <div className="donut-box">
+      <div className="donut-box" role="img"
+           aria-label={`${centerLabel}: ${data.slice(0, 6).map((d) => `${d.label} ${total ? Math.round((d.value / total) * 100) : 0}%`).join(", ")}${data.length > 6 ? `, and ${data.length - 6} more` : ""}`}>
         <ResponsiveContainer>
-          <PieChart>
-            <Pie data={data} dataKey="value" nameKey="label" innerRadius="66%" outerRadius="96%"
+          <PieChart accessibilityLayer={false} tabIndex={-1}>
+            <Pie data={data} dataKey="value" nameKey="label" innerRadius="66%" outerRadius="96%" rootTabIndex={-1}
                  startAngle={90} endAngle={-270} paddingAngle={data.length > 1 ? 1.2 : 0} cornerRadius={4}
                  stroke="var(--surface)" strokeWidth={2} isAnimationActive={false}
                  onMouseEnter={(_, i) => setHot(data[i].key)} onMouseLeave={() => setHot(null)}

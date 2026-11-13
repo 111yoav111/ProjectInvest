@@ -93,7 +93,13 @@ class YFinanceProvider:
         import yfinance as yf
         try:
             fi = yf.Ticker(t).fast_info
-            cur_raw = fi["currency"]
+            # A symbol's currency never changes: asking yfinance for it costs a whole extra chart
+            # request per symbol per refresh, so it is looked up once and remembered.
+            cur_raw = self._cur_cache.get(t)
+            if not cur_raw:
+                cur_raw = fi["currency"]
+                if cur_raw:
+                    self._cur_cache[t] = cur_raw
             cur, price = normalize_currency(cur_raw, fi["lastPrice"])
             _, prev = normalize_currency(cur_raw, prev_close(fi))
             if price is None or price != price:  # NaN
@@ -119,6 +125,10 @@ class YFinanceProvider:
             df = df.to_frame(tickers[0])
         df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
         # Minor-unit tickers (e.g. .TA in agorot) need the same normalization as quotes.
+        missing = [t for t in df.columns if t not in self._cur_cache]
+        if missing:                                   # look up unknown currencies side by side, not one by one
+            with ThreadPoolExecutor(min(self.workers, len(missing))) as ex:
+                list(ex.map(self._currency_cached, missing))
         for t in df.columns:
             cur = self._currency_cached(t)
             if cur in MINOR_UNITS:
@@ -224,6 +234,7 @@ class QuoteCache:
         self._q: dict[str, Quote] = {}
         self._lock = threading.Lock()
         self._fetch_lock = threading.Lock()
+        self._ext: dict[str, tuple[float, Optional[dict]]] = {}     # last pre/after-hours trade per ticker
 
     def get(self, tickers: list[str], force: bool = False) -> dict[str, Quote]:
         tickers = list(dict.fromkeys(tickers))
@@ -252,17 +263,28 @@ class QuoteCache:
         fn = getattr(self.provider, "extended", None)
         if not us or fn is None:
             return
-        try:
-            bars = fn(us)
-        except Exception as e:   # extended hours are a bonus; never break prices for it
-            log.warning("extended-hours fetch failed: %s", e)
-            return
         state = us_market_state()
         for t in us:
+            quotes[t].market_state = state
+        if state == "open":
+            return          # during the regular session there is no pre/after-hours trade to show: skip the download
+        # Overnight (20:00-04:00 New York) nothing trades, so the last after-hours price is reused for 30 minutes.
+        now = time.time()
+        fresh = {t: self._ext[t] for t in us if state == "closed" and t in self._ext and now - self._ext[t][0] < 1800}
+        need = [t for t in us if t not in fresh]
+        bars = {}
+        if need:
+            try:
+                bars = fn(need)
+            except Exception as e:   # extended hours are a bonus; never break prices for it
+                log.warning("extended-hours fetch failed: %s", e)
+        for t in us:
             q = quotes[t]
-            q.market_state = state
-            if t in bars:
+            if t in fresh:
+                q.ext = fresh[t][1]
+            elif t in bars:
                 q.ext = ext_from_bars(bars[t], q.price)
+                self._ext[t] = (now, q.ext)
 
     def fx(self, frm: str, to: str) -> Optional[float]:
         """Units of `to` per 1 `frm`."""

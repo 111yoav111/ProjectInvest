@@ -191,17 +191,17 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 
 /* ---------- phone app (Android / ?phone) ---------- */
 .app.phone { padding: env(safe-area-inset-top) 12px calc(76px + env(safe-area-inset-bottom)); }
-.app.phone .topbar { height: 52px; padding: 0; flex-wrap: nowrap; margin-bottom: 14px; }
-.app.phone .hero { gap: 12px 20px; padding-bottom: 14px; }
-.app.phone .hero-total { width: 100%; }
-.app.phone .hero-total .value { font-size: 34px; }
-.app.phone .hero-actions { width: 100%; margin-left: 0; }
-.app.phone .hero-actions .btn { flex: 1; padding: 12px; }
-.app.phone .card { padding: 16px; border-radius: 14px; }
-.app.phone .modal { padding: 18px; }
-.app.phone .overlay { padding: 4vh 10px; }
-.app.phone input, .app.phone select, .app.phone textarea { font-size: 16px; }   /* no zoom-on-focus */
-.app.phone .row-actions { opacity: 1; }
+body.phone-ui .topbar { height: 52px; padding: 0; flex-wrap: nowrap; margin-bottom: 14px; }
+body.phone-ui .hero { gap: 12px 20px; padding-bottom: 14px; }
+body.phone-ui .hero-total { width: 100%; }
+body.phone-ui .hero-total .value { font-size: 34px; }
+body.phone-ui .hero-actions { width: 100%; margin-left: 0; }
+body.phone-ui .hero-actions .btn { flex: 1; padding: 12px; }
+body.phone-ui .card { padding: 16px; border-radius: 14px; }
+body.phone-ui .modal { padding: 18px; }
+body.phone-ui .overlay { padding: 4vh 10px; }
+body.phone-ui input, body.phone-ui select, body.phone-ui textarea { font-size: 16px; }   /* no zoom-on-focus */
+body.phone-ui .row-actions { opacity: 1; }
 .bottom-nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(4, 1fr);
   background: rgba(13, 13, 13, 0.94); backdrop-filter: blur(10px); border-top: 1px solid var(--border);
@@ -311,7 +311,7 @@ a { color: var(--accent); }
 .legend li.hot, tr:hover td { background: rgba(255, 255, 255, 0.04); }
 
 .topbar { border-bottom-color: var(--glass-border); }
-.app.phone .topbar { position: sticky; top: 0; z-index: 30; margin: 0 -12px 14px; padding: env(safe-area-inset-top) 12px 0;
+body.phone-ui .topbar { position: sticky; top: 0; z-index: 30; margin: 0 -12px 14px; padding: env(safe-area-inset-top) 12px 0;
   background: rgba(10, 10, 12, 0.7); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 .bottom-nav { background: rgba(10, 10, 12, 0.72); -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2); border-top-color: var(--glass-border); }
 .bottom-nav button.on .ico { color: var(--accent); filter: drop-shadow(0 0 8px rgba(var(--accent-rgb), 0.55)); }
@@ -375,7 +375,8 @@ a { color: var(--accent); }
 
 /* ---------- PC wide layout: content + quick-ask panel ---------- */
 .shell { display: block; }
-.app.with-dock { max-width: 1720px; }
+.app.app-wide, .app.with-dock { max-width: 1720px; }
+.app.has-fab { padding-bottom: 92px; }
 .app.with-dock .shell { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 24vw, 420px); gap: 20px; align-items: start; }
 .dock { position: sticky; top: 16px; display: flex; flex-direction: column; height: calc(100vh - 108px); min-height: 420px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
@@ -434,18 +435,18 @@ a { color: var(--accent); }
 .bottom-nav button:active { transform: scale(0.96); }
 
 /* phone: what matters first (your holdings), then the extra charts */
-.app.phone .grid-main { display: contents; }
-.app.phone .sec-alloc { order: 1; }
-.app.phone .sec-ext { order: 2; }
-.app.phone .sec-table { order: 3; }
-.app.phone .sec-second { order: 4; }
-.app.phone .sec-history { order: 5; }
-.app.phone .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; align-items: start; }
-.app.phone .hero-total, .app.phone .hero-actions { grid-column: 1 / -1; }
-.app.phone .hero .tile { background: var(--glass-2, rgba(255, 255, 255, 0.04)); border: 1px solid var(--glass-border, var(--border)); border-radius: 14px; padding: 10px 12px; }
-.app.phone .hero-actions { display: grid; grid-template-columns: repeat(3, 1fr); }
-.app.phone .hero-actions .btn.primary { grid-column: 1 / -1; }
-.app.phone .stock-head { flex-wrap: wrap; }
+body.phone-ui .grid-main { display: contents; }
+body.phone-ui .sec-alloc { order: 1; }
+body.phone-ui .sec-ext { order: 2; }
+body.phone-ui .sec-table { order: 3; }
+body.phone-ui .sec-second { order: 4; }
+body.phone-ui .sec-history { order: 5; }
+body.phone-ui .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; align-items: start; }
+body.phone-ui .hero-total, body.phone-ui .hero-actions { grid-column: 1 / -1; }
+body.phone-ui .hero .tile { background: var(--glass-2, rgba(255, 255, 255, 0.04)); border: 1px solid var(--glass-border, var(--border)); border-radius: 14px; padding: 10px 12px; }
+body.phone-ui .hero-actions { display: grid; grid-template-columns: repeat(3, 1fr); }
+body.phone-ui .hero-actions .btn.primary { grid-column: 1 / -1; }
+body.phone-ui .stock-head { flex-wrap: wrap; }
 .watch-btn { margin-left: auto; white-space: nowrap; }
 .watch-btn.on { color: var(--warn); border-color: rgba(250, 178, 25, 0.4); }
 .watch-row { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--grid); }
@@ -487,10 +488,10 @@ a { color: var(--accent); }
 .dg-cell { height: 18px; border-radius: 3px; font-size: 10px; font-weight: 700; color: #fff; display: flex; align-items: center; justify-content: center; }
 details.card > summary { cursor: pointer; list-style-position: inside; }
 details.card > summary .muted { margin-left: 6px; }
-.app.phone .timing-answer { font-size: 19px; }
-.app.phone .timing-facts { grid-template-columns: 1fr 1fr; }
-.app.phone .timing-facts .tile:first-child { grid-column: 1 / -1; }
-.app.phone .dg-cell { height: 15px; font-size: 9px; }
+body.phone-ui .timing-answer { font-size: 19px; }
+body.phone-ui .timing-facts { grid-template-columns: 1fr 1fr; }
+body.phone-ui .timing-facts .tile:first-child { grid-column: 1 / -1; }
+body.phone-ui .dg-cell { height: 15px; font-size: 9px; }
 .bottom-nav button span { white-space: nowrap; }
 
 /* ---------- saved chats ---------- */
@@ -505,6 +506,6 @@ details.card > summary .muted { margin-left: 6px; }
 .transfer-code { min-height: 92px; font-size: 11px; word-break: break-all; color: var(--text-2); }
 .ok-note { background: rgba(12, 163, 12, 0.10); border: 1px solid rgba(12, 163, 12, 0.35); color: #9be39b; padding: 10px 12px; border-radius: 8px; font-size: 13px; }
 /* phone: the import review keeps symbol, shares and price in view */
-.app.phone .import-table th:nth-child(3), .app.phone .import-table td:nth-child(3) { display: none; }
-.app.phone .import-table td, .app.phone .import-table th { padding: 6px 4px; font-size: 12px; }
-.app.phone .cell-input { width: 84px; }
+body.phone-ui .import-table th:nth-child(3), body.phone-ui .import-table td:nth-child(3) { display: none; }
+body.phone-ui .import-table td, body.phone-ui .import-table th { padding: 6px 4px; font-size: 12px; }
+body.phone-ui .cell-input { width: 84px; }

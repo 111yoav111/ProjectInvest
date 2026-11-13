@@ -185,6 +185,8 @@ class Portfolio:
         assets = {a["ticker"]: a for a in self.db.all("SELECT * FROM assets")}
         cash_rows = self.db.all("SELECT * FROM cash")
         currencies = {q.currency for q in quotes.values()} | {c["currency"] for c in cash_rows}
+        # All exchange rates in one parallel fetch (fx() below then reads the cache).
+        self.quotes.get([fx_ticker(c, base) for c in currencies if c != base], force=force)
         fx = {c: self.quotes.fx(c, base) for c in currencies}
 
         holdings, missing = [], []
@@ -250,6 +252,21 @@ class Portfolio:
         }
 
     # ------------------------------------------------------------ history
+    HISTORY_TTL = 600.0
+
+    def _closes(self, cols: list[str], start: str) -> pd.DataFrame:
+        """Daily closes, kept for 10 minutes: switching range (1M/1Y/MAX) or Actual/Current
+        slices what is already downloaded instead of fetching it again."""
+        key = tuple(sorted(cols))
+        hit = getattr(self, "_hist_cache", {}).get(key)
+        if hit and time.time() - hit[0] < self.HISTORY_TTL and hit[1] <= start:
+            df = hit[2]
+            return df[df.index >= pd.Timestamp(start)].copy()
+        df = self.quotes.provider.history(cols, start)
+        if not df.empty:
+            self._hist_cache = {key: (time.time(), start, df)}       # one portfolio: keep only the latest
+        return df
+
     def history(self, start: str, mode: str = "actual") -> dict:
         """Daily portfolio value in base currency (holdings only, excludes cash).
         mode='actual': shares held on each day, from the transaction dates.
@@ -263,7 +280,7 @@ class Portfolio:
         assets = {a["ticker"]: a for a in self.db.all("SELECT * FROM assets")}
         curs = {assets.get(t, {}).get("currency") or "USD" for t in tickers} - {base}
         fx_cols = [fx_ticker(c, base) for c in curs]
-        px = self.quotes.provider.history(tickers + fx_cols, start)
+        px = self._closes(tickers + fx_cols, start)
         if px.empty:
             return {"base_currency": base, "mode": mode, "points": []}
         px = px.sort_index().ffill()

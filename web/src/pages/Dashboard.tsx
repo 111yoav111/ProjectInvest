@@ -132,6 +132,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
 
           {L.show_history && (
             <div className="sec-history"><Suspense fallback={<ChartSlot h={330} />}><HistoryChart range={L.history_range} mode={L.history_mode} refreshKey={tick}
+                          noPast={snap.holdings.length > 0 && snap.holdings.every((h) => !h.first_date || h.first_date >= localToday())}
                           onChange={(r, m) => onSettings({ layout: { history_range: r, history_mode: m } })} /></Suspense></div>
           )}
 
@@ -224,4 +225,9 @@ function Tile({ label, value, delta, t, note }: { label: string; value: string; 
 
 export function kindLabel(k: string): string {
   return ({ stock: "Stocks", etf: "ETFs", crypto: "Crypto", fund: "Funds", other: "Other", Cash: "Cash", Unknown: "Unknown" } as Record<string, string>)[k] ?? k;
+}
+
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
