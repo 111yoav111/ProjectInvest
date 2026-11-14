@@ -1,0 +1,425 @@
+// Insiders (PC): who with power or inside knowledge bought or sold what, from official disclosures.
+// Officials: US House trade reports (read live from the Clerk), UK MPs' declared shareholdings.
+// Companies: officials who traded the stock, the company's own insiders, the biggest holders.
+// Every row links to its official source. The AI deep check runs the advisor on the same data.
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { getBackend, ServerBackend, type InsidersCompany, type InsidersLoading, type InsidersOverview, type InsidersPerson,
+  type OfficialTrade, type UkHolding } from "../api";
+import { TickerInput } from "../components/Modals";
+import { pct } from "../format";
+
+type View = { kind: "officials" | "companies" | "uk" } | { kind: "person"; name: string } | { kind: "company"; ticker: string };
+const srv = () => getBackend() as ServerBackend;
+const THIS_YEAR = new Date().getFullYear();
+const YEARS = Array.from({ length: 6 }, (_, i) => THIS_YEAR - i);
+
+const usd = (v: number | null | undefined, compact = true) => v == null ? "—"
+  : compact && Math.abs(v) >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : compact && Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(1)}M`
+  : compact && Math.abs(v) >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v).toLocaleString()}`;
+const range = (t: OfficialTrade) => t.amount_min && t.amount_max ? `${usd(t.amount_min)}–${usd(t.amount_max)}` : t.amount_min ? usd(t.amount_min) : t.amount;
+const side = (tx: string) => tx === "buy" ? "buy" : tx.startsWith("sell") ? "sell" : "other";
+
+/** Parse "#/insiders/person/Nancy%20Pelosi" etc. */
+export function insidersRoute(path: string): View {
+  const [, kind, ...rest] = path.split("/");
+  const arg = decodeURIComponent(rest.join("/"));
+  if (kind === "person" && arg) return { kind: "person", name: arg };
+  if (kind === "company" && arg) return { kind: "company", ticker: arg.toUpperCase() };
+  if (kind === "companies" || kind === "uk") return { kind };
+  return { kind: "officials" };
+}
+
+export function InsidersPage({ path, onAsk }: { path: string; onAsk: (q: string) => void }) {
+  const view = insidersRoute(path);
+  useEffect(() => { srv().insidersStatus(THIS_YEAR).catch(() => undefined); }, []);      // start reading the sources early
+  const [year, setYear] = useState(THIS_YEAR);
+  const go = (p: string) => { window.location.hash = `#/insiders${p}`; };
+  const openPerson = (n: string) => go(`/person/${encodeURIComponent(n)}`);
+  const openCompany = (t: string) => go(`/company/${encodeURIComponent(t.toUpperCase())}`);
+  const section = view.kind === "person" || view.kind === "officials" ? "officials" : view.kind === "uk" ? "uk" : "companies";
+
+  return (
+    <div className="stack insiders">
+      <div className="card">
+        <div className="card-head">
+          <div>
+            <h2>Insiders & officials</h2>
+            <p className="sub" style={{ margin: 0 }}>What politicians, company insiders and the biggest funds bought and sold, from their official disclosures.</p>
+          </div>
+          <div className="seg">
+            <button className={section === "officials" ? "on" : ""} onClick={() => go("")}>Officials</button>
+            <button className={section === "companies" ? "on" : ""} onClick={() => go("/companies")}>Companies</button>
+            <button className={section === "uk" ? "on" : ""} onClick={() => go("/uk")}>UK MPs</button>
+          </div>
+        </div>
+        <Search onPerson={openPerson} onCompany={openCompany} />
+        <Sources />
+      </div>
+
+      {view.kind === "officials" && <Officials year={year} setYear={setYear} onPerson={openPerson} onCompany={openCompany} />}
+      {view.kind === "person" && <Person name={view.name} year={year} setYear={setYear} onCompany={openCompany} onAsk={onAsk} onBack={() => go("")} />}
+      {view.kind === "companies" && <Companies onCompany={openCompany} />}
+      {view.kind === "company" && <Company ticker={view.ticker} year={year} onPerson={openPerson} onAsk={onAsk} onBack={() => go("/companies")} />}
+      {view.kind === "uk" && <Uk onCompany={openCompany} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- shared bits
+function Search({ onPerson, onCompany }: { onPerson: (n: string) => void; onCompany: (t: string) => void }) {
+  const [who, setWho] = useState("");
+  const [sym, setSym] = useState("");
+  return (
+    <div className="ins-search">
+      <form onSubmit={(e) => { e.preventDefault(); if (who.trim().length >= 2) onPerson(who.trim()); }}>
+        <input value={who} onChange={(e) => setWho(e.target.value)} placeholder="A person: Pelosi, McCaul, Khanna…" aria-label="Search a person" />
+      </form>
+      <TickerInput value={sym} onChange={setSym} onPick={(t) => { setSym(""); onCompany(t); }} />
+    </div>
+  );
+}
+
+const SOURCES: [string, string, "live" | "ai" | "ask"][] = [
+  ["US House", "Every trade report since 2013, read live from the Clerk of the House", "live"],
+  ["UK MPs", "Declared shareholdings from the UK Parliament register (holdings, not trades)", "live"],
+  ["Company insiders", "Officers' and directors' Form 4 trades, as listed by Yahoo Finance (about the last 2 years)", "live"],
+  ["Big funds", "Latest 13F / fund holdings of each stock", "live"],
+  ["US Senate", "The Senate site requires you to accept its terms of use first: not connected yet", "ask"],
+  ["US President & executive", "Ethics-office filings (PDF): covered by the AI deep check for now", "ai"],
+  ["EU Parliament", "Yearly declarations: covered by the AI deep check for now", "ai"],
+];
+function Sources() {
+  return (
+    <div className="ins-sources">
+      {SOURCES.map(([n, why, s]) => (
+        <span key={n} className={`src-chip ${s}`} title={why}>{s === "live" ? "●" : s === "ai" ? "✦" : "○"} {n}</span>
+      ))}
+    </div>
+  );
+}
+
+function useLoad<T>(fn: () => Promise<T & { loading?: InsidersLoading }>, deps: unknown[]): { data: T | null; loading: InsidersLoading | null; err: string | null } {
+  const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState<InsidersLoading | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true, timer = 0;
+    setData(null); setErr(null); setLoading(null);
+    const tick = async () => {
+      try {
+        const r = await fn();
+        if (!alive) return;
+        if (r && (r as { loading?: InsidersLoading }).loading && !(r as unknown as { members?: unknown }).members && !(r as unknown as { trades?: unknown[] }).trades) {
+          setLoading((r as { loading: InsidersLoading }).loading);
+          timer = window.setTimeout(tick, 2000);
+        } else { setData(r); setLoading(null); }
+      } catch (e) { if (alive) setErr((e as Error).message); }
+    };
+    tick();
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  return { data, loading, err };
+}
+
+function Reading({ l }: { l: InsidersLoading }) {
+  const p = l.total ? l.done / l.total : 0;
+  return (
+    <div className="card">
+      <h2>Reading the {l.year} House trade reports…</h2>
+      <p className="sub">Each report is a PDF on the Clerk of the House site; the first look of a year reads them all (about half a minute), then it is instant until you close the app.</p>
+      <div className="progress"><span style={{ width: `${Math.round(p * 100)}%` }} /></div>
+      <p className="muted small" style={{ marginTop: 6 }}>{l.total ? `${l.done} of ${l.total} reports` : "Getting the list of reports…"}{l.error ? ` · ${l.error}` : ""}</p>
+    </div>
+  );
+}
+
+function Tiles({ items }: { items: [string, ReactNode, string?][] }) {
+  return <div className="ins-tiles">{items.map(([l, v, t]) => <div key={l} className="tile"><div className="label">{l}</div><div className={`value ${t ?? ""}`}>{v}</div></div>)}</div>;
+}
+
+function TradesTable({ rows, onPerson, onCompany, showName = true, limit = 60 }: {
+  rows: OfficialTrade[]; onPerson?: (n: string) => void; onCompany?: (t: string) => void; showName?: boolean; limit?: number;
+}) {
+  const [n, setN] = useState(limit);
+  if (!rows.length) return <p className="muted small">No trades.</p>;
+  return (
+    <>
+      <div className="table-wrap">
+        <table className="compact-table ins-table">
+          <thead><tr><th>Traded</th>{showName && <th>Member</th>}<th>Stock</th><th>Buy / sell</th><th>Amount</th><th>Whose</th><th>Reported</th><th /></tr></thead>
+          <tbody>
+            {rows.slice(0, n).map((t, i) => (
+              <tr key={i}>
+                <td>{t.date_suspect ? <span className="late" title={`As filed. A trade cannot be after its report (${t.notified}): the date in the filing is probably mistyped.`}>{t.date} ?</span> : t.date}</td>
+                {showName && <td><button className="link" onClick={() => onPerson?.(t.name)}>{t.name}</button> <span className="muted small">{t.district}</span></td>}
+                <td className="ins-asset">{t.ticker && onCompany ? <button className="link tk" onClick={() => onCompany(t.ticker!)}>{t.ticker}</button> : <span className="tk">{t.ticker ?? ""}</span>}
+                  <span className="muted small"> {t.asset.replace(/\s*\([A-Z.\-]+\)\s*$/, "").slice(0, 46)}</span>{t.type !== "stock" ? <span className="muted small"> · {t.type}</span> : null}</td>
+                <td><span className={`side ${side(t.tx)}`}>{t.tx}</span></td>
+                <td>{range(t)}</td>
+                <td className="muted small">{t.owner === "self" ? "" : t.owner}</td>
+                <td className="small">{t.notified}{t.late_days ? <span className="late" title="The STOCK Act gives 45 days"> {t.late_days} days late</span> : null}</td>
+                <td><a href={t.source} target="_blank" rel="noreferrer noopener" title="The official filing (PDF)">filing ↗</a></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > n && <button className="btn sm" style={{ marginTop: 8 }} onClick={() => setN(n + 100)}>Show more ({rows.length - n} left)</button>}
+    </>
+  );
+}
+
+function YearPick({ year, setYear }: { year: number; setYear: (y: number) => void }) {
+  return <select value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Year" style={{ width: "auto" }}>{YEARS.map((y) => <option key={y}>{y}</option>)}</select>;
+}
+
+// ---------------------------------------------------------------- officials dashboard
+function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYear: (y: number) => void; onPerson: (n: string) => void; onCompany: (t: string) => void }) {
+  const { data: o, loading, err } = useLoad<InsidersOverview>(() => srv().insidersOverview(year), [year]);
+  const [only, setOnly] = useState<"all" | "buy" | "sell">("all");
+  const latest = useMemo(() => (o?.latest ?? []).filter((t) => only === "all" || side(t.tx) === only), [o, only]);
+  return (
+    <>
+      <div className="card ins-bar">
+        <span className="muted small">US House of Representatives · year</span> <YearPick year={year} setYear={setYear} />
+        {o && <span className="muted small"> · {o.read} reports read{o.scanned_paper.length ? `, ${o.scanned_paper.length} scanned on paper (linked, not read)` : ""}{o.failed.length ? `, ${o.failed.length} failed to download` : ""}</span>}
+      </div>
+      {err && <div className="err">{err}</div>}
+      {loading && <Reading l={loading} />}
+      {o && (
+        <>
+          <Tiles items={[["Trades reported in " + year, o.totals.trades.toLocaleString()], ["Members trading", o.totals.members], ["Buys", o.totals.buys.toLocaleString(), "up"],
+            ["Sells", o.totals.sells.toLocaleString(), "down"], ["Reported late (over 45 days)", o.totals.late]]} />
+          <div className="grid grid-2">
+            <div className="card">
+              <h2>Most active members</h2>
+              <p className="sub">By number of trades reported in {year} (a report can cover trades from late in the year before). Amounts are filed as ranges, so “at least” is the sum of the lower ends.</p>
+              <div className="table-wrap">
+                <table className="compact-table">
+                  <thead><tr><th>Member</th><th>Trades</th><th>Buys</th><th>Sells</th><th>At least</th><th>Most traded</th></tr></thead>
+                  <tbody>{o.members.slice(0, 25).map((m) => (
+                    <tr key={m.name + m.district} className="click" onClick={() => onPerson(m.name)}>
+                      <td><b>{m.name}</b> <span className="muted small">{m.district}</span></td><td>{m.trades}</td>
+                      <td className="up">{m.buys}</td><td className="down">{m.sells}</td><td>{usd(m.min_total)}</td>
+                      <td className="small">{m.tickers.slice(0, 4).join(" · ")}</td>
+                    </tr>))}</tbody>
+                </table>
+              </div>
+            </div>
+            <div className="card">
+              <h2>Most traded stocks</h2>
+              <p className="sub">How many trades were buys and how many sells, and by how many members.</p>
+              <div className="ins-bars">{o.stocks.slice(0, 18).map((s) => {
+                const max = Math.max(...o.stocks.slice(0, 18).map((x) => x.buys + x.sells));
+                return (
+                  <button key={s.ticker} className="ins-barrow" onClick={() => onCompany(s.ticker)} title={s.name}>
+                    <span className="tk">{s.ticker}</span>
+                    <span className="bar"><i className="b" style={{ width: `${(s.buys / max) * 100}%` }} /><i className="s" style={{ width: `${(s.sells / max) * 100}%` }} /></span>
+                    <span className="small"><span className="up">{s.buys}</span> / <span className="down">{s.sells}</span> · {s.people} members</span>
+                  </button>);
+              })}</div>
+            </div>
+          </div>
+          <div className="card">
+            <div className="card-head">
+              <div><h2>Latest trades</h2><p className="sub" style={{ margin: 0 }}>Newest first. “Reported” is when the member told the House; the law gives 45 days.</p></div>
+              <div className="seg">{(["all", "buy", "sell"] as const).map((k) => <button key={k} className={only === k ? "on" : ""} onClick={() => setOnly(k)}>{k === "all" ? "All" : k === "buy" ? "Buys" : "Sells"}</button>)}</div>
+            </div>
+            <TradesTable rows={latest} onPerson={onPerson} onCompany={onCompany} limit={40} />
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- one person
+function Person({ name, year, setYear, onCompany, onAsk, onBack }: {
+  name: string; year: number; setYear: (y: number) => void; onCompany: (t: string) => void; onAsk: (q: string) => void; onBack: () => void;
+}) {
+  const { data: p, loading, err } = useLoad<InsidersPerson>(() => srv().insidersPerson(name, year), [name, year]);
+  const buys = p?.trades.filter((t) => side(t.tx) === "buy").length ?? 0, sells = p?.trades.filter((t) => side(t.tx) === "sell").length ?? 0;
+  return (
+    <>
+      <div className="card ins-bar">
+        <button className="btn sm" onClick={onBack}>← All officials</button>
+        <h2 style={{ margin: 0 }}>{p?.matches.length === 1 ? p.matches[0] : name}</h2>
+        <span className="muted small">US House · year</span> <YearPick year={year} setYear={setYear} />
+        <button className="btn primary sm" style={{ marginLeft: "auto" }}
+                onClick={() => onAsk(`Insider & official deep check: ${p?.matches[0] ?? name}. All their disclosed trades (every year available), what stood out, timing against news and their committee work, and whether anything was reported late.`)}>
+          ✦ Deep check with AI</button>
+      </div>
+      {err && <div className="err">{err}</div>}
+      {loading && <Reading l={loading} />}
+      {p && (p.matches.length === 0 ? (
+        <div className="card empty"><h2>No House trades for “{name}” in {year}</h2><p>Try another year, part of the last name, or the AI deep check (it also covers the Senate, the executive branch and other countries).</p></div>
+      ) : (
+        <>
+          {p.matches.length > 1 && <div className="note">Matches {p.matches.join(", ")}. Type more of the name to narrow it.</div>}
+          <Tiles items={[["Trades reported in " + year, p.trades.length], ["Buys", buys, "up"], ["Sells", sells, "down"],
+            ["Reported late", p.trades.filter((t) => t.late_days).length], ["Scanned paper reports", p.scanned_paper.length]]} />
+          <div className="grid grid-2">
+            <div className="card">
+              <h2>By stock</h2>
+              <div className="table-wrap"><table className="compact-table">
+                <thead><tr><th>Stock</th><th>Buys</th><th>Sells</th><th>At least</th></tr></thead>
+                <tbody>{p.by_stock.slice(0, 30).map((b) => (
+                  <tr key={b.stock} className={/^[A-Z.\-]{1,7}$/.test(b.stock) ? "click" : ""} onClick={() => /^[A-Z.\-]{1,7}$/.test(b.stock) && onCompany(b.stock)}>
+                    <td className="tk">{b.stock}</td><td className="up">{b.buys}</td><td className="down">{b.sells}</td><td>{usd(b.min_total)}</td></tr>))}</tbody>
+              </table></div>
+            </div>
+            <div className="card">
+              <h2>Good to know</h2>
+              <ul className="small" style={{ color: "var(--text-2)", lineHeight: 1.6, paddingLeft: 18, margin: 0 }}>
+                <li>Amounts are filed as ranges ($1,001–$15,000, …); “at least” adds the lower ends.</li>
+                <li>“Spouse” and “joint” trades are in accounts the member reports but may not run.</li>
+                <li>Trades must be reported within 45 days; late ones are marked.</li>
+                {p.scanned_paper.length > 0 && <li>{p.scanned_paper.length} report(s) were filed on paper and can only be read as the scanned PDF: {p.scanned_paper.slice(0, 3).map((s, i) => <a key={i} href={s.source} target="_blank" rel="noreferrer noopener"> {s.filed} ↗</a>)}</li>}
+              </ul>
+            </div>
+          </div>
+          <div className="card"><h2>All trades reported in {year}</h2><TradesTable rows={p.trades} onCompany={onCompany} showName={p.matches.length > 1} limit={80} /></div>
+        </>
+      ))}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- companies
+function Companies({ onCompany }: { onCompany: (t: string) => void }) {
+  const [list, setList] = useState<string[]>([]);
+  useEffect(() => { srv().insidersDefaults().then((d) => setList(d.companies)).catch(() => setList([])); }, []);
+  return (
+    <div className="card">
+      <h2>Big companies</h2>
+      <p className="sub">Pick one, or search any company above: officials who traded it, its own executives' buys and sells, and the funds that own it.</p>
+      <div className="ins-companies">{list.map((t) => <button key={t} className="ins-co" onClick={() => onCompany(t)}><b>{t}</b></button>)}</div>
+    </div>
+  );
+}
+
+function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; year: number; onPerson: (n: string) => void; onAsk: (q: string) => void; onBack: () => void }) {
+  const [c, setC] = useState<InsidersCompany | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [decisions, setDecisions] = useState(true);
+  useEffect(() => {
+    let alive = true, timer = 0;
+    setC(null); setErr(null);
+    const tick = () => srv().insidersCompany(ticker, year).then((r) => {
+      if (!alive) return;
+      setC(r);
+      if (r.officials.loading?.length || r.uk_loading) timer = window.setTimeout(tick, 4000);          // a year still being read: refresh when it is
+    }).catch((e) => alive && setErr((e as Error).message));
+    tick();
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [ticker, year]);
+  const ins = (c?.insider_trades ?? []).filter((r) => !decisions || r.kind === "buy" || r.kind === "sell");
+  const s = c?.insider_summary;
+  const ob = c?.officials.trades.filter((t) => side(t.tx) === "buy").length ?? 0, os = c?.officials.trades.filter((t) => side(t.tx) === "sell").length ?? 0;
+  return (
+    <>
+      <div className="card ins-bar">
+        <button className="btn sm" onClick={onBack}>← Companies</button>
+        <h2 style={{ margin: 0 }}>{ticker} <span className="muted" style={{ fontWeight: 400 }}>{c?.name ?? ""}</span></h2>
+        <a className="small" href={`#/stock/${ticker}`}>stock page ↗</a>
+        <button className="btn primary sm" style={{ marginLeft: "auto" }}
+                onClick={() => onAsk(`Insider & official deep check: ${ticker}. Who with power or inside knowledge bought or sold it (US House and Senate, executive branch, other countries' officials, company insiders, big funds), when, how much, and what it may mean.`)}>
+          ✦ Deep check with AI</button>
+      </div>
+      {err && <div className="err">{err}</div>}
+      {!c && !err && <div className="skeleton" style={{ height: 220 }} />}
+      {c && (
+        <>
+          {c.gaps.length > 0 && <div className="note">{c.gaps.join(" ")}</div>}
+          <Tiles items={[["Officials' buys", ob, "up"], ["Officials' sells", os, "down"],
+            ["Insider buys (open market)", s ? `${s.buys} · ${usd(s.buy_value)}` : "—", "up"], ["Insider sells", s ? `${s.sells} · ${usd(s.sell_value)}` : "—", "down"],
+            ["Held by institutions", c.ownership?.institutions_pct != null ? pct(c.ownership.institutions_pct, false, 1) : "—"]]} />
+          <div className="card">
+            <h2>Officials who traded {ticker}</h2>
+            <p className="sub">US House members, {c.officials.years.join(" and ")}{c.officials.loading?.length ? ` · still reading ${c.officials.loading.map((l) => `${l.year} (${l.done}/${l.total || "…"})`).join(", ")}` : ""}.</p>
+            {c.officials.people.length > 0 && (
+              <div className="chips" style={{ marginBottom: 10 }}>{c.officials.people.slice(0, 16).map((p) => (
+                <button key={p.name} className="chip" onClick={() => onPerson(p.name)}>{p.name} <span className="up">{p.buys}</span>/<span className="down">{p.sells}</span></button>))}</div>
+            )}
+            <TradesTable rows={c.officials.trades} onPerson={onPerson} limit={25} />
+            {c.uk.length > 0 && <><h2 style={{ marginTop: 16 }}>UK MPs holding it</h2><UkTable rows={c.uk} /></>}
+          </div>
+          <div className="ins-company-cols">
+            <div className="card">
+              <div className="card-head">
+                <div><h2>Company insiders</h2><p className="sub" style={{ margin: 0 }}>Officers, directors and 10% owners (SEC Form 4){s?.from ? ` since ${s.from}` : ""}.</p></div>
+                <label className="check small" style={{ margin: 0 }}><input type="checkbox" checked={decisions} onChange={(e) => setDecisions(e.target.checked)} /> Buys and sells only</label>
+              </div>
+              <p className="muted small" style={{ marginTop: 0 }}>Awards, option exercises, gifts and tax withholding are pay or paperwork; buys and sells on the open market are the decisions.</p>
+              {ins.length === 0 ? <p className="muted small">None in this period.</p> : (
+                <div className="table-wrap"><table className="compact-table">
+                  <thead><tr><th>Date</th><th>Insider</th><th>Role</th><th>What</th><th>Shares</th><th>Value</th></tr></thead>
+                  <tbody>{ins.slice(0, 40).map((r, i) => (
+                    <tr key={i} title={r.text ?? ""}><td>{r.date}</td><td>{r.name}</td><td className="small">{(r.role ?? "").replace("Chief Executive Officer", "CEO").replace("Chief Financial Officer", "CFO").replace("Chief Operating Officer", "COO").replace("Chief Technology Officer", "CTO")}</td>
+                      <td><span className={`side ${r.kind === "buy" ? "buy" : r.kind === "sell" ? "sell" : "other"}`}>{r.kind}</span></td>
+                      <td>{r.shares != null ? r.shares.toLocaleString() : "—"}</td><td>{usd(r.value)}</td></tr>))}</tbody>
+                </table></div>
+              )}
+              <p className="small" style={{ marginBottom: 0 }}><a href={c.sources.sec} target="_blank" rel="noreferrer noopener">SEC filings ↗</a> · <a href={c.sources.insiders} target="_blank" rel="noreferrer noopener">Yahoo ↗</a></p>
+            </div>
+            <div className="card">
+              <h2>Biggest holders</h2>
+              <p className="sub">Latest reported positions (13F for institutions, N-PORT for funds), and the change since their previous report.</p>
+              <Holders title="Institutions" rows={c.institutions} />
+              <Holders title="Funds" rows={c.funds} />
+            </div>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function Holders({ title, rows }: { title: string; rows: InsidersCompany["institutions"] }) {
+  if (!rows.length) return null;
+  return (
+    <>
+      <h3 className="small muted" style={{ margin: "10px 0 4px" }}>{title}</h3>
+      <div className="table-wrap"><table className="compact-table">
+        <thead><tr><th>Holder</th><th>Owns</th><th>Value</th><th>Change</th><th>Reported</th></tr></thead>
+        <tbody>{rows.slice(0, 10).map((h) => (
+          <tr key={h.holder}><td>{h.holder}</td><td>{h.pct != null ? pct(h.pct, false, 2) : "—"}</td><td>{usd(h.value)}</td>
+            <td className={h.change_pct == null ? "" : h.change_pct >= 0 ? "up" : "down"}>{h.change_pct != null ? pct(h.change_pct, true, 1) : "—"}</td>
+            <td className="muted small">{h.reported}</td></tr>))}</tbody>
+      </table></div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- UK
+function UkTable({ rows }: { rows: UkHolding[] }) {
+  return (
+    <div className="table-wrap"><table className="compact-table">
+      <thead><tr><th>MP</th><th>Party</th><th>Company</th><th>Held since</th><th>For</th><th /></tr></thead>
+      <tbody>{rows.map((h, i) => (
+        <tr key={i}><td><b>{h.name}</b> <span className="muted small">{h.constituency}</span></td><td className="small">{h.party}</td>
+          <td className="ins-uk-co" title={[h.company, h.business].filter(Boolean).join(" · ")}>{h.company.length > 60 ? `${h.company.slice(0, 58)}…` : h.company}{h.business ? <span className="muted small"> · {h.business.length > 44 ? `${h.business.slice(0, 42)}…` : h.business}</span> : null}</td>
+          <td className="small">{h.since ?? "—"}{h.ended ? ` → ${h.ended}` : ""}</td><td className="muted small">{h.held_for ?? ""}</td>
+          <td><a href={h.source} target="_blank" rel="noreferrer noopener">register ↗</a></td></tr>))}</tbody>
+    </table></div>
+  );
+}
+
+function Uk({ onCompany }: { onCompany: (t: string) => void }) {
+  const [d, setD] = useState<{ note: string; holdings: UkHolding[] } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  useEffect(() => { srv().insidersUk().then(setD).catch((e) => setErr((e as Error).message)); }, []);
+  const rows = (d?.holdings ?? []).filter((h) => !q || `${h.name} ${h.company} ${h.party}`.toLowerCase().includes(q.toLowerCase()));
+  void onCompany;
+  return (
+    <div className="card">
+      <div className="card-head">
+        <div><h2>UK MPs' shareholdings</h2><p className="sub" style={{ margin: 0 }}>{d?.note ?? "From the UK Parliament register of members' financial interests."}</p></div>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter: name, party, company" style={{ maxWidth: 260 }} />
+      </div>
+      {err && <div className="err">{err}</div>}
+      {!d && !err ? <div className="skeleton" style={{ height: 200 }} /> : <UkTable rows={rows} />}
+    </div>
+  );
+}

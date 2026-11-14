@@ -25,6 +25,9 @@ Two parts:
   `web/src/local/timing.ts` (phone). Change both together; `packages/intraday_timing/tests/fixture.json`
   pins them to the same numbers (regenerate with `python tests/make_fixture.py`). Never show a share of
   days without its chance baseline, and never call something a pattern below the "tendency" level.
+- Insiders tab: `backend/invest/disclosures` reads official sources live and keeps them in memory only
+  (never on disk). House PDFs are parsed in `house.py` (tests/test_disclosures.py pins the layouts).
+  Never call a trade illegal; amounts are ranges; spouse/joint trades say whose account it was.
 - Web: `cd web && npm test && npm run build` must pass (strict tsc). Phone logic lives in `web/src/local`
   (TypeScript port of the portfolio math: keep it in sync with `backend/invest/portfolio.py`).
 - Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity. The owner wants

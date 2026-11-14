@@ -83,6 +83,7 @@ python -m invest.tools brief TICKER                  # live quote + freshness ch
 python -m invest.tools scan --style dip|long_term|momentum|value [--universe sp500|nasdaq100|us_all|watchlist] [--top 12]
 python -m invest.tools patterns TICKER --window 1m|2m|3m|6m|1y [--end YYYY-MM-DD]
 python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov TICKER
+python -m invest.tools officials ticker|person|overview|uk ...   # officials' & insiders' trades (see the deep check below)
 python -m invest.tools timing TICKER [--view 1h|30m|15m]   # time of day the low usually falls, vs chance (also the app's Timing page)
 python -m invest.tools alerts                        # big moves + earnings within 7 days on holdings
 python -m invest.tools peers-set TICKER --add X --remove Y      # only when the user asks
@@ -97,6 +98,36 @@ figure together. Only `verdict.level == "tendency"` may be called a pattern; for
 plainly that there is no reliable time of day, and that the open is simply when the stock moves most.
 `close_vs_next_open` in the same output is a separate question (buy near the close or at the next open?) with its own level.
 Never turn either into a promise of a better price.
+
+## Insider & official deep check (message starts with "Insider & official deep check:")
+
+The user wants who-with-power-or-inside-knowledge bought or sold: a person (a member of Congress, a
+minister, an executive) or a stock. This must be exact: every trade you mention comes from a filing.
+
+1. **Tools first, they are exact and cheap** (each answer is 1-3 KB; the app's memory makes repeats instant):
+   - a stock: `python -m invest.tools officials ticker NVDA` (House members who traded it this year and last,
+     company insiders' open-market buys/sells, top funds and their latest change, UK MPs holding it)
+   - a person: `python -m invest.tools officials person "Pelosi" --years 2026,2025,2024` (add years for history)
+   - the landscape: `python -m invest.tools officials overview`; UK: `python -m invest.tools officials uk [COMPANY]`
+   Every House row is `[trade date, member, B/S, stock, amount range, owner, days late]`; each filing's PDF URL
+   is in `sources`. Quote amounts as ranges, never as one number.
+2. **Then the web, only for what the tools do not cover** (keep it to ~6-10 searches):
+   - US Senate trades (efdsearch.senate.gov requires accepting terms in a browser: use news coverage of
+     specific filings and cite it as secondary, with its date)
+   - US President, cabinet and senior officials: OGE Form 278-T / 278e (oge.gov)
+   - EU Parliament declarations, other countries' registers if the person is from there
+   - news around each notable trade date: committee hearings, contracts, legislation, earnings
+3. **Rules for this check**
+   - A trade is a fact only with its filing (tool row or official URL). News articles are secondary: say so.
+   - Never call a trade "insider trading" or illegal. Describe timing ("bought 9 days before the committee
+     hearing on X"), and let the user judge.
+   - Spouse/joint trades: say whose account it was.
+   - Late reports (over 45 days) are worth a line: the law is clear and the tool computes it.
+   - Insider awards, option exercises, gifts and tax withholding are pay, not conviction: only open-market
+     buys and sells count as signals. Big funds: say the report date (13F is up to 135 days old).
+4. **Report** (save it like any other): summary first (who, what, how much, when), then sections:
+   officials (by person), company insiders, big holders, timing vs events, data gaps (scanned paper filings,
+   Senate coverage, anything not verified). `ai_opinion` may say what the pattern could mean; it is hidden by default.
 
 ## The 8 scan areas (for each stock)
 

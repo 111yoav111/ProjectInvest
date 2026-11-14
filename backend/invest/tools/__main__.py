@@ -7,6 +7,8 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools brief NVDA                 all structured scan areas at once + live quote + freshness checks
   python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov NVDA
   python -m invest.tools patterns NVDA [--window 3m] [--end YYYY-MM-DD]
+  python -m invest.tools officials overview|person NAME|ticker NVDA|uk [COMPANY] [--years 2026,2025]
+                                                    officials' (US House, UK MPs) and company insiders' trades
   python -m invest.tools timing NVDA [--view 30m|15m|1h]   time of day the low usually falls (with chance baseline)
   python -m invest.tools scan [--universe sp500] [--style dip|long_term|momentum|value] [--top 12]
   python -m invest.tools alerts                     big moves / upcoming earnings on holdings
@@ -206,6 +208,8 @@ def main(argv=None) -> int:
     for c in ("company", "ratings", "insiders", "financials", "news", "price", "peers", "gov"):
         p = sub.add_parser(c); p.add_argument("ticker")
     p = sub.add_parser("patterns"); p.add_argument("ticker"); p.add_argument("--window", default="3m"); p.add_argument("--end")
+    p = sub.add_parser("officials"); p.add_argument("action", choices=["overview", "person", "ticker", "uk"]); p.add_argument("name", nargs="?")
+    p.add_argument("--years"); p.add_argument("--limit", type=int, default=40)
     p = sub.add_parser("timing"); p.add_argument("ticker"); p.add_argument("--view", default="1h", choices=["15m", "30m", "1h"])
     p = sub.add_parser("patterns-build"); p.add_argument("--universe", default="sp500")
     p = sub.add_parser("scan"); p.add_argument("--universe", default=None); p.add_argument("--style", default="long_term")
@@ -247,6 +251,11 @@ def main(argv=None) -> int:
             out(gov.contracts(yahoo.company(t)["name"]))
         elif a.cmd == "patterns":
             out(patterns.search(t, a.window, a.end))
+        elif a.cmd == "officials":
+            from . import officials
+            if a.action in ("person", "ticker") and not a.name:
+                ap.error(f"officials {a.action} needs a name or ticker")
+            out(officials.run(a.action, a.name, a.years, a.limit))
         elif a.cmd == "timing":
             out(cmd_timing(t, a.view))
         elif a.cmd == "patterns-build":

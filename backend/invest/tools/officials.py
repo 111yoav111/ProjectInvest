@@ -1,0 +1,100 @@
+"""Advisor tool: officials' and insiders' trades, compact (tokens are time and money).
+
+Asks the running app first (its memory already holds the filings it read), and
+reads the official sources directly when the app is not running.
+Rows are short lists, not dicts: [date, person, B/S, stock, amount range, owner, late_days].
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+from typing import Any, Optional
+
+
+def _api(path: str, params: dict, timeout: float = 240.0) -> Optional[Any]:
+    """The running app's answer, or None if it is not running."""
+    import httpx
+    port = os.environ.get("INVEST_PORT", "8765")
+    h = {"X-Invest-Token": os.environ["INVEST_API_TOKEN"]} if os.environ.get("INVEST_API_TOKEN") else {}
+    try:
+        r = httpx.get(f"http://127.0.0.1:{port}{path}", params=params, headers=h, timeout=timeout)
+    except httpx.HTTPError:
+        return None
+    if r.status_code != 200:
+        raise ValueError(f"app answered {r.status_code}: {r.text[:200]}")
+    return r.json()
+
+
+def _wait(path: str, params: dict, direct) -> Any:
+    """App first; if it is still reading the year, wait for it; without an app, read directly."""
+    import time
+    for _ in range(60):
+        j = _api(path, params)
+        if j is None:
+            return direct()
+        if not (isinstance(j, dict) and j.get("loading") and not j.get("trades") and not j.get("members")):
+            return j
+        time.sleep(4)
+    raise ValueError("the app is still reading the filings; try again in a minute")
+
+
+def _amt(t: dict) -> str:
+    lo, hi = t.get("amount_min"), t.get("amount_max")
+    k = lambda v: f"{round(v / 1e6, 2):g}M" if v >= 1e6 else f"{round(v / 1e3):g}K" if v >= 1e3 else str(v)      # noqa: E731
+    return f"{k(lo)}-{k(hi)}" if lo and hi else (f"{k(lo)}" if lo else t.get("amount") or "?")
+
+
+def _rows(trades: list[dict], limit: int) -> list[list]:
+    side = {"buy": "B", "sell": "S", "sell (partial)": "S-part", "exchange": "X"}
+    return [[t["date"], t["name"], side.get(t["tx"], t["tx"]), t.get("ticker") or t["asset"][:40], _amt(t),
+             t.get("owner") if t.get("owner") != "self" else "", t.get("late_days") or ""] for t in trades[:limit]]
+
+
+def _years(arg: Optional[str]) -> list[int]:
+    y = dt.date.today().year
+    return [int(x) for x in arg.split(",")] if arg else [y, y - 1]
+
+
+def run(action: str, arg: Optional[str], years: Optional[str], limit: int = 40) -> dict:
+    from ..disclosures import service
+    yrs = _years(years)
+    legend = "rows: [trade date, member, B=buy S=sell, stock, amount range USD, owner (blank=self), days late if over the 45-day limit]"
+    if action == "overview":
+        o = _wait("/api/insiders/overview", {"year": yrs[0]}, lambda: (service.house_year(yrs[0], wait=True), service.overview(yrs[0]))[1])
+        return {"source": o["source"], "year": o["year"], "totals": o["totals"], "filings_read": o["read"], "scanned_paper_not_read": len(o["scanned_paper"]),
+                "most_active": [[m["name"], m["district"], m["trades"], m["buys"], m["sells"], m["tickers"]] for m in o["members"][:15]],
+                "most_active_cols": "[member, district, trades, buys, sells, top tickers]",
+                "most_traded": [[s["ticker"], s["buys"], s["sells"], s["people"]] for s in o["stocks"][:20]],
+                "most_traded_cols": "[ticker, buys, sells, members]", "latest": _rows(o["latest"], limit), "legend": legend}
+    if action == "person":
+        out = {"query": arg, "legend": legend, "years": {}}
+        for y in yrs:
+            p = _wait("/api/insiders/person", {"name": arg, "year": y}, lambda y=y: (service.house_year(y, wait=True), service.person(arg, y))[1])
+            out["years"][y] = {"matches": p["matches"], "trades": len(p["trades"]),
+                               "by_stock": [[b["stock"], b["buys"], b["sells"], _amt({"amount_min": b["min_total"]})] for b in p["by_stock"][:20]],
+                               "rows": _rows(p["trades"], limit), "sources": sorted({t["source"] for t in p["trades"]})[:12],
+                               "scanned_paper_not_read": [s["source"] for s in p["scanned_paper"]]}
+        out["by_stock_cols"] = "[stock, buys, sells, total of the lower bounds of the ranges]"
+        return out
+    if action == "ticker":
+        s = (arg or "").upper()
+        t = _wait(f"/api/insiders/company/{s}", {"year": yrs[0]}, lambda: (service.house_year(yrs[0], wait=True), service.house_year(yrs[1], wait=True), service.company(s, yrs[0]))[2])
+        ins = t.get("insider_trades") or []
+        decisions = [r for r in ins if r["kind"] in ("buy", "sell")]
+        return {"ticker": s, "name": t.get("name"), "legend": legend,
+                "officials": {"people": [[p["name"], p["district"], p["buys"], p["sells"], p["last"]] for p in t["officials"]["people"][:20]],
+                              "people_cols": "[member, district, buys, sells, last trade]", "rows": _rows(t["officials"]["trades"], limit),
+                              "still_loading": t["officials"].get("loading")},
+                "insiders": {"summary": t.get("insider_summary"), "note": "Only buy/sell are open-market decisions; awards, option exercises, gifts and tax withholding are pay or paperwork.",
+                             "rows": [[r["date"], r["name"], r["role"], r["kind"], r["shares"], r["value"]] for r in decisions[:limit]],
+                             "rows_cols": "[date, insider, role, buy/sell, shares, value USD]"},
+                "top_institutions": [[h["holder"], h["pct"], h["change_pct"], h["reported"]] for h in (t.get("institutions") or [])[:8]],
+                "top_institutions_cols": "[holder, share of company, change since last report, report date]",
+                "uk_mps_holding": [[h["name"], h["party"], h["company"], h["since"]] for h in t.get("uk") or []],
+                "sources": t.get("sources"), "gaps": t.get("gaps")}
+    if action == "uk":
+        u = _api("/api/insiders/uk", {"company": arg} if arg else {}) or service.uk_holdings(arg)
+        return {"source": u["source"], "note": u["note"], "holdings": [[h["name"], h["party"], h["company"], h["since"], h["held_for"] or ""] for h in u["holdings"][:limit * 3]],
+                "cols": "[MP, party, company, holding since, held for (blank=self)]", "count": len(u["holdings"])}
+    raise ValueError("action must be overview | person NAME | ticker TICKER | uk [COMPANY]")

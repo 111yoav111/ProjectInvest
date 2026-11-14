@@ -15,6 +15,7 @@ dependencies = [
     "numpy>=1.24",
     "yfinance>=0.2.50",
     "httpx>=0.25",
+    "pypdf>=4",           # reads the House trade reports (PDF) for the Insiders tab
     "lxml>=5",
 ]
 

@@ -140,6 +140,21 @@ the newest days it was not chosen on. Details: [packages/intraday_timing](packag
 On the PC the same page has **Pattern history**: past periods whose price moved like the stock's
 recent stretch, what followed, and whether that differs from any random period.
 
+## Insiders tab (PC)
+
+Who with power or inside knowledge bought or sold what, from official disclosures:
+
+- **US House**: every Periodic Transaction Report (STOCK Act), read live from the Clerk of the House
+  (PDFs; about half a minute the first time for a year, then instant until the app closes). Scanned
+  paper reports are linked, not guessed. Late reports (over 45 days) and mistyped dates are flagged.
+- **UK MPs**: declared shareholdings from the Parliament register (the UK publishes holdings, not trades).
+- **Companies**: officials who traded the stock, the company's own insiders (Form 4, buys and sells
+  separated from awards and option exercises), and the biggest funds with their latest change.
+- **Deep check with AI**: the advisor uses the same data (`python -m invest.tools officials ...`,
+  compact output) and adds what the tools cannot read yet (US Senate, the executive branch, EU).
+
+Nothing is stored on your machine: it is read from the sources and kept in memory while the app runs.
+
 ## Android app
 
 The same app runs on Android with **no server**: the portfolio lives on the phone, prices

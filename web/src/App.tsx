@@ -15,26 +15,28 @@ const SearchPage = lazy(() => import("./pages/SearchPage").then((m) => ({ defaul
 const SectorPage = lazy(() => import("./pages/SectorPage").then((m) => ({ default: m.SectorPage })));
 const TimingPage = lazy(() => import("./pages/TimingPage").then((m) => ({ default: m.TimingPage })));
 const StockPage = lazy(() => import("./pages/StockPage").then((m) => ({ default: m.StockPage })));
+const InsidersPage = lazy(() => import("./pages/InsidersPage").then((m) => ({ default: m.InsidersPage })));
 const Watchlist = lazy(() => import("./pages/Watchlist").then((m) => ({ default: m.Watchlist })));
 
-type Tab = "portfolio" | "watchlist" | "timing" | "advisor" | "settings";
+type Tab = "portfolio" | "watchlist" | "timing" | "insiders" | "advisor" | "settings";
 // Drawn icons (Unicode symbols render inconsistently across Android fonts).
 const ICON: Record<Tab, string> = {
   portfolio: "M12 3a9 9 0 1 0 9 9h-9z M14 1.5v8.5h8.5A8.5 8.5 0 0 0 14 1.5z",
   watchlist: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",
   timing: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2a7 7 0 1 1 0 14 7 7 0 0 1 0-14zm-1 2.5v5.1l3.9 2.3 1-1.7-2.9-1.7V7.5z",
+  insiders: "M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z",
   advisor: "M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8z M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z",
   settings: "M4 6h16M4 12h16M4 18h16 M8 4v4 M15 10v4 M10 16v4",
 };
-const ALL_TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["timing", "Timing"], ["advisor", "Advisor"], ["settings", "Settings"]];
+const ALL_TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["timing", "Timing"], ["insiders", "Insiders"], ["advisor", "Advisor"], ["settings", "Settings"]];
 // The advisor runs Claude Code on the PC; the phone app is portfolio, watchlist and settings only.
-const PHONE_TABS = ALL_TABS.filter(([t]) => t !== "advisor");
+const PHONE_TABS = ALL_TABS.filter(([t]) => t !== "advisor" && t !== "insiders");     // both need the PC server
 // Phone bottom bar: the three sections plus Search (the app is for looking things up).
 const SEARCH_ICON = "M10.5 4a6.5 6.5 0 1 0 4.1 11.6l4.4 4.4 1.4-1.4-4.4-4.4A6.5 6.5 0 0 0 10.5 4zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z";
 const PULL_TRIGGER = 72;
 const RELOCK_AFTER_MS = 60_000;
 
-type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null };
+type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null; insiders?: string };
 /** #/portfolio · #/stock/NVDA · #/advisor?q=Full%20scan%3A%20NVDA · #/advisor?report=12 */
 function parseHash(tabs: [Tab, string][]): Route {
   const h = window.location.hash.replace(/^#\/?/, "");
@@ -42,6 +44,8 @@ function parseHash(tabs: [Tab, string][]): Route {
   const params = new URLSearchParams(query || "");
   const q = params.get("q");
   if (path.startsWith("stock/")) return { tab: "portfolio", stock: decodeURIComponent(path.slice(6)).toUpperCase() || null, sector: null, q: null };
+  if ((path === "insiders" || path.startsWith("insiders/")) && tabs.some(([t]) => t === "insiders"))
+    return { tab: "insiders", stock: null, sector: null, q: null, insiders: path.slice("insiders".length) };
   if (path.startsWith("timing/")) return { tab: "timing", stock: null, sector: null, q: null, timing: decodeURIComponent(path.slice(7)).toUpperCase() || null };
   if (path === "search") return { tab: "portfolio", stock: null, sector: null, q: null, search: true };
   if (path.startsWith("sector/")) return { tab: "portfolio", stock: null, sector: decodeURIComponent(path.slice(7)) || null, q: null };
@@ -277,6 +281,8 @@ export default function App() {
         <Watchlist tick={tick} onOpenStock={openStock} />
       ) : tab === "timing" ? (
         <TimingPage ticker={route.timing ?? null} holdings={snap.holdings} onPick={openTiming} onOpenStock={openStock} />
+      ) : tab === "insiders" && !phone ? (
+        <InsidersPage path={route.insiders ?? ""} onAsk={ask} />
       ) : tab === "advisor" && !phone ? (
         <Advisor settings={settings} initialQuestion={route.q ?? ""} openReport={route.report ?? null} />
       ) : (
