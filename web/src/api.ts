@@ -187,6 +187,7 @@ export type InsidersCompany = {
 export type Trade = {
   id: number; ticker: string; side: "buy" | "sell"; shares: number; price: number; fee: number;
   date: string; cost_known: number; source: string; note: string | null;
+  split_factor?: number;      // above 1 (or below, for a reverse split): a later stock split applies; totals count shares x factor
 };
 export type Quote = { ticker: string; price: number; prev_close: number | null; currency: string; change_pct: number | null };
 export type WatchItem = { ticker: string; note: string | null; added_at: string; name: string | null; quote: Quote | null };

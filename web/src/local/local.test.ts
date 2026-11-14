@@ -410,3 +410,31 @@ describe("review findings (phone)", () => {
     expect((await b.settings()).base_currency).toBe("ILS");      // a phone backup brings its own settings
   });
 });
+
+// ---------------------------------------------------------------- stock splits (same cases as tests/test_splits.py)
+import { asOf, splitAdjust, splitFactor } from "./portfolio";
+
+describe("stock splits", () => {
+  const tx = (o: Partial<Tx>): Tx => ({ id: 1, ticker: "X", side: "buy", shares: 10, price: 400, fee: 0, date: "2023-03-01", cost_known: 1, source: "trade", note: null, ...o });
+  it("counts a trade from before a split in today's shares, money unchanged", () => {
+    const [a, b] = splitAdjust([tx({}), tx({ id: 2, shares: 5, price: 50, date: "2024-09-01" })], { X: [["2024-06-10", 10]] });
+    expect([a.shares, a.price, a.split_factor]).toEqual([100, 40, 10]);
+    expect(a.shares * a.price).toBe(4000);
+    expect(b.shares).toBe(5);
+    expect(buildPositions([a, b]).get("X")!.shares).toBe(105);
+  });
+  it("several splits, reverse splits, and the split day itself", () => {
+    const sp: [string, number][] = [["2020-08-31", 4], ["2024-06-10", 10]];
+    expect(splitFactor(tx({ date: "2019-01-01" }), sp)).toBe(40);
+    expect(splitFactor(tx({ date: "2024-06-10" }), sp)).toBe(1);          // a trade on the split day is already post-split
+    expect(splitFactor(tx({ date: "2024-06-09" }), sp)).toBe(10);
+    expect(splitAdjust([tx({ shares: 1, date: "2019-01-01" })], { X: [["2022-01-01", 0.1]] })[0].shares).toBeCloseTo(0.1);
+  });
+  it("a typed holding is only adjusted for splits after the day it was typed", () => {
+    const sp: [string, number][] = [["2024-06-10", 10]];
+    expect(splitFactor(tx({ source: "shares", date: "2023-01-01", created_at: "2023-01-01" }), sp)).toBe(10);
+    expect(splitFactor(tx({ source: "shares", date: "2023-01-01", created_at: "2026-11-01" }), sp)).toBe(1);
+    expect(splitFactor(tx({ source: "shares", date: "2023-01-01" }), sp)).toBe(1);        // unknown: left alone
+    expect(asOf(tx({ source: "amount", created_at: "2025-02-03" }))).toBe("2025-02-03");
+  });
+});

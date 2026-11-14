@@ -5,7 +5,10 @@ import type { Group, History, Holding, Snapshot } from "../api";
 export type Tx = {
   id: number; ticker: string; side: "buy" | "sell"; shares: number; price: number; fee: number;
   date: string; cost_known: 0 | 1; source: "trade" | "shares" | "amount"; note: string | null;
+  created_at?: string;              // the day a "shares"/"amount" holding was typed (YYYY-MM-DD)
+  split_factor?: number;            // set by splitAdjust when a later split applies
 };
+export type Split = [date: string, ratio: number];
 export type Asset = { ticker: string; name: string; kind: string; currency: string; exchange: string | null; sector: string | null; industry: string | null; country: string | null; pending?: boolean };
 export type QuoteLike = { price: number; prev_close: number | null; currency: string; change_pct: number | null; fetched_at: number;
                           market_state?: string; market_time?: number | null; ext?: { session: "pre" | "post"; price: number; change_pct: number; time: number } | null };
@@ -13,6 +16,26 @@ export type QuoteLike = { price: number; prev_close: number | null; currency: st
 const EPS = 1e-9;
 
 export type Position = { ticker: string; shares: number; cost: number; realized: number; cost_known: boolean; first_date: string | null };
+
+// ---- stock splits: same rules as as_of / split_factor / split_adjust in backend/invest/portfolio.py
+/** The day a row's share count was true: a trade's own date; a typed holding: the day it was typed. */
+export function asOf(t: Tx): string {
+  return (t.source || "trade") === "trade" ? t.date : (t.created_at || "9999-12-31").slice(0, 10);
+}
+
+/** How many of today's shares one share of this row became: the product of every split after it. */
+export function splitFactor(t: Tx, splits: Split[]): number {
+  const day = asOf(t);
+  return splits.reduce((f, [date, ratio]) => (date > day ? f * ratio : f), 1);
+}
+
+/** Rows in today's share units (prices are already split-adjusted by the data source). */
+export function splitAdjust(txs: Tx[], splits: Record<string, Split[]>): Tx[] {
+  return txs.map((t) => {
+    const f = splitFactor(t, splits[t.ticker] ?? []);
+    return f !== 1 ? { ...t, shares: t.shares * f, price: t.price / f, split_factor: f } : t;
+  });
+}
 
 /** Average-cost method; throws if a sell exceeds what was held at that date. */
 export function buildPositions(txs: Tx[]): Map<string, Position> {

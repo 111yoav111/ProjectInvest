@@ -3,7 +3,7 @@
 import type { Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
-import { historySeries, openPositions, snapshot, type Asset, type Tx } from "./portfolio";
+import { asOf, historySeries, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
 import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as yahoo from "./yahoo";
 
@@ -83,6 +83,23 @@ export class LocalBackend implements Backend {
   // ---------------------------------------------------------------- prices
   private ttl = async () => (await this.settings()).refresh_seconds * 1000;
   private qerrors = new Map<string, string>();
+  private splitCache = new Map<string, { until: number; list: Split[] }>();     // in memory; asked once a day
+
+  /** The trades all the math uses: as entered, in today's share units where a split came after them.
+   *  Only tickers with a row older than yesterday are looked up; a failed lookup means "as entered" for 10 minutes. */
+  private async adjusted(txs: Tx[]): Promise<Tx[]> {
+    const y = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const old = [...new Set(txs.filter((t) => asOf(t) < y).map((t) => t.ticker))].filter((t) => !t.endsWith("-USD") && !t.includes("="));
+    if (!old.length) return txs;
+    const now = Date.now(), by: Record<string, Split[]> = {};
+    await Promise.all(old.map(async (t) => {
+      const hit = this.splitCache.get(t);
+      if (hit && now < hit.until) { by[t] = hit.list; return; }
+      try { by[t] = await yahoo.splits(t); this.splitCache.set(t, { until: now + 86400000, list: by[t] }); }
+      catch { by[t] = []; this.splitCache.set(t, { until: now + 600000, list: [] }); }
+    }));
+    return splitAdjust(txs, by);
+  }
   async quotes(tickers: string[], force = false): Promise<Record<string, yahoo.Quote>> {
     const ttl = await this.ttl();
     const now = Date.now();
@@ -144,11 +161,12 @@ export class LocalBackend implements Backend {
   async portfolio(force = false): Promise<Snapshot> {
     const d = await this.load();
     const base = (await this.settings()).base_currency;
-    const tickers = [...openPositions(d.txs).keys()];
+    const txs = await this.adjusted(d.txs);
+    const tickers = [...openPositions(txs).keys()];
     const qs = await this.quotes(tickers, force);
     const fx = await this.fxMap([...Object.values(qs).map((q) => q.currency), ...Object.keys(d.cash)], base, force);
     this.refreshPending(tickers).catch(() => undefined);
-    const snap = snapshot({ txs: d.txs, cash: d.cash, assets: d.assets, base, quotes: qs, fx, provider: "Yahoo (on phone)" });
+    const snap = snapshot({ txs, cash: d.cash, assets: d.assets, base, quotes: qs, fx, provider: "Yahoo (on phone)" });
     const errs = Object.fromEntries(tickers.filter((t) => this.qerrors.has(t)).map((t) => [t, this.qerrors.get(t)!]));
     if (Object.keys(errs).length) snap.price_errors = errs;
     return snap;
@@ -162,13 +180,14 @@ export class LocalBackend implements Backend {
     const now = new Date();
     const start = r === "YTD" ? `${now.getFullYear()}-01-01` : new Date(now.getTime() - RANGES[r]! * 86400000).toISOString().slice(0, 10);
     const m = mode === "current" ? "current" : "actual";
-    const tickers = m === "actual" ? [...new Set(d.txs.map((t) => t.ticker))] : [...openPositions(d.txs).keys()];
+    const txs = await this.adjusted(d.txs);
+    const tickers = m === "actual" ? [...new Set(txs.map((t) => t.ticker))] : [...openPositions(txs).keys()];
     const closes: Record<string, Map<string, number>> = {};
     await Promise.all(tickers.map(async (t) => { try { closes[t] = await yahoo.history(t, start); } catch { /* missing */ } }));
     const curs = [...new Set(tickers.map((t) => d.assets[t]?.currency || "USD"))].filter((c) => c !== base);
     const fxCloses: Record<string, Map<string, number>> = {};
     await Promise.all(curs.map(async (c) => { try { fxCloses[c] = await yahoo.history(yahoo.fxTicker(c, base), start); } catch { /* missing */ } }));
-    return historySeries({ txs: d.txs, mode: m, base, start, closes, fxCloses, assets: d.assets });
+    return historySeries({ txs, mode: m, base, start, closes, fxCloses, assets: d.assets });
   }
 
   async setHolding(h: Record<string, unknown>): Promise<unknown> {
@@ -206,7 +225,7 @@ export class LocalBackend implements Backend {
       await this.ensureAsset(d, ticker);
       d.txs = d.txs.filter((t) => t.ticker !== ticker);
       d.txs.push({ id: d.next_id++, ticker, side: "buy", shares, price, fee: 0, date, cost_known: known ? 1 : 0,
-                   source: h.mode === "shares" ? "shares" : "amount", note: null });
+                   source: h.mode === "shares" ? "shares" : "amount", note: null, created_at: today() });
       return { ok: true };
     });
   }
@@ -217,7 +236,9 @@ export class LocalBackend implements Backend {
 
   async trades(t?: string): Promise<Trade[]> {
     const d = await this.load();
-    return d.txs.filter((x) => !t || x.ticker === t.toUpperCase())
+    const rows = d.txs.filter((x) => !t || x.ticker === t.toUpperCase());
+    const f = new Map((await this.adjusted(rows)).map((x) => [x.id, x.split_factor ?? 1]));      // shown as entered, with the factor
+    return rows.map((x) => ({ ...x, split_factor: f.get(x.id) ?? 1 }))
       .sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1)) as Trade[];
   }
 
@@ -230,7 +251,7 @@ export class LocalBackend implements Backend {
     return this.mutate(async (d) => {
       const tx: Tx = { id: d.next_id, ticker, side: t.side as "buy" | "sell", shares, price, fee, date: (t.date as string) || today(),
                        cost_known: 1, source: "trade", note: (t.note as string) ?? null };
-      openPositions([...d.txs.filter((x) => x.ticker === ticker), tx]);   // throws on oversell
+      openPositions(await this.adjusted([...d.txs.filter((x) => x.ticker === ticker), tx]));   // throws on oversell
       await this.ensureAsset(d, ticker);
       d.next_id++;
       d.txs.push(tx);
@@ -239,10 +260,10 @@ export class LocalBackend implements Backend {
   }
 
   deleteTrade(id: number) {
-    return this.mutate((d) => {
+    return this.mutate(async (d) => {
       const row = d.txs.find((x) => x.id === id);
       if (!row) throw new Error(`No transaction ${id}`);
-      openPositions(d.txs.filter((x) => x.ticker === row.ticker && x.id !== id));
+      openPositions(await this.adjusted(d.txs.filter((x) => x.ticker === row.ticker && x.id !== id)));
       d.txs = d.txs.filter((x) => x.id !== id);
       return { ok: true };
     });
@@ -317,7 +338,7 @@ export class LocalBackend implements Backend {
   /** Sector page: its index fund, big companies (plus the ones you hold) and news. */
   async sector(name: string): Promise<SectorDetail> {
     const d = await this.load();
-    const mine = [...openPositions(d.txs).keys()].filter((t) => d.assets[t]?.sector === name);
+    const mine = [...openPositions(await this.adjusted(d.txs)).keys()].filter((t) => d.assets[t]?.sector === name);
     const cfg = yahoo.sectorConfig(name);
     const q = cfg ? (await this.quotes([cfg.etf]))[cfg.etf] ?? null : null;
     return yahoo.sectorDetail(name, q, mine);

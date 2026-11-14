@@ -274,7 +274,9 @@ export function TradesModal({ holding, onClose, onChanged }: { holding: Holding;
             <tbody>
               {trades.map((t) => (
                 <tr key={t.id}>
-                  <td>{t.date}</td><td>{t.side}</td><td>{shares(t.shares)}</td>
+                  <td>{t.date}</td><td>{t.side}</td>
+                  <td>{shares(t.shares)}{t.split_factor && t.split_factor !== 1
+                    ? <div className="muted small" title="A stock split happened after this entry. Prices today are in post-split shares, so totals count it this way. The money paid is unchanged.">= {shares(t.shares * t.split_factor)} after the split</div> : null}</td>
                   <td>{t.cost_known ? money(t.price, holding.currency) : "—"}</td>
                   <td className="muted small">{t.source}</td>
                   <td><button className="btn sm ghost danger" onClick={() => del(t.id)}>✕</button></td>

@@ -44,6 +44,11 @@ There are three ways to enter a holding, and you can mix them per stock:
 | Money amount | `$5,000 in AAPL`, optional total paid | Converted to shares at today's price |
 | Trade log | every buy/sell with date, price, fee | Average-cost method, realized P/L |
 
+Stock splits are handled for you: enter trades as they were on the day (10 shares at $400), and if the
+stock split later (10-for-1), the totals count them as 100 shares at $40. The trade list still shows what
+you typed, with a small "= 100 after the split" note. A holding typed as "I own N shares" is taken as
+current on the day you typed it.
+
 - **Any market Yahoo Finance covers**: US (`AAPL`), Tel Aviv (`TEVA.TA`, agorot are
   converted to ILS automatically), crypto (`BTC-USD`), ETFs, London (`.L`) and more.
   Cash can be held in several currencies. Everything is converted to your base currency.

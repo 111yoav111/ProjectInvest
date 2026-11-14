@@ -33,6 +33,33 @@ class Position:
         return self.cost / self.shares if self.shares > EPS else None
 
 
+def as_of(t: dict) -> str:
+    """The day a row's share count was true. A trade: its own date (10 shares at $400, as on the broker's
+    confirmation). A holding typed as "I own N shares": the day it was typed, whatever "since" date it carries."""
+    if (t.get("source") or "trade") == "trade":
+        return t["date"]
+    return (t.get("created_at") or "9999-12-31")[:10]      # unknown: assume the number is current
+
+
+def split_factor(t: dict, splits: list[tuple[str, float]]) -> float:
+    """How many of today's shares one share of this row became: the product of every split after it."""
+    f, day = 1.0, as_of(t)
+    for date, ratio in splits:
+        if date > day:
+            f *= ratio
+    return f
+
+
+def split_adjust(txs: list[dict], splits: dict[str, list[tuple[str, float]]]) -> list[dict]:
+    """Rows in today's share units (prices are already split-adjusted by the data source): a buy of 10 at
+    $400 before a 10-for-1 split counts as 100 at $40. Money amounts (cost, proceeds, fees) do not change."""
+    out = []
+    for t in txs:
+        f = split_factor(t, splits.get(t["ticker"]) or [])
+        out.append({**t, "shares": t["shares"] * f, "price": t["price"] / f, "split_factor": f} if f != 1.0 else t)
+    return out
+
+
 def build_positions(txs: list[dict]) -> dict[str, Position]:
     pos: dict[str, Position] = {}
     for t in sorted(txs, key=lambda r: (r["date"], r["id"])):
@@ -116,8 +143,8 @@ class Portfolio:
         if shares <= 0 or price < 0 or fee < 0:
             raise ValueError("shares must be > 0, price and fee >= 0")
         date = _date(date)
-        txs = self._txs(ticker) + [dict(id=10**12, ticker=ticker, side=side, shares=shares, price=price,
-                                        fee=fee, date=date, cost_known=1)]
+        txs = self._txs(ticker, extra=[dict(id=10**12, ticker=ticker, side=side, shares=shares, price=price,
+                                            fee=fee, date=date, cost_known=1, source="trade")])
         build_positions(txs)  # raises if this would sell more than held
         self.ensure_asset(ticker)
         with self.db.tx() as c:
@@ -182,13 +209,24 @@ class Portfolio:
                           "ON CONFLICT(currency) DO UPDATE SET amount=excluded.amount", (currency, amount))
 
     # ------------------------------------------------------------ reads
-    def _txs(self, ticker: Optional[str] = None) -> list[dict]:
+    def _raw(self, ticker: Optional[str] = None) -> list[dict]:
         if ticker:
             return self.db.all("SELECT * FROM transactions WHERE ticker=?", (ticker,))
         return self.db.all("SELECT * FROM transactions")
 
+    def _txs(self, ticker: Optional[str] = None, extra: Optional[list[dict]] = None) -> list[dict]:
+        """The trades all the math uses: as entered, converted to today's share units where a stock split
+        came after them. Only tickers with a row older than yesterday are looked up (a split cannot be newer)."""
+        rows = self._raw(ticker) + (extra or [])
+        recent = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+        old = sorted({t["ticker"] for t in rows if as_of(t) < recent})
+        return split_adjust(rows, self.quotes.splits(old)) if old else rows
+
     def transactions(self, ticker: Optional[str] = None) -> list[dict]:
-        rows = self._txs(ticker.upper() if ticker else None)
+        """As the user entered them (newest first), each with `split_factor` when a later split applies."""
+        raw = self._raw(ticker.upper() if ticker else None)
+        f = {t["id"]: t.get("split_factor", 1.0) for t in self._txs(ticker.upper() if ticker else None)}
+        rows = [{**t, "split_factor": f.get(t["id"], 1.0)} for t in raw]
         return sorted(rows, key=lambda r: (r["date"], r["id"]), reverse=True)
 
     def positions(self) -> dict[str, Position]:

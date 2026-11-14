@@ -179,6 +179,12 @@ class YFinanceProvider:
         self._cur_cache[t] = cur
         return cur
 
+    def splits(self, ticker: str) -> list[tuple[str, float]]:
+        """Stock splits as (date, ratio): ("2024-06-10", 10.0) = each share became 10. Raises on a failed lookup."""
+        import yfinance as yf
+        sp = yf.Ticker(ticker).splits
+        return [(pd.Timestamp(d).strftime("%Y-%m-%d"), float(r)) for d, r in sp.items() if r and float(r) > 0 and float(r) != 1.0]
+
     def search(self, query: str) -> list[dict]:
         return yf_search(query)
 
@@ -271,6 +277,7 @@ class QuoteCache:
         self._lock = threading.Lock()
         self._fetch_lock = threading.Lock()
         self._ext: dict[str, tuple[float, Optional[dict]]] = {}     # last pre/after-hours trade per ticker
+        self._splits: dict[str, tuple[float, list[tuple[str, float]]]] = {}   # in memory; splits are rare: asked once a day
 
     def get(self, tickers: list[str], force: bool = False) -> dict[str, Quote]:
         tickers = list(dict.fromkeys(tickers))
@@ -289,6 +296,33 @@ class QuoteCache:
                         self._q.update(fresh)
         with self._lock:
             return {t: self._q[t] for t in tickers if t in self._q}
+
+    def splits(self, tickers: list[str]) -> dict[str, list[tuple[str, float]]]:
+        """Split dates and ratios per ticker (kept in memory for a day; a failed lookup is retried after
+        10 minutes and counts as "no splits" meanwhile). Crypto and FX have none and are not asked."""
+        fetch = getattr(self.provider, "splits", None)
+        now, out, need = time.time(), {}, []
+        with self._lock:
+            for t in tickers:
+                hit = self._splits.get(t)
+                if hit and now < hit[0]:
+                    out[t] = hit[1]
+                elif fetch is None or t.endswith("-USD") or "=" in t:
+                    out[t] = []
+                else:
+                    need.append(t)
+        if need:
+            def one(t: str):
+                try:
+                    return t, fetch(t), 86400.0
+                except Exception:
+                    return t, [], 600.0
+            with ThreadPoolExecutor(min(8, len(need))) as ex:
+                for t, sp, ttl in ex.map(one, need):
+                    out[t] = sp
+                    with self._lock:
+                        self._splits[t] = (now + ttl, sp)
+        return out
 
     def errors(self, tickers: list[str]) -> dict[str, str]:
         """Why the newest price is missing for these symbols (the last good one may still be shown)."""

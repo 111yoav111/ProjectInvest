@@ -44,6 +44,7 @@ type ChartResp = {
         tradingPeriods?: { pre?: Period[][]; regular?: Period[][]; post?: Period[][] } | Period[][];
       };
       timestamp?: number[];
+      events?: { splits?: Record<string, { date: number; numerator: number; denominator: number }> };
       indicators: { quote: { close: (number | null)[]; open?: (number | null)[]; high?: (number | null)[]; low?: (number | null)[] }[]; adjclose?: { adjclose: (number | null)[] }[] };
     }[] | null;
     error: { code?: string; description?: string } | null;
@@ -188,6 +189,15 @@ type SearchResp = {
   quotes?: { symbol?: string; shortname?: string; longname?: string; exchDisp?: string; exchange?: string; quoteType?: string; sector?: string; industry?: string; sectorDisp?: string; industryDisp?: string }[];
   news?: { title?: string; publisher?: string; link?: string; providerPublishTime?: number }[];
 };
+
+/** Stock splits as [date, ratio]: ["2024-06-10", 10] = each share became 10. */
+export async function splits(ticker: string): Promise<[string, number][]> {
+  const res = await chart(ticker, "range=max&interval=3mo&events=split");
+  return Object.values(res.events?.splits ?? {})
+    .filter((s) => s.numerator > 0 && s.denominator > 0 && s.numerator !== s.denominator)
+    .map((s): [string, number] => [new Date(s.date * 1000).toISOString().slice(0, 10), s.numerator / s.denominator])
+    .sort((a, b) => (a[0] < b[0] ? -1 : 1));
+}
 
 export async function search(q: string): Promise<Hit[]> {
   let last: unknown;
