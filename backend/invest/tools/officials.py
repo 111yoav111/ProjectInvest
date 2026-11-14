@@ -42,7 +42,8 @@ def _wait(path: str, params: dict, direct) -> Any:
 def _amt(t: dict) -> str:
     lo, hi = t.get("amount_min"), t.get("amount_max")
     k = lambda v: f"{round(v / 1e6, 2):g}M" if v >= 1e6 else f"{round(v / 1e3):g}K" if v >= 1e3 else str(v)      # noqa: E731
-    return f"{k(lo)}-{k(hi)}" if lo and hi else (f"{k(lo)}" if lo else t.get("amount") or "?")
+    over = str(t.get("amount") or "").lower().startswith("over")
+    return f"{k(lo)}-{k(hi)}" if lo and hi else (f"over {k(lo)}" if lo and over else f"{k(lo)}" if lo else t.get("amount") or "?")
 
 
 def _rows(trades: list[dict], limit: int) -> list[list]:
@@ -97,4 +98,20 @@ def run(action: str, arg: Optional[str], years: Optional[str], limit: int = 40) 
         u = _api("/api/insiders/uk", {"company": arg} if arg else {}) or service.uk_holdings(arg)
         return {"source": u["source"], "note": u["note"], "holdings": [[h["name"], h["party"], h["company"], h["since"], h["held_for"] or ""] for h in u["holdings"][:limit * 3]],
                 "cols": "[MP, party, company, holding since, held for (blank=self)]", "count": len(u["holdings"])}
-    raise ValueError("action must be overview | person NAME | ticker TICKER | uk [COMPANY]")
+    if action == "executive":
+        e = _wait("/api/insiders/executive", {"name": arg} if arg else {}, lambda: (service.exec_data(wait=True), service.executive(arg))[1])
+        return {"source": e["source"], "note": e["note"], "totals": e["totals"],
+                "people": [[p["name"], p["title"], p["agency"], p["buys"], p["sells"], p["last"]] for p in e["people"][:20]],
+                "people_cols": "[official, title, agency, buys, sells, last trade]", "rows": _rows(e["trades"], limit),
+                "legend": "rows: [trade date, official, B=buy S=sell, asset, amount range USD, owner (not stated on the 278-T), blank]",
+                "scanned_not_read": [[s["name"], s["filed"], s["source"]] for s in e["scanned"][:10]],
+                "on_request_only": [[r["name"], r["title"], r["filed"]] for r in e["on_request"][:15]]}
+    if action == "eu":
+        if not arg:
+            raise ValueError("eu needs a name: officials eu NAME")
+        u = _api("/api/insiders/eu", {"name": arg}) or service.eu_members(arg)
+        return {"source": u["source"], "note": u["note"], "blocked": u["blocked"],
+                "members": [{"name": m["name"], "country": m["country"], "group": m["group"], "page": m["page"],
+                             "holdings_as_written": m.get("holdings"), "declarations": [d["url"] for d in m.get("links") or []][:3],
+                             "error": m.get("error")} for m in u["members"]]}
+    raise ValueError("action must be overview | person NAME | ticker TICKER | uk [COMPANY] | executive [NAME] | eu NAME")

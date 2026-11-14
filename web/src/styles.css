@@ -551,3 +551,4 @@ body.phone-ui .cell-input { width: 84px; }
 .ins-company-cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; }
 @media (max-width: 1400px) { .ins-company-cols { grid-template-columns: 1fr; } }
 .ins-uk-co { max-width: 520px; white-space: normal; }
+.ins-mep-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow: auto; margin-top: 8px; }

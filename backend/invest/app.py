@@ -243,6 +243,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         service.use_settings(get_settings(db))
         service.house_year(year)               # starts reading in the background if needed
         service.warm_uk()                      # the UK register is slow (~40 s): start it while the House loads
+        service.exec_data()                    # and the executive branch's reports (~1 min)
         return service.status(year)
 
     @app.get("/api/insiders/overview")
@@ -263,6 +264,16 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         from .disclosures import service
         service.use_settings(get_settings(db))
         return await run(service.company, _ticker(ticker), year, get_settings(db))
+
+    @app.get("/api/insiders/executive")
+    async def insiders_executive(name: Optional[str] = Query(None, max_length=80)):
+        from .disclosures import service
+        return await run(service.executive, name)
+
+    @app.get("/api/insiders/eu")
+    async def insiders_eu(name: Optional[str] = Query(None, min_length=2, max_length=80)):
+        from .disclosures import service
+        return await run(service.eu_members, name)
 
     @app.get("/api/insiders/uk")
     async def insiders_uk(company: Optional[str] = Query(None, max_length=80)):

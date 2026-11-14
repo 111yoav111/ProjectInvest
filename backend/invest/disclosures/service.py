@@ -12,7 +12,7 @@ import time
 from collections import Counter, defaultdict
 from typing import Any, Optional
 
-from . import house, senate, uk
+from . import eu, house, oge, senate, uk
 
 LATE_DAYS = 45                 # the STOCK Act deadline for reporting a trade
 _lock = threading.Lock()
@@ -99,7 +99,7 @@ def _who(t: dict) -> str:
 
 def _late(t: dict) -> Optional[int]:
     try:
-        if t.get("date_suspect"):
+        if t.get("date_suspect") or t.get("chamber") == "executive":   # OGE's date is when it posted the report, not when it was filed
             return None
         d = (dt.date.fromisoformat(t["notified"]) - dt.date.fromisoformat(t["date"])).days
         return d if d > LATE_DAYS else None
@@ -109,7 +109,7 @@ def _late(t: dict) -> Optional[int]:
 
 def _row(t: dict) -> dict:
     return {**{k: t.get(k) for k in ("name", "district", "asset", "ticker", "type", "tx", "date", "notified", "owner",
-                                    "amount", "amount_min", "amount_max", "source", "date_suspect")}, "late_days": _late(t)}
+                                    "amount", "amount_min", "amount_max", "source", "date_suspect", "chamber")}, "late_days": _late(t)}
 
 
 def overview(year: int) -> dict:
@@ -163,6 +163,9 @@ def person(name: str, year: int) -> dict:
         return {"loading": status(year)}
     q = name.lower().strip()
     rows = [t for t in y["trades"] if q in t["name"].lower()]
+    ex = exec_cached()
+    if ex:
+        rows += [t for t in ex["trades"] if q in t["name"].lower() and t["date"].startswith(str(year))]
     names = sorted({t["name"] for t in rows})
     by_stock: dict[str, dict] = defaultdict(lambda: {"buys": 0, "sells": 0, "min_total": 0})
     for t in rows:
@@ -173,7 +176,7 @@ def person(name: str, year: int) -> dict:
         elif t["tx"].startswith("sell"):
             b["sells"] += 1
         b["min_total"] += t.get("amount_min") or 0
-    return {"year": year, "query": name, "matches": names, "trades": [_row(t) for t in rows],
+    return {"year": year, "query": name, "matches": names, "trades": [{**_row(t), "late_notice": t.get("notified_late")} for t in rows],
             "by_stock": sorted(({"stock": k, **v} for k, v in by_stock.items()), key=lambda x: -x["min_total"]),
             "scanned_paper": [p for p in y["scanned_paper"] if q in p["name"].lower()]}
 
@@ -188,6 +191,9 @@ def ticker(symbol: str, years: list[int]) -> dict:
             loading.append(status(year))
             continue
         rows += [t for t in y["trades"] if t.get("ticker") == s]
+    ex = exec_cached()
+    if ex:
+        rows += [t for t in ex["trades"] if t.get("ticker") == s and int(t["date"][:4]) in years]
     rows.sort(key=lambda t: min(t["date"], t["notified"]), reverse=True)
     who: dict[str, dict] = {}
     for t in rows:
@@ -199,6 +205,88 @@ def ticker(symbol: str, years: list[int]) -> dict:
         w["min_total"] += t.get("amount_min") or 0
     return {"ticker": s, "years": years, "trades": [_row(t) for t in rows], "people": sorted(who.values(), key=lambda w: -w["min_total"]),
             "loading": loading or None}
+
+
+# ---------------------------------------------------------------- executive branch (OGE 278-T)
+_exec: dict[str, Any] = {"data": None, "at": 0.0, "thread": None, "error": None}
+
+
+def _load_exec() -> None:
+    try:
+        d = oge.trades(400)
+        with _lock:
+            _exec.update(data=d, at=time.time(), error=None)
+    except Exception as e:
+        with _lock:
+            _exec["error"] = f"{type(e).__name__}: {str(e)[:160]}"
+    finally:
+        with _lock:
+            _exec["thread"] = None
+
+
+def exec_data(wait: bool = False) -> Optional[dict]:
+    """The last ~13 months of posted executive-branch trade reports; read in the background the first time."""
+    with _lock:
+        if _exec["data"] is not None and time.time() - _exec["at"] < 6 * 3600:
+            return _exec["data"]
+        if _exec["thread"] is None:
+            _exec["thread"] = threading.Thread(target=_load_exec, daemon=True)
+            _exec["thread"].start()
+        t, d = _exec["thread"], _exec["data"]
+    if wait and t:
+        t.join()
+        with _lock:
+            return _exec["data"]
+    return d                                         # stale data while refreshing is better than none
+
+
+def exec_cached() -> Optional[dict]:
+    """Executive trades if already read (never starts a download)."""
+    with _lock:
+        return _exec["data"]
+
+
+def _exec_loading() -> dict:
+    with _lock:
+        return {"year": dt.date.today().year, "ready": False, "loading": True, "done": 0, "total": 0, "error": _exec["error"],
+                "what": "executive"}
+
+
+def executive(who: Optional[str] = None) -> dict:
+    """President, cabinet and senior officials: their trades, who traded most, reports that are scanned or on request."""
+    d = exec_data()
+    if d is None:
+        return {"loading": _exec_loading()}
+    tr = d["trades"]
+    if who:
+        q = who.lower().strip()
+        tr = [t for t in tr if q in t["name"].lower()]
+    people: dict[str, dict] = {}
+    for t in tr:
+        p = people.setdefault(t["name"], {"name": t["name"], "title": t["district"], "agency": t.get("agency"), "trades": 0,
+                                          "buys": 0, "sells": 0, "min_total": 0, "last": ""})
+        p["trades"] += 1
+        p["buys"] += t["tx"] == "buy"
+        p["sells"] += t["tx"].startswith("sell")
+        p["min_total"] += t.get("amount_min") or 0
+        p["last"] = max(p["last"], t["date"])
+    match = (lambda r: q in r["name"].lower()) if who else (lambda r: True)
+    return {"source": "U.S. Office of Government Ethics, OGE Form 278-T (periodic transaction reports)",
+            "note": "Reports posted by OGE in the last ~13 months. Most officials' reports are released only on request (OGE Form 201): those are listed, not read.",
+            "filings": d["filings"], "posted": d["posted"],
+            "totals": {"trades": len(tr), "people": len(people), "buys": sum(t["tx"] == "buy" for t in tr),
+                       "sells": sum(t["tx"].startswith("sell") for t in tr), "late": sum(bool(t.get("notified_late")) for t in tr)},
+            "people": sorted(people.values(), key=lambda p: -p["trades"]),
+            "trades": [{**_row(t), "agency": t.get("agency"), "comment": t.get("comment"), "late_notice": t.get("notified_late")} for t in tr],
+            "scanned": [s for s in d["scanned"] if match(s)], "partial": [s for s in d.get("partial", []) if match(s)],
+            "on_request": [r for r in d["on_request"] if match(r)][:60], "failed": d["failed"]}
+
+
+# ---------------------------------------------------------------- European Parliament
+def eu_members(query: Optional[str] = None) -> dict:
+    if query:
+        return eu.member(query)
+    return {"source": "European Parliament open data", "members": eu.meps()}
 
 
 def uk_holdings(company: Optional[str] = None) -> dict:

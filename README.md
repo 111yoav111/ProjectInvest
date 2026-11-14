@@ -149,13 +149,18 @@ Who with power or inside knowledge bought or sold what, from official disclosure
   paper reports are linked, not guessed. Late reports (over 45 days) and mistyped dates are flagged.
 - **US Senate** (optional): Periodic Transaction Reports from efdsearch.senate.gov, merged with the House.
   Off until you tick the Senate site's terms in Settings > Data sources (personal, non-commercial use).
+- **US President & executive branch**: OGE Form 278-T trade reports posted by the Office of Government
+  Ethics (President, Vice President, cabinet, agency heads), read live. Scanned reports are linked, not guessed;
+  reports OGE releases only on request (Form 201) are listed.
+- **EU Parliament**: every sitting MEP (Parliament open data) and the holdings section of their latest
+  declaration of private interests, as written. The Parliament's site refuses some networks; then the app links it.
 - **UK MPs**: declared shareholdings from the Parliament register (the UK publishes holdings, not trades).
 - **Companies**: officials who traded the stock, the company's own insiders (Form 4, buys and sells
   separated from awards and option exercises; trades under a pre-arranged 10b5-1 plan are marked). With a contact
   name and email in Settings > Data sources they come straight from the SEC (the SEC requires a contact on
   automated requests; it stays in your local settings); without one, from Yahoo Finance's shorter list, and the biggest funds with their latest change.
 - **Deep check with AI**: the advisor uses the same data (`python -m invest.tools officials ...`,
-  compact output) and adds what the tools cannot read yet (the executive branch, EU, and the Senate if it is off).
+  compact output) and adds what the tools cannot read (other countries, request-only OGE reports, and the Senate if it is off).
 
 Nothing is stored on your machine: it is read from the sources and kept in memory while the app runs.
 

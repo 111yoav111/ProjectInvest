@@ -173,3 +173,59 @@ def test_senate_parsers_and_terms_gate():
     assert f[1]["paper"]
     with pytest.raises(senate.NeedsTerms):        # the site is never contacted unless the user accepted its terms
         senate.trades(2026, {"sources": {"senate_terms_accepted": False}})
+
+
+OGE_TEXT = """Kupor, Scott - Page 1
+Periodic Transaction Report (OGE Form 278-T)
+/s/ Kupor, Scott [electronically signed on 09/21/2026 by Kupor, Scott in Integrity.gov]
+Transactions
+# DESCRIPTION TYPE DATE NOTIFICATION
+RECEIVED OVER
+30 DAYS AGO
+AMOUNT
+1 Airbnb Inc. Class A Common Stock (ABNB) See Endnote Sale 09/02/2026 No $250,001 - $500,000
+2 Vanguard Total Stock Market Index Fund ETF
+Class Shares (VTI)
+Purchase 09/03/2026 Yes $1,000,001 -
+$5,000,000
+Endnotes
+Summary of Contents
+The 278-T discloses purchases, sales, or exchanges of securities in excess of $1,000 made on behalf of the filer.
+Kupor, Scott - Page 2
+# DESCRIPTION TYPE DATE NOTIFICATION
+3 Example Fund LP Sale (Partial) 09/04/2026 No Over $50,000,000
+PART # ENDNOTE
+Transactions 1 Sold to comply with an ethics agreement.
+5 U.S.C. § 13101 et seq."""
+
+
+def test_oge_278t_parser():
+    from invest.disclosures import oge
+    r = oge.parse_278t(OGE_TEXT)
+    assert r["electronic"] and r["unread_rows"] == 0
+    a, b, c = r["trades"]
+    assert (a["ticker"], a["tx"], a["date"], a["amount_min"], a["amount_max"]) == ("ABNB", "sell", "2026-09-02", 250001, 500000)
+    assert a["asset"] == "Airbnb Inc. Class A Common Stock (ABNB)" and a["comment"] == "Sold to comply with an ethics agreement."
+    assert b["ticker"] == "VTI" and b["notified_late"] and (b["amount_min"], b["amount_max"]) == (1000001, 5000000)
+    assert c["tx"] == "sell (partial)" and c["amount_min"] == 50000000 and c["amount_max"] is None
+    assert oge.parse_278t("OGE Form 278-T scanned ourchoao $1 001")["electronic"] is False     # scanned: linked, never guessed
+    rows = oge.parse_rows([{"type": "<a href='https:\\/\\/x\\/$FILE\\/a.pdf'>278 Transaction<\\/a>", "name": "Doe, Jane",
+                            "title": "Secretary", "agency": "Dept", "docDate": "2026-10-01T04:00:00"},
+                           {"type": "<a href='https://x/201%20Request?OpenForm'>278 Transaction (Request this Document)</a>",
+                            "name": "Roe, Jo", "title": "Director", "agency": "Agency", "docDate": "2026-09-01T00:00:00"}])
+    assert rows[0]["name"] == "Jane Doe" and rows[0]["direct"] and rows[0]["url"] == "https://x/$FILE/a.pdf"
+    assert not rows[1]["direct"] and rows[1]["kind"] == "278 Transaction"
+
+
+def test_eu_parsers():
+    from invest.disclosures import eu
+    m = eu.parse_meps([{"identifier": "1294", "label": "Elio DI RUPO", "givenName": "Elio", "familyName": "Di Rupo",
+                        "api:country-of-representation": "BE", "api:political-group": "S&D"}])
+    assert m[0]["page"].endswith("/meps/en/1294/ELIO_DI_RUPO/declarations") and m[0]["name"] == "Elio Di Rupo"
+    links = eu.declaration_links('<a href="/mepdif/1294_DPI_LEG10_rev1_EN.pdf" target="_blank"><span>Declaration of private interests</span></a>'
+                                 '<a href="/other.pdf">CV</a>')
+    assert links == [{"url": "https://www.europarl.europa.eu/mepdif/1294_DPI_LEG10_rev1_EN.pdf", "title": "Declaration of private interests"}]
+    text = "C. Outside activities\nNone\nD. Holdings in any company or partnership with public policy implications\nACME SA shares, above EUR 5,000\nE. Support"
+    assert eu.holdings_text(text).startswith("D. Holdings") or "ACME SA shares" in eu.holdings_text(text)
+    assert "Support" not in eu.holdings_text(text)
+    assert eu.holdings_text("no such section here") is None

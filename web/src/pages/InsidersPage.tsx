@@ -3,12 +3,12 @@
 // Companies: officials who traded the stock, the company's own insiders, the biggest holders.
 // Every row links to its official source. The AI deep check runs the advisor on the same data.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { getBackend, ServerBackend, type InsidersCompany, type InsidersLoading, type InsidersOverview, type InsidersPerson,
-  type OfficialTrade, type UkHolding } from "../api";
+import { getBackend, ServerBackend, type InsidersCompany, type InsidersEu, type InsidersExecutive, type InsidersLoading, type InsidersOverview,
+  type InsidersPerson, type Mep, type OfficialTrade, type UkHolding } from "../api";
 import { TickerInput } from "../components/Modals";
 import { pct } from "../format";
 
-type View = { kind: "officials" | "companies" | "uk" } | { kind: "person"; name: string } | { kind: "company"; ticker: string };
+type View = { kind: "officials" | "companies" | "uk" | "executive" | "eu" } | { kind: "person"; name: string } | { kind: "company"; ticker: string };
 const srv = () => getBackend() as ServerBackend;
 const THIS_YEAR = new Date().getFullYear();
 const YEARS = Array.from({ length: 6 }, (_, i) => THIS_YEAR - i);
@@ -25,7 +25,7 @@ export function insidersRoute(path: string): View {
   const arg = decodeURIComponent(rest.join("/"));
   if (kind === "person" && arg) return { kind: "person", name: arg };
   if (kind === "company" && arg) return { kind: "company", ticker: arg.toUpperCase() };
-  if (kind === "companies" || kind === "uk") return { kind };
+  if (kind === "companies" || kind === "uk" || kind === "executive" || kind === "eu") return { kind };
   return { kind: "officials" };
 }
 
@@ -36,7 +36,7 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk: (q: string)
   const go = (p: string) => { window.location.hash = `#/insiders${p}`; };
   const openPerson = (n: string) => go(`/person/${encodeURIComponent(n)}`);
   const openCompany = (t: string) => go(`/company/${encodeURIComponent(t.toUpperCase())}`);
-  const section = view.kind === "person" || view.kind === "officials" ? "officials" : view.kind === "uk" ? "uk" : "companies";
+  const section = view.kind === "person" || view.kind === "officials" ? "officials" : view.kind === "company" ? "companies" : view.kind;
 
   return (
     <div className="stack insiders">
@@ -49,7 +49,9 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk: (q: string)
           <div className="seg">
             <button className={section === "officials" ? "on" : ""} onClick={() => go("")}>Officials</button>
             <button className={section === "companies" ? "on" : ""} onClick={() => go("/companies")}>Companies</button>
+            <button className={section === "executive" ? "on" : ""} onClick={() => go("/executive")}>Executive</button>
             <button className={section === "uk" ? "on" : ""} onClick={() => go("/uk")}>UK MPs</button>
+            <button className={section === "eu" ? "on" : ""} onClick={() => go("/eu")}>EU</button>
           </div>
         </div>
         <Search onPerson={openPerson} onCompany={openCompany} />
@@ -61,6 +63,8 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk: (q: string)
       {view.kind === "companies" && <Companies onCompany={openCompany} />}
       {view.kind === "company" && <Company ticker={view.ticker} year={year} onPerson={openPerson} onAsk={onAsk} onBack={() => go("/companies")} />}
       {view.kind === "uk" && <Uk onCompany={openCompany} />}
+      {view.kind === "executive" && <Executive onCompany={openCompany} onAsk={onAsk} />}
+      {view.kind === "eu" && <Eu onAsk={onAsk} />}
     </div>
   );
 }
@@ -85,8 +89,8 @@ const SOURCES: [string, string, "live" | "ai" | "ask"][] = [
   ["Company insiders", "Officers' and directors' Form 4 trades: straight from the SEC once you add a contact in Settings > Data sources, otherwise Yahoo Finance's list", "live"],
   ["Big funds", "Latest 13F / fund holdings of each stock", "live"],
   ["US Senate", "Off until you accept the Senate site's terms in Settings > Data sources; then read live with the House", "ask"],
-  ["US President & executive", "Ethics-office filings (PDF): covered by the AI deep check for now", "ai"],
-  ["EU Parliament", "Yearly declarations: covered by the AI deep check for now", "ai"],
+  ["US President & executive", "OGE Form 278-T trade reports posted by the Office of Government Ethics, read live; scanned ones are linked", "live"],
+  ["EU Parliament", "MEPs from the Parliament's open data; their declared holdings (not trades) as written in the declaration", "live"],
 ];
 function Sources() {
   return (
@@ -125,8 +129,9 @@ function Reading({ l }: { l: InsidersLoading }) {
   const p = l.total ? l.done / l.total : 0;
   return (
     <div className="card">
-      <h2>Reading the {l.year} House trade reports…</h2>
-      <p className="sub">Each report is a PDF on the Clerk of the House site; the first look of a year reads them all (about half a minute), then it is instant until you close the app.</p>
+      <h2>{l.what === "executive" ? "Reading the executive branch's trade reports…" : `Reading the ${l.year} House trade reports…`}</h2>
+      <p className="sub">{l.what === "executive" ? "Each report is a PDF on the Office of Government Ethics site; the first look reads the last year of them (about a minute), then it is instant until you close the app."
+        : "Each report is a PDF on the Clerk of the House site; the first look of a year reads them all (about half a minute), then it is instant until you close the app."}</p>
       <div className="progress"><span style={{ width: `${Math.round(p * 100)}%` }} /></div>
       <p className="muted small" style={{ marginTop: 6 }}>{l.total ? `${l.done} of ${l.total} reports` : "Getting the list of reports…"}{l.error ? ` · ${l.error}` : ""}</p>
     </div>
@@ -157,7 +162,8 @@ function TradesTable({ rows, onPerson, onCompany, showName = true, limit = 60 }:
                 <td><span className={`side ${side(t.tx)}`}>{t.tx}</span></td>
                 <td>{range(t)}</td>
                 <td className="muted small">{t.owner === "self" ? "" : t.owner}</td>
-                <td className="small">{t.notified}{t.late_days ? <span className="late" title="The STOCK Act gives 45 days"> {t.late_days} days late</span> : null}</td>
+                <td className="small">{t.notified}{t.late_days ? <span className="late" title="The STOCK Act gives 45 days"> {t.late_days} days late</span>
+                  : t.late_notice ? <span className="late" title="Reported more than 30 days after the official was told of the trade"> late</span> : null}</td>
                 <td><a href={t.source} target="_blank" rel="noreferrer noopener" title="The official filing (PDF)">filing ↗</a></td>
               </tr>
             ))}
@@ -253,7 +259,7 @@ function Person({ name, year, setYear, onCompany, onAsk, onBack }: {
       {err && <div className="err">{err}</div>}
       {loading && <Reading l={loading} />}
       {p && (p.matches.length === 0 ? (
-        <div className="card empty"><h2>No House trades for “{name}” in {year}</h2><p>Try another year, part of the last name, or the AI deep check (it also covers the Senate, the executive branch and other countries).</p></div>
+        <div className="card empty"><h2>No trades for “{name}” in {year}</h2><p>Searched the House (and the Senate if it is on in Settings) and the executive branch. Try another year, part of the last name, the EU tab, or the AI deep check.</p></div>
       ) : (
         <>
           {p.matches.length > 1 && <div className="note">Matches {p.matches.join(", ")}. Type more of the name to narrow it.</div>}
@@ -422,5 +428,103 @@ function Uk({ onCompany }: { onCompany: (t: string) => void }) {
       {err && <div className="err">{err}</div>}
       {!d && !err ? <div className="skeleton" style={{ height: 200 }} /> : <UkTable rows={rows} />}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- US executive branch
+function Executive({ onCompany, onAsk }: { onCompany: (t: string) => void; onAsk: (q: string) => void }) {
+  const { data: e, loading, err } = useLoad<InsidersExecutive>(() => srv().insidersExecutive(), []);
+  const [who, setWho] = useState<string | null>(null);
+  const rows = useMemo(() => (e?.trades ?? []).filter((t) => !who || t.name === who), [e, who]);
+  return (
+    <>
+      {err && <div className="err">{err}</div>}
+      {loading && <Reading l={loading} />}
+      {e && (
+        <>
+          <Tiles items={[["Trades", e.totals.trades.toLocaleString()], ["Officials", e.totals.people], ["Buys", e.totals.buys, "up"],
+            ["Sells", e.totals.sells, "down"], ["Reported late", e.totals.late]]} />
+          <div className="card">
+            <div className="card-head">
+              <div><h2>Who traded</h2><p className="sub" style={{ margin: 0 }}>{e.note}</p></div>
+              <button className="btn sm" onClick={() => onAsk("Insider & official deep check: the US President and executive branch. Who traded what recently (OGE 278-T), anything timed close to their agency's decisions, and what it may mean.")}>✦ Deep check with AI</button>
+            </div>
+            <div className="table-wrap"><table className="compact-table">
+              <thead><tr><th>Official</th><th>Title</th><th>Trades</th><th>Buys</th><th>Sells</th><th>Last</th></tr></thead>
+              <tbody>{e.people.slice(0, 30).map((p) => (
+                <tr key={p.name}><td><button className="link" onClick={() => setWho(who === p.name ? null : p.name)}>{p.name}</button></td>
+                  <td className="small">{p.title}{p.agency ? <span className="muted"> · {p.agency}</span> : null}</td>
+                  <td>{p.trades}</td><td>{p.buys}</td><td>{p.sells}</td><td className="small">{p.last}</td></tr>))}</tbody>
+            </table></div>
+          </div>
+          <div className="card">
+            <div className="card-head"><h2>{who ? `${who}'s trades` : "Latest trades"}</h2>{who && <button className="btn sm" onClick={() => setWho(null)}>Everyone</button>}</div>
+            <TradesTable rows={rows} onCompany={onCompany} onPerson={(n) => setWho(n)} />
+          </div>
+          {(e.scanned.length > 0 || e.partial.length > 0) && (
+            <div className="card">
+              <h2>Read these yourself</h2>
+              <ul className="small">
+                {e.scanned.slice(0, 12).map((s, i) => <li key={`s${i}`}>{s.name} ({s.title}), filed {s.filed}: a scanned report, so the app does not guess its contents. <a href={s.source} target="_blank" rel="noreferrer noopener">PDF ↗</a></li>)}
+                {e.partial.map((s, i) => <li key={`p${i}`}>{s.name}, filed {s.filed}: {s.unread_rows} row(s) could not be read. <a href={s.source} target="_blank" rel="noreferrer noopener">PDF ↗</a></li>)}
+              </ul>
+              <p className="muted small" style={{ marginBottom: 0 }}>{e.on_request.length ? `${e.filings - e.posted} other reports from this period are released only on request (OGE Form 201).` : ""}</p>
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- EU Parliament
+function MepCard({ m }: { m: Mep }) {
+  return (
+    <div className="card">
+      <h2>{m.name} <span className="muted small">{[m.country, m.group].filter(Boolean).join(" · ")}</span></h2>
+      {m.holdings ? <><p className="small muted" style={{ marginBottom: 4 }}>Holdings, as written in the latest declaration:</p><p className="small">{m.holdings}</p></>
+        : m.error ? <p className="small muted">{m.error}.</p>
+        : m.links && m.links.length ? <p className="small muted">The latest declaration has no holdings section the app could find: open it to check.</p>
+        : <p className="small muted">No declaration was found on the member's page.</p>}
+      <p className="small" style={{ marginBottom: 0 }}><a href={m.page} target="_blank" rel="noreferrer noopener">Declarations page ↗</a>
+        {(m.links ?? []).slice(0, 3).map((d, i) => <span key={i}> · <a href={d.url} target="_blank" rel="noreferrer noopener">{d.title.slice(0, 50)} ↗</a></span>)}</p>
+    </div>
+  );
+}
+
+function Eu({ onAsk }: { onAsk: (q: string) => void }) {
+  const [all, setAll] = useState<Mep[] | null>(null);
+  const [q, setQ] = useState("");
+  const [res, setRes] = useState<InsidersEu | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { srv().insidersEu().then((r) => setAll(r.members)).catch((e) => setErr((e as Error).message)); }, []);
+  const look = async (name: string) => {
+    if (name.trim().length < 2) return;
+    setBusy(true); setErr(null);
+    try { setRes(await srv().insidersEu(name.trim())); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const list = (all ?? []).filter((m) => !q || `${m.name} ${m.country} ${m.group}`.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <>
+      <div className="card">
+        <div className="card-head">
+          <div><h2>European Parliament</h2><p className="sub" style={{ margin: 0 }}>MEPs declare their holdings in companies (not individual trades). Pick a member to read their latest declaration.</p></div>
+          <button className="btn sm" onClick={() => onAsk(`Insider & official deep check: EU Parliament${q ? ` member ${q}` : ""}. Declared holdings in listed companies, recent changes, and anything that overlaps their committee work.`)}>✦ Deep check with AI</button>
+        </div>
+        <form onSubmit={(e) => { e.preventDefault(); look(q); }}>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by name, country (DE, FR…) or group; Enter to read a declaration" style={{ maxWidth: 420 }} />
+        </form>
+        {err && <div className="err">{err}</div>}
+        {!all && !err && <p className="muted small">Loading the member list…</p>}
+        {all && <p className="muted small">{list.length} of {all.length} members{busy ? " · reading the declaration…" : ""}</p>}
+        {all && (
+          <div className="ins-mep-list">{list.slice(0, 80).map((m) => (
+            <button key={m.id} className="chip" onClick={() => { setQ(m.name); look(m.name); }}>{m.name} <span className="muted">{m.country}</span></button>))}</div>
+        )}
+      </div>
+      {res?.blocked && <div className="err">The European Parliament's site refused this network, so declarations could not be read here: the links below open them in your browser.</div>}
+      {res?.members.map((m) => <MepCard key={m.id} m={m} />)}
+    </>
   );
 }

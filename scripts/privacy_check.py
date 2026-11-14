@@ -53,6 +53,14 @@ def main() -> int:
             # GitHub's private no-reply address is the owner's chosen commit identity (hides the real email).
             if e and e not in ALLOWED_EMAILS and not RESERVED.search(e) and not e.endswith("@users.noreply.github.com"):
                 problems.append(f"commit metadata: author/committer email {e!r}")
+    # Commit messages: no session links / Claude-Session trailers, no emails beyond the allowed ones.
+    for i, msg in enumerate(git("log", "-50", "--format=%B%x00").split("\x00")):
+        if re.search(r"claude\.ai/code/session_|^Claude-Session:", msg, re.M):
+            problems.append(f"commit message #{i + 1} from the top: Claude session link")
+        for m in PATTERNS["email"].finditer(msg):
+            e = m.group(0)
+            if e not in ALLOWED_EMAILS and not RESERVED.search(e) and not e.endswith("@users.noreply.github.com"):
+                problems.append(f"commit message #{i + 1} from the top: email address")
     if problems:
         print("Privacy check FAILED:\n  " + "\n  ".join(sorted(set(problems))))
         return 1

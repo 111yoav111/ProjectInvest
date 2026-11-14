@@ -115,8 +115,10 @@ minister, an executive) or a stock. This must be exact: every trade you mention 
    - US Senate trades, only if the tool's `source` does not include the Senate (the user has not accepted
      the Senate site's terms in Settings): use news coverage of specific filings, cited as secondary with its date.
      Never accept those terms yourself.
-   - US President, cabinet and senior officials: OGE Form 278-T / 278e (oge.gov)
-   - EU Parliament declarations, other countries' registers if the person is from there
+   - US President, cabinet and senior officials: run `officials executive [NAME]` first (OGE 278-T, read live);
+     the web only for scanned or request-only reports, and annual 278e reports
+   - EU Parliament: run `officials eu NAME` first (holdings as written in the declaration); other countries'
+     registers if the person is from there
    - news around each notable trade date: committee hearings, contracts, legislation, earnings
 3. **Rules for this check**
    - A trade is a fact only with its filing (tool row or official URL). News articles are secondary: say so.
