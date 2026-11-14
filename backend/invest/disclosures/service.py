@@ -308,6 +308,47 @@ def ticker(symbol: str, years: list[int]) -> dict:
             "loading": loading or None, "partial": bool(loading)}
 
 
+def marks(symbol: str, settings: Optional[dict] = None) -> dict:
+    """Buys and sells to draw on a stock's price chart: officials (Congress and the executive branch, this
+    year and last) and the company's own insiders (open-market buys and sells only). One mark per day,
+    side and group, so a busy day is one dot with a count."""
+    from . import insiders
+    s = symbol.upper().strip()
+    year = dt.date.today().year
+    off = ticker(s, [year, year - 1])
+    days: dict[tuple, dict] = {}
+
+    def add(group: str, side: str, date: str, who: str, lo: float, hi: Optional[float], reported: Optional[str], src: Optional[str]) -> None:
+        m = days.setdefault((group, side, date), {"group": group, "side": side, "date": date, "n": 0, "who": [], "min": 0.0, "max": 0.0,
+                                                   "open_ended": False, "reported": None, "source": src})
+        m["n"] += 1
+        if who not in m["who"]:
+            m["who"].append(who)
+        m["min"] += lo or 0
+        m["max"] += hi if hi is not None else (lo or 0)
+        m["open_ended"] = m["open_ended"] or (hi is None and group == "officials")
+        if reported:
+            m["reported"] = max(m["reported"] or "", reported)
+    for t in off["trades"]:
+        side = "buy" if t["tx"] == "buy" else "sell" if t["tx"].startswith("sell") else None
+        if side and not t.get("date_suspect") and t["type"] in STOCKLIKE:
+            add("officials", side, t["date"], t["name"], t.get("amount_min") or 0, t.get("amount_max"), t.get("notified"), t.get("source"))
+    gaps = []
+    try:
+        ins = insiders.company(s, settings)
+        for r in ins.get("insider_trades") or []:
+            if r.get("kind") in ("buy", "sell") and r.get("date"):
+                v = float(r.get("value") or 0)
+                add("insiders", r["kind"], str(r["date"])[:10], r.get("name") or "?", v, v, None, r.get("source"))
+        src = ins.get("insider_source")
+    except Exception as e:
+        src, gaps = None, [f"Company insiders did not load ({type(e).__name__})."]
+    out = sorted(days.values(), key=lambda m: m["date"])
+    for m in out:
+        m["who"] = m["who"][:5]
+    return {"ticker": s, "marks": out, "partial": off["partial"], "officials_years": [year - 1, year], "insider_source": src, "gaps": gaps}
+
+
 # ---------------------------------------------------------------- executive branch (OGE 278-T)
 def executive(who: Optional[str] = None) -> dict:
     """President, cabinet and senior officials: their trades, who traded most, reports that are scanned or on request."""
