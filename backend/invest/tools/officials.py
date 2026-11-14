@@ -33,7 +33,7 @@ def _wait(path: str, params: dict, direct) -> Any:
         j = _api(path, params)
         if j is None:
             return direct()
-        if not (isinstance(j, dict) and j.get("loading") and not j.get("trades") and not j.get("members")):
+        if not (isinstance(j, dict) and j.get("partial")):       # the app is still reading reports: wait for the full set
             return j
         time.sleep(4)
     raise ValueError("the app is still reading the filings; try again in a minute")
@@ -67,7 +67,12 @@ def run(action: str, arg: Optional[str], years: Optional[str], limit: int = 40) 
                 "most_active": [[m["name"], m["district"], m["trades"], m["buys"], m["sells"], m["tickers"]] for m in o["members"][:15]],
                 "most_active_cols": "[member, district, trades, buys, sells, top tickers]",
                 "most_traded": [[s["ticker"], s["buys"], s["sells"], s["people"]] for s in o["stocks"][:20]],
-                "most_traded_cols": "[ticker, buys, sells, members]", "latest": _rows(o["latest"], limit), "legend": legend}
+                "most_traded_cols": "[ticker, buys, sells, members]",
+                "last_90_days": {"bought_by_several": [[r["ticker"], r["people"], r["other_side"], r["last"]] for r in o["signals"]["bought_by_several"]],
+                                 "sold_by_several": [[r["ticker"], r["people"], r["other_side"], r["last"]] for r in o["signals"]["sold_by_several"]],
+                                 "cols": "[ticker, members on this side, members on the other side, last trade]"},
+                "newest_report_filed": o.get("newest_report"), "just_reported": _rows(o["latest"], limit), "legend": legend,
+                "senate_included": "Senate" in (o.get("chambers") or []), "senate_error": o.get("senate_error")}
     if action == "person":
         out = {"query": arg, "legend": legend, "years": {}}
         for y in yrs:
@@ -112,6 +117,9 @@ def run(action: str, arg: Optional[str], years: Optional[str], limit: int = 40) 
         u = _api("/api/insiders/eu", {"name": arg}) or service.eu_members(arg)
         return {"source": u["source"], "note": u["note"], "blocked": u["blocked"],
                 "members": [{"name": m["name"], "country": m["country"], "group": m["group"], "page": m["page"],
-                             "holdings_as_written": m.get("holdings"), "declarations": [d["url"] for d in m.get("links") or []][:3],
+                             "declared": (m.get("declaration") or {}).get("declared"),
+                             "holdings_as_written": (m.get("declaration") or {}).get("holdings"),
+                             "paid_work": (m.get("declaration") or {}).get("paid_work"), "boards": ((m.get("declaration") or {}).get("boards") or [])[:8],
+                             "declarations": [d["url"] for d in m.get("links") or []][:2],
                              "error": m.get("error")} for m in u["members"]]}
     raise ValueError("action must be overview | person NAME | ticker TICKER | uk [COMPANY] | executive [NAME] | eu NAME")

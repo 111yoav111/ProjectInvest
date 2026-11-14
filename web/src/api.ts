@@ -136,28 +136,34 @@ export type OfficialTrade = {
   date_suspect?: boolean;               // the filed trade date is after the report date: a typo in the filing
   chamber?: string; agency?: string | null; comment?: string | null; late_notice?: boolean;
 };
-export type InsidersLoading = { year: number; ready: boolean; loading: boolean; done: number; total: number; error: string | null; what?: string };
+/** One source being read in the background: rows are shown as they arrive. */
+export type FeedStatus = { source: string; state: "idle" | "loading" | "ready" | "error" | "off"; done: number; total: number; error: string | null; rows: number; loaded_at: number | null };
+export type InsidersStatus = { year: number; partial: boolean; progress: FeedStatus[]; senate_enabled: boolean };
+export type Signal = { ticker: string; name: string; people: number; names: string[]; other_side: number; last: string };
 export type FilingLink = { name: string; title?: string; agency?: string; filed: string; source: string; unread_rows?: number };
 export type InsidersExecutive = {
-  loading?: InsidersLoading; source: string; note: string; filings: number; posted: number;
+  partial: boolean; progress: FeedStatus[]; newest_report: string | null; source: string; note: string; filings: number; posted: number;
   totals: { trades: number; people: number; buys: number; sells: number; late: number };
   people: { name: string; title: string; agency: string | null; trades: number; buys: number; sells: number; min_total: number; last: string }[];
-  trades: OfficialTrade[]; scanned: FilingLink[]; partial: FilingLink[]; on_request: FilingLink[];
+  trades: OfficialTrade[]; scanned: FilingLink[]; partial_reports: FilingLink[]; on_request: FilingLink[];
 };
-export type Mep = { id: string; name: string; country: string | null; group: string | null; page: string;
-  links?: { url: string; title: string }[]; holdings?: string | null; error?: string | null };
-export type InsidersEu = { source: string; note?: string; blocked?: boolean; members: Mep[] };
+export type MepDeclaration = { found: boolean; past_jobs: string[] | null; paid_work: string[] | null; boards: string[] | null;
+  holdings: string[] | null; other_interests: string[] | null; declared: string | null };
+export type Mep = { id: string; name: string; country: string | null; group: string | null; page: string; not_read?: boolean;
+  links?: { url: string; title: string; date: string }[]; declaration?: MepDeclaration | null; error?: string | null };
+export type InsidersEu = { source: string; note?: string; blocked?: string | null; members: Mep[] };
 export type InsidersOverview = {
-  loading?: InsidersLoading; year: number; source: string; filings: number; read: number;
+  partial: boolean; progress: FeedStatus[]; newest_report: string | null; loaded_at: number | null; year: number; source: string; filings: number; read: number;
+  signals: { window_days: number; bought_by_several: Signal[]; sold_by_several: Signal[]; largest: OfficialTrade[] };
   chambers?: string[]; senate_enabled?: boolean; senate_error?: string | null;
   scanned_paper: { name: string; filed: string; source: string }[]; failed: { name: string; source: string; error: string }[];
-  totals: { trades: number; members: number; buys: number; sells: number; late: number };
+  totals: { trades: number; members: number; buys: number; sells: number; late: number; amended_duplicates_removed: number };
   members: { name: string; district: string; trades: number; buys: number; sells: number; min_total: number; last: string; tickers: string[] }[];
   stocks: { ticker: string; name: string; buys: number; sells: number; people: number; last: string }[];
   latest: OfficialTrade[];
 };
 export type InsidersPerson = {
-  loading?: InsidersLoading; year: number; query: string; matches: string[]; trades: OfficialTrade[];
+  partial: boolean; progress: FeedStatus[]; year: number; query: string; matches: string[]; trades: OfficialTrade[];
   by_stock: { stock: string; buys: number; sells: number; min_total: number }[]; scanned_paper: { name: string; filed: string; source: string }[];
 };
 export type InsiderTrade = { date: string; name: string; role: string | null; kind: string; shares: number | null; value: number | null; text: string | null; direct: boolean; planned_10b5_1?: boolean; price?: number | null; source?: string };
@@ -169,7 +175,7 @@ export type InsidersCompany = {
   insider_trades: InsiderTrade[];
   insider_summary?: { buys: number; sells: number; buy_value: number; sell_value: number; people_buying: number; people_selling: number; from: string | null };
   institutions: Holder[]; funds: Holder[]; ownership: { insiders_pct: number | null; institutions_pct: number | null; institutions: number | null } | null;
-  officials: { ticker: string; years: number[]; trades: OfficialTrade[]; loading: InsidersLoading[] | null;
+  officials: { ticker: string; years: number[]; trades: OfficialTrade[]; loading: FeedStatus[] | null;
                people: { name: string; district: string; buys: number; sells: number; last: string; min_total: number }[] };
   uk: UkHolding[]; uk_loading?: boolean; sources: Record<string, string>;
 };
@@ -292,7 +298,7 @@ export class ServerBackend implements Backend {
   stockSeries = (t: string, range: string) => this.req<StockSeries>("GET", `/api/stock/${encodeURIComponent(t)}/series?range=${range}`);
   sector = (name: string) => this.req<SectorDetail>("GET", `/api/sector/${encodeURIComponent(name)}`);
   patterns = (t: string, window: string) => this.req<PatternPage>("GET", `/api/patterns/${encodeURIComponent(t)}?window=${window}`);
-  insidersStatus = (year: number) => this.req<InsidersLoading>("GET", `/api/insiders/status?year=${year}`);
+  insidersStatus = (year: number) => this.req<InsidersStatus>("GET", `/api/insiders/status?year=${year}`);
   insidersOverview = (year: number) => this.req<InsidersOverview>("GET", `/api/insiders/overview?year=${year}`);
   insidersPerson = (name: string, year: number) => this.req<InsidersPerson>("GET", `/api/insiders/person?name=${encodeURIComponent(name)}&year=${year}`);
   insidersCompany = (t: string, year: number) => this.req<InsidersCompany>("GET", `/api/insiders/company/${encodeURIComponent(t)}?year=${year}`);

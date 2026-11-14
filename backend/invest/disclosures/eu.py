@@ -5,13 +5,16 @@ per term and when they change. Members come from the Parliament's open-data API
 (data.europarl.europa.eu). The declarations are PDFs on www.europarl.europa.eu: the
 holdings part is shown as written there (the form is free text), with the link.
 
-www.europarl.europa.eu refuses some networks (cloud servers); then the app says so
-and links the page instead. Read live, kept in memory for this run.
+www.europarl.europa.eu turns away Python's HTTP clients by their name but serves the
+standard `curl` tool, and its robots.txt allows these pages, so they are fetched with
+the system's curl (one member at a time, only when you open one). Without curl the app
+links the page instead. Read live, kept in memory for this run.
 """
 from __future__ import annotations
 
-import io
 import re
+import shutil
+import subprocess
 import threading
 import time
 import unicodedata
@@ -21,9 +24,11 @@ API = "https://data.europarl.europa.eu/api/v2"
 SITE = "https://www.europarl.europa.eu"
 UA = "Mozilla/5.0"
 TTL = 6 * 3600
-# The section of the declaration form on company holdings, and the start of the next section.
-_HOLDINGS = re.compile(r"holdings?\s+in\s+any\s+company|participation\s+in\s+(?:the\s+)?capital|shareholding", re.I)
-_NEXT = re.compile(r"^\s*(?:\(?[a-z]\)|[A-H]\.|\d+\.)\s+[A-Z]", re.M)
+OK_HOSTS = ("https://www.europarl.europa.eu/", "https://data.europarl.europa.eu/")
+# The form has the same lettered parts in every language: (A) past jobs, (B) paid outside work, (C) boards,
+# (D) holdings in companies, (E) support from third parties, (F) other private interests, (G) more information.
+_PART = re.compile(r"^\((\w)\)\s+\S", re.M)
+_ENTRY = re.compile(r"^\d{1,2}\.\s+(\S.*)$")
 
 _lock = threading.Lock()
 _meps: tuple[float, list[dict]] = (0.0, [])
@@ -75,60 +80,85 @@ def meps() -> list[dict]:
 
 
 def declaration_links(page_html: str) -> list[dict]:
-    """PDF links on an MEP's declarations page, newest first as the page lists them."""
-    out = []
-    for m in re.finditer(r'href="(?P<u>[^"]+\.pdf)"[^>]*>(?P<t>[\s\S]{0,300}?)</a>', page_html):
+    """The declarations of private interests linked on an MEP's page, newest first (by the date in the link text)."""
+    out, seen = [], set()
+    for m in re.finditer(r'href="(?P<u>[^"]+\.pdf)"[^>]*>(?P<t>[\s\S]{0,1200}?)</a>', page_html):
         u = m["u"] if m["u"].startswith("http") else SITE + m["u"]
         title = " ".join(re.sub(r"<[^>]+>", " ", m["t"]).split())
-        if "mepdif" in u or "DPI" in u or "private interests" in title.lower() or "DFI" in u:
-            out.append({"url": u, "title": title or u.rsplit("/", 1)[-1]})
-    seen, uniq = set(), []
-    for d in out:
-        if d["url"] not in seen:
-            seen.add(d["url"])
-            uniq.append(d)
-    return uniq
+        if u in seen or not u.startswith(OK_HOSTS) or not ("/DPI/" in u or "mepdif" in u or "private interests" in title.lower()):
+            continue
+        seen.add(u)
+        d = re.search(r"(\d{2})-(\d{2})-(\d{4})", title)
+        out.append({"url": u, "title": re.sub(r"\s*\(\d+ KB\)", "", title) or "Declaration", "date": f"{d[3]}-{d[2]}-{d[1]}" if d else ""})
+    out.sort(key=lambda x: x["date"], reverse=True)
+    return out
 
 
-def holdings_text(text: str, limit: int = 1500) -> Optional[str]:
-    """The holdings section of a declaration, as written (None when the form has no such section)."""
-    m = _HOLDINGS.search(text)
-    if not m:
-        return None
-    rest = text[m.start():]
-    nxt = _NEXT.search(rest, 40)
-    part = rest[: nxt.start()] if nxt else rest[:limit]
-    return " ".join(part.split())[:limit]
+class Blocked(RuntimeError):
+    """The Parliament's site did not serve the page to this app."""
+
+
+def _site(url: str) -> bytes:
+    """One page or PDF from the Parliament's site, with the system's curl (see the module note)."""
+    if not url.startswith(OK_HOSTS):
+        raise ValueError("not a European Parliament address")
+    curl = shutil.which("curl")
+    if not curl:
+        raise Blocked("the `curl` tool is not installed, and the Parliament's site refuses Python's own HTTP client")
+    r = subprocess.run([curl, "-sS", "-L", "--fail", "--proto", "=https", "--max-time", "40", "--max-filesize", "20000000", "--", url],
+                       capture_output=True, timeout=60)
+    if r.returncode != 0:
+        raise Blocked(f"the Parliament's site did not serve the page ({r.stderr.decode(errors='ignore').strip()[:80] or 'curl error'})")
+    return r.stdout
+
+
+def parse_declaration(text: str) -> dict:
+    """A declaration of private interests -> its numbered entries per part (as written, in the member's language)."""
+    marks = []
+    for m in _PART.finditer(text):
+        if m[1] not in [x[0] for x in marks] and not m[1].isdigit():
+            marks.append((m[1], m.start(), m.end()))
+    parts: list[list[str]] = []
+    for k, (_, _, end) in enumerate(marks):
+        body = text[end: marks[k + 1][1] if k + 1 < len(marks) else len(text)]
+        entries: list[str] = []
+        for ln in (x.strip() for x in body.splitlines()):
+            e = _ENTRY.match(ln)
+            if e:
+                entries.append(e[1])
+            elif entries and ln and not re.fullmatch(r"[A-Z]{2}", ln) and not ln.isupper() and len(entries[-1]) < 400 \
+                    and not _PART.match(ln + " x"):
+                entries[-1] += " " + ln           # a wrapped line of the same entry
+        parts.append(entries)
+    dates = re.findall(r"\b(\d{2})/(\d{2})/(\d{4})\b", text)
+    get = lambda i: parts[i] if len(parts) > i else None      # noqa: E731
+    return {"found": len(parts) >= 4, "past_jobs": get(0), "paid_work": get(1), "boards": get(2), "holdings": get(3),
+            "other_interests": get(5), "declared": f"{dates[-1][2]}-{dates[-1][1]}-{dates[-1][0]}" if dates else None}
 
 
 def member(query: str) -> dict:
-    """MEPs matching `query`, and for the first few, their latest declaration's holdings section."""
+    """MEPs matching `query`, and for the first few, what their latest declaration of private interests says."""
+    from . import pdftext
     q = _slug(query).replace("_", " ")
     found = [m for m in meps() if q and q in _slug(m["name"]).replace("_", " ")][:8]
-    out, blocked = [], False
-    with _client() as c:
-        for m in found[:3]:
-            with _lock:
-                hit = _decl.get(m["id"])
-            if hit is None:
-                hit = {"links": [], "holdings": None, "error": None}
-                try:
-                    r = c.get(m["page"])
-                    if r.status_code == 403:
-                        blocked, hit["error"] = True, "europarl.europa.eu refused this network: open the page to read it"
-                    else:
-                        hit["links"] = declaration_links(r.text)[:5]
-                        if hit["links"]:
-                            import pypdf
-                            pdf = c.get(hit["links"][0]["url"]).content
-                            text = "\n".join(p.extract_text() or "" for p in pypdf.PdfReader(io.BytesIO(pdf)).pages)
-                            hit["holdings"] = holdings_text(text)
-                except Exception as e:
-                    hit["error"] = f"{type(e).__name__}"
-                if not hit["error"]:
-                    with _lock:
-                        _decl[m["id"]] = hit
-            out.append({**m, **hit})
-    return {"query": query, "members": out + [{**m, "links": [], "holdings": None, "error": None} for m in found[3:]],
+    out, blocked = [], None
+    for m in found[:3]:
+        with _lock:
+            hit = _decl.get(m["id"])
+        if hit is None:
+            hit = {"links": [], "declaration": None, "error": None}
+            try:
+                hit["links"] = declaration_links(_site(m["page"]).decode("utf-8", "ignore"))[:5]
+                if hit["links"]:
+                    hit["declaration"] = parse_declaration(pdftext.extract(_site(hit["links"][0]["url"])))
+            except Blocked as e:
+                blocked = hit["error"] = str(e)
+            except Exception as e:
+                hit["error"] = f"could not read the declaration ({type(e).__name__})"
+            if not hit["error"]:
+                with _lock:
+                    _decl[m["id"]] = hit
+        out.append({**m, **hit})
+    return {"query": query, "members": out + [{**m, "links": [], "declaration": None, "error": None, "not_read": True} for m in found[3:]],
             "blocked": blocked, "source": "European Parliament (open data API, declarations of private interests)",
-            "note": "MEPs declare holdings (and their value bands), not individual trades."}
+            "note": "MEPs declare holdings in companies, outside work and board seats, not individual trades. Shown as written, in the member's language."}

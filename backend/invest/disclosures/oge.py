@@ -12,7 +12,6 @@ purposes, credit ratings, or soliciting money. Read live, kept in memory for thi
 """
 from __future__ import annotations
 
-import io
 import re
 import threading
 import time
@@ -31,7 +30,6 @@ _TICK = re.compile(r"\(([A-Z][A-Z.\-]{0,5})\)(?=[^()]*$)")     # the last "(TICK
 _lock = threading.Lock()
 _index: dict[str, tuple[float, list[dict]]] = {}
 _reports: dict[str, dict] = {}
-_slots = threading.Semaphore(2)       # pypdf is CPU-bound: keep the app responsive
 
 
 def _iso(d: str) -> str:
@@ -136,7 +134,7 @@ def read(url: str) -> dict:
         hit = _reports.get(url)
     if hit is not None:
         return hit
-    import pypdf
+    from . import pdftext
     b = b""
     with _http() as c:
         for i in range(4):                     # OGE resets connections when asked too fast: back off and retry
@@ -149,41 +147,43 @@ def read(url: str) -> dict:
                 if i == 3:
                     raise
                 time.sleep(2 * (i + 1))
-    with _slots:
-        text = "\n".join(p.extract_text() or "" for p in pypdf.PdfReader(io.BytesIO(b)).pages)
-    r = parse_278t(text)
+    r = parse_278t(pdftext.extract(b))
     with _lock:
         _reports[url] = r
     return r
 
 
-def trades(days: int = 400, who: Optional[str] = None) -> dict:
-    """Trades from the directly posted 278-Ts of the last `days` days (or one person's, any date)."""
+def stream(feed, days: int = 400) -> None:
+    """Trades from the directly posted 278-Ts of the last `days` days into `feed`, newest report first."""
+    with _lock:
+        _index.pop("Transaction", None)            # a refresh asks OGE for the list again
     rows = index()
     since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - days * 86400))
-    q = (who or "").lower().strip()
-    mine = ([f for f in rows if q in f["name"].lower() or q in f["sort_name"].lower()] if q
-            else [f for f in rows if f["filed"] >= since])
+    mine = [f for f in rows if f["filed"] >= since]
     direct = [f for f in mine if f["direct"]]
+    scanned: list[dict] = []
+    failed: list[dict] = []
+    partial: list[dict] = []
+    feed.expect(len(direct))
+    feed.note(filings=len(mine), posted=len(direct), scanned=scanned, failed=failed, partial=partial,
+              newest=direct[0]["filed"] if direct else None,
+              on_request=[{"name": f["name"], "title": f["title"], "agency": f["agency"], "filed": f["filed"], "source": f["url"]}
+                          for f in mine if not f["direct"]][:200])
 
     def one(f):
+        out: list[dict] = []
         try:
-            return f, read(f["url"]), None
-        except Exception as e:
-            return f, None, f"{type(e).__name__}"
-    out, scanned, failed, partial = [], [], [], []
-    with ThreadPoolExecutor(3) as ex:
-        for f, r, err in ex.map(one, direct):
-            if err or r is None:
-                failed.append({"name": f["name"], "error": err, "source": f["url"]})
-            elif not r["electronic"]:
+            r = read(f["url"])
+            if not r["electronic"]:
                 scanned.append({"name": f["name"], "title": f["title"], "filed": f["filed"], "source": f["url"]})
             else:
                 if r.get("unread_rows"):
                     partial.append({"name": f["name"], "filed": f["filed"], "unread_rows": r["unread_rows"], "source": f["url"]})
-                out += [{**t, "name": f["name"], "district": f["title"][:60], "agency": f["agency"], "notified": f["filed"],
-                         "source": f["url"], "chamber": "executive", "date_suspect": t["date"] > f["filed"]} for t in r["trades"]]
-    out.sort(key=lambda t: t["date"], reverse=True)
-    return {"filings": len(mine), "posted": len(direct), "trades": out, "scanned": scanned, "failed": failed, "partial": partial,
-            "on_request": [{"name": f["name"], "title": f["title"], "agency": f["agency"], "filed": f["filed"], "source": f["url"]}
-                           for f in mine if not f["direct"]][:200]}
+                out = [{**t, "name": f["name"], "district": f["title"][:60], "agency": f["agency"], "notified": f["filed"],
+                        "filed": f["filed"], "doc_id": f["url"], "source": f["url"], "chamber": "executive",
+                        "date_suspect": t["date"] > f["filed"]} for t in r["trades"]]
+        except Exception as e:
+            failed.append({"name": f["name"], "error": type(e).__name__, "source": f["url"]})
+        feed.add(out)
+    with ThreadPoolExecutor(3) as ex:
+        list(ex.map(one, direct))

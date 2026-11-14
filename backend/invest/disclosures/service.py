@@ -1,8 +1,9 @@
 """What the Insiders tab and the advisor's tools ask for, built on the live readers.
 
-Reading a year of House filings takes ~30-40 s the first time, so it runs in the
-background and the callers get progress until it is ready; afterwards it is in
-memory for this run (nothing is saved to disk).
+Every source is a Feed that is read in the background and shown as it arrives: the first
+trades appear within seconds, newest reports first, and the pages keep filling in. Lists of
+reports are re-checked every 15 minutes while the tab is in use, and only new reports are
+downloaded. Everything stays in memory for this run (nothing is saved to disk).
 """
 from __future__ import annotations
 
@@ -13,12 +14,14 @@ from collections import Counter, defaultdict
 from typing import Any, Optional
 
 from . import eu, house, oge, senate, uk
+from .feed import Feed
 
 LATE_DAYS = 45                 # the STOCK Act deadline for reporting a trade
+FRESH = 15 * 60                # re-check the current year's list of reports this often
+OLD_YEAR_FRESH = 24 * 3600     # past years rarely change (amendments only)
+STOCKLIKE = ("stock", "option", "ETF")
 _lock = threading.Lock()
-_years: dict[int, dict] = {}    # year -> result of house.trades(year)
-_loading: dict[int, threading.Thread] = {}
-_errors: dict[int, str] = {}
+_feeds: dict[tuple[str, int], Feed] = {}
 _settings: dict = {}            # the user's Data sources choices (Senate terms), set by the app
 
 
@@ -27,49 +30,57 @@ def use_settings(s: Optional[dict]) -> None:
     _settings.update(s or {})
 
 
-def _load(year: int) -> None:
-    try:
-        r = house.trades(year)
-        r["chambers"] = ["House"]
-        r["senate"] = senate.accepted(_settings)
-        if r["senate"]:
-            try:
-                s = senate.trades(year, _settings)
-                r["trades"] = sorted(r["trades"] + s["trades"], key=lambda t: min(t["date"], t["notified"]), reverse=True)
-                r["filings"] += s["filings"]
-                r["read"] += s["read"]
-                r["failed"] = r["failed"] + s["failed"]
-                r["scanned_paper"] = r["scanned_paper"] + s["scanned_paper"]
-                r["chambers"].append("Senate")
-            except Exception as e:
-                r["senate_error"] = f"Senate reports did not load ({type(e).__name__}: {str(e)[:120]})"
-        with _lock:
-            _years[year] = {**r, "loaded_at": time.time()}
-            _errors.pop(year, None)
-    except Exception as e:
-        with _lock:
-            _errors[year] = f"{type(e).__name__}: {str(e)[:160]}"
-    finally:
-        with _lock:
-            _loading.pop(year, None)
-
-
-def house_year(year: int, wait: bool = False) -> Optional[dict]:
-    """The year's trades if read; otherwise starts reading in the background (or waits, for the CLI)."""
+def feed(kind: str, year: int = 0) -> Feed:
     with _lock:
-        y = _years.get(year)
-        if y and time.time() - y["loaded_at"] < 6 * 3600 and y.get("senate", False) == senate.accepted(_settings):
-            return y
-        if year not in _loading:
-            t = threading.Thread(target=_load, args=(year,), daemon=True)
-            _loading[year] = t
-            t.start()
-        t = _loading.get(year)
-    if wait and t:
-        t.join()
-        with _lock:
-            return _years.get(year)
-    return None
+        f = _feeds.get((kind, year))
+        if f is None:
+            f = _feeds[(kind, year)] = Feed({"house": "House", "senate": "Senate", "executive": "Executive"}[kind])
+        return f
+
+
+def _stale(f: Feed, year: int) -> bool:
+    if f.state in ("idle", "off"):
+        return True
+    limit = FRESH if year in (0, dt.date.today().year) else OLD_YEAR_FRESH
+    return f.state in ("ready", "error") and f.age() > (limit if f.state == "ready" else 300)
+
+
+def ensure(year: int) -> list[Feed]:
+    """The Congress feeds for a year, started or refreshed when needed (never blocks)."""
+    h = feed("house", year)
+    if _stale(h, year):
+        h.start(lambda f: house.stream(year, f))
+    out = [h]
+    s = feed("senate", year)
+    if senate.accepted(_settings):
+        if _stale(s, year):
+            cfg = dict(_settings)
+            s.start(lambda f: senate.stream(year, cfg, f))
+        out.append(s)
+    else:
+        s.off()
+    return out
+
+
+def ensure_exec() -> Feed:
+    e = feed("executive")
+    if _stale(e, 0):
+        e.start(lambda f: oge.stream(f))
+    return e
+
+
+def house_year(year: int, wait: bool = False) -> None:
+    """Start reading a year; with wait=True (the CLI) return when it is complete."""
+    feeds = ensure(year)
+    if wait:
+        for f in feeds:
+            f.wait()
+
+
+def exec_data(wait: bool = False) -> None:
+    f = ensure_exec()
+    if wait:
+        f.wait()
 
 
 def warm_uk() -> None:
@@ -77,12 +88,14 @@ def warm_uk() -> None:
         threading.Thread(target=lambda: _safe(uk.shareholdings), daemon=True).start()
 
 
+def _progress(feeds: list[Feed]) -> tuple[list[dict], bool]:
+    st = [f.status() for f in feeds]
+    return st, any(x["state"] == "loading" for x in st)
+
+
 def status(year: int) -> dict:
-    p = house.progress().get(year, {})
-    with _lock:
-        ready = year in _years
-        return {"year": year, "ready": ready, "loading": year in _loading, "done": p.get("done", 0), "total": p.get("total", 0),
-                "error": _errors.get(year), "loaded_at": _years[year]["loaded_at"] if ready else None}
+    st, partial = _progress(ensure(year) + [ensure_exec()])
+    return {"year": year, "partial": partial, "progress": st, "senate_enabled": senate.accepted(_settings)}
 
 
 def _safe(fn):
@@ -109,15 +122,69 @@ def _late(t: dict) -> Optional[int]:
 
 def _row(t: dict) -> dict:
     return {**{k: t.get(k) for k in ("name", "district", "asset", "ticker", "type", "tx", "date", "notified", "owner",
-                                    "amount", "amount_min", "amount_max", "source", "date_suspect", "chamber")}, "late_days": _late(t)}
+                                    "amount", "amount_min", "amount_max", "source", "date_suspect", "chamber")},
+            "late_days": _late(t), "late_notice": t.get("notified_late")}
+
+
+def _dedupe(rows: list[dict]) -> tuple[list[dict], int]:
+    """An amended report lists its trades again. When the same trade (person, asset, side, date, amount, owner)
+    appears in more than one report, keep the copies from the newest report only."""
+    key = lambda t: (_who(t), t.get("ticker") or t["asset"], t["tx"], t["date"], t.get("amount"), t.get("owner"))      # noqa: E731
+    newest: dict[tuple, tuple[str, str]] = {}
+    for t in rows:
+        k, doc = key(t), (t.get("filed") or t.get("notified") or "", str(t.get("doc_id") or t.get("source")))
+        if k not in newest or doc > newest[k]:
+            newest[k] = doc
+    out = [t for t in rows if (t.get("filed") or t.get("notified") or "", str(t.get("doc_id") or t.get("source"))) == newest[key(t)]]
+    return out, len(rows) - len(out)
+
+
+def _congress(year: int) -> tuple[list[dict], dict, list[dict], bool, int]:
+    """(trades so far, merged info, progress, partial, duplicates removed) for House + Senate of a year."""
+    feeds = ensure(year)
+    rows: list[dict] = []
+    info: dict[str, Any] = {"filings": 0, "scanned_paper": [], "failed": [], "newest": None}
+    for f in feeds:
+        r, i = f.snapshot()
+        rows += r
+        info["filings"] += i.get("filings") or 0
+        info["scanned_paper"] += list(i.get("scanned_paper") or [])
+        info["failed"] += list(i.get("failed") or [])
+        info["newest"] = max(filter(None, [info["newest"], i.get("newest")]), default=None)
+    rows, dup = _dedupe(rows)
+    st, partial = _progress(feeds)
+    info["read"] = sum(x["done"] for x in st) - len(info["failed"])
+    return rows, info, st, partial, dup
+
+
+def _signals(tr: list[dict], year: int) -> dict:
+    """What stands out: stocks several members bought or sold lately, and the largest trades."""
+    today = min(dt.date.today(), dt.date(year, 12, 31))           # a past year: its last 90 days
+    since = (today - dt.timedelta(days=90)).isoformat()
+    recent = [t for t in tr if t.get("ticker") and t["type"] in STOCKLIKE and not t.get("date_suspect") and since <= t["date"] <= today.isoformat()]
+    by: dict[str, dict] = {}
+    for t in recent:
+        s = by.setdefault(t["ticker"], {"ticker": t["ticker"], "name": t["asset"].split(" (")[0][:50], "buyers": {}, "sellers": {}, "last": ""})
+        side = "buyers" if t["tx"] == "buy" else "sellers" if t["tx"].startswith("sell") else None
+        if side:
+            s[side][_who(t)] = t["name"]
+        s["last"] = max(s["last"], t["date"])
+
+    def pack(side: str) -> list[dict]:
+        rows = [{"ticker": s["ticker"], "name": s["name"], "people": len(s[side]), "names": sorted(s[side].values())[:6],
+                 "other_side": len(s["sellers" if side == "buyers" else "buyers"]), "last": s["last"]}
+                for s in by.values() if len(s[side]) >= 2]
+        rows.sort(key=lambda r: r["last"], reverse=True)
+        return sorted(rows, key=lambda r: -r["people"])[:10]
+    big = sorted((t for t in tr if t["type"] in STOCKLIKE and (t.get("amount_min") or 0) >= 250_001 and not t.get("date_suspect")),
+                 key=lambda t: (t["amount_min"], t["date"]), reverse=True)[:12]
+    return {"window_days": 90, "bought_by_several": pack("buyers"), "sold_by_several": pack("sellers"), "largest": [_row(t) for t in big]}
 
 
 def overview(year: int) -> dict:
-    """Dashboard: totals, most active members, most bought/sold stocks, latest trades."""
-    y = house_year(year)
-    if y is None:
-        return {"loading": status(year)}
-    tr = y["trades"]
+    """Dashboard: totals, most active members, most traded stocks, the newest reports, what stands out.
+    While reports are still being read it returns what has arrived so far, with `partial` and `progress`."""
+    tr, info, st, partial, dup = _congress(year)
     people: dict[str, dict] = {}
     for t in tr:
         p = people.setdefault(_who(t), {"name": t["name"], "district": t["district"], "trades": 0, "buys": 0, "sells": 0,
@@ -128,14 +195,14 @@ def overview(year: int) -> dict:
         elif t["tx"].startswith("sell"):
             p["sells"] += 1
         p["min_total"] += t.get("amount_min") or 0
-        p["last"] = max(p["last"], t["date"])
+        p["last"] = max(p["last"], t["date"] if not t.get("date_suspect") else "")
         if t.get("ticker"):
             p["tickers"][t["ticker"]] += 1
     members = sorted(({**p, "tickers": [k for k, _ in p["tickers"].most_common(5)]} for p in people.values()),
                      key=lambda p: -p["trades"])
     stocks: dict[str, dict] = {}
     for t in tr:
-        if not t.get("ticker") or t["type"] not in ("stock", "option", "ETF"):
+        if not t.get("ticker") or t["type"] not in STOCKLIKE:
             continue
         s = stocks.setdefault(t["ticker"], {"ticker": t["ticker"], "name": t["asset"].split(" (")[0][:60], "buys": 0, "sells": 0,
                                             "people": set(), "last": ""})
@@ -144,28 +211,36 @@ def overview(year: int) -> dict:
         elif t["tx"].startswith("sell"):
             s["sells"] += 1
         s["people"].add(_who(t))
-        s["last"] = max(s["last"], t["date"])
+        s["last"] = max(s["last"], t["date"] if not t.get("date_suspect") else "")
     top = sorted(({**s, "people": len(s["people"])} for s in stocks.values()), key=lambda s: -(s["buys"] + s["sells"]))
+    # Newest first by when the report became public (that is what "new" means here), then by trade date.
+    latest = sorted(tr, key=lambda t: (t["notified"], t["date"] if not t.get("date_suspect") else ""), reverse=True)
+    chambers = [x["source"] for x in st if x["state"] != "off"]
     src = "Clerk of the U.S. House of Representatives (Periodic Transaction Reports)"
-    if "Senate" in y.get("chambers", []):
+    if "Senate" in chambers:
         src += " + U.S. Senate eFD (Periodic Transaction Reports)"
-    return {"year": year, "source": src, "chambers": y.get("chambers", ["House"]), "senate_error": y.get("senate_error"),
-            "senate_enabled": y.get("senate", False),
-            "filings": y["filings"], "read": y["read"], "scanned_paper": y["scanned_paper"], "failed": y["failed"],
+    sen = next((x for x in st if x["source"] == "Senate"), None)
+    return {"year": year, "source": src, "chambers": chambers, "senate_enabled": senate.accepted(_settings),
+            "senate_error": sen["error"] if sen else None, "partial": partial, "progress": st, "newest_report": info["newest"],
+            "filings": info["filings"], "read": info["read"], "scanned_paper": info["scanned_paper"], "failed": info["failed"],
             "totals": {"trades": len(tr), "members": len(people), "buys": sum(1 for t in tr if t["tx"] == "buy"),
-                       "sells": sum(1 for t in tr if t["tx"].startswith("sell")), "late": sum(1 for t in tr if _late(t))},
-            "members": members, "stocks": top[:60], "latest": [_row(t) for t in tr[:150]], "loaded_at": y["loaded_at"]}
+                       "sells": sum(1 for t in tr if t["tx"].startswith("sell")), "late": sum(1 for t in tr if _late(t)),
+                       "amended_duplicates_removed": dup},
+            "members": members, "stocks": top[:60], "latest": [_row(t) for t in latest[:300]], "signals": _signals(tr, year),
+            "loaded_at": max((x["loaded_at"] or 0 for x in st), default=0) or None}
+
+
+def _exec_rows() -> list[dict]:
+    """Executive trades read so far (never starts a download)."""
+    return feed("executive").snapshot()[0]
 
 
 def person(name: str, year: int) -> dict:
-    y = house_year(year)
-    if y is None:
-        return {"loading": status(year)}
+    tr, info, st, partial, _ = _congress(year)
     q = name.lower().strip()
-    rows = [t for t in y["trades"] if q in t["name"].lower()]
-    ex = exec_cached()
-    if ex:
-        rows += [t for t in ex["trades"] if q in t["name"].lower() and t["date"].startswith(str(year))]
+    rows = [t for t in tr if q in t["name"].lower()]
+    rows += [t for t in _exec_rows() if q in t["name"].lower() and t["date"].startswith(str(year))]
+    rows.sort(key=lambda t: min(t["date"], t["notified"]), reverse=True)
     names = sorted({t["name"] for t in rows})
     by_stock: dict[str, dict] = defaultdict(lambda: {"buys": 0, "sells": 0, "min_total": 0})
     for t in rows:
@@ -176,24 +251,21 @@ def person(name: str, year: int) -> dict:
         elif t["tx"].startswith("sell"):
             b["sells"] += 1
         b["min_total"] += t.get("amount_min") or 0
-    return {"year": year, "query": name, "matches": names, "trades": [{**_row(t), "late_notice": t.get("notified_late")} for t in rows],
+    return {"year": year, "query": name, "matches": names, "trades": [_row(t) for t in rows], "partial": partial, "progress": st,
             "by_stock": sorted(({"stock": k, **v} for k, v in by_stock.items()), key=lambda x: -x["min_total"]),
-            "scanned_paper": [p for p in y["scanned_paper"] if q in p["name"].lower()]}
+            "scanned_paper": [p for p in info["scanned_paper"] if q in p["name"].lower()]}
 
 
 def ticker(symbol: str, years: list[int]) -> dict:
-    """Every official who traded this stock in the given years (years not read yet are reported as loading)."""
+    """Every official who traded this stock in the given years (with what is still being read)."""
     s = symbol.upper().strip()
     rows, loading = [], []
     for year in years:
-        y = house_year(year)
-        if y is None:
-            loading.append(status(year))
-            continue
-        rows += [t for t in y["trades"] if t.get("ticker") == s]
-    ex = exec_cached()
-    if ex:
-        rows += [t for t in ex["trades"] if t.get("ticker") == s and int(t["date"][:4]) in years]
+        tr, _, st, partial, _ = _congress(year)
+        if partial:
+            loading += [x for x in st if x["state"] == "loading"]
+        rows += [t for t in tr if t.get("ticker") == s]
+    rows += [t for t in _exec_rows() if t.get("ticker") == s and int(t["date"][:4]) in years]
     rows.sort(key=lambda t: min(t["date"], t["notified"]), reverse=True)
     who: dict[str, dict] = {}
     for t in rows:
@@ -204,63 +276,19 @@ def ticker(symbol: str, years: list[int]) -> dict:
             w["sells"] += 1
         w["min_total"] += t.get("amount_min") or 0
     return {"ticker": s, "years": years, "trades": [_row(t) for t in rows], "people": sorted(who.values(), key=lambda w: -w["min_total"]),
-            "loading": loading or None}
+            "loading": loading or None, "partial": bool(loading)}
 
 
 # ---------------------------------------------------------------- executive branch (OGE 278-T)
-_exec: dict[str, Any] = {"data": None, "at": 0.0, "thread": None, "error": None}
-
-
-def _load_exec() -> None:
-    try:
-        d = oge.trades(400)
-        with _lock:
-            _exec.update(data=d, at=time.time(), error=None)
-    except Exception as e:
-        with _lock:
-            _exec["error"] = f"{type(e).__name__}: {str(e)[:160]}"
-    finally:
-        with _lock:
-            _exec["thread"] = None
-
-
-def exec_data(wait: bool = False) -> Optional[dict]:
-    """The last ~13 months of posted executive-branch trade reports; read in the background the first time."""
-    with _lock:
-        if _exec["data"] is not None and time.time() - _exec["at"] < 6 * 3600:
-            return _exec["data"]
-        if _exec["thread"] is None:
-            _exec["thread"] = threading.Thread(target=_load_exec, daemon=True)
-            _exec["thread"].start()
-        t, d = _exec["thread"], _exec["data"]
-    if wait and t:
-        t.join()
-        with _lock:
-            return _exec["data"]
-    return d                                         # stale data while refreshing is better than none
-
-
-def exec_cached() -> Optional[dict]:
-    """Executive trades if already read (never starts a download)."""
-    with _lock:
-        return _exec["data"]
-
-
-def _exec_loading() -> dict:
-    with _lock:
-        return {"year": dt.date.today().year, "ready": False, "loading": True, "done": 0, "total": 0, "error": _exec["error"],
-                "what": "executive"}
-
-
 def executive(who: Optional[str] = None) -> dict:
     """President, cabinet and senior officials: their trades, who traded most, reports that are scanned or on request."""
-    d = exec_data()
-    if d is None:
-        return {"loading": _exec_loading()}
-    tr = d["trades"]
-    if who:
-        q = who.lower().strip()
+    f = ensure_exec()
+    tr, d = f.snapshot()
+    st, partial = _progress([f])
+    q = (who or "").lower().strip()
+    if q:
         tr = [t for t in tr if q in t["name"].lower()]
+    tr = sorted(tr, key=lambda t: (t["notified"], t["date"]), reverse=True)
     people: dict[str, dict] = {}
     for t in tr:
         p = people.setdefault(t["name"], {"name": t["name"], "title": t["district"], "agency": t.get("agency"), "trades": 0,
@@ -270,16 +298,17 @@ def executive(who: Optional[str] = None) -> dict:
         p["sells"] += t["tx"].startswith("sell")
         p["min_total"] += t.get("amount_min") or 0
         p["last"] = max(p["last"], t["date"])
-    match = (lambda r: q in r["name"].lower()) if who else (lambda r: True)
+    match = (lambda r: q in r["name"].lower()) if q else (lambda r: True)
     return {"source": "U.S. Office of Government Ethics, OGE Form 278-T (periodic transaction reports)",
             "note": "Reports posted by OGE in the last ~13 months. Most officials' reports are released only on request (OGE Form 201): those are listed, not read.",
-            "filings": d["filings"], "posted": d["posted"],
+            "partial": partial, "progress": st, "newest_report": d.get("newest"),
+            "filings": d.get("filings") or 0, "posted": d.get("posted") or 0,
             "totals": {"trades": len(tr), "people": len(people), "buys": sum(t["tx"] == "buy" for t in tr),
                        "sells": sum(t["tx"].startswith("sell") for t in tr), "late": sum(bool(t.get("notified_late")) for t in tr)},
             "people": sorted(people.values(), key=lambda p: -p["trades"]),
-            "trades": [{**_row(t), "agency": t.get("agency"), "comment": t.get("comment"), "late_notice": t.get("notified_late")} for t in tr],
-            "scanned": [s for s in d["scanned"] if match(s)], "partial": [s for s in d.get("partial", []) if match(s)],
-            "on_request": [r for r in d["on_request"] if match(r)][:60], "failed": d["failed"]}
+            "trades": [{**_row(t), "agency": t.get("agency"), "comment": t.get("comment")} for t in tr],
+            "scanned": [x for x in list(d.get("scanned") or []) if match(x)], "partial_reports": [x for x in list(d.get("partial") or []) if match(x)],
+            "on_request": [r for r in (d.get("on_request") or []) if match(r)][:60], "failed": list(d.get("failed") or [])}
 
 
 # ---------------------------------------------------------------- European Parliament
@@ -320,6 +349,7 @@ def company(symbol: str, year: int, settings: Optional[dict] = None) -> dict:
         name = f_name.result()
     out["name"] = name
     out["officials"] = ticker(s, [year, year - 1])
+    out["partial"] = out["officials"]["partial"]
     # UK MPs' holdings: from memory if read already; else start reading it and show it on the next refresh
     held = uk.cached()
     if held is None:

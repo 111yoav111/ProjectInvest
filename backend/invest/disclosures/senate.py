@@ -120,56 +120,120 @@ def parse_results(data: list[list[str]]) -> list[dict]:
     return out
 
 
+class SenateError(RuntimeError):
+    """A step of the Senate site did not work; the message says which."""
+
+
+def _csrf(c) -> str:
+    for want in ("csrftoken", "csrf"):
+        for ck in c.cookies.jar:
+            if ck.name == want and ck.value:
+                return ck.value
+    return ""
+
+
 def _session():
     """A client that has accepted the terms (the same steps as the site's checkbox and button)."""
     import httpx
-    c = httpx.Client(headers={"User-Agent": UA}, timeout=30, follow_redirects=True)
-    home = c.get(f"{BASE}/search/home/").text
-    tok = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', home)
-    if not tok:
-        raise RuntimeError("Senate site layout changed: no terms form")
-    c.post(f"{BASE}/search/home/", data={"prohibition_agreement": "1", "csrfmiddlewaretoken": tok[1]},
-           headers={"Referer": f"{BASE}/search/home/"})
+    c = httpx.Client(headers={"User-Agent": UA}, timeout=40, follow_redirects=True)
+    home = f"{BASE}/search/home/"
+    try:
+        r = c.get(home)
+    except httpx.HTTPError as e:
+        raise SenateError(f"Senate: the site did not answer ({type(e).__name__})") from e
+    if r.status_code >= 400:
+        raise SenateError(f"Senate: the site answered HTTP {r.status_code} to the first page")
+    tok = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', r.text)
+    if "agreement_form" in r.text or "prohibition_agreement" in r.text:
+        if not tok:
+            raise SenateError("Senate: the terms page changed (no form token)")
+        r = c.post(home, data={"prohibition_agreement": "1", "csrfmiddlewaretoken": tok[1]},
+                   headers={"Referer": home, "Origin": BASE})
+        if r.status_code >= 400:
+            raise SenateError(f"Senate: the terms step was refused (HTTP {r.status_code})")
+        if "prohibition_agreement" in r.text:
+            raise SenateError("Senate: the site did not accept the terms step")
     return c
 
 
-def trades(year: int, settings: Optional[dict]) -> dict:
-    """Every Senate PTR filed in `year`, with its trades, in the House reader's row format."""
+def _post_json(c, data: dict) -> dict:
+    csrf = _csrf(c)
+    last = "no answer"
+    for i in range(4):
+        r = c.post(f"{BASE}/search/report/data/", data={**data, "csrfmiddlewaretoken": csrf},
+                   headers={"X-CSRFToken": csrf, "Referer": f"{BASE}/search/", "Origin": BASE,
+                            "X-Requested-With": "XMLHttpRequest"})
+        if r.status_code in (429, 502, 503):
+            last = f"HTTP {r.status_code}"
+            time.sleep(3 * (i + 1))
+            continue
+        if r.status_code >= 400:
+            raise SenateError(f"Senate: the report search was refused (HTTP {r.status_code})")
+        try:
+            return r.json()
+        except ValueError:
+            raise SenateError("Senate: the report search answered with a page instead of data (terms not accepted by the site?)")
+    raise SenateError(f"Senate: the report search is busy ({last})")
+
+
+def _page(c, url: str) -> str:
+    for i in range(4):
+        r = c.get(url, headers={"Referer": f"{BASE}/search/"})
+        if r.status_code in (429, 502, 503):
+            time.sleep(3 * (i + 1))
+            continue
+        r.raise_for_status()
+        if "prohibition_agreement" in r.text:
+            raise SenateError("Senate: the site asked for the terms again")
+        return r.text
+    raise SenateError("Senate: a report page is busy")
+
+
+def stream(year: int, settings: Optional[dict], feed) -> None:
+    """Every Senate PTR filed in `year` into `feed`, newest first, in the House reader's row format."""
     if not accepted(settings):
         raise NeedsTerms("Accept the Senate site's terms in Settings > Data sources to read Senate reports.")
     c = _session()
-    csrf = c.cookies.get("csrftoken", "")
-    filings, start = [], 0
-    while True:
-        j = c.post(f"{BASE}/search/report/data/", headers={"X-CSRFToken": csrf, "Referer": f"{BASE}/search/"},
-                   data={"start": str(start), "length": "100", "report_types": "[11]", "filer_types": "[]",
-                         "submitted_start_date": f"01/01/{year} 00:00:00", "submitted_end_date": f"12/31/{year} 23:59:59",
-                         "candidate_state": "", "senator_state": "", "office_id": "", "first_name": "", "last_name": "",
-                         "draw": "1"}).json()
-        page = parse_results(j.get("data") or [])
-        filings += page
-        start += 100
-        if not page or start >= int(j.get("recordsTotal") or 0):
-            break
-        time.sleep(0.3)
-    paper = [f for f in filings if f["paper"]]
+    try:
+        filings, start = [], 0
+        this_year = time.gmtime().tm_year
+        while True:
+            j = _post_json(c, {"start": str(start), "length": "100", "report_types": "[11]", "filer_types": "[]",
+                               "submitted_start_date": f"01/01/{year} 00:00:00",
+                               "submitted_end_date": "" if year >= this_year else f"12/31/{year} 23:59:59",
+                               "candidate_state": "", "senator_state": "", "office_id": "", "first_name": "", "last_name": "",
+                               "draw": "1"})
+            page = parse_results(j.get("data") or [])
+            filings += page
+            start += 100
+            if not page or start >= int(j.get("recordsTotal") or 0):
+                break
+            time.sleep(0.4)
+        filings.sort(key=lambda f: f["notified"], reverse=True)
+        todo = [f for f in filings if not f["paper"]]
+        failed: list[dict] = []
+        feed.expect(len(todo))
+        feed.note(filings=len(filings), failed=failed, newest=filings[0]["notified"] if filings else None,
+                  scanned_paper=[{"name": f["name"], "filed": f["notified"], "source": f["url"]} for f in filings if f["paper"]])
 
-    def one(f):
-        with _lock:
-            hit = _ptrs.get(f["url"])
-        if hit is None:
-            hit = parse_ptr(c.get(f["url"], headers={"Referer": f"{BASE}/search/"}).text)
-            with _lock:
-                _ptrs[f["url"]] = hit
-        return [{**t, "name": f["name"], "last": f["last"], "district": "Senate", "notified": f["notified"], "filed": f["notified"],
-                 "source": f["url"], "chamber": "senate", "date_suspect": t["date"] > f["notified"]} for t in hit]
-    rows, failed = [], []
-    with ThreadPoolExecutor(4) as ex:
-        for f, fut in [(f, ex.submit(one, f)) for f in filings if not f["paper"]]:
+        def one(f):
+            rows: list[dict] = []
             try:
-                rows += fut.result()
+                with _lock:
+                    hit = _ptrs.get(f["url"])
+                if hit is None:
+                    hit = parse_ptr(_page(c, f["url"]))
+                    with _lock:
+                        _ptrs[f["url"]] = hit
+                rows = [{**t, "name": f["name"], "last": f["last"], "district": "Senate", "notified": f["notified"],
+                         "filed": f["notified"], "doc_id": f["url"], "source": f["url"], "chamber": "senate",
+                         "date_suspect": t["date"] > f["notified"]} for t in hit]
             except Exception as e:
-                failed.append({"name": f["name"], "error": type(e).__name__, "source": f["url"]})
-    c.close()
-    return {"filings": len(filings), "read": len(filings) - len(paper) - len(failed), "failed": failed, "trades": rows,
-            "scanned_paper": [{"name": f["name"], "filed": f["notified"], "source": f["url"]} for f in paper]}
+                failed.append({"name": f["name"], "error": f"{type(e).__name__}: {str(e)[:80]}", "source": f["url"]})
+            feed.add(rows)
+        with ThreadPoolExecutor(2) as ex:           # the Senate site is small: two at a time
+            list(ex.map(one, todo))
+        if todo and len(failed) == len(todo):
+            raise SenateError(f"Senate: none of the {len(todo)} reports could be read ({failed[0]['error']})")
+    finally:
+        c.close()

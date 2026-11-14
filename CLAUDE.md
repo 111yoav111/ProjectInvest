@@ -26,7 +26,9 @@ Two parts:
   pins them to the same numbers (regenerate with `python tests/make_fixture.py`). Never show a share of
   days without its chance baseline, and never call something a pattern below the "tendency" level.
 - Insiders tab: `backend/invest/disclosures` reads official sources live and keeps them in memory only
-  (never on disk). House PDFs are parsed in `house.py` (tests/test_disclosures.py pins the layouts).
+  (never on disk). Each source is a `Feed` (`feed.py`): readers call `feed.add()` per report so pages show rows as
+  they arrive (`partial` + `progress` in every answer); never go back to "wait for the whole year". PDF text goes
+  through `pdftext.extract` (process pool). Do not spoof a browser to get past a site's refusal. House PDFs are parsed in `house.py` (tests/test_disclosures.py pins the layouts).
   Executive branch: `oge.py` (OGE 278-T; scanned reports linked, never OCR-guessed). EU: `eu.py` (open-data
   MEP list + declaration holdings text as written). Senate (`senate.py`) runs only after the user ticks its terms in Settings; SEC Form 4 (`sec.py`) only with the
   user's own contact in Settings (never a made-up one, never in the repo). Never call a trade illegal; amounts are ranges; spouse/joint trades say whose account it was.

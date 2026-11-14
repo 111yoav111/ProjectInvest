@@ -1,4 +1,6 @@
 """Officials' trade reports: the House PDF text parser and the summaries, offline."""
+import time
+
 import pytest
 
 from invest.disclosures import house, service
@@ -81,10 +83,13 @@ def year(monkeypatch):
              "source": house.pdf_url(2026, "20099999"), "date_suspect": t["date"] > t["notified"]} for t in p["trades"]]
     rows.append({**rows[0], "name": "Test J Member Jr", "ticker": "NVDA", "asset": "NVIDIA (NVDA)", "date": "2026-02-01", "notified": "2026-05-01"})
     rows.sort(key=lambda t: min(t["date"], t["notified"]), reverse=True)
-    data = {"year": 2026, "filings": 3, "read": 2, "trades": rows, "failed": [], "loaded_at": 1e10,
-            "scanned_paper": [{"name": "Other Person", "filed": "2026-03-01", "source": "https://x.test/9.pdf"}]}
-    monkeypatch.setitem(service._years, 2026, data)
-    return data
+    f = service.feed("house", 2026)
+    monkeypatch.setattr(f, "rows", rows)
+    monkeypatch.setattr(f, "state", "ready")
+    monkeypatch.setattr(f, "loaded_at", time.time())
+    monkeypatch.setattr(f, "info", {"filings": 3, "failed": [], "newest": "2026-07-14",
+                                    "scanned_paper": [{"name": "Other Person", "filed": "2026-03-01", "source": "https://x.test/9.pdf"}]})
+    return rows
 
 
 def test_overview_person_and_ticker(year):
@@ -97,6 +102,45 @@ def test_overview_person_and_ticker(year):
     assert set(p["matches"]) == {"Test Member", "Test J Member Jr"} and p["by_stock"][0]["stock"] == "AAPL"
     t = service.ticker("googl", [2026])
     assert t["people"][0]["buys"] == 1 and t["trades"][0]["owner"] == "spouse" and t["loading"] is None
+    assert o["partial"] is False and o["progress"][0]["source"] == "House" and o["newest_report"] == "2026-07-14"
+
+
+def test_rows_show_while_reading_and_amended_reports_are_not_counted_twice(year, monkeypatch):
+    f = service.feed("house", 2026)
+    base = len(f.rows)
+    amended = [{**t, "doc_id": "20100000", "filed": "2026-08-01"} for t in f.rows[:3]]       # an amendment repeats 3 trades
+    monkeypatch.setattr(f, "rows", f.rows + amended)
+    monkeypatch.setattr(f, "state", "loading")                                               # still reading: data is shown anyway
+    monkeypatch.setattr(f, "_thread", object())
+    o = service.overview(2026)
+    assert o["partial"] is True and o["totals"]["trades"] == base and o["totals"]["amended_duplicates_removed"] == 3
+    assert "bought_by_several" in o["signals"]
+
+
+def test_feed_streams_rows_and_keeps_old_rows_during_a_refresh():
+    import threading
+    from invest.disclosures.feed import Feed
+    f, gate = Feed("House"), threading.Event()
+
+    def reader(feed):
+        feed.expect(2)
+        feed.add([{"n": 1}])
+        gate.wait(5)
+        feed.add([{"n": 2}])
+    f.start(reader)
+    for _ in range(100):
+        if f.status()["done"] == 1:
+            break
+        time.sleep(0.01)
+    assert f.snapshot()[0] == [{"n": 1}] and f.status()["state"] == "loading"      # the first report is visible before the rest
+    gate.set(); f.wait()
+    assert len(f.snapshot()[0]) == 2 and f.status()["state"] == "ready"
+    gate.clear()
+    f.start(reader)                                                                  # a refresh
+    time.sleep(0.05)
+    assert len(f.snapshot()[0]) == 2                                                 # old rows stay on screen meanwhile
+    gate.set(); f.wait()
+    assert len(f.snapshot()[0]) == 2
 
 
 def test_officials_tool_is_compact(year, monkeypatch):
@@ -172,7 +216,7 @@ def test_senate_parsers_and_terms_gate():
     assert f[0]["url"].endswith("/search/view/ptr/abc-123/") and not f[0]["paper"] and f[0]["notified"] == "2026-03-12"
     assert f[1]["paper"]
     with pytest.raises(senate.NeedsTerms):        # the site is never contacted unless the user accepted its terms
-        senate.trades(2026, {"sources": {"senate_terms_accepted": False}})
+        senate.stream(2026, {"sources": {"senate_terms_accepted": False}}, None)
 
 
 OGE_TEXT = """Kupor, Scott - Page 1
@@ -222,10 +266,28 @@ def test_eu_parsers():
     m = eu.parse_meps([{"identifier": "1294", "label": "Elio DI RUPO", "givenName": "Elio", "familyName": "Di Rupo",
                         "api:country-of-representation": "BE", "api:political-group": "S&D"}])
     assert m[0]["page"].endswith("/meps/en/1294/ELIO_DI_RUPO/declarations") and m[0]["name"] == "Elio Di Rupo"
-    links = eu.declaration_links('<a href="/mepdif/1294_DPI_LEG10_rev1_EN.pdf" target="_blank"><span>Declaration of private interests</span></a>'
-                                 '<a href="/other.pdf">CV</a>')
-    assert links == [{"url": "https://www.europarl.europa.eu/mepdif/1294_DPI_LEG10_rev1_EN.pdf", "title": "Declaration of private interests"}]
-    text = "C. Outside activities\nNone\nD. Holdings in any company or partnership with public policy implications\nACME SA shares, above EUR 5,000\nE. Support"
-    assert eu.holdings_text(text).startswith("D. Holdings") or "ACME SA shares" in eu.holdings_text(text)
-    assert "Support" not in eu.holdings_text(text)
-    assert eu.holdings_text("no such section here") is None
+    links = eu.declaration_links('<a href="https://www.europarl.europa.eu/erpl-app-public/mep-documents/DPI/10/a.pdf"><span>Original declaration - 16-07-2024 <i>(84 KB)</i></span></a>'
+                                 '<a href="https://www.europarl.europa.eu/erpl-app-public/mep-documents/DPI/10/b.pdf"><span>Revision no 1 - 28-07-2025</span></a>'
+                                 '<a href="/other.pdf">CV</a><a href="https://evil.example/DPI/x.pdf">x</a>')
+    assert [(x["title"], x["date"]) for x in links] == [("Revision no 1 - 28-07-2025", "2025-07-28"), ("Original declaration - 16-07-2024", "2024-07-16")]
+    d = eu.parse_declaration("""FR
+(A) «activités professionnelles durant les trois années:»
+1. Ministre 2000 EUR Annuelle
+(B) «activité rémunérée:»
+(C) «participation à tout comité:»
+1. Conseiller communal 788 EUR
+(D) «participation dans toute société de capitaux:»
+Participation dans une société
+1. ACME SA, 10 % des parts
+énergie renouvelable
+2. Example Holding BV
+FR
+(E) soutien:
+(F) autre intérêt:
+(G) Informations complémentaires:
+date: 12/06/2024""")
+    assert d["found"] and d["holdings"] == ["ACME SA, 10 % des parts énergie renouvelable", "Example Holding BV"]
+    assert d["boards"] == ["Conseiller communal 788 EUR"] and d["paid_work"] == [] and d["declared"] == "2024-06-12"
+    assert eu.parse_declaration("scanned, nothing readable")["found"] is False
+    with pytest.raises(ValueError):                       # only the Parliament's own addresses are ever fetched
+        eu._site("https://example.org/x.pdf")

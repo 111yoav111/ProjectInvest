@@ -18,7 +18,7 @@ import time
 import zipfile
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 log = logging.getLogger("invest.disclosures.house")
 
@@ -126,11 +126,7 @@ def parse_ptr(text: str) -> dict:
 _lock = threading.Lock()
 _index: dict[int, tuple[float, list[dict]]] = {}
 _ptrs: dict[str, dict] = {}                    # DocID -> parsed filing (this run only)
-_progress: dict[int, dict] = {}
-# Reading a PDF is CPU work under Python's global lock: with many at once the rest of the app (prices, the
-# company pages) stalls. Downloads run wide, parsing two at a time; and one year is read at a time.
-_parse_slots = threading.Semaphore(2)
-_year_lock = threading.Lock()
+_year_lock = threading.Lock()                   # one year is read at a time
 
 
 def _http(url: str, timeout: float = 30.0) -> bytes:
@@ -140,11 +136,11 @@ def _http(url: str, timeout: float = 30.0) -> bytes:
     return r.content
 
 
-def index(year: int) -> list[dict]:
+def index(year: int, ttl: float = INDEX_TTL) -> list[dict]:
     """Every filing of the year (all types), from the Clerk's yearly index."""
     with _lock:
         hit = _index.get(year)
-    if hit and time.time() - hit[0] < INDEX_TTL:
+    if hit and time.time() - hit[0] < ttl:
         return hit[1]
     z = zipfile.ZipFile(io.BytesIO(_http(f"{BASE}/financial-pdfs/{year}FD.zip", 60)))
     root = ET.fromstring(z.read(f"{year}FD.xml"))
@@ -173,58 +169,37 @@ def read_ptr(year: int, doc_id: str) -> dict:
     with _lock:
         if doc_id in _ptrs:
             return _ptrs[doc_id]
-    from pypdf import PdfReader
-    raw = _http(pdf_url(year, doc_id))
-    with _parse_slots:
-        text = "\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(raw)).pages)
+    from . import pdftext
+    text = pdftext.extract(_http(pdf_url(year, doc_id)))
     out = parse_ptr(text) if len(text) > 100 else {"trades": [], "scanned": True}
     with _lock:
         _ptrs[doc_id] = out
     return out
 
 
-def trades(year: int, who: Optional[Callable[[dict], bool]] = None, workers: int = 12) -> dict:
-    """All trades in the year's electronic PTRs (optionally only some filers). Reads in parallel;
-    a filing that fails to download is listed in `failed`, never silently dropped."""
+def stream(year: int, feed, workers: int = 8) -> None:
+    """Read the year's PTRs into `feed`, newest report first, adding each report's trades as soon as it is read.
+    Reports read earlier in this run come from memory, so a refresh only downloads the new ones."""
     with _year_lock:
-        return _trades(year, who, workers)
+        filings = [f for f in index(year, ttl=60) if f["type"] == "P"]
+        paper = [f for f in filings if is_paper(f["doc_id"])]
+        todo = sorted((f for f in filings if not is_paper(f["doc_id"])), key=lambda f: f["filed"], reverse=True)
+        failed: list[dict] = []
+        feed.expect(len(todo))
+        feed.note(filings=len(filings), failed=failed, newest=todo[0]["filed"] if todo else None,
+                  scanned_paper=[{"name": f["name"], "filed": f["filed"], "source": pdf_url(year, f["doc_id"])} for f in paper])
 
-
-def _trades(year: int, who: Optional[Callable[[dict], bool]], workers: int) -> dict:
-    filings = [f for f in index(year) if f["type"] == "P" and (who is None or who(f))]
-    paper = [f for f in filings if is_paper(f["doc_id"])]
-    todo = [f for f in filings if not is_paper(f["doc_id"])]
-    prog = {"year": year, "total": len(todo), "done": 0, "started": time.time()}
-    with _lock:
-        _progress[year] = prog
-    out: list[dict] = []
-    failed: list[dict] = []
-
-    def one(f):
-        try:
-            p = read_ptr(year, f["doc_id"])
-            rows = [{**t, "name": f["name"], "last": f["last"], "district": f["district"], "filed": f["filed"], "doc_id": f["doc_id"],
-                     "source": pdf_url(year, f["doc_id"])} for t in p.get("trades", [])]
-            return rows, None
-        except Exception as e:
-            return [], {"name": f["name"], "doc_id": f["doc_id"], "error": f"{type(e).__name__}: {str(e)[:80]}", "source": pdf_url(year, f["doc_id"])}
-        finally:
-            prog["done"] += 1
-
-    with ThreadPoolExecutor(workers) as ex:
-        for rows, err in ex.map(one, todo):
-            out.extend(rows)
-            if err:
-                failed.append(err)
-    for t in out:
-        # A trade cannot happen after it was reported: such a date is a typo in the filing (e.g. 2026-12-26
-        # reported 2026-01-21). Keep it as filed, flag it, and sort it by its report date instead.
-        t["date_suspect"] = t["date"] > t["notified"]
-    out.sort(key=lambda t: (min(t["date"], t["notified"]), t["filed"]), reverse=True)
-    return {"year": year, "filings": len(filings), "read": len(todo) - len(failed), "trades": out, "failed": failed,
-            "scanned_paper": [{"name": f["name"], "filed": f["filed"], "source": pdf_url(year, f["doc_id"])} for f in paper]}
-
-
-def progress() -> dict[int, dict]:
-    with _lock:
-        return {y: dict(p) for y, p in _progress.items()}
+        def one(f):
+            rows: list[dict] = []
+            try:
+                for t in read_ptr(year, f["doc_id"]).get("trades", []):
+                    # A trade cannot happen after it was reported: such a date is a typo in the filing. Keep it, flag it.
+                    rows.append({**t, "name": f["name"], "last": f["last"], "district": f["district"], "filed": f["filed"],
+                                 "doc_id": f["doc_id"], "source": pdf_url(year, f["doc_id"]), "chamber": "house",
+                                 "date_suspect": t["date"] > t["notified"]})
+            except Exception as e:
+                failed.append({"name": f["name"], "doc_id": f["doc_id"], "error": f"{type(e).__name__}: {str(e)[:80]}",
+                               "source": pdf_url(year, f["doc_id"])})
+            feed.add(rows)
+        with ThreadPoolExecutor(workers) as ex:
+            list(ex.map(one, todo))

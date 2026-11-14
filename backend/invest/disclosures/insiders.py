@@ -63,7 +63,22 @@ def _summary(rows: list[dict]) -> dict:
             "planned_sells": sum(1 for r in sells if r.get("planned_10b5_1"))}
 
 
+_hits: dict[str, tuple[float, dict]] = {}       # in memory, 10 minutes: the company page refreshes while reports load
+
+
 def _yahoo(ticker: str) -> dict:
+    import copy
+    import time
+    hit = _hits.get(ticker)
+    if hit and time.time() - hit[0] < 600:
+        return copy.deepcopy(hit[1])
+    out = _yahoo_fetch(ticker)
+    if out.get("insider_trades") or out.get("institutions"):
+        _hits[ticker] = (time.time(), copy.deepcopy(out))
+    return out
+
+
+def _yahoo_fetch(ticker: str) -> dict:
     import yfinance as yf
     from concurrent.futures import ThreadPoolExecutor
     t = yf.Ticker(ticker)

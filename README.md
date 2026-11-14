@@ -144,16 +144,20 @@ recent stretch, what followed, and whether that differs from any random period.
 
 Who with power or inside knowledge bought or sold what, from official disclosures:
 
-- **US House**: every Periodic Transaction Report (STOCK Act), read live from the Clerk of the House
-  (PDFs; about half a minute the first time for a year, then instant until the app closes). Scanned
-  paper reports are linked, not guessed. Late reports (over 45 days) and mistyped dates are flagged.
+- **US House**: every Periodic Transaction Report (STOCK Act), read live from the Clerk of the House.
+  Trades appear as each report is read (newest reports first, a few seconds for the first ones); the list of
+  reports is re-checked every 15 minutes, so a new filing shows up shortly after the Clerk posts it. Scanned
+  paper reports are linked, not guessed. Late reports (over 45 days) and mistyped dates are flagged; trades
+  repeated by an amended report are counted once. "What stands out" lists stocks several members bought or sold.
 - **US Senate** (optional): Periodic Transaction Reports from efdsearch.senate.gov, merged with the House.
   Off until you tick the Senate site's terms in Settings > Data sources (personal, non-commercial use).
 - **US President & executive branch**: OGE Form 278-T trade reports posted by the Office of Government
   Ethics (President, Vice President, cabinet, agency heads), read live. Scanned reports are linked, not guessed;
   reports OGE releases only on request (Form 201) are listed.
 - **EU Parliament**: every sitting MEP (Parliament open data) and the holdings section of their latest
-  declaration of private interests, as written. The Parliament's site refuses some networks; then the app links it.
+  declaration of private interests (holdings, paid outside work, board seats), as written. The Parliament's
+  site turns away Python's HTTP client but serves `curl` (and its robots.txt allows these pages), so the app
+  uses the system's `curl` for them.
 - **UK MPs**: declared shareholdings from the Parliament register (the UK publishes holdings, not trades).
 - **Companies**: officials who traded the stock, the company's own insiders (Form 4, buys and sells
   separated from awards and option exercises; trades under a pre-arranged 10b5-1 plan are marked). With a contact
