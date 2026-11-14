@@ -95,12 +95,14 @@ class YFinanceProvider:
         try:
             fi = yf.Ticker(t).fast_info
             # A symbol's currency never changes: asking yfinance for it costs a whole extra chart
-            # request per symbol per refresh, so it is looked up once and remembered.
+            # request per symbol per refresh, so it is looked up once and remembered. Only currencies
+            # that came with a real answer are remembered (a failed lookup is never cached).
             cur_raw = self._cur_cache.get(t)
             if not cur_raw:
                 cur_raw = fi["currency"]
-                if cur_raw:
-                    self._cur_cache[t] = cur_raw
+                if not cur_raw:
+                    raise ValueError("no currency in the answer")
+                self._cur_cache[t] = cur_raw
             cur, price = normalize_currency(cur_raw, fi["lastPrice"])
             _, prev = normalize_currency(cur_raw, prev_close(fi))
             if price is None or price != price:  # NaN
@@ -115,7 +117,7 @@ class YFinanceProvider:
             d = yahoo_direct.quote(t)
             cur, price = normalize_currency(d["currency"], d["price"])
             _, prev = normalize_currency(d["currency"], d["prev_close"])
-            self._cur_cache.setdefault(t, d["currency"])
+            self._cur_cache[t] = d["currency"]          # the currency that came with this answer
             self.errors.pop(t, None)
             log.info("quote for %s via the direct route (yfinance: %s)", t, first)
             return Quote(t, float(price), float(prev) if prev else None, cur, time.time())
@@ -156,13 +158,26 @@ class YFinanceProvider:
     _cur_cache: dict[str, str] = {}
 
     def _currency_cached(self, t: str) -> str:
-        if t not in self._cur_cache:
-            import yfinance as yf
+        """Raw Yahoo currency (ILA, GBp...). Only a currency Yahoo actually gave is remembered: after a
+        failed lookup "USD" is used for this one call and the next call asks again (a network blip must
+        not turn agorot into dollars until restart)."""
+        if t in self._cur_cache:
+            return self._cur_cache[t]
+        import yfinance as yf
+        cur = None
+        try:
+            cur = yf.Ticker(t).fast_info["currency"]
+        except Exception as e:
+            log.info("currency lookup via yfinance failed for %s: %s", t, e)
+        if not cur:
+            from . import yahoo_direct
             try:
-                self._cur_cache[t] = yf.Ticker(t).fast_info["currency"] or "USD"
-            except Exception:
-                self._cur_cache[t] = "USD"
-        return self._cur_cache[t]
+                cur = yahoo_direct.quote(t)["currency"]
+            except Exception as e:
+                log.warning("currency lookup failed for %s (USD assumed for now): %s", t, e)
+                return "USD"
+        self._cur_cache[t] = cur
+        return cur
 
     def search(self, query: str) -> list[dict]:
         return yf_search(query)
@@ -183,7 +198,8 @@ class YFinanceProvider:
         except Exception as e:
             log.warning("meta failed for %s: %s", ticker, e)
             i = {}
-        cur, _ = normalize_currency(i.get("currency"), None)
+        # Unknown stays None (not a guessed USD): Portfolio.ensure_asset takes it from the quote instead.
+        cur = normalize_currency(i["currency"], None)[0] if i.get("currency") else None
         return {
             "ticker": ticker,
             "name": i.get("shortName") or i.get("longName") or ticker,

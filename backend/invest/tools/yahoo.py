@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 import pandas as pd
 
+from ..prices import MINOR_UNITS, normalize_currency
 from ._util import big, cached, clean, pct, r, yahoo_url
 
 DAY = 86400
@@ -27,20 +28,28 @@ def _info(ticker: str, ttl_s: float = 6 * 3600) -> dict:
 FRESH = 15 * 60
 
 
+def _minor_div(cur_raw: Optional[str]) -> float:
+    """Tel Aviv quotes in agorot, London often in pence: Yahoo's raw prices / this = ILS / GBP,
+    the unit `quote` uses (same rule as stock.detail)."""
+    return MINOR_UNITS[cur_raw][1] if cur_raw in MINOR_UNITS else 1.0
+
+
 # --------------------------------------------------------------------------- #2
 def company(ticker: str) -> dict:
     i = _info(ticker, FRESH)
     if not i or (i.get("quoteType") is None and i.get("shortName") is None):
         raise ValueError(f"No data for {ticker}")
     desc = (i.get("longBusinessSummary") or "")
+    div = _minor_div(i.get("currency"))
+    lo, hi = i.get("fiftyTwoWeekLow"), i.get("fiftyTwoWeekHigh")
     return clean({
         "ticker": ticker, "name": i.get("longName") or i.get("shortName"), "type": i.get("quoteType"),
         "sector": i.get("sector"), "industry": i.get("industry"), "country": i.get("country"),
-        "exchange": i.get("exchange"), "currency": i.get("currency"), "employees": i.get("fullTimeEmployees"),
+        "exchange": i.get("exchange"), "currency": normalize_currency(i["currency"], None)[0] if i.get("currency") else None, "employees": i.get("fullTimeEmployees"),
         "website": i.get("website"),
         "about": desc[:420] + ("…" if len(desc) > 420 else ""),
         "market_cap": big(i.get("marketCap")),
-        "range_52w": [r(i.get("fiftyTwoWeekLow")), r(i.get("fiftyTwoWeekHigh"))],
+        "range_52w": [r(lo / div) if lo else lo, r(hi / div) if hi else hi],
         "off_52w_high_pct": pct((i.get("currentPrice") or 0) / i["fiftyTwoWeekHigh"] - 1) if i.get("fiftyTwoWeekHigh") and i.get("currentPrice") else None,
         "valuation": {
             "pe_ttm": r(i.get("trailingPE"), 1), "pe_fwd": r(i.get("forwardPE"), 1), "peg": r(i.get("trailingPegRatio"), 2),
@@ -292,8 +301,13 @@ def price_stats(ticker: str, bench: str = "SPY") -> dict:
     """Trend + drawdown context from 2y of daily closes (for dips/momentum)."""
     import yfinance as yf
     df = yf.download([ticker, bench], period="2y", auto_adjust=True, progress=False)["Close"]
-    px = df[ticker].dropna()
-    return clean({**price_metrics(px, df[bench].dropna()), "last_bar": str(px.index[-1])[:10] if len(px) else None,
+    try:                 # agorot/pence -> ILS/GBP, like `quote` (returns are ratios and do not change)
+        cur_raw = _info(ticker).get("currency")
+    except Exception:
+        cur_raw = None
+    px = df[ticker].dropna() / _minor_div(cur_raw)
+    return clean({**price_metrics(px, df[bench].dropna()),
+                  "currency": normalize_currency(cur_raw, None)[0] if cur_raw else None, "last_bar": str(px.index[-1])[:10] if len(px) else None,
                   "note": "`last` is the newest DAILY close in this series, for trend math. The current price comes from `quote`."})
 
 
@@ -312,9 +326,10 @@ def price_metrics(px: pd.Series, bench: Optional[pd.Series] = None) -> dict:
         "rsi14": r(rsi(px), 0), "volatility_ann_pct": pct(px.pct_change().iloc[-63:].std() * (252 ** 0.5)),
         "max_drawdown_1y_pct": pct((px.iloc[-252:] / px.iloc[-252:].cummax() - 1).min()),
     }
-    if bench is not None and len(bench) > 252:
+    if bench is not None and len(bench) > 252 and len(px) > 252:    # b is put on px's (maybe shorter) dates
         b = bench.reindex(px.index).ffill()
-        d["vs_market_1y_pct"] = r((ret(252) or 0) - pct(b.iloc[-1] / b.iloc[-253] - 1), 1)
+        if pd.notna(b.iloc[-253]) and b.iloc[-253]:                       # bench may start later (NaN)
+            d["vs_market_1y_pct"] = r((ret(252) or 0) - pct(b.iloc[-1] / b.iloc[-253] - 1), 1)
     return d
 
 

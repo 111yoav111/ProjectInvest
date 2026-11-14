@@ -28,6 +28,8 @@ def fetch_bars(ticker: str, view: str) -> dict:
     if df.empty:
         raise KeyError(f"No intraday history for {ticker}")
     df = df.dropna(subset=["Open", "High", "Low", "Close"])
+    if df.empty:       # every bar was empty: a readable "no data" instead of a crash further on
+        raise KeyError(f"No intraday prices for {ticker} (every bar was empty)")
     close_min = None
     try:
         end = tk.get_history_metadata()["currentTradingPeriod"]["regular"]["end"]
@@ -54,6 +56,8 @@ def to_days(b: dict, step: int, now: Optional[float] = None) -> dict:
     by: dict[str, list[int]] = {}
     for i, d in enumerate(b["date"]):
         by.setdefault(d, []).append(i)
+    if not by:
+        raise KeyError("No intraday bars to group into days")
     shape = Counter(tuple(b["minute"][i] for i in ix) for ix in by.values()).most_common(1)[0][0]
     S = len(shape)
     close_min = b.get("close_min")

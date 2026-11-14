@@ -102,7 +102,11 @@ def system_prompt(edit_policy: str, mode: str = "full", context: Optional[str] =
 def build_cmd(message: str, session_id: Optional[str], edit_policy: str, mode: str = "full",
               context: Optional[str] = None) -> list[str]:
     allowed = READ_TOOLS + (EDIT_TOOLS if edit_policy == "on_request" else [])
-    cmd = [claude_bin() or "claude", "-p", message, "--output-format", "stream-json", "--verbose",
+    # The CLI reads any argument that starts with "-" as an option ("-5% drop, sell?" broke the chat).
+    # A leading space makes it the prompt (checked against `claude`: "--output-format=x" after -p is
+    # parsed as an option, " --output-format=x" as the prompt); the model reads the same question.
+    prompt = " " + message if message.startswith("-") else message
+    cmd = [claude_bin() or "claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
            "--append-system-prompt", system_prompt(edit_policy, mode, context),
            "--allowedTools", *allowed]
     if edit_policy != "on_request":
@@ -152,6 +156,19 @@ def parse_line(line: str) -> list[dict]:
     return out
 
 
+async def _tail(stream: Optional[asyncio.StreamReader], keep: int = 4096) -> bytes:
+    """Read a stream to its end, keeping only the last `keep` bytes."""
+    buf = bytearray()
+    if stream is None:
+        return b""
+    while True:
+        chunk = await stream.read(65536)
+        if not chunk:
+            return bytes(buf)
+        buf += chunk
+        del buf[:-keep]
+
+
 class Chats:
     """Saved conversations. A chat exists from the user's first message, whether or not
     the advisor has answered yet, so it can always be found again and continued."""
@@ -171,7 +188,9 @@ class Chats:
 
     def add(self, cid: str, role: str, text: str, report_id: Optional[int] = None) -> None:
         with self.db.tx() as c:
-            c.execute("INSERT INTO chat_messages(chat_id, role, text, report_id) VALUES(?,?,?,?)", (cid, role, text, report_id))
+            # A chat deleted while its run was going (the run is cancelled after the delete) gets nothing.
+            c.execute("INSERT INTO chat_messages(chat_id, role, text, report_id) SELECT ?,?,?,? "
+                      "WHERE EXISTS (SELECT 1 FROM chats WHERE id=?)", (cid, role, text, report_id, cid))
             c.execute("UPDATE chats SET updated_at=datetime('now') WHERE id=?", (cid,))
 
     def set(self, cid: str, **fields) -> None:
@@ -299,6 +318,9 @@ class ChatRunner:
                 *build_cmd(message, session_id, policy, mode, context), cwd=str(config.REPO_ROOT), env=self._env(),
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                 limit=16 * 1024 * 1024)
+            # stderr is read alongside stdout: a full stderr pipe (~64 KB) would otherwise block the CLI
+            # while we wait for stdout to close, and both would hang holding the runner lock.
+            err_task = asyncio.create_task(_tail(proc.stderr))
             try:
                 assert proc.stdout is not None
                 async for raw in proc.stdout:
@@ -306,7 +328,7 @@ class ChatRunner:
                         yield ev
                 code = await proc.wait()
                 if code != 0:
-                    err = (await proc.stderr.read()).decode("utf-8", "replace")[-400:] if proc.stderr else ""
+                    err = (await err_task).decode("utf-8", "replace")[-400:]
                     yield {"type": "error", "message": f"Claude Code exited with {code}. {err}".strip()}
                 for r in self.db.all("SELECT id FROM reports WHERE id > ? ORDER BY id", (before,)):
                     yield {"type": "report", "id": r["id"]}
@@ -315,3 +337,5 @@ class ChatRunner:
                 if proc.returncode is None:  # browser disconnected / Stop pressed
                     proc.kill()
                     await proc.wait()
+                if not err_task.done():
+                    err_task.cancel()

@@ -72,6 +72,15 @@ def update_settings(db: DB, patch: dict) -> dict:
     merged = _merge(DEFAULTS, cur)
     if not isinstance(merged["refresh_seconds"], (int, float)) or merged["refresh_seconds"] < 15:
         raise ValueError("refresh_seconds must be >= 15 (free data sources rate-limit)")
+    # The scheduler reads these every minute: a bad value would make it fail silently, so refuse it here.
+    scans = merged["scans"]
+    if not isinstance(scans, dict) or not isinstance(scans.get("daily_report"), dict) or not isinstance(scans.get("alerts"), dict):
+        raise ValueError("scans.daily_report and scans.alerts must be objects")
+    if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", str(scans["daily_report"].get("time"))):
+        raise ValueError("scans.daily_report.time must be HH:MM (24-hour), e.g. 08:30")
+    mp = scans["alerts"].get("move_pct")
+    if isinstance(mp, bool) or not isinstance(mp, (int, float)) or not mp > 0 or mp == float("inf"):
+        raise ValueError("scans.alerts.move_pct must be a number > 0 (percent)")
     email = str(merged["sources"].get("sec_contact_email") or "").strip()
     if email and not re.match(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$", email):
         raise ValueError("SEC contact email does not look like an email address")

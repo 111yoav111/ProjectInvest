@@ -83,6 +83,8 @@ def _us_all() -> list[dict]:
 def _watchlist() -> list[dict]:
     from ..db import DB
     db = DB(config.db_path())
-    rows = db.all("SELECT a.ticker, a.name, a.sector, a.industry FROM assets a WHERE a.ticker IN "
-                  "(SELECT ticker FROM watchlist UNION SELECT DISTINCT ticker FROM transactions)")
-    return rows
+    try:
+        return db.all("SELECT a.ticker, a.name, a.sector, a.industry FROM assets a WHERE a.ticker IN "
+                      "(SELECT ticker FROM watchlist UNION SELECT DISTINCT ticker FROM transactions)")
+    finally:
+        db.close()

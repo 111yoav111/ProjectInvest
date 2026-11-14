@@ -28,4 +28,4 @@ def test_local_mode_rejects_other_hosts_and_cross_site_requests(tmp_path):
 def test_token_mode_still_needs_the_token(tmp_path):
     c = _client(tmp_path, api_token="secret-token")
     assert c.get("/api/health").status_code == 401
-    assert c.get("/api/health", headers={"X-Invest-Token": "secret-token", "Host": "192.168.1.20:8765"}).status_code == 200
+    assert c.get("/api/health", headers={"X-Invest-Token": "secret-token", "Host": "my-pc.example:8765"}).status_code == 200

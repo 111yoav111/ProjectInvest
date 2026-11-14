@@ -69,14 +69,35 @@ class Portfolio:
     def ensure_asset(self, ticker: str) -> dict:
         a = self.db.one("SELECT * FROM assets WHERE ticker=?", (ticker,))
         if a:
+            self._sync_currencies([ticker], {ticker: a})
             return a
         m = self.quotes.provider.meta(ticker)
+        # The currency comes from the quote (validate_ticker just fetched it, so this is cached):
+        # a failed meta() lookup must not save an ILS stock as USD.
+        q = self.quotes.get([ticker]).get(ticker)
         with self.db.tx() as c:
             c.execute("INSERT OR REPLACE INTO assets(ticker,name,kind,currency,exchange,sector,industry,country,updated_at)"
                       " VALUES(?,?,?,?,?,?,?,?,datetime('now'))",
-                      (ticker, m.get("name"), m.get("kind"), m.get("currency"), m.get("exchange"),
+                      (ticker, m.get("name"), m.get("kind"), q.currency if q else m.get("currency"), m.get("exchange"),
                        m.get("sector"), m.get("industry"), m.get("country")))
         return self.db.one("SELECT * FROM assets WHERE ticker=?", (ticker,))
+
+    def _sync_currencies(self, tickers: list[str], assets: dict[str, dict]) -> None:
+        """Make assets.currency match the currency that comes with the price. Repairs rows saved
+        with no currency, or with a guessed USD from a failed lookup. Updates `assets` in place."""
+        if not tickers:
+            return
+        qs = self.quotes.get(tickers)
+        fix = [(q.currency, t) for t, q in qs.items() if q.currency and (assets.get(t) or {}).get("currency") != q.currency]
+        if not fix:
+            return
+        with self.db.tx() as c:
+            c.executemany("UPDATE assets SET currency=?, updated_at=datetime('now') WHERE ticker=?", fix)
+        for cur, t in fix:
+            if t in assets:
+                assets[t]["currency"] = cur
+            else:
+                assets[t] = {"ticker": t, "currency": cur}
 
     def validate_ticker(self, ticker: str) -> str:
         t = ticker.strip().upper()
@@ -281,21 +302,28 @@ class Portfolio:
         if not tickers:
             return {"base_currency": base, "mode": mode, "points": []}
         assets = {a["ticker"]: a for a in self.db.all("SELECT * FROM assets")}
+        # Currency from the quotes for what is held (already cached by the summary) and for any row
+        # without one, so an ILS stock saved as USD by an old failed lookup is valued right.
+        self._sync_currencies([t for t in tickers if t in pos or not (assets.get(t) or {}).get("currency")], assets)
         curs = {assets.get(t, {}).get("currency") or "USD" for t in tickers} - {base}
         fx_cols = [fx_ticker(c, base) for c in curs]
         px = self._closes(tickers + fx_cols, start)
         if px.empty:
             return {"base_currency": base, "mode": mode, "points": []}
         px = px.sort_index().ffill()
-        # Start where every series has a price (e.g. a range starting on a
-        # weekend: stocks are NaN, crypto is not; NaN must not count as 0).
-        valid = px.notna().all(axis=1)
-        if valid.any():
-            px = px.loc[valid.idxmax():]
+        if mode == "actual":        # nothing is held before the first trade: those days are not shown
+            px = px[px.index >= pd.Timestamp(min(r["date"] for r in txs))]
+            if px.empty:
+                return {"base_currency": base, "mode": mode, "points": []}
         idx = px.index
         total = pd.Series(0.0, index=idx)
+        # Start on the first day where every ticker HELD that day (shares > 0) has a price and, if
+        # needed, an exchange rate (a range starting on a weekend: stocks are NaN, crypto is not; NaN
+        # must not count as 0). A ticker sold before a newer one was listed no longer cuts the chart,
+        # and a series with no closes at all is left out of the choice.
+        ok = pd.Series(True, index=idx)
         for t in tickers:
-            if t not in px:
+            if t not in px or not px[t].notna().any():
                 continue
             cur = assets.get(t, {}).get("currency") or "USD"
             rate = 1.0 if cur == base else px.get(fx_ticker(cur, base))
@@ -311,10 +339,11 @@ class Portfolio:
                     when = max(pd.Timestamp(r["date"]), idx[0])
                     d.loc[d.index >= when] += r["shares"] if r["side"] == "buy" else -r["shares"]
                 shares = d
+            priced = px[t].notna() if cur == base else px[t].notna() & rate.notna()
+            ok &= ~(shares > EPS) | priced
             total = total.add((shares * px[t] * rate).fillna(0.0), fill_value=0.0)
-        if mode == "actual":
-            first = pd.Timestamp(min(r["date"] for r in txs))
-            total = total[total.index >= first]
+        if ok.any():
+            total = total.loc[ok.idxmax():]
         pts = [{"date": d.strftime("%Y-%m-%d"), "value": float(v)} for d, v in total.items() if np.isfinite(v)]
         return {"base_currency": base, "mode": mode, "points": pts}
 

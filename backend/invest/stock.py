@@ -10,7 +10,7 @@ from typing import Optional
 
 import pandas as pd
 
-from .prices import normalize_currency
+from .prices import normalize_currency, us_extended_eligible
 
 log = logging.getLogger("invest.stock")
 
@@ -207,7 +207,9 @@ def series(ticker: str, rng: str) -> dict:
     div = 100.0 if cur_raw in ("ILA", "GBp", "GBX", "ZAc") else 1.0
     pts = []
     reg_start, reg_end = None, None
-    if rng == "1D":    # regular session = 09:30-16:00 exchange time for US; mark bars outside it
+    # Regular session = 09:30-16:00 exchange time for US stocks/ETFs: mark bars outside it. Other listings
+    # (London, Tel Aviv, crypto) keep other hours or trade around the clock, so nothing is marked for them.
+    if rng == "1D" and us_extended_eligible(ticker):
         idx = df.index
         reg = idx[(idx.hour * 60 + idx.minute >= 570) & (idx.hour * 60 + idx.minute < 960)]
         if len(reg):

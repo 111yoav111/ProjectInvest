@@ -16,12 +16,22 @@ from .yahoo import _info, price_metrics
 
 
 def overrides(db: Optional[DB] = None) -> dict:
-    db = db or DB(config.db_path())
+    if db is None:                     # opened here, so closed here (no connection left behind per call)
+        own = DB(config.db_path())
+        try:
+            return overrides(own)
+        finally:
+            own.close()
     return db.get_json("peers_overrides", {})
 
 
 def set_overrides(ticker: str, add: list[str], remove: list[str], db: Optional[DB] = None) -> dict:
-    db = db or DB(config.db_path())
+    if db is None:
+        own = DB(config.db_path())
+        try:
+            return set_overrides(ticker, add, remove, own)
+        finally:
+            own.close()
     o = db.get_json("peers_overrides", {})
     cur = o.get(ticker, {"add": [], "remove": []})
     cur["add"] = sorted((set(cur["add"]) | {a.upper() for a in add}) - {x.upper() for x in remove})
