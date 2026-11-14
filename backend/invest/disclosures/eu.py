@@ -161,4 +161,4 @@ def member(query: str) -> dict:
         out.append({**m, **hit})
     return {"query": query, "members": out + [{**m, "links": [], "declaration": None, "error": None, "not_read": True} for m in found[3:]],
             "blocked": blocked, "source": "European Parliament (open data API, declarations of private interests)",
-            "note": "MEPs declare holdings in companies, outside work and board seats, not individual trades. Shown as written, in the member's language."}
+            "note": "No trade reports exist for MEPs. They declare outside work, board seats, and only holdings that could affect public policy or give significant influence, so most declare no holdings; that is not proof they own no shares. Shown as written, in the member's language."}

@@ -548,7 +548,7 @@ function MepCard({ m }: { m: Mep }) {
         : !d.found ? <p className="small muted">The declaration could not be read as text (a scan): open it below.</p>
         : <>
           {d.holdings && d.holdings.length > 0 ? part("Holdings in companies", d.holdings, true)
-            : <p className="small"><b>Holdings in companies:</b> none declared.</p>}
+            : <p className="small"><b>Holdings in companies:</b> none declared. <span className="muted">The EU only asks members to declare a holding that could affect public policy or gives them real control of the company, so an ordinary share portfolio does not have to be listed.</span></p>}
           {part("Paid outside work", d.paid_work)}
           {part("Boards and other roles", d.boards)}
           {part("Other private interests", d.other_interests)}
@@ -577,7 +577,7 @@ function Eu({ onAsk }: { onAsk: (q: string) => void }) {
     <>
       <div className="card">
         <div className="card-head">
-          <div><h2>European Parliament</h2><p className="sub" style={{ margin: 0 }}>MEPs declare their holdings in companies (not individual trades). Pick a member to read their latest declaration.</p></div>
+          <div><h2>European Parliament</h2><p className="sub" style={{ margin: 0 }}>The EU has no trade reports. MEPs declare paid outside work, board seats, and only those company holdings that could affect policy or give them control, so most list none. Pick a member to read their latest declaration.</p></div>
           <button className="btn sm" onClick={() => onAsk(`Insider & official deep check: EU Parliament${q ? ` member ${q}` : ""}. Declared holdings in listed companies, recent changes, and anything that overlaps their committee work.`)}>✦ Deep check with AI</button>
         </div>
         <form onSubmit={(e) => { e.preventDefault(); look(q); }}>
