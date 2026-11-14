@@ -108,9 +108,12 @@ def parse_form4(xml: str, source: str = "") -> list[dict]:
         if _text(rel, "isOther") in ("1", "true"):
             roles.append(_text(rel, "otherText") or "Other")
         owners.append({"name": _text(o, "reportingOwnerId/rptOwnerName") or "?", "role": ", ".join(roles) or None})
-    plan = _text(root, "aff10b5One") in ("1", "true")        # filings since 2023 tick this for planned trades
-    foot = " ".join((f.text or "") for f in root.iter("footnote")).lower()
-    plan = plan or "10b5-1" in foot
+    box = root.find("aff10b5One")                            # filings since 2023 tick this box for planned trades
+    if box is not None:
+        plan = _text(root, "aff10b5One") in ("1", "true")
+    else:                                                    # older filings only say it in a footnote
+        foot = " ".join((f.text or "") for f in root.iter("footnote")).lower()
+        plan = "10b5-1" in foot and not re.search(r"\bnot\b[^.]{0,60}10b5-1", foot)
     rows = []
     for tx in root.findall("nonDerivativeTable/nonDerivativeTransaction"):
         code = _text(tx, "transactionCoding/transactionCode") or ""

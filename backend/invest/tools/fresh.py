@@ -12,7 +12,7 @@ import math
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Optional
 
-from ._util import clean, pct, r, yahoo_url
+from ._util import clean, pct, yahoo_url
 
 NY = "America/New_York"
 PRICE_TOLERANCE = 0.015          # a report price may differ 1.5% from the live one (it moved while writing)

@@ -79,9 +79,11 @@ def test_scanned_paper_ids_and_urls():
 @pytest.fixture
 def year(monkeypatch):
     p = house.parse_ptr(PTR)
-    rows = [{**t, "name": "Test Member", "last": "Member", "district": "ZZ01", "filed": "2026-07-14", "doc_id": "20099999",
+    rows = [{**t, "name": "Test Member", "last": "Member", "district": "ZZ01", "filed": t["notified"], "doc_id": "20099999",
              "source": house.pdf_url(2026, "20099999"), "date_suspect": t["date"] > t["notified"]} for t in p["trades"]]
-    rows.append({**rows[0], "name": "Test J Member Jr", "ticker": "NVDA", "asset": "NVIDIA (NVDA)", "date": "2026-02-01", "notified": "2026-05-01"})
+    # told of the trade the same week, but the report was only filed three months later: late by the filing date
+    rows.append({**rows[0], "name": "Test J Member Jr", "ticker": "NVDA", "asset": "NVIDIA (NVDA)", "date": "2026-02-01",
+                 "notified": "2026-02-03", "filed": "2026-05-01"})
     rows.sort(key=lambda t: min(t["date"], t["notified"]), reverse=True)
     f = service.feed("house", 2026)
     monkeypatch.setattr(f, "rows", rows)
@@ -146,6 +148,7 @@ def test_feed_streams_rows_and_keeps_old_rows_during_a_refresh():
 def test_officials_tool_is_compact(year, monkeypatch):
     from invest.tools import officials
     monkeypatch.setattr(officials, "_api", lambda path, params, timeout=0: None)          # no app running: read directly
+    monkeypatch.setattr(officials, "_direct_setup", lambda service: None)                # (offline: no executive-branch download)
     out = officials.run("person", "member", "2026", limit=3)
     y = out["years"][2026]
     assert y["trades"] == 8 and len(y["rows"]) == 3 and y["rows"][0][2] in ("B", "S", "S-part")
@@ -291,3 +294,38 @@ date: 12/06/2024""")
     assert eu.parse_declaration("scanned, nothing readable")["found"] is False
     with pytest.raises(ValueError):                       # only the Parliament's own addresses are ever fetched
         eu._site("https://example.org/x.pdf")
+
+
+def test_two_senators_with_one_surname_stay_two_people(monkeypatch):
+    base = {"asset": "Example Corp (EXM)", "ticker": "EXM", "type": "stock", "tx": "buy", "date": "2026-03-02", "notified": "2026-03-20",
+            "filed": "2026-03-20", "owner": "self", "amount": "$1,001 - $15,000", "amount_min": 1001, "amount_max": 15000,
+            "district": "Senate", "chamber": "senate", "date_suspect": False}
+    rows = [{**base, "name": "Rick Scott", "last": "Scott", "doc_id": "a", "source": "a"},
+            {**base, "name": "Tim Scott", "last": "Scott", "doc_id": "b", "source": "b"}]
+    kept, dup = service._dedupe(rows)
+    assert len(kept) == 2 and dup == 0 and len({service._who(t) for t in rows}) == 2
+
+
+def test_settings_swap_is_atomic_and_uk_is_read_once(monkeypatch):
+    service.use_settings({"sources": {"senate_terms_accepted": True}})
+    assert service.senate.accepted(service._settings)
+    service.use_settings(None)
+    assert service._settings == {}
+    calls = []
+    monkeypatch.setattr(service.uk, "cached", lambda: None)
+    monkeypatch.setattr(service.uk, "shareholdings", lambda: (calls.append(1), time.sleep(0.2), [])[2])
+    monkeypatch.setitem(service._uk, "busy", False)
+    monkeypatch.setitem(service._uk, "failed_at", 0.0)
+    assert service.warm_uk() and service.warm_uk() and service.warm_uk()      # three page refreshes ...
+    time.sleep(0.4)
+    assert calls == [1]                                                       # ... one download
+
+
+def test_eu_part_letters_and_sec_plan_flag():
+    from invest.disclosures import eu, sec
+    d = eu.parse_declaration("(A) a:\n(B) b:\n(C) c:\n1. Board X\n(i) a sub-point inside C\n(D) d:\n1. ACME SA\n(E) e:\n(F) f:\n(G) g:")
+    assert d["boards"][0].startswith("Board X") and d["holdings"] == ["ACME SA"]
+    not_planned = FORM4.replace("<aff10b5One>1</aff10b5One>", "<footnotes><footnote id='F1'>This sale was not made pursuant to a Rule 10b5-1 plan.</footnote></footnotes>")
+    assert [r["planned_10b5_1"] for r in sec.parse_form4(not_planned)] == [False, False]
+    planned = FORM4.replace("<aff10b5One>1</aff10b5One>", "<footnotes><footnote id='F1'>Effected under a Rule 10b5-1 trading plan.</footnote></footnotes>")
+    assert all(r["planned_10b5_1"] for r in sec.parse_form4(planned))

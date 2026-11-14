@@ -26,8 +26,8 @@ _settings: dict = {}            # the user's Data sources choices (Senate terms)
 
 
 def use_settings(s: Optional[dict]) -> None:
-    _settings.clear()
-    _settings.update(s or {})
+    global _settings
+    _settings = dict(s or {})          # swapped in one step: a reader never sees a half-empty dict
 
 
 def feed(kind: str, year: int = 0) -> Feed:
@@ -85,9 +85,28 @@ def exec_data(wait: bool = False) -> None:
         f.wait()
 
 
-def warm_uk() -> None:
-    if uk.cached() is None:
-        threading.Thread(target=lambda: _safe(uk.shareholdings), daemon=True).start()
+_uk = {"busy": False, "failed_at": 0.0}
+
+
+def warm_uk() -> bool:
+    """Start reading the UK register once (not once per page refresh); after a failure wait 5 minutes.
+    Returns True while a read is running."""
+    with _lock:
+        if uk.cached() is not None:
+            return False
+        if _uk["busy"]:
+            return True
+        if time.time() - _uk["failed_at"] < 300:
+            return False
+        _uk["busy"] = True
+
+    def job():
+        ok = _safe(uk.shareholdings) is not None
+        with _lock:
+            _uk["busy"] = False
+            _uk["failed_at"] = 0.0 if ok else time.time()
+    threading.Thread(target=job, daemon=True).start()
+    return True
 
 
 def _progress(feeds: list[Feed]) -> tuple[list[dict], bool]:
@@ -109,23 +128,31 @@ def _safe(fn):
 
 def _who(t: dict) -> str:
     """One key per member: filings spell names differently ("John McGuire", "John J Mr McGuire III")."""
+    if t.get("chamber") == "senate":                   # no district to tell two senators with one surname apart
+        return f"senate|{' '.join(t['name'].lower().split())}"
     return f"{t.get('district') or ''}|{(t.get('last') or t['name'].split()[-1]).lower()}"
+
+
+def _reported(t: dict) -> str:
+    """The day the report was filed and became public. (A House report's own "notification date" is when
+    the member was told of the trade, which can be months before they report it.)"""
+    return t.get("filed") or t["notified"]
 
 
 def _late(t: dict) -> Optional[int]:
     try:
         if t.get("date_suspect") or t.get("chamber") == "executive":   # OGE's date is when it posted the report, not when it was filed
             return None
-        d = (dt.date.fromisoformat(t["notified"]) - dt.date.fromisoformat(t["date"])).days
+        d = (dt.date.fromisoformat(_reported(t)) - dt.date.fromisoformat(t["date"])).days
         return d if d > LATE_DAYS else None
     except Exception:
         return None
 
 
 def _row(t: dict) -> dict:
-    return {**{k: t.get(k) for k in ("name", "district", "asset", "ticker", "type", "tx", "date", "notified", "owner",
+    return {**{k: t.get(k) for k in ("name", "district", "asset", "ticker", "type", "tx", "date", "owner",
                                     "amount", "amount_min", "amount_max", "source", "date_suspect", "chamber")},
-            "late_days": _late(t), "late_notice": t.get("notified_late")}
+            "notified": _reported(t), "late_days": _late(t), "late_notice": t.get("notified_late")}
 
 
 def _dedupe(rows: list[dict]) -> tuple[list[dict], int]:
@@ -216,7 +243,7 @@ def overview(year: int) -> dict:
         s["last"] = max(s["last"], t["date"] if not t.get("date_suspect") else "")
     top = sorted(({**s, "people": len(s["people"])} for s in stocks.values()), key=lambda s: -(s["buys"] + s["sells"]))
     # Newest first by when the report became public (that is what "new" means here), then by trade date.
-    latest = sorted(tr, key=lambda t: (t["notified"], t["date"] if not t.get("date_suspect") else ""), reverse=True)
+    latest = sorted(tr, key=lambda t: (_reported(t), t["date"] if not t.get("date_suspect") else ""), reverse=True)
     chambers = [x["source"] for x in st if x["state"] != "off"]
     src = "Clerk of the U.S. House of Representatives (Periodic Transaction Reports)"
     if "Senate" in chambers:
@@ -242,7 +269,7 @@ def person(name: str, year: int) -> dict:
     q = name.lower().strip()
     rows = [t for t in tr if q in t["name"].lower()]
     rows += [t for t in _exec_rows() if q in t["name"].lower() and t["date"].startswith(str(year))]
-    rows.sort(key=lambda t: min(t["date"], t["notified"]), reverse=True)
+    rows.sort(key=lambda t: min(t["date"], _reported(t)), reverse=True)
     names = sorted({t["name"] for t in rows})
     by_stock: dict[str, dict] = defaultdict(lambda: {"buys": 0, "sells": 0, "min_total": 0})
     for t in rows:
@@ -268,7 +295,7 @@ def ticker(symbol: str, years: list[int]) -> dict:
             loading += [x for x in st if x["state"] == "loading"]
         rows += [t for t in tr if t.get("ticker") == s]
     rows += [t for t in _exec_rows() if t.get("ticker") == s and int(t["date"][:4]) in years]
-    rows.sort(key=lambda t: min(t["date"], t["notified"]), reverse=True)
+    rows.sort(key=lambda t: min(t["date"], _reported(t)), reverse=True)
     who: dict[str, dict] = {}
     for t in rows:
         w = who.setdefault(_who(t), {"name": t["name"], "district": t["district"], "buys": 0, "sells": 0, "last": t["date"], "min_total": 0})
@@ -290,7 +317,7 @@ def executive(who: Optional[str] = None) -> dict:
     q = (who or "").lower().strip()
     if q:
         tr = [t for t in tr if q in t["name"].lower()]
-    tr = sorted(tr, key=lambda t: (t["notified"], t["date"]), reverse=True)
+    tr = sorted(tr, key=lambda t: (_reported(t), t["date"]), reverse=True)
     people: dict[str, dict] = {}
     for t in tr:
         p = people.setdefault(t["name"], {"name": t["name"], "title": t["district"], "agency": t.get("agency"), "trades": 0,
@@ -354,8 +381,7 @@ def company(symbol: str, year: int, settings: Optional[dict] = None) -> dict:
     out["partial"] = out["officials"]["partial"]
     # UK MPs' holdings: from memory if read already; else start reading it and show it on the next refresh
     held = uk.cached()
-    if held is None:
-        threading.Thread(target=lambda: _safe(uk.shareholdings), daemon=True).start()
+    if held is None and warm_uk():
         out["uk_loading"] = True
     key = (name or s).split(",")[0].replace(" Inc.", "").replace(" Corporation", "").replace(" Inc", "").strip()
     out["uk"] = [h for h in (held or []) if key and key.lower() in (h.get("company") or "").lower()]

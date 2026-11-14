@@ -16,10 +16,9 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Optional
 
 API = "https://extapps2.oge.gov/201/Presiden.nsf/API.xsp/v3/rest"
-UA = "Mozilla/5.0"
+UA = "ProjectInvest/1.0 (open-source personal portfolio app)"      # says what it is: no browser disguise
 TTL = 6 * 3600
 TX = {"purchase": "buy", "sale": "sell", "sale (partial)": "sell (partial)", "exchange": "exchange"}
 _AMT = r"(?:Over \$[\d,]+|\$[\d,]+ - \$[\d,]+|\$[\d,]+ -|\$[\d,]+)"

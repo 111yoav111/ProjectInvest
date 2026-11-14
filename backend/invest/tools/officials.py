@@ -7,7 +7,6 @@ Rows are short lists, not dicts: [date, person, B/S, stock, amount range, owner,
 from __future__ import annotations
 
 import datetime as dt
-import json
 import os
 from typing import Any, Optional
 
@@ -57,9 +56,23 @@ def _years(arg: Optional[str]) -> list[int]:
     return [int(x) for x in arg.split(",")] if arg else [y, y - 1]
 
 
+def _direct_setup(service) -> None:
+    """No app running: use the saved Data sources choices, and read the executive branch too."""
+    try:
+        from .. import config
+        from ..db import DB
+        from ..settings import get_settings
+        service.use_settings(get_settings(DB(config.db_path())))
+    except Exception:
+        pass
+    service.exec_data(wait=True)
+
+
 def run(action: str, arg: Optional[str], years: Optional[str], limit: int = 40) -> dict:
     from ..disclosures import service
     yrs = _years(years)
+    if len(yrs) == 1:
+        yrs.append(yrs[0] - 1)                     # ticker pages always look at two years
     legend = "rows: [trade date, member, B=buy S=sell, stock, amount range USD, owner (blank=self), days late if over the 45-day limit]"
     if action == "overview":
         o = _wait("/api/insiders/overview", {"year": yrs[0]}, lambda: (service.house_year(yrs[0], wait=True), service.overview(yrs[0]))[1])
@@ -75,8 +88,8 @@ def run(action: str, arg: Optional[str], years: Optional[str], limit: int = 40) 
                 "senate_included": "Senate" in (o.get("chambers") or []), "senate_error": o.get("senate_error")}
     if action == "person":
         out = {"query": arg, "legend": legend, "years": {}}
-        for y in yrs:
-            p = _wait("/api/insiders/person", {"name": arg, "year": y}, lambda y=y: (service.house_year(y, wait=True), service.person(arg, y))[1])
+        for y in (yrs if years is None or "," in years else yrs[:1]):
+            p = _wait("/api/insiders/person", {"name": arg, "year": y}, lambda y=y: (_direct_setup(service), service.house_year(y, wait=True), service.person(arg, y))[2])
             out["years"][y] = {"matches": p["matches"], "trades": len(p["trades"]),
                                "by_stock": [[b["stock"], b["buys"], b["sells"], _amt({"amount_min": b["min_total"]})] for b in p["by_stock"][:20]],
                                "rows": _rows(p["trades"], limit), "sources": sorted({t["source"] for t in p["trades"]})[:12],
@@ -85,7 +98,7 @@ def run(action: str, arg: Optional[str], years: Optional[str], limit: int = 40) 
         return out
     if action == "ticker":
         s = (arg or "").upper()
-        t = _wait(f"/api/insiders/company/{s}", {"year": yrs[0]}, lambda: (service.house_year(yrs[0], wait=True), service.house_year(yrs[1], wait=True), service.company(s, yrs[0]))[2])
+        t = _wait(f"/api/insiders/company/{s}", {"year": yrs[0]}, lambda: (_direct_setup(service), service.house_year(yrs[0], wait=True), service.house_year(yrs[1], wait=True), service.company(s, yrs[0]))[3])
         ins = t.get("insider_trades") or []
         decisions = [r for r in ins if r["kind"] in ("buy", "sell")]
         return {"ticker": s, "name": t.get("name"), "legend": legend,

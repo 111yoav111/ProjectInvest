@@ -18,12 +18,12 @@ import time
 import zipfile
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Optional
+from typing import Optional
 
 log = logging.getLogger("invest.disclosures.house")
 
 BASE = "https://disclosures-clerk.house.gov/public_disc"
-UA = "Mozilla/5.0"
+UA = "ProjectInvest/1.0 (open-source personal portfolio app)"      # says what it is: no browser disguise
 FIRST_YEAR = 2013            # electronic PTRs exist from 2013 on
 INDEX_TTL = 3 * 3600
 
@@ -126,6 +126,7 @@ def parse_ptr(text: str) -> dict:
 _lock = threading.Lock()
 _index: dict[int, tuple[float, list[dict]]] = {}
 _ptrs: dict[str, dict] = {}                    # DocID -> parsed filing (this run only)
+_unreadable: set[str] = set()                   # reports whose PDF hung the reader in this run
 _year_lock = threading.Lock()                   # one year is read at a time
 
 
@@ -170,7 +171,13 @@ def read_ptr(year: int, doc_id: str) -> dict:
         if doc_id in _ptrs:
             return _ptrs[doc_id]
     from . import pdftext
-    text = pdftext.extract(_http(pdf_url(year, doc_id)))
+    if doc_id in _unreadable:
+        raise TimeoutError("this PDF took too long to read")
+    try:
+        text = pdftext.extract(_http(pdf_url(year, doc_id)))
+    except TimeoutError:
+        _unreadable.add(doc_id)                    # do not try it again on every refresh
+        raise
     out = parse_ptr(text) if len(text) > 100 else {"trades": [], "scanned": True}
     with _lock:
         _ptrs[doc_id] = out

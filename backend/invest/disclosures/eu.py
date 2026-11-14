@@ -18,16 +18,15 @@ import subprocess
 import threading
 import time
 import unicodedata
-from typing import Optional
 
 API = "https://data.europarl.europa.eu/api/v2"
 SITE = "https://www.europarl.europa.eu"
-UA = "Mozilla/5.0"
+UA = "ProjectInvest/1.0 (open-source personal portfolio app)"      # says what it is: no browser disguise
 TTL = 6 * 3600
 OK_HOSTS = ("https://www.europarl.europa.eu/", "https://data.europarl.europa.eu/")
 # The form has the same lettered parts in every language: (A) past jobs, (B) paid outside work, (C) boards,
 # (D) holdings in companies, (E) support from third parties, (F) other private interests, (G) more information.
-_PART = re.compile(r"^\((\w)\)\s+\S", re.M)
+_PART = re.compile(r"^\(([A-G])\)\s+\S", re.M)
 _ENTRY = re.compile(r"^\d{1,2}\.\s+(\S.*)$")
 
 _lock = threading.Lock()
@@ -99,41 +98,46 @@ class Blocked(RuntimeError):
 
 
 def _site(url: str) -> bytes:
-    """One page or PDF from the Parliament's site, with the system's curl (see the module note)."""
-    if not url.startswith(OK_HOSTS):
-        raise ValueError("not a European Parliament address")
+    """One page or PDF from the Parliament's site, with the system's curl (see the module note).
+    Redirects are followed here, one at a time, and only to the Parliament's own addresses."""
     curl = shutil.which("curl")
-    if not curl:
-        raise Blocked("the `curl` tool is not installed, and the Parliament's site refuses Python's own HTTP client")
-    r = subprocess.run([curl, "-sS", "-L", "--fail", "--proto", "=https", "--max-time", "40", "--max-filesize", "20000000", "--", url],
-                       capture_output=True, timeout=60)
-    if r.returncode != 0:
-        raise Blocked(f"the Parliament's site did not serve the page ({r.stderr.decode(errors='ignore').strip()[:80] or 'curl error'})")
-    return r.stdout
+    for _ in range(4):
+        if not url.startswith(OK_HOSTS):
+            raise ValueError("not a European Parliament address")
+        if not curl:
+            raise Blocked("the `curl` tool is not installed, and the Parliament's site refuses Python's own HTTP client")
+        r = subprocess.run([curl, "-sS", "--fail", "--proto", "=https", "--max-time", "40", "--max-filesize", "20000000",
+                            "-w", "%{stderr}%{redirect_url}", "--", url], capture_output=True, timeout=60)
+        if r.returncode != 0:
+            raise Blocked(f"the Parliament's site did not serve the page ({r.stderr.decode(errors='ignore').strip()[:80] or 'curl error'})")
+        nxt = r.stderr.decode(errors="ignore").strip()
+        if not nxt:
+            return r.stdout
+        url = nxt
+    raise Blocked("the Parliament's site redirected too many times")
 
 
 def parse_declaration(text: str) -> dict:
-    """A declaration of private interests -> its numbered entries per part (as written, in the member's language)."""
-    marks = []
+    """A declaration of private interests -> its numbered entries per lettered part (as written, any language)."""
+    marks: list[tuple[str, int, int]] = []
     for m in _PART.finditer(text):
-        if m[1] not in [x[0] for x in marks] and not m[1].isdigit():
+        if m[1] not in [x[0] for x in marks]:
             marks.append((m[1], m.start(), m.end()))
-    parts: list[list[str]] = []
-    for k, (_, _, end) in enumerate(marks):
+    parts: dict[str, list[str]] = {}
+    for k, (letter, _, end) in enumerate(marks):
         body = text[end: marks[k + 1][1] if k + 1 < len(marks) else len(text)]
         entries: list[str] = []
         for ln in (x.strip() for x in body.splitlines()):
             e = _ENTRY.match(ln)
             if e:
                 entries.append(e[1])
-            elif entries and ln and not re.fullmatch(r"[A-Z]{2}", ln) and not ln.isupper() and len(entries[-1]) < 400 \
-                    and not _PART.match(ln + " x"):
+            elif entries and ln and not re.fullmatch(r"[A-Z]{2}", ln) and not ln.isupper() and len(entries[-1]) < 400:
                 entries[-1] += " " + ln           # a wrapped line of the same entry
-        parts.append(entries)
+        parts[letter] = entries
     dates = re.findall(r"\b(\d{2})/(\d{2})/(\d{4})\b", text)
-    get = lambda i: parts[i] if len(parts) > i else None      # noqa: E731
-    return {"found": len(parts) >= 4, "past_jobs": get(0), "paid_work": get(1), "boards": get(2), "holdings": get(3),
-            "other_interests": get(5), "declared": f"{dates[-1][2]}-{dates[-1][1]}-{dates[-1][0]}" if dates else None}
+    return {"found": "D" in parts and len(parts) >= 4, "past_jobs": parts.get("A"), "paid_work": parts.get("B"),
+            "boards": parts.get("C"), "holdings": parts.get("D"), "other_interests": parts.get("F"),
+            "declared": f"{dates[-1][2]}-{dates[-1][1]}-{dates[-1][0]}" if dates else None}
 
 
 def member(query: str) -> dict:

@@ -19,7 +19,7 @@ from html.parser import HTMLParser
 from typing import Any, Optional
 
 BASE = "https://efdsearch.senate.gov"
-UA = "Mozilla/5.0"
+UA = "ProjectInvest/1.0 (open-source personal portfolio app)"      # says what it is: no browser disguise
 TX = {"purchase": "buy", "sale (full)": "sell", "sale (partial)": "sell (partial)", "sale": "sell", "exchange": "exchange"}
 OWNER = {"self": "self", "spouse": "spouse", "joint": "joint", "child": "dependent child", "dependent child": "dependent child"}
 TYPES = {"stock": "stock", "stock option": "option", "other securities": "other", "corporate bond": "corporate bond",

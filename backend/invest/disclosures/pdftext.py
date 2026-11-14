@@ -46,5 +46,18 @@ def extract(raw: bytes) -> str:
                 return fut.result(timeout=180)
             except BrokenProcessPool:
                 _broken = True
+            except TimeoutError:
+                # A PDF that hangs the reader would hold a worker for good: stop the pool (a new one starts on
+                # the next call) and report this file as unreadable.
+                with _lock:
+                    if _pool is pool:
+                        _pool = None
+                for proc in list(getattr(pool, "_processes", {}).values()):
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise TimeoutError("this PDF took too long to read")
     with _inline:
         return _extract(raw)

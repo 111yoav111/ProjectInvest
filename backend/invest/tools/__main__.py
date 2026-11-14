@@ -10,6 +10,7 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools officials overview|person NAME|ticker NVDA|uk [COMPANY]|executive [NAME]|eu NAME [--years 2026,2025]
                                                     officials' (US House/Senate, executive branch, UK MPs, EU MEPs) and insiders' trades
   python -m invest.tools timing NVDA [--view 30m|15m|1h]   time of day the low usually falls (with chance baseline)
+  python -m invest.tools universe sp500 [--refresh]        the tickers in a scan universe
   python -m invest.tools scan [--universe sp500] [--style dip|long_term|momentum|value] [--top 12]
   python -m invest.tools alerts                     big moves / upcoming earnings on holdings
   python -m invest.tools report save .inbox/report.json --title "..." [--kind analysis] [--source terminal]
@@ -21,6 +22,7 @@ Portfolio edits (ONLY when the user explicitly asked, and only if Settings allow
   python -m invest.tools edit holding AAPL --shares 10 [--avg-cost 150] --user-asked
   python -m invest.tools edit trade AAPL buy 5 182.5 [--date 2026-11-01] --user-asked
   python -m invest.tools edit cash USD 2500 --user-asked
+  python -m invest.tools edit remove AAPL --user-asked
   python -m invest.tools edit watch NVDA --user-asked
 """
 from __future__ import annotations
