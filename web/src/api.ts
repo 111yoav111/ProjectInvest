@@ -7,7 +7,7 @@ export type Holding = {
   market_state?: MarketState; market_time?: number | null;
   ext_session?: "pre" | "post" | null; ext_price?: number | null; ext_change_pct?: number | null; ext_change?: number | null;
   ext_time?: number | null;
-  quote_time?: number | null;           // when this price was fetched (an old time = the last saved price)
+  quote_time?: number | null;           // when this price was fetched
 };
 export type MarketState = "open" | "pre" | "post" | "closed" | "24h";
 export type Group = { name: string; value: number; weight: number };

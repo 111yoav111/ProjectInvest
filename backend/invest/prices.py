@@ -246,23 +246,12 @@ class QuoteCache:
     """TTL cache in front of a provider. Thread-safe; concurrent callers for the
     same stale tickers share one fetch."""
 
-    def __init__(self, provider: PriceProvider, ttl: float = 60.0, db=None):
-        """db: keep the last good price of each symbol on disk (see db.last_quotes), so prices
-        survive a restart while Yahoo is unreachable. Those show their real (old) time."""
+    def __init__(self, provider: PriceProvider, ttl: float = 60.0):
+        """Prices live only in memory for `ttl` seconds (so one refresh is not many requests).
+        Nothing is written to disk: after a restart every price is asked for again."""
         self.provider = provider
         self.ttl = ttl
-        self.db = db
         self._q: dict[str, Quote] = {}
-        if db is not None:
-            import json
-            for r in db.all("SELECT data FROM last_quotes"):
-                try:
-                    d = json.loads(r["data"])
-                    d.pop("change_pct", None)
-                    q = Quote(**d)
-                    self._q[q.ticker] = q
-                except Exception:
-                    pass
         self._lock = threading.Lock()
         self._fetch_lock = threading.Lock()
         self._ext: dict[str, tuple[float, Optional[dict]]] = {}     # last pre/after-hours trade per ticker
@@ -282,7 +271,6 @@ class QuoteCache:
                     self._add_extended(fresh)
                     with self._lock:
                         self._q.update(fresh)
-                    self._save(fresh)
         with self._lock:
             return {t: self._q[t] for t in tickers if t in self._q}
 
@@ -290,18 +278,6 @@ class QuoteCache:
         """Why the newest price is missing for these symbols (the last good one may still be shown)."""
         e = getattr(self.provider, "errors", {}) or {}
         return {t: e[t] for t in tickers if t in e}
-
-    def _save(self, fresh: dict[str, "Quote"]) -> None:
-        if self.db is None or not fresh:
-            return
-        import json
-        try:
-            with self.db.tx() as c:
-                c.executemany("INSERT INTO last_quotes(ticker, data, fetched_at) VALUES(?,?,?) "
-                              "ON CONFLICT(ticker) DO UPDATE SET data=excluded.data, fetched_at=excluded.fetched_at",
-                              [(t, json.dumps(q.to_dict()), q.fetched_at) for t, q in fresh.items()])
-        except Exception as e:      # a full disk must never break prices
-            log.warning("could not save last prices: %s", e)
 
     def _add_extended(self, quotes: dict[str, "Quote"]) -> None:
         """Market state + pre/after-hours trade for US stocks (one batch request)."""

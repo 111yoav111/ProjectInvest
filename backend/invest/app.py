@@ -100,7 +100,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     api_token = api_token or os.environ.get("INVEST_API_TOKEN") or None
     db = db or DB(config.db_path())
     provider = provider or YFinanceProvider()
-    cache = QuoteCache(provider, ttl=float(get_settings(db)["refresh_seconds"]), db=db)
+    cache = QuoteCache(provider, ttl=float(get_settings(db)["refresh_seconds"]))
     pf = Portfolio(db, cache)
     reports = Reports(db)
 
@@ -150,7 +150,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
             if _is_network(e):      # Yahoo unreachable: a clear 503 the page can show, not a crash and a traceback
                 log.warning("%s: data source unreachable: %s", getattr(fn, "__name__", "request"), e)
                 raise HTTPException(503, "Yahoo Finance is not answering right now (your connection or a Yahoo outage). "
-                                         "Saved prices are still shown; this part will load when Yahoo answers again.")
+                                         "This part will load when Yahoo answers again.")
             raise
 
     # ---------------------------------------------------------------- portfolio

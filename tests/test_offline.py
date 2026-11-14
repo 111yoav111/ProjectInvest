@@ -25,17 +25,18 @@ class Down:
         raise ConnectionError("down")
 
 
-def test_last_good_prices_survive_a_restart_while_yahoo_is_down(db, provider):
-    p = Portfolio(db, QuoteCache(provider, db=db))
+def test_no_prices_are_stored_on_this_machine(db, provider):
+    """Prices always come from the data source. After a restart with Yahoo unreachable the holdings
+    are still there, listed as missing a price, with the reason; nothing was kept on disk."""
+    p = Portfolio(db, QuoteCache(provider))
     p.set_shares("AAPL", 10, 150)
-    before = p.snapshot(force=True)
-    assert before["holdings"][0]["price"] == 200.0 and not before["price_errors"]
-    # restart, and Yahoo is unreachable: the saved close is shown, with its time and the reason
-    down = Portfolio(db, QuoteCache(Down(), db=db))
+    assert p.snapshot(force=True)["holdings"][0]["price"] == 200.0
+    tables = {r["name"] for r in db.all("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "last_quotes" not in tables
+    down = Portfolio(db, QuoteCache(Down()))
     snap = down.snapshot(force=True)
-    h = snap["holdings"][0]
-    assert h["price"] == 200.0 and h["quote_time"] == before["holdings"][0]["quote_time"]
-    assert snap["missing_quotes"] == [] and "did not answer" in snap["price_errors"]["AAPL"]
+    assert snap["holdings"] == [] and snap["missing_quotes"] == ["AAPL"]
+    assert "did not answer" in snap["price_errors"]["AAPL"]
 
 
 def test_quote_falls_back_to_the_direct_route(monkeypatch):

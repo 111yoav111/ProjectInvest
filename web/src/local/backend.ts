@@ -8,7 +8,6 @@ import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as yahoo from "./yahoo";
 
 const KEY = "pi.data.v1";
-const QUOTES_KEY = "pi.quotes.v1";
 
 export type Data = {
   v: 1; next_id: number;
@@ -73,17 +72,7 @@ export class LocalBackend implements Backend {
   // ---------------------------------------------------------------- prices
   private ttl = async () => (await this.settings()).refresh_seconds * 1000;
   private qerrors = new Map<string, string>();
-  /** Last good prices are kept on the phone, so opening the app with no connection (or while Yahoo is down)
-   *  still shows the last close, with its time, instead of empty totals. Same as the PC (db last_quotes). */
-  private savedLoaded = false;
-  private async loadSaved() {
-    if (this.savedLoaded) return;
-    this.savedLoaded = true;
-    const saved = await store.getJson<Record<string, yahoo.Quote>>(QUOTES_KEY, {});
-    for (const q of Object.values(saved)) if (q?.ticker && !this.qcache.has(q.ticker)) this.qcache.set(q.ticker, q);
-  }
   async quotes(tickers: string[], force = false): Promise<Record<string, yahoo.Quote>> {
-    await this.loadSaved();
     const ttl = await this.ttl();
     const now = Date.now();
     const stale = [...new Set(tickers)].filter((t) => force || !this.qcache.has(t) || now - this.qcache.get(t)!.fetched_at * 1000 > ttl);
@@ -91,7 +80,6 @@ export class LocalBackend implements Backend {
       const r = await yahoo.quotes(stale);
       Object.values(r.quotes).forEach((q) => { this.qcache.set(q.ticker, q); this.qerrors.delete(q.ticker); });
       Object.entries(r.errors).forEach(([t, e]) => this.qerrors.set(t, e));
-      if (Object.keys(r.quotes).length) await store.setJson(QUOTES_KEY, Object.fromEntries(this.qcache)).catch(() => undefined);
     }
     const out: Record<string, yahoo.Quote> = {};
     tickers.forEach((t) => { const q = this.qcache.get(t); if (q) out[t] = q; });   // last good price if a refresh failed

@@ -363,19 +363,15 @@ describe("app updates", () => {
   });
 });
 
-describe("no connection: the phone keeps the last good prices", () => {
-  it("a fresh app start with Yahoo unreachable shows the saved close, with its time and the reason", async () => {
+describe("no connection: nothing is stored, the reason is shown", () => {
+  it("an app start with Yahoo unreachable lists every holding as missing, with why, and keeps the holdings", async () => {
     const first = new LocalBackend();
     await first.setHolding({ mode: "shares", ticker: "AAPL", shares: 10, avg_cost: 150 });
-    const ok = await first.portfolio(true);
-    const price = ok.holdings[0].price;
-    expect(price).toBeGreaterThan(0);
+    expect((await first.portfolio(true)).holdings.length).toBe(1);
     setHttp(async () => { throw new Error("Failed to fetch"); });           // offline
-    const restarted = new LocalBackend();                                   // app reopened: no in-memory cache
+    const restarted = new LocalBackend();                                   // app reopened
     const snap = await restarted.portfolio(true);
-    expect(snap.missing_quotes).toEqual([]);
-    expect(snap.holdings[0].price).toBe(price);
-    expect(snap.holdings[0].quote_time).toBe(ok.holdings[0].quote_time);
+    expect(snap.missing_quotes).toEqual(["AAPL"]);
     expect(Object.keys(snap.price_errors ?? {})).toContain("AAPL");
   });
 });

@@ -243,8 +243,8 @@ export default function App() {
         {snap && (
           <div className="status">
             <span className={`dot-live ${stale ? "stale" : ""}`} />
-            <span title={snap.price_errors ? "Some prices could not be refreshed: the last saved ones are shown" : "Age of the prices on screen"}>
-              {snap.price_errors ? "saved " : ""}{ago(pricesAt)}</span>
+            <span title={snap.price_errors ? "Some prices could not be refreshed: the data source did not answer" : "Age of the prices on screen"}>
+              {ago(pricesAt)}</span>
             <button className="btn sm ghost" onClick={reload} title="Refresh prices now" aria-label="Refresh prices">↻</button>
           </div>
         )}
