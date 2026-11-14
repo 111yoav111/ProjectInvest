@@ -1,8 +1,8 @@
 // One stock: price (incl. pre-market / after-hours), chart, your position,
 // key numbers and news. Opened by tapping a holding (pie, legend, list) or a watchlist row.
 import { useEffect, useMemo, useState } from "react";
-import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, getBackend, STOCK_RANGES, type Holding, type StockDetail, type StockSeries } from "../api";
+import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type ChartMarks, type Holding, type StockDetail, type StockSeries } from "../api";
 import { HoldingModal, Modal, TradesModal } from "../components/Modals";
 import { money, pct, price, shares, signedMoney, signedPrice, tone } from "../format";
 
@@ -19,6 +19,33 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
   const [d, setD] = useState<StockDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [range, setRange] = useState<string>("1D");
+  // Optional chart markers (PC only): off by default, remembered per browser.
+  const canMark = getBackend() instanceof ServerBackend;
+  const intraday = range === "1D" || range === "5D";
+  const [show, setShow] = useState<{ officials: boolean; insiders: boolean }>(() => {
+    try { return { officials: false, insiders: false, ...JSON.parse(localStorage.getItem("pi_chart_marks") ?? "{}") }; } catch { return { officials: false, insiders: false }; }
+  });
+  const toggle = (g: "officials" | "insiders") => setShow((v) => {
+    const n = { ...v, [g]: !v[g] };
+    try { localStorage.setItem("pi_chart_marks", JSON.stringify(n)); } catch { /* private mode */ }
+    return n;
+  });
+  const [marks, setMarks] = useState<ChartMarks | null>(null);
+  const [merr, setMerr] = useState<string | null>(null);
+  const wantMarks = canMark && (show.officials || show.insiders);
+  useEffect(() => {
+    if (!wantMarks) return;
+    let alive = true, timer = 0;
+    setMarks(null); setMerr(null);
+    const tick = () => (getBackend() as ServerBackend).insidersMarks(ticker).then((r) => {
+      if (!alive) return;
+      setMarks(r); setMerr(r.gaps[0] ?? null);
+      if (r.partial) timer = window.setTimeout(tick, 4000);            // reports still being read: marks keep arriving
+    }).catch((e) => { if (alive) setMerr((e as Error).message); });
+    tick();
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [ticker, wantMarks]);
+  const shown = useMemo(() => (!wantMarks || intraday ? [] : (marks?.marks ?? []).filter((m) => show[m.group])), [marks, show, wantMarks, intraday]);
   const [series, setSeries] = useState<StockSeries | null>(null);
   const [serr, setSerr] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -104,7 +131,22 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
         <div className="seg" style={{ marginBottom: 10 }}>
           {STOCK_RANGES.map((r) => <button key={r} className={range === r ? "on" : ""} onClick={() => setRange(r)}>{r}</button>)}
         </div>
-        {serr ? <div className="err">{serr}</div> : <PriceChart s={series} range={range} />}
+        {serr ? <div className="err">{serr}</div> : <PriceChart s={series} range={range} marks={shown} />}
+        {canMark && (
+          <div className="chart-marks">
+            <span className="muted small">Show on the chart:</span>
+            {(["officials", "insiders"] as const).map((g) => (
+              <button key={g} className={`chip ${show[g] ? "on" : ""}`} aria-pressed={show[g]} onClick={() => toggle(g)}
+                      title={g === "officials" ? "Trades by members of Congress and executive-branch officials (this year and last)" : "Open-market buys and sells by the company's own officers and directors"}>
+                {g === "officials" ? "Officials' trades" : "Company insiders' trades"}
+                {show[g] && marks ? <span className="muted"> {marks.marks.filter((m) => m.group === g).length}</span> : null}
+              </button>))}
+            {(show.officials || show.insiders) && (intraday
+              ? <span className="muted small">Pick 1M or longer to see them.</span>
+              : <span className="muted small"><span className="up">▲</span> bought · <span className="down">▼</span> sold · filled = officials, outline = insiders · placed on the trade day; hover for who and when it was reported{marks?.partial ? " · still reading reports…" : ""}</span>)}
+            {merr && <span className="muted small">{merr}</span>}
+          </div>
+        )}
       </div>
 
       {/* ---------- your position ---------- */}
@@ -330,16 +372,57 @@ export function RangeBar({ lo, hi, v, cur }: { lo: number; hi: number; v: number
   );
 }
 
-export function PriceChart({ s, range }: { s: StockSeries | null; range: string }) {
+const usdShort = (v: number) => v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v)}`;
+/** "Officials bought · 2 trades · A, B · $16K–$65K · reported 2026-03-20 (18 days later)" */
+function markText(m: ChartMark): string {
+  const amt = m.min <= 0 ? "" : m.group === "insiders" || m.max <= m.min ? ` · ${m.open_ended ? "over " : ""}${usdShort(m.min)}` : ` · ${usdShort(m.min)}–${usdShort(m.max)}${m.open_ended ? "+" : ""}`;
+  const days = m.reported ? Math.round((Date.parse(m.reported) - Date.parse(m.date)) / 864e5) : null;
+  const rep = m.reported ? ` · reported ${m.reported}${days != null && days >= 0 ? ` (${days} days later)` : ""}` : "";
+  const who = m.who.join(", ") + (m.n > m.who.length ? "…" : "");
+  return `${m.n > 1 ? `${m.n} trades · ` : ""}${who}${amt}${rep}`;
+}
+
+type Row = { t: number; reg: number | null; ext: number | null; p: number; marks?: ChartMark[] };
+/** Triangle marker: up = bought (below the line), down = sold (above it); filled = officials, outline = insiders. */
+function MarkShape({ cx, cy, side, group, n }: { cx?: number; cy?: number; side: "buy" | "sell"; group: string; n: number }) {
+  if (cx == null || cy == null) return null;
+  const r = Math.min(7, 4 + Math.log2(Math.max(1, n))), col = side === "buy" ? "#0ca30c" : "#e66767";
+  const y = side === "buy" ? cy + 11 : cy - 11, d = side === "buy" ? -1 : 1;      // tip points at the line
+  const pts = `${cx},${y + d * r} ${cx - r},${y - d * r * 0.8} ${cx + r},${y - d * r * 0.8}`;
+  return <polygon points={pts} fill={group === "officials" ? col : "var(--surface)"} stroke={col} strokeWidth={1.5} opacity={0.95} />;
+}
+
+export function PriceChart({ s, range, marks = [] }: { s: StockSeries | null; range: string; marks?: ChartMark[] }) {
   const data = useMemo(() => {
-    const rows = (s?.points ?? []).map((x) => ({ t: x.t, reg: x.ext ? null : x.p, ext: x.ext ? x.p : null as number | null, p: x.p }));
+    const rows: Row[] = (s?.points ?? []).map((x) => ({ t: x.t, reg: x.ext ? null : x.p, ext: x.ext ? x.p : null as number | null, p: x.p }));
     // Bridge regular and extended-hours segments so the line is continuous.
     for (let i = 1; i < rows.length; i++) {
       if (rows[i].ext != null && rows[i - 1].reg != null) rows[i - 1].ext = rows[i - 1].reg;
       if (rows[i].reg != null && rows[i - 1].ext != null && rows[i - 1].reg == null) rows[i].ext = rows[i].reg;
     }
+    // Put each mark on the nearest bar (weekly bars on 5Y gather a week's trades), if it is inside the range.
+    if (marks.length && rows.length > 1) {
+      const step = (rows[rows.length - 1].t - rows[0].t) / (rows.length - 1);
+      for (const m of marks) {
+        const t = Date.parse(`${m.date}T16:00:00Z`) / 1000;
+        if (!Number.isFinite(t) || t < rows[0].t - step || t > rows[rows.length - 1].t + step) continue;
+        let lo = 0, hi = rows.length - 1;
+        while (lo < hi) { const mid = (lo + hi) >> 1; if (rows[mid].t < t) lo = mid + 1; else hi = mid; }
+        const i = lo > 0 && Math.abs(rows[lo - 1].t - t) <= Math.abs(rows[lo].t - t) ? lo - 1 : lo;
+        (rows[i].marks ??= []).push(m);
+      }
+    }
     return rows;
-  }, [s]);
+  }, [s, marks]);
+  const dots = useMemo(() => data.flatMap((r) => {
+    if (!r.marks) return [];
+    const by = new Map<string, { t: number; p: number; side: "buy" | "sell"; group: string; n: number }>();
+    for (const m of r.marks) {
+      const k = `${m.group}|${m.side}`, d = by.get(k);
+      if (d) d.n += m.n; else by.set(k, { t: r.t, p: r.p, side: m.side, group: m.group, n: m.n });
+    }
+    return [...by.values()];
+  }), [data]);
   if (!s) return <div className="skeleton" style={{ height: 220 }} />;
   if (data.length < 2) return <div className="muted small" style={{ height: 220 }}>No chart data for this range.</div>;
   const first = s.prev_close ?? data[0].p;
@@ -366,17 +449,22 @@ export function PriceChart({ s, range }: { s: StockSeries | null; range: string 
           {range === "1D" && s.prev_close != null && <ReferenceLine y={s.prev_close} stroke="var(--axis)" strokeDasharray="3 3" />}
           <Tooltip cursor={{ stroke: "var(--axis)" }} content={({ active, payload }) => {
             if (!active || !payload?.length) return null;
-            const row = payload[0].payload as { t: number; p: number; reg: number | null };
+            const row = payload[0].payload as Row;
             return (
               <div className="chart-tip">
                 <div className="t">{new Date(row.t * 1000).toLocaleString(undefined, { dateStyle: "medium", ...(intraday ? { timeStyle: "short" } : {}) })}
                   {row.reg == null && range === "1D" ? " · extended hours" : ""}</div>
                 <div className="v">{price(row.p, s.currency)}</div>
+                {row.marks?.slice(0, 6).map((m, i) => (
+                  <div key={i} className="mark-line"><b className={m.side === "buy" ? "up" : "down"}>{m.group === "officials" ? "Officials" : "Insiders"} {m.side === "buy" ? "bought" : "sold"}</b> · {markText(m)}</div>))}
+                {row.marks && row.marks.length > 6 && <div className="mark-line muted">and {row.marks.length - 6} more</div>}
               </div>
             );
           }} />
           <Area type="monotone" dataKey="reg" stroke={color} strokeWidth={2} fill="url(#sp)" dot={false} connectNulls={false} isAnimationActive={false} />
           <Area type="monotone" dataKey="ext" stroke={color} strokeOpacity={0.45} strokeWidth={2} fill="none" dot={false} connectNulls={false} isAnimationActive={false} />
+          {dots.map((d) => <ReferenceDot key={`${d.t}${d.group}${d.side}`} x={d.t} y={d.p} ifOverflow="extendDomain"
+            shape={(p: { cx?: number; cy?: number }) => <MarkShape cx={p.cx} cy={p.cy} side={d.side} group={d.group} n={d.n} />} />)}
         </AreaChart>
       </ResponsiveContainer>
     </div>

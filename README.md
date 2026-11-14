@@ -164,6 +164,9 @@ Who with power or inside knowledge bought or sold what, from official disclosure
   separated from awards and option exercises; trades under a pre-arranged 10b5-1 plan are marked). With a contact
   name and email in Settings > Data sources they come straight from the SEC (the SEC requires a contact on
   automated requests; it stays in your local settings); without one, from Yahoo Finance's shorter list, and the biggest funds with their latest change.
+- **On the price chart**: on any stock's page, two switches under the chart add small markers for officials'
+  trades and company insiders' trades (up = bought, down = sold), placed on the trade day; hovering shows who,
+  how much and when it was reported. Off by default.
 - **Deep check with AI**: the advisor uses the same data (`python -m invest.tools officials ...`,
   compact output) and adds what the tools cannot read (other countries, request-only OGE reports, and the Senate if it is off).
 

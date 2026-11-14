@@ -559,3 +559,5 @@ body.phone-ui .cell-input { width: 84px; }
 .ins-signal:hover { background: var(--surface-2); }
 .ins-signal > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .src-chip.bad { border-color: var(--down, #e5534b); color: var(--down, #e5534b); }
+.chart-marks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.chart-tip .mark-line { margin-top: 4px; max-width: 340px; line-height: 1.35; }

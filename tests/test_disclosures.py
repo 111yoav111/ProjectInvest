@@ -329,3 +329,19 @@ def test_eu_part_letters_and_sec_plan_flag():
     assert [r["planned_10b5_1"] for r in sec.parse_form4(not_planned)] == [False, False]
     planned = FORM4.replace("<aff10b5One>1</aff10b5One>", "<footnotes><footnote id='F1'>Effected under a Rule 10b5-1 trading plan.</footnote></footnotes>")
     assert all(r["planned_10b5_1"] for r in sec.parse_form4(planned))
+
+
+def test_chart_marks_group_trades_by_day(year, monkeypatch):
+    from invest.disclosures import insiders
+    monkeypatch.setattr(insiders, "company", lambda s, settings=None: {"insider_source": "test", "insider_trades": [
+        {"kind": "sell", "date": "2026-03-02", "name": "Jane Doe", "value": 12500.0},
+        {"kind": "sell", "date": "2026-03-02", "name": "John Roe", "value": 7500.0},
+        {"kind": "award", "date": "2026-03-03", "name": "Jane Doe", "value": 999.0}]})       # pay, not a decision: no mark
+    monkeypatch.setattr(service.house, "stream", lambda y, f, workers=8: None)                # last year: nothing, and no download
+    m = service.marks("nvda")
+    service.feed("house", 2025).wait()
+    m = service.marks("nvda")
+    ins = [x for x in m["marks"] if x["group"] == "insiders"]
+    assert len(ins) == 1 and ins[0]["n"] == 2 and ins[0]["min"] == 20000 and ins[0]["who"] == ["Jane Doe", "John Roe"]
+    off = [x for x in m["marks"] if x["group"] == "officials"]
+    assert off and off[0]["side"] in ("buy", "sell") and off[0]["reported"] == "2026-05-01" and m["partial"] is False
