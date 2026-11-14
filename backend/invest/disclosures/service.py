@@ -349,6 +349,104 @@ def marks(symbol: str, settings: Optional[dict] = None) -> dict:
     return {"ticker": s, "marks": out, "partial": off["partial"], "officials_years": [year - 1, year], "insider_source": src, "gaps": gaps}
 
 
+_SENIOR = ("chief executive", "ceo", "chief financial", "cfo", "president", "chair", "chief operating", "coo", "founder")
+
+
+def stock_summary(symbol: str, settings: Optional[dict] = None) -> dict:
+    """The short version for the stock page: what company insiders and officials did with this stock lately,
+    and the few trades that matter most. Facts only: counts, people, amounts, dates."""
+    from . import insiders
+    s = symbol.upper().strip()
+    today = dt.date.today()
+    year = today.year
+    d90, d365 = (today - dt.timedelta(days=90)).isoformat(), (today - dt.timedelta(days=365)).isoformat()
+    off = ticker(s, [year, year - 1])
+    gaps: list[str] = []
+    try:
+        ins = insiders.company(s, settings)
+    except Exception as e:
+        ins, gaps = {}, [f"Company insiders did not load ({type(e).__name__})."]
+    ins_rows = [r for r in ins.get("insider_trades") or [] if r.get("kind") in ("buy", "sell") and r.get("date")]
+    off_rows = [t for t in off["trades"] if t["type"] in STOCKLIKE and not t.get("date_suspect")
+                and (t["tx"] == "buy" or t["tx"].startswith("sell"))]
+
+    def window(rows: list[dict], since: str, side_of, who_of, amount_of) -> dict:
+        w = {"buys": 0, "sells": 0, "buyers": set(), "sellers": set(), "buy_amount": 0.0, "sell_amount": 0.0}
+        for r in rows:
+            if str(r["date"])[:10] < since:
+                continue
+            k = side_of(r)
+            w["buys" if k == "buy" else "sells"] += 1
+            w["buyers" if k == "buy" else "sellers"].add(who_of(r))
+            w["buy_amount" if k == "buy" else "sell_amount"] += amount_of(r) or 0
+        return {**w, "buyers": len(w["buyers"]), "sellers": len(w["sellers"])}
+    i_side, i_who, i_amt = (lambda r: r["kind"]), (lambda r: r.get("name")), (lambda r: float(r.get("value") or 0))
+    o_side, o_amt = (lambda t: "buy" if t["tx"] == "buy" else "sell"), (lambda t: t.get("amount_min") or 0)
+
+    def line(w: dict, who: str, days: int) -> str:
+        n = lambda k: f"{k} {who if k != 1 else who[:-1]}"      # noqa: E731   ("1 insider", "3 insiders")
+        if not w["buys"] and not w["sells"]:
+            return f"No {who} bought or sold in the last {days} days."
+        if w["buys"] and not w["sells"]:
+            return f"{n(w['buyers'])} bought, none sold, in the last {days} days."
+        if w["sells"] and not w["buys"]:
+            return f"{n(w['sellers'])} sold, none bought, in the last {days} days."
+        return f"{n(w['buyers'])} bought and {w['sellers']} sold in the last {days} days."
+    i90, i365 = window(ins_rows, d90, i_side, i_who, i_amt), window(ins_rows, d365, i_side, i_who, i_amt)
+    o90, o365 = window(off_rows, d90, o_side, _who, o_amt), window(off_rows, d365, o_side, _who, o_amt)
+
+    # Who to read first: one line per person and side (three sales by one director are one story).
+    # An insider's open-market BUY is the rarest and most telling (they sell for many reasons, and planned
+    # sales say least); bigger, more recent and more senior rank higher. Both groups always get a place.
+    people: dict[tuple, dict] = {}
+
+    def note(group: str, who: str, role: Optional[str], side: str, date: str, lo: float, hi: Optional[float], **extra) -> None:
+        n = people.setdefault((group, who, side), {"group": group, "who": who, "role": role, "side": side, "n": 0, "first": date,
+                                                   "date": date, "amount": 0.0, "amount_max": 0.0, "open_ended": False, "planned": True,
+                                                   "owner": None, "reported": None, "late_days": None, "source": None})
+        n["n"] += 1
+        n["first"], n["date"] = min(n["first"], date), max(n["date"], date)
+        n["amount"] += lo or 0
+        n["amount_max"] += hi if hi is not None else (lo or 0)
+        n["open_ended"] = n["open_ended"] or (hi is None and group == "official")
+        n["planned"] = n["planned"] and bool(extra.get("planned"))
+        if date == n["date"]:
+            n.update({k: v for k, v in extra.items() if k != "planned"})
+    for r in ins_rows:
+        if str(r["date"])[:10] >= d365:
+            v = float(r.get("value") or 0)
+            note("insider", r.get("name") or "?", r.get("role") or None, r["kind"], str(r["date"])[:10], v, v,
+                 planned=r.get("planned_10b5_1"), source=r.get("source"))
+    for t in off_rows:
+        if t["date"] >= d365:
+            note("official", t["name"], t.get("district"), "buy" if t["tx"] == "buy" else "sell", t["date"], t.get("amount_min") or 0,
+                 t.get("amount_max"), owner=t.get("owner") if t.get("owner") not in (None, "self") else None,
+                 reported=t.get("notified"), late_days=t.get("late_days"), source=t.get("source"))
+
+    def score(n: dict) -> float:
+        x = 2.0 if n["date"] >= d90 else 1.0
+        if n["group"] == "insider":
+            x *= (3.0 if n["side"] == "buy" else 1.0) * (1.6 if any(k in (n["role"] or "").lower() for k in _SENIOR) else 1.0)
+            x *= (0.4 if n["planned"] else 1.0) * (1 + min(n["amount"], 5e7) / 1e6 * 0.15)
+        else:
+            x *= (1.5 if n["side"] == "buy" else 1.0) * (1 + min(n["amount"], 5e6) / 1e5 * 0.2)
+            x *= 1.3 if (n["role"] or "") and not any(c.isdigit() for c in n["role"]) and n["role"] != "Senate" else 1.0   # executive branch
+        return x
+    top = []
+    for g in ("insider", "official"):
+        top += sorted((n for n in people.values() if n["group"] == g), key=lambda n: (-score(n), n["date"]))[:3]
+    top.sort(key=lambda n: n["date"], reverse=True)
+    for n in top:
+        n["planned"] = bool(n["planned"]) and n["group"] == "insider"
+    return {"ticker": s, "partial": off["partial"], "gaps": gaps + list(ins.get("gaps") or []),
+            "insider_source": ins.get("insider_source"),
+            "insiders": {"d90": i90, "d365": i365, "line": line(i90, "insiders", 90) if (i90["buys"] or i90["sells"]) else line(i365, "insiders", 365)},
+            "officials": {"d90": o90, "d365": o365, "line": line(o90, "officials", 90) if (o90["buys"] or o90["sells"]) else line(o365, "officials", 365)},
+            "notable": top,
+            "how_to_read": "Insiders buying with their own money is the stronger sign; they sell for many reasons (taxes, "
+                           "diversifying, planned sales). Officials report up to 45 days late and in ranges. None of this is advice."}
+
+
 # ---------------------------------------------------------------- executive branch (OGE 278-T)
 def executive(who: Optional[str] = None) -> dict:
     """President, cabinet and senior officials: their trades, who traded most, reports that are scanned or on request."""

@@ -561,3 +561,8 @@ body.phone-ui .cell-input { width: 84px; }
 .src-chip.bad { border-color: var(--down, #e5534b); color: var(--down, #e5534b); }
 .chart-marks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
 .chart-tip .mark-line { margin-top: 4px; max-width: 340px; line-height: 1.35; }
+.ib-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+.ib-row { display: grid; grid-template-columns: 70px 90px 1fr; gap: 10px; align-items: center; margin: 3px 0; }
+.ib-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
+.ib-bar .b { background: var(--up); } .ib-bar .s { background: var(--down); }
+.ib-table td { text-align: left; vertical-align: baseline; }

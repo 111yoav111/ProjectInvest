@@ -2,7 +2,7 @@
 // key numbers and news. Opened by tapping a holding (pie, legend, list) or a watchlist row.
 import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type ChartMarks, type Holding, type StockDetail, type StockSeries } from "../api";
+import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type ChartMarks, type Holding, type StockDetail, type StockInsiders, type StockSeries } from "../api";
 import { HoldingModal, Modal, TradesModal } from "../components/Modals";
 import { money, pct, price, shares, signedMoney, signedPrice, tone } from "../format";
 
@@ -148,6 +148,8 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
           </div>
         )}
       </div>
+
+      {canMark && <InsidersBox ticker={ticker} />}
 
       {/* ---------- your position ---------- */}
       {holding && (
@@ -470,5 +472,84 @@ export function PriceChart({ s, range, marks = [] }: { s: StockSeries | null; ra
     </div>
     {range === "1D" && <div className="muted small" style={{ marginTop: 6 }}>Faded line = pre-market / after hours · dashed = previous close</div>}
     </>
+  );
+}
+
+// ---------------------------------------------------------------- insiders & officials on this stock (PC)
+const compactUsd = (v: number) => v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v)}`;
+
+function SideBar({ label, w, unit }: { label: string; w: StockInsiders["insiders"]["d90"]; unit: string }) {
+  const total = w.buys + w.sells;
+  return (
+    <div className="ib-row">
+      <span className="muted small">{label}</span>
+      {total === 0 ? <span className="muted small">no buys or sells</span> : (
+        <>
+          <span className="ib-bar"><i className="b" style={{ width: `${(w.buys / total) * 100}%` }} /><i className="s" style={{ width: `${(w.sells / total) * 100}%` }} /></span>
+          <span className="small"><span className="up">{w.buys} buys</span>{w.buy_amount > 0 ? <span className="muted"> {unit}{compactUsd(w.buy_amount)}</span> : null}
+            {" · "}<span className="down">{w.sells} sells</span>{w.sell_amount > 0 ? <span className="muted"> {unit}{compactUsd(w.sell_amount)}</span> : null}</span>
+        </>)}
+    </div>
+  );
+}
+
+function InsidersBox({ ticker }: { ticker: string }) {
+  const [d, setD] = useState<StockInsiders | null>(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    let alive = true, timer = 0;
+    setD(null); setErr(false);
+    const tick = () => (getBackend() as ServerBackend).insidersSummary(ticker).then((r) => {
+      if (!alive) return;
+      setD(r);
+      if (r.partial) timer = window.setTimeout(tick, 4000);            // reports still being read: keep filling in
+    }).catch(() => { if (alive) setErr(true); });
+    tick();
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [ticker]);
+  if (err) return null;
+  return (
+    <div className="card">
+      <div className="card-head">
+        <div><h2>Insiders & officials</h2>
+          <p className="sub" style={{ margin: 0 }}>Who with inside knowledge or political power bought or sold {ticker}{d?.partial ? " · still reading reports…" : ""}</p></div>
+        <a className="btn sm" href={`#/insiders/company/${encodeURIComponent(ticker)}`}>See all</a>
+      </div>
+      {!d ? <div className="skeleton" style={{ height: 120 }} /> : (
+        <>
+          <div className="ib-cols">
+            <div>
+              <h3 className="small" style={{ margin: "0 0 4px" }}>Company insiders <span className="muted" style={{ fontWeight: 400 }}>open-market trades only</span></h3>
+              <p className="small" style={{ margin: "0 0 6px" }}>{d.insiders.line}</p>
+              <SideBar label="90 days" w={d.insiders.d90} unit="" />
+              <SideBar label="12 months" w={d.insiders.d365} unit="" />
+            </div>
+            <div>
+              <h3 className="small" style={{ margin: "0 0 4px" }}>Officials <span className="muted" style={{ fontWeight: 400 }}>Congress and executive branch</span></h3>
+              <p className="small" style={{ margin: "0 0 6px" }}>{d.officials.line}</p>
+              <SideBar label="90 days" w={d.officials.d90} unit="at least " />
+              <SideBar label="12 months" w={d.officials.d365} unit="at least " />
+            </div>
+          </div>
+          {d.notable.length > 0 && (
+            <>
+              <h3 className="small" style={{ margin: "14px 0 4px" }}>Worth a look</h3>
+              <div className="table-wrap"><table className="compact-table ib-table">
+                <tbody>{d.notable.map((n, i) => (
+                  <tr key={i}>
+                    <td className="small">{n.n > 1 && n.first !== n.date ? `${n.first.slice(5)} to ${n.date}` : n.date}</td>
+                    <td><b>{n.who}</b> <span className="muted small">{n.group === "official" ? n.role : (n.role ?? "").replace("Chief Executive Officer", "CEO").replace("Chief Financial Officer", "CFO").replace("Chief Operating Officer", "COO")}</span></td>
+                    <td><span className={`side ${n.side}`}>{n.side === "buy" ? "bought" : "sold"}</span>{n.n > 1 ? <span className="muted small"> ×{n.n}</span> : null}</td>
+                    <td className="small">{!n.amount ? "" : n.group === "official" && n.amount_max && n.amount_max > n.amount ? `${compactUsd(n.amount)}–${compactUsd(n.amount_max)}${n.open_ended ? "+" : ""}` : n.group === "official" ? `over ${compactUsd(n.amount)}` : compactUsd(n.amount)}</td>
+                    <td className="muted small">{[n.owner ? `${n.owner}'s account` : "", n.planned ? "pre-planned" : "", n.reported ? `reported ${n.reported}` : "", n.late_days ? `${n.late_days} days late` : ""].filter(Boolean).join(" · ")}</td>
+                    <td>{n.source ? <a href={n.source} target="_blank" rel="noreferrer noopener" title="The filing">↗</a> : null}</td>
+                  </tr>))}</tbody>
+              </table></div>
+            </>
+          )}
+          <p className="muted small" style={{ margin: "10px 0 0" }}>{d.how_to_read}{d.gaps.length ? ` ${d.gaps.join(" ")}` : ""}</p>
+        </>
+      )}
+    </div>
   );
 }

@@ -345,3 +345,28 @@ def test_chart_marks_group_trades_by_day(year, monkeypatch):
     assert len(ins) == 1 and ins[0]["n"] == 2 and ins[0]["min"] == 20000 and ins[0]["who"] == ["Jane Doe", "John Roe"]
     off = [x for x in m["marks"] if x["group"] == "officials"]
     assert off and off[0]["side"] in ("buy", "sell") and off[0]["reported"] == "2026-05-01" and m["partial"] is False
+
+
+def test_stock_box_groups_by_person_and_keeps_both_groups(year, monkeypatch):
+    from invest.disclosures import insiders
+    today = __import__("datetime").date.today()
+    d = lambda n: (today - __import__("datetime").timedelta(days=n)).isoformat()      # noqa: E731
+    monkeypatch.setattr(insiders, "company", lambda s, settings=None: {"insider_source": "test", "gaps": [], "insider_trades": [
+        {"kind": "sell", "date": d(10), "name": "Big Seller", "role": "Director", "value": 3e8},
+        {"kind": "sell", "date": d(20), "name": "Big Seller", "role": "Director", "value": 2e8},
+        {"kind": "sell", "date": d(30), "name": "Big Seller", "role": "Director", "value": 4e8},
+        {"kind": "buy", "date": d(40), "name": "Jane Chief", "role": "Chief Executive Officer", "value": 5e5},
+        {"kind": "award", "date": d(5), "name": "Jane Chief", "role": "Chief Executive Officer", "value": 9e6}]})
+    monkeypatch.setattr(service.house, "stream", lambda y, f, workers=8: None)
+    f = service.feed("house", 2026)
+    recent = [{**f.rows[0], "ticker": "NVDA", "type": "stock", "tx": "buy", "date": d(15), "notified": d(3), "filed": d(3),
+               "date_suspect": False, "amount_min": 15001, "amount_max": 50000}]
+    monkeypatch.setattr(f, "rows", f.rows + recent)
+    service.stock_summary("nvda"); service.feed("house", today.year - 1).wait()
+    s = service.stock_summary("nvda")
+    assert s["insiders"]["d90"] == {"buys": 1, "sells": 3, "buyers": 1, "sellers": 1, "buy_amount": 5e5, "sell_amount": 9e8}
+    assert s["insiders"]["line"] == "1 insider bought and 1 sold in the last 90 days."
+    ins = [n for n in s["notable"] if n["group"] == "insider"]
+    assert len(ins) == 2 and {n["who"]: n["n"] for n in ins} == {"Big Seller": 3, "Jane Chief": 1}       # one row per person; the award is not a trade
+    assert any(n["group"] == "official" and n["side"] == "buy" for n in s["notable"])                    # officials always get a place
+    assert s["officials"]["d90"]["buys"] >= 1 and "advice" in s["how_to_read"]

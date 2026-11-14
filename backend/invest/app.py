@@ -294,6 +294,14 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         service.ensure_exec()
         return await run(service.marks, _ticker(ticker), get_settings(db))
 
+    @app.get("/api/insiders/summary/{ticker}")
+    async def insiders_summary(ticker: str):
+        """The stock page's box: what insiders and officials did with this stock lately."""
+        from .disclosures import service
+        service.use_settings(get_settings(db))
+        service.ensure_exec()
+        return await run(service.stock_summary, _ticker(ticker), get_settings(db))
+
     @app.get("/api/insiders/executive")
     async def insiders_executive(name: Optional[str] = Query(None, max_length=80)):
         from .disclosures import service

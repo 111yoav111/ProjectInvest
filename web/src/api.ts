@@ -142,6 +142,13 @@ export type FeedStatus = { source: string; state: "idle" | "loading" | "ready" |
 export type ChartMark = { group: "officials" | "insiders"; side: "buy" | "sell"; date: string; n: number; who: string[];
   min: number; max: number; open_ended: boolean; reported: string | null; source: string | null };
 export type ChartMarks = { ticker: string; marks: ChartMark[]; partial: boolean; officials_years: number[]; insider_source: string | null; gaps: string[] };
+type SideCounts = { buys: number; sells: number; buyers: number; sellers: number; buy_amount: number; sell_amount: number };
+export type StockInsiders = {
+  ticker: string; partial: boolean; gaps: string[]; insider_source: string | null; how_to_read: string;
+  insiders: { d90: SideCounts; d365: SideCounts; line: string }; officials: { d90: SideCounts; d365: SideCounts; line: string };
+  notable: { group: "insider" | "official"; date: string; first: string; n: number; who: string; role: string | null; side: "buy" | "sell";
+             amount: number | null; amount_max: number | null; open_ended: boolean; planned: boolean; owner: string | null; reported: string | null; late_days: number | null; source: string | null }[];
+};
 export type InsidersStatus = { year: number; partial: boolean; progress: FeedStatus[]; senate_enabled: boolean };
 export type Signal = { ticker: string; name: string; people: number; names: string[]; other_side: number; last: string };
 export type FilingLink = { name: string; title?: string; agency?: string; filed: string; source: string; unread_rows?: number };
@@ -308,6 +315,7 @@ export class ServerBackend implements Backend {
   insidersPerson = (name: string, year: number) => this.req<InsidersPerson>("GET", `/api/insiders/person?name=${encodeURIComponent(name)}&year=${year}`);
   insidersCompany = (t: string, year: number) => this.req<InsidersCompany>("GET", `/api/insiders/company/${encodeURIComponent(t)}?year=${year}`);
   insidersUk = (company?: string) => this.req<{ source: string; note: string; holdings: UkHolding[] }>("GET", `/api/insiders/uk${company ? `?company=${encodeURIComponent(company)}` : ""}`);
+  insidersSummary = (t: string) => this.req<StockInsiders>("GET", `/api/insiders/summary/${encodeURIComponent(t)}`);
   insidersMarks = (t: string) => this.req<ChartMarks>("GET", `/api/insiders/marks/${encodeURIComponent(t)}`);
   insidersExecutive = (name?: string) => this.req<InsidersExecutive>("GET", `/api/insiders/executive${name ? `?name=${encodeURIComponent(name)}` : ""}`);
   insidersEu = (name?: string) => this.req<InsidersEu>("GET", `/api/insiders/eu${name ? `?name=${encodeURIComponent(name)}` : ""}`);
