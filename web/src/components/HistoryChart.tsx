@@ -31,6 +31,12 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
   const first = pts[0]?.value;
   const last = pts[pts.length - 1]?.value;
   const chg = first ? last / first - 1 : null;
+  // Labels follow the dates actually shown: a chart that starts at a recent first buy covers days, not years.
+  const spanDays = pts.length > 1 ? (Date.parse(pts[pts.length - 1].date) - Date.parse(pts[0].date)) / 864e5 : 0;
+  const short = spanDays <= 120, sparse = pts.length <= 12;
+  const tick = (d: string) => new Date(d).toLocaleDateString("en-US", short ? { month: "short", day: "numeric" } : { month: "short", year: "2-digit" });
+  const wanted: Record<string, number> = { "1M": 30, "3M": 91, "6M": 182, "1Y": 365, "3Y": 1095, "5Y": 1826, MAX: 3650 };
+  const cut = mode === "actual" && pts.length > 1 && (wanted[range] ?? 0) > spanDays * 1.5 + 10;
 
   return (
     <div className="card">
@@ -39,7 +45,8 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
           <h2>Value over time</h2>
           <p className="sub" style={{ margin: 0 }}>
             {noPast ? "Today's holdings, valued back in time (no earlier buy dates yet)" : mode === "actual" ? "What you actually held each day" : "Today's holdings, valued back in time"} · excludes cash
-            {chg != null && <> · <span className={tone(chg)}>{pct(chg)}</span> this period</>}
+            {chg != null && <> · <span className={tone(chg)} title={mode === "actual" ? "Change in the value held, so it includes what you bought and sold in this period" : undefined}>{pct(chg)}</span> {mode === "actual" ? "value change (incl. buys and sells)" : "this period"}</>}
+            {cut && <> · starts at your first buy, {new Date(pts[0].date).toLocaleDateString("en-US", { dateStyle: "medium" })}</>}
           </p>
         </div>
         <div className="row" style={{ flex: "0 1 auto", gap: 8, minWidth: 0 }}>
@@ -72,7 +79,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
               <CartesianGrid vertical={false} stroke="var(--grid)" />
               <XAxis dataKey="date" tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false}
                      axisLine={{ stroke: "var(--axis)" }} minTickGap={48}
-                     tickFormatter={(d: string) => new Date(d).toLocaleDateString("en-US", { month: "short", year: "2-digit" })} />
+                     tickFormatter={tick} />
               <YAxis tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} width={64}
                      domain={["auto", "auto"]} tickFormatter={(v: number) => money(v, cur, true).replace(/\.00$/, "")} />
               <Tooltip cursor={{ stroke: "var(--axis)" }} content={({ active, payload }) =>
@@ -82,8 +89,8 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
                     <div className="v">{money(payload[0].value as number, cur)}</div>
                   </div>
                 ) : null} />
-              <Area type="monotone" dataKey="value" stroke="#3987e5" strokeWidth={2} fill="url(#hv)"
-                    dot={false} activeDot={{ r: 4, stroke: "var(--surface)", strokeWidth: 2 }} isAnimationActive={false} />
+              <Area type={sparse ? "linear" : "monotone"} dataKey="value" stroke="#3987e5" strokeWidth={2} fill="url(#hv)"
+                    dot={sparse ? { r: 3, fill: "#3987e5", strokeWidth: 0 } : false} activeDot={{ r: 4, stroke: "var(--surface)", strokeWidth: 2 }} isAnimationActive={false} />
             </AreaChart>
           </ResponsiveContainer>
         ) : (
