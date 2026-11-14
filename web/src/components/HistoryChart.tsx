@@ -11,7 +11,8 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
   range: string; mode: "actual" | "current"; refreshKey: number; noPast?: boolean;
   onChange: (range: string, mode: "actual" | "current") => void;
 }) {
-  const mode = noPast ? "current" : chosen;
+  void chosen; void noPast;
+  const mode = "current" as "actual" | "current";      // one view: today's holdings, valued back in time
   const [h, setH] = useState<History | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -44,20 +45,12 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
         <div>
           <h2>Value over time</h2>
           <p className="sub" style={{ margin: 0 }}>
-            {noPast ? "Today's holdings, valued back in time (no earlier buy dates yet)" : mode === "actual" ? "What you actually held each day" : "Today's holdings, valued back in time"} · excludes cash
+            Today's holdings, valued back in time · excludes cash
             {chg != null && <> · <span className={tone(chg)} title={mode === "actual" ? "Change in the value held, so it includes what you bought and sold in this period" : undefined}>{pct(chg)}</span> {mode === "actual" ? "value change (incl. buys and sells)" : "this period"}</>}
             {cut && <> · starts at your first buy, {new Date(pts[0].date).toLocaleDateString("en-US", { dateStyle: "medium" })}</>}
           </p>
         </div>
         <div className="row" style={{ flex: "0 1 auto", gap: 8, minWidth: 0 }}>
-          <div className="seg">
-            {(["actual", "current"] as const).map((m) => (
-              <button key={m} className={mode === m ? "on" : ""} disabled={noPast && m === "actual"}
-                      title={noPast && m === "actual" ? "Add buy dates to your holdings to see this" : undefined} onClick={() => onChange(range, m)}>
-                {m === "actual" ? "Actual" : "Current holdings"}
-              </button>
-            ))}
-          </div>
           <div className="seg">
             {RANGES.map((r) => (
               <button key={r} className={range === r ? "on" : ""} onClick={() => onChange(r, mode)}>{r}</button>
