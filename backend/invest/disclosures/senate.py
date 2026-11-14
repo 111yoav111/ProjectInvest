@@ -142,8 +142,7 @@ def _session():
     except httpx.HTTPError as e:
         raise SenateError(f"Senate: the site did not answer ({type(e).__name__})") from e
     if r.status_code == 403:
-        raise SenateError("Senate: the Senate site refuses connections from this network (it does the same in a browser; "
-                          "it blocks some countries and networks). The app cannot read it from here; the AI deep check still covers senators.")
+        raise SenateError("Senate: the site refuses connections from your network.")
     if r.status_code >= 400:
         raise SenateError(f"Senate: the site answered HTTP {r.status_code} to the first page")
     tok = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', r.text)
