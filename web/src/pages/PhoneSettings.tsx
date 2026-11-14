@@ -11,6 +11,10 @@ import { setHideAmounts } from "../format";
 import { decodeTransfer, encodeTransfer } from "../transfer";
 import { lockAvailable, unlock } from "../lock";
 
+/** Plain http is fine over Tailscale (its 100.64-127.x addresses and .ts.net names are encrypted by Tailscale) and on this device. */
+export const unencrypted = (url: string) => /^http:\/\//i.test(url)
+  && !/^http:\/\/(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|[\w.-]+\.ts\.net|localhost|127\.0\.0\.1)(:\d+)?$/i.test(url);
+
 export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void }) {
   const [d, setD] = useState<Device | null>(null);
   const [srvToken, setSrvToken] = useState("");
@@ -43,7 +47,9 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
     await set({ mode, server_url: d!.server_url.trim().replace(/\/+$/, "") });
     await initBackend();
     onSourceChanged();
-    note("src", mode === "server" ? "Connected to your PC." : "Using this phone's data.");
+    note("src", mode !== "server" ? "Using this phone's data."
+      : unencrypted(d!.server_url.trim()) ? "Connected, but this address is not encrypted: others on the same Wi-Fi could read your portfolio. Tailscale (an address starting with 100.) is safer."
+      : "Connected to your PC.");
   }
 
   async function toggleLock(on: boolean) {

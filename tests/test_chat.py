@@ -162,3 +162,11 @@ def test_chat_is_saved_the_moment_it_is_sent_and_survives_a_closed_page(db):
     with db.tx() as c:
         c.execute("UPDATE chats SET status='running'")
     assert chat.Chats(db).list()[0]["status"] == "idle"
+
+
+def test_advisor_file_reading_is_limited_to_the_project():
+    from invest.chat import READ_TOOLS
+    assert not {"Read", "Glob", "Grep"} & set(READ_TOOLS)                 # no unrestricted file tools
+    reads = [t for t in READ_TOOLS if t.startswith("Read(")]
+    assert reads and all(t.startswith("Read(./") for t in reads)          # only paths inside the project
+    assert not any("data" in t or ".env" in t for t in reads)             # never the private data folder or keys

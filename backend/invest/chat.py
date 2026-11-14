@@ -47,7 +47,11 @@ QUICK QUESTION MODE (side panel). The user wants a fast, exact answer, not a rep
 
 CONTEXT = "\nThe user is currently looking at {context} in the app; resolve words like \"this stock\" to it."
 
-READ_TOOLS = ["Read", "Glob", "Grep", "Skill", "WebSearch", "WebFetch",
+# File reading is limited to what the advisor needs inside the project: its skill, its report drafts and
+# the docs. Not your home folder, not .env, not the data folder (it gets the portfolio from the tools below).
+# A web page or filing it reads could otherwise talk it into opening private files and sending them out.
+READ_TOOLS = ["Read(./.claude/skills/**)", "Read(./.inbox/**)", "Read(./docs/**)", "Read(./README.md)",
+              "Skill", "WebSearch", "WebFetch",
               # the only place the agent may write: report drafts (git-ignored)
               "Write(/.inbox/**)", "Edit(/.inbox/**)",
               "Bash(python -m invest.tools portfolio:*)", "Bash(python -m invest.tools brief:*)",
