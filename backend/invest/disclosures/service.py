@@ -42,6 +42,8 @@ def _stale(f: Feed, year: int) -> bool:
     if f.state in ("idle", "off"):
         return True
     limit = FRESH if year in (0, dt.date.today().year) else OLD_YEAR_FRESH
+    if f.state == "error" and "refuses connections" in (f.error or ""):
+        return f.age() > 6 * 3600                  # a network block does not lift in minutes: do not keep knocking
     return f.state in ("ready", "error") and f.age() > (limit if f.state == "ready" else 300)
 
 

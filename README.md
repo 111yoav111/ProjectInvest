@@ -151,6 +151,7 @@ Who with power or inside knowledge bought or sold what, from official disclosure
   repeated by an amended report are counted once. "What stands out" lists stocks several members bought or sold.
 - **US Senate** (optional): Periodic Transaction Reports from efdsearch.senate.gov, merged with the House.
   Off until you tick the Senate site's terms in Settings > Data sources (personal, non-commercial use).
+  The Senate site refuses some countries and networks outright (browser included); the app then says so.
 - **US President & executive branch**: OGE Form 278-T trade reports posted by the Office of Government
   Ethics (President, Vice President, cabinet, agency heads), read live. Scanned reports are linked, not guessed;
   reports OGE releases only on request (Form 201) are listed.
