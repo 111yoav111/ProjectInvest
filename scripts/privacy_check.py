@@ -19,13 +19,15 @@ ALLOWED_EMAILS = {"noreply@anthropic.com", "advisor@projectinvest.local", "t@t"}
 RESERVED = re.compile(r"@(example\.(com|org|net)|[\w.-]+\.(local|invalid|test|example))$", re.I)
 PATTERNS = {
     "email": re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
-    "home path": re.compile(r"(/home/(?!runner\b)[a-z0-9_-]+/|/Users/[A-Za-z0-9_-]+/|C:\\\\Users\\\\)"),
+    "home path": re.compile(r"(/home/(?!runner\b)[A-Za-z0-9._-]+/|/Users/[A-Za-z0-9._-]+/|/root/\w|[A-Za-z]:\\+Users\\+\w)"),
+    "private host": re.compile(r"\b[\w-]+\.ts\.net\b|\b(?:192\.168|10\.\d{1,3}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}\b"),
     "Claude session link": re.compile(r"claude\.ai/code/session_"),
     "private key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     "GitHub token": re.compile(r"\b(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}"),
     "AWS key": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     "Anthropic key": re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
 }
+EXAMPLE_HOST = "100.101.102.103"      # the made-up address the phone settings show as an example
 SKIP_SUFFIX = (".png", ".jpg", ".jar", ".lock", "package-lock.json", "Cargo.lock", ".enc")
 
 
@@ -46,15 +48,17 @@ def main() -> int:
             for m in rx.finditer(text):
                 if name == "email" and (m.group(0) in ALLOWED_EMAILS or RESERVED.search(m.group(0))):
                     continue
+                if name == "private host" and m.group(0) == EXAMPLE_HOST:
+                    continue
                 line = text.count("\n", 0, m.start()) + 1
                 problems.append(f"{path}:{line}: {name}")
-    for row in git("log", "-50", "--format=%ae|%ce").splitlines():
+    for row in git("log", "-1000", "--format=%ae|%ce").splitlines():
         for e in row.split("|"):
             # GitHub's private no-reply address is the owner's chosen commit identity (hides the real email).
             if e and e not in ALLOWED_EMAILS and not RESERVED.search(e) and not e.endswith("@users.noreply.github.com"):
                 problems.append(f"commit metadata: author/committer email {e!r}")
     # Commit messages: no session links / Claude-Session trailers, no emails beyond the allowed ones.
-    for i, msg in enumerate(git("log", "-50", "--format=%B%x00").split("\x00")):
+    for i, msg in enumerate(git("log", "-1000", "--format=%B%x00").split("\x00")):
         if re.search(r"claude\.ai/code/session_|^Claude-Session:", msg, re.M):
             problems.append(f"commit message #{i + 1} from the top: Claude session link")
         for m in PATTERNS["email"].finditer(msg):

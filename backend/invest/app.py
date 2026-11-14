@@ -136,6 +136,27 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
 
         app.add_middleware(CORSMiddleware, allow_origins=APP_ORIGINS, allow_methods=["*"],
                            allow_headers=["Content-Type", "X-Invest-Token"])
+    else:
+        # Local mode has no token, so the browser is the only guard. Without these checks a web page you
+        # happen to visit could reach this server: by pointing its own domain at 127.0.0.1 (DNS rebinding,
+        # which makes it "same-origin"), or with plain cross-site requests such as <img src=.../api/...>.
+        from fastapi.responses import JSONResponse
+
+        def _local(host: str) -> bool:
+            h = host.strip().lower()
+            h = h[1:h.index("]")] if h.startswith("[") and "]" in h else h.rsplit(":", 1)[0] if h.count(":") == 1 else h
+            return h in ("127.0.0.1", "localhost", "::1", "testserver")
+
+        @app.middleware("http")
+        async def local_only(request, call_next):
+            if request.url.path.startswith("/api"):
+                origin = request.headers.get("origin")
+                if (not _local(request.headers.get("host", ""))
+                        or (origin and origin != "null" and not _local(origin.split("://", 1)[-1]))
+                        or (origin == "null" and request.method not in ("GET", "HEAD"))
+                        or request.headers.get("sec-fetch-site") == "cross-site"):
+                    return JSONResponse({"detail": "This server only answers its own page on this computer."}, status_code=403)
+            return await call_next(request)
     app.state.db, app.state.portfolio, app.state.reports, app.state.chat = db, pf, reports, runner
 
     def bad(e: Exception):
@@ -238,7 +259,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
 
     # ---------------------------------------------------------------- insiders & officials (official disclosures)
     @app.get("/api/insiders/status")
-    async def insiders_status(year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=2100)):
+    async def insiders_status(year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=dt.date.today().year + 1)):
         from .disclosures import service
         service.use_settings(get_settings(db))
         service.house_year(year)               # starts reading in the background if needed
@@ -247,20 +268,20 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         return service.status(year)
 
     @app.get("/api/insiders/overview")
-    async def insiders_overview(year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=2100)):
+    async def insiders_overview(year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=dt.date.today().year + 1)):
         from .disclosures import service
         service.use_settings(get_settings(db))
         return await run(service.overview, year)
 
     @app.get("/api/insiders/person")
     async def insiders_person(name: str = Query(min_length=2, max_length=80),
-                              year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=2100)):
+                              year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=dt.date.today().year + 1)):
         from .disclosures import service
         service.use_settings(get_settings(db))
         return await run(service.person, name, year)
 
     @app.get("/api/insiders/company/{ticker}")
-    async def insiders_company(ticker: str, year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=2100)):
+    async def insiders_company(ticker: str, year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=dt.date.today().year + 1)):
         from .disclosures import service
         service.use_settings(get_settings(db))
         return await run(service.company, _ticker(ticker), year, get_settings(db))
@@ -420,7 +441,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
 
     @app.get("/api/health")
     async def health():
-        return {"ok": True, "provider": provider.name, "data_dir": str(config.data_dir())}
+        return {"ok": True, "provider": provider.name}
 
     # ---------------------------------------------------------------- web app
     dist = config.web_dist()
