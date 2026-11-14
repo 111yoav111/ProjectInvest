@@ -246,6 +246,9 @@ class Portfolio:
             if known and sum(h["cost"] for h in known) else None,
             "cost_coverage": len(known) / len(holdings) if holdings else None,
             "holdings": holdings, "cash": cash, "missing_quotes": missing,
+            # Symbols whose newest price could not be fetched: their last good price (with its time) is used.
+            "price_errors": self.quotes.errors(tickers) or None,
+            "prices_from": min((q.fetched_at for q in quotes.values()), default=None),
             "by_sector": _group(holdings, "sector", cash_total),
             "by_kind": _group(holdings, "kind", cash_total),
             "provider": self.quotes.provider.name, "as_of": time.time(),

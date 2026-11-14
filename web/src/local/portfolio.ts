@@ -75,7 +75,7 @@ export function snapshot(args: {
       pl: cost == null ? null : value - cost, pl_pct: cost ? value / cost - 1 : null,
       day_change: q.prev_close ? p.shares * (q.price - q.prev_close) * r : null, realized: p.realized * r,
       weight: 0, first_date: p.first_date,
-      market_state: q.market_state as Holding["market_state"], market_time: q.market_time ?? null,
+      market_state: q.market_state as Holding["market_state"], market_time: q.market_time ?? null, quote_time: q.fetched_at,
       ext_session: q.ext?.session ?? null, ext_price: q.ext?.price ?? null, ext_change_pct: q.ext?.change_pct ?? null,
       ext_change: q.ext ? p.shares * (q.ext.price - q.price) * r : null, ext_time: q.ext?.time ?? null,
     });

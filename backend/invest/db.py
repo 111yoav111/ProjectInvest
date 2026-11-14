@@ -86,6 +86,14 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages(chat_id, id);
+
+-- The last good price of each symbol, so a restart while Yahoo is unreachable (or on a weekend)
+-- still shows the last close, with its time, instead of nothing.
+CREATE TABLE IF NOT EXISTS last_quotes (
+    ticker     TEXT PRIMARY KEY,
+    data       TEXT NOT NULL,                      -- JSON of prices.Quote
+    fetched_at REAL NOT NULL
+);
 """
 
 

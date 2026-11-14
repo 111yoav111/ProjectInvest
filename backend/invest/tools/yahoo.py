@@ -274,7 +274,12 @@ def news(ticker: str, limit: int = 8) -> dict:
     for it in items[:limit]:
         c = it.get("content", it)
         url = ((c.get("canonicalUrl") or {}).get("url") or (c.get("clickThroughUrl") or {}).get("url") or c.get("link"))
-        out.append({"date": (c.get("pubDate") or "")[:10], "title": c.get("title"),
+        pub = c.get("pubDate") or ""
+        try:
+            ts = int(pd.Timestamp(pub).timestamp()) if pub else None
+        except Exception:
+            ts = None
+        out.append({"date": pub[:10], "time": ts, "title": c.get("title"),
                     "publisher": (c.get("provider") or {}).get("displayName") or c.get("publisher"),
                     "summary": (c.get("summary") or "")[:140], "url": url})
     out.sort(key=lambda h: h.get("date") or "", reverse=True)

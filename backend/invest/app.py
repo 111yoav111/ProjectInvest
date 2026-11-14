@@ -83,13 +83,24 @@ class ReportIn(BaseModel):
 APP_ORIGINS = ["https://localhost", "http://localhost", "capacitor://localhost"]
 
 
+def _is_network(e: BaseException) -> bool:
+    """Connection failures from yfinance (curl_cffi), httpx or requests, anywhere in the cause chain."""
+    seen = 0
+    while e is not None and seen < 6:
+        mod = type(e).__module__ or ""
+        if isinstance(e, (ConnectionError, TimeoutError)) or mod.startswith(("curl_cffi", "httpx", "requests", "urllib3")):
+            return True
+        e, seen = e.__cause__ or e.__context__, seen + 1
+    return False
+
+
 def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None,
                serve_web: bool = True, background: bool = True, api_token: Optional[str] = None) -> FastAPI:
     config.load_dotenv()
     api_token = api_token or os.environ.get("INVEST_API_TOKEN") or None
     db = db or DB(config.db_path())
     provider = provider or YFinanceProvider()
-    cache = QuoteCache(provider, ttl=float(get_settings(db)["refresh_seconds"]))
+    cache = QuoteCache(provider, ttl=float(get_settings(db)["refresh_seconds"]), db=db)
     pf = Portfolio(db, cache)
     reports = Reports(db)
 
@@ -135,6 +146,12 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
             return await run_in_threadpool(fn, *a, **kw)
         except (ValueError, KeyError) as e:
             bad(e)
+        except Exception as e:
+            if _is_network(e):      # Yahoo unreachable: a clear 503 the page can show, not a crash and a traceback
+                log.warning("%s: data source unreachable: %s", getattr(fn, "__name__", "request"), e)
+                raise HTTPException(503, "Yahoo Finance is not answering right now (your connection or a Yahoo outage). "
+                                         "Saved prices are still shown; this part will load when Yahoo answers again.")
+            raise
 
     # ---------------------------------------------------------------- portfolio
     @app.get("/api/portfolio")

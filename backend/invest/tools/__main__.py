@@ -48,7 +48,8 @@ def _db():
 def _portfolio(db=None):
     from ..portfolio import Portfolio
     from ..prices import QuoteCache, YFinanceProvider
-    return Portfolio(db or _db(), QuoteCache(YFinanceProvider()))
+    db = db or _db()
+    return Portfolio(db, QuoteCache(YFinanceProvider(), db=db))
 
 
 def cmd_portfolio() -> dict:

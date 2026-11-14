@@ -90,6 +90,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
         </div>
       ) : <>
       {err && <div className="err">{err}</div>}
+      {d?.gaps?.length ? <div className="note">{d.gaps.join(" ")}</div> : null}
 
       {/* ---------- price ---------- */}
       <div className="card glow">

@@ -185,7 +185,10 @@ export default function App() {
     await load(true);
     setTick((t) => t + 1);
   }, [load]);
-  const stale = snap ? Date.now() / 1000 - snap.as_of > (settings?.refresh_seconds ?? 60) * 2 : true;
+  // Age of the prices on screen: the oldest price used (a saved one when the data source is unreachable),
+  // not when the page was put together.
+  const pricesAt = snap ? Math.min(snap.as_of, ...snap.holdings.map((h) => h.quote_time ?? snap.as_of)) : 0;
+  const stale = snap ? !!snap.price_errors || Date.now() / 1000 - pricesAt > (settings?.refresh_seconds ?? 60) * 2 : true;
   const go = (t: Tab) => { inApp.current = true; window.location.hash = `#/${t}`; };
   const openStock = (t: string) => { inApp.current = true; window.location.hash = `#/stock/${encodeURIComponent(t)}`; };
   const openSearch = () => { inApp.current = true; window.location.hash = "#/search"; };
@@ -240,7 +243,8 @@ export default function App() {
         {snap && (
           <div className="status">
             <span className={`dot-live ${stale ? "stale" : ""}`} />
-            {ago(snap.as_of)}
+            <span title={snap.price_errors ? "Some prices could not be refreshed: the last saved ones are shown" : "Age of the prices on screen"}>
+              {snap.price_errors ? "saved " : ""}{ago(pricesAt)}</span>
             <button className="btn sm ghost" onClick={reload} title="Refresh prices now" aria-label="Refresh prices">↻</button>
           </div>
         )}

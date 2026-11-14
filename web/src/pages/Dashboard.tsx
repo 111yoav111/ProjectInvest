@@ -85,7 +85,10 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
       )}
       {snap.missing_quotes.length === 0 && snap.price_errors && (
         <div className="note" style={{ marginBottom: 16 }}>
-          Showing the last price we got; refresh failed for {Object.keys(snap.price_errors).join(", ")}.
+          Showing the last saved price for {Object.keys(snap.price_errors).join(", ")}{(() => {
+            const ts = snap.holdings.filter((h) => snap.price_errors![h.ticker] && h.quote_time).map((h) => h.quote_time!);
+            return ts.length ? ` (from ${new Date(Math.min(...ts) * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })})` : "";
+          })()}: the newest price could not be fetched. It refreshes by itself when the data source answers again.
           <PriceErrors errs={snap.price_errors} />
         </div>
       )}

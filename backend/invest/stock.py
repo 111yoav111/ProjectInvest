@@ -3,11 +3,16 @@ returns, fundamentals, analysts and news, from yfinance. Same shape as the
 phone app's StockDetail / StockSeries (web/src/api.ts)."""
 from __future__ import annotations
 
+import logging
 import math
 import time
 from typing import Optional
 
+import pandas as pd
+
 from .prices import normalize_currency
+
+log = logging.getLogger("invest.stock")
 
 SERIES = {  # range -> (period, interval, prepost)
     "1D": ("1d", "5m", True), "5D": ("5d", "30m", False), "1M": ("1mo", "1d", False),
@@ -44,28 +49,65 @@ def ext_from_info(i: dict, price: float, div: float) -> Optional[dict]:
 
 
 def detail(ticker: str, quotes) -> dict:
+    """Everything the stock page shows. Built from whatever Yahoo answers: company details,
+    price history, analysts and news are fetched separately, so one failing part (Yahoo's
+    company-details server is the one that most often times out) never blanks the page.
+    What is missing is listed in "gaps". Works the same on weekends: prices are the last close."""
     import yfinance as yf
+    from . import yahoo_direct
     from .tools.yahoo import news, price_metrics
     t = yf.Ticker(ticker)
-    i = t.info or {}
+    gaps: list[str] = []
+    try:
+        i = t.info or {}
+    except Exception as e:
+        log.warning("company details failed for %s: %s", ticker, e)
+        i = {}
     if not i or (i.get("quoteType") is None and i.get("shortName") is None):
-        raise KeyError(f"Ticker {ticker!r} not found")
+        # Company details did not come (or Yahoo has none for this symbol): the chart's own header
+        # still has the name, currency, exchange, 52-week range and today's high/low.
+        try:
+            m = yahoo_direct.quote(ticker)            # raises KeyError when the symbol does not exist
+        except KeyError:
+            raise KeyError(f"Ticker {ticker!r} not found")
+        i = {"shortName": m["name"], "currency": m["currency"], "fullExchangeName": m["exchange"],
+             "quoteType": m["type"], "fiftyTwoWeekLow": m["low_52w"], "fiftyTwoWeekHigh": m["high_52w"],
+             "dayHigh": m["day_high"], "dayLow": m["day_low"], "volume": m["volume"], "regularMarketPrice": m["price"],
+             "previousClose": m["prev_close"], "regularMarketTime": m["time"]}
+        gaps.append("Company details, ratios and analyst data did not load from Yahoo this time; prices and news are shown.")
     cur_raw = i.get("currency")
     cur, _ = normalize_currency(cur_raw, None)
     div = 100.0 if cur_raw in ("ILA", "GBp", "GBX", "ZAc") else 1.0
     q = quotes.get([ticker]).get(ticker)
     price = q.price if q else (_f(i.get("currentPrice") or i.get("regularMarketPrice")) or 0) / div
     prev = q.prev_close if q else (_f(i.get("previousClose")) or 0) / div or None
-    hist = t.history(period="2y", auto_adjust=True)["Close"].dropna()      # >1y so the 1-year return exists
+    try:
+        hist = t.history(period="2y", auto_adjust=True)["Close"].dropna()      # >1y so the 1-year return exists
+    except Exception as e:
+        log.warning("price history failed for %s: %s", ticker, e)
+        hist = pd.Series(dtype=float)
+        gaps.append("Price history did not load: returns and trend are missing.")
     m = price_metrics(hist / div) if len(hist) > 30 else {}
     lo, hi = _f(i.get("fiftyTwoWeekLow")), _f(i.get("fiftyTwoWeekHigh"))
     target = _f(i.get("targetMeanPrice"))
     about = i.get("longBusinessSummary") or ""
     pct = lambda v: None if v is None else v / 100                        # noqa: E731  (price_metrics gives percent numbers)
+    # News comes in on weekends and holidays too: two routes, so a closed market or one slow server never hides it.
+    headlines: list[dict] = []
     try:
-        headlines = news(ticker, 6).get("headlines", [])
+        headlines = [{**h, "time": h.get("time")} for h in news(ticker, 6).get("headlines", [])]
+    except Exception as e:
+        log.info("news via yfinance failed for %s: %s", ticker, e)
+    if not headlines:
+        try:
+            headlines = yahoo_direct.news(ticker, 6)
+        except Exception as e:
+            log.warning("news failed for %s: %s", ticker, e)
+            gaps.append("News did not load this time.")
+    try:
+        mix = analyst_mix(ticker)
     except Exception:
-        headlines = []
+        mix = {}
     return {
         "ticker": ticker, "name": i.get("longName") or i.get("shortName") or ticker,
         "exchange": i.get("fullExchangeName") or i.get("exchange"), "currency": cur,
@@ -90,13 +132,14 @@ def detail(ticker: str, quotes) -> dict:
                          "free_cash_flow": _big(i.get("freeCashflow"))},
         "analysts": {"n": i.get("numberOfAnalystOpinions"), "target_mean": target / div if target else None,
                      "upside_pct": (target / div / price - 1) if target and price else None,
-                     "rating": i.get("recommendationKey"), **analyst_mix(ticker)},
+                     "rating": i.get("recommendationKey"), **mix},
         "about": {"summary": about, "url": f"https://finance.yahoo.com/quote/{ticker}/profile", "source": "Yahoo Finance"}
                  if about else None,
         "profile": {"country": i.get("country"), "employees": i.get("fullTimeEmployees"), "website": i.get("website")},
         "technicals": technicals((hist / div).tolist()) if len(hist) > 30 else None,
-        "news": [{"title": h["title"], "publisher": h.get("publisher"), "url": h["url"], "time": None}
+        "news": [{"title": h["title"], "publisher": h.get("publisher"), "url": h["url"], "time": h.get("time")}
                  for h in headlines if h.get("title") and str(h.get("url", "")).startswith("http")],
+        "gaps": gaps,
         "source": "Yahoo Finance via yfinance",
     }
 
@@ -140,10 +183,26 @@ def series(ticker: str, rng: str) -> dict:
         raise ValueError(f"range must be one of {list(SERIES)}")
     period, interval, prepost = SERIES[rng]
     t = yf.Ticker(ticker)
-    df = t.history(period=period, interval=interval, prepost=prepost, auto_adjust=True)
+    try:
+        df = t.history(period=period, interval=interval, prepost=prepost, auto_adjust=True)
+        cur_raw = t.fast_info["currency"] if not df.empty else None
+    except Exception as e:
+        log.info("chart via yfinance failed for %s: %s", ticker, e)
+        df, cur_raw = pd.DataFrame(), None
     if df.empty:
-        raise KeyError(f"No price history for {ticker}")
-    cur_raw = t.fast_info["currency"]
+        # Second route (either Yahoo server). On weekends "1d" is the last session, like everywhere else.
+        from . import yahoo_direct
+        try:
+            res = yahoo_direct.chart(ticker, period, interval, prepost)
+        except KeyError:
+            raise KeyError(f"No price history for {ticker}")
+        q = (res.get("indicators") or {}).get("quote") or [{}]
+        tz = (res.get("meta") or {}).get("exchangeTimezoneName") or "UTC"
+        df = pd.DataFrame({"Close": q[0].get("close") or []},
+                          index=pd.to_datetime(res.get("timestamp") or [], unit="s", utc=True).tz_convert(tz))
+        cur_raw = (res.get("meta") or {}).get("currency")
+        if df.empty:
+            raise KeyError(f"No price history for {ticker}")
     cur, _ = normalize_currency(cur_raw, None)
     div = 100.0 if cur_raw in ("ILA", "GBp", "GBX", "ZAc") else 1.0
     pts = []

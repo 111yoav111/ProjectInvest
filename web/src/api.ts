@@ -7,6 +7,7 @@ export type Holding = {
   market_state?: MarketState; market_time?: number | null;
   ext_session?: "pre" | "post" | null; ext_price?: number | null; ext_change_pct?: number | null; ext_change?: number | null;
   ext_time?: number | null;
+  quote_time?: number | null;           // when this price was fetched (an old time = the last saved price)
 };
 export type MarketState = "open" | "pre" | "post" | "closed" | "24h";
 export type Group = { name: string; value: number; weight: number };
@@ -25,6 +26,7 @@ export type Snapshot = {
 export type History = { base_currency: string; mode: string; points: { date: string; value: number }[] };
 /** Everything the stock page shows (phone: from Yahoo; PC server: from yfinance, with fundamentals). */
 export type StockDetail = {
+  gaps?: string[];                      // parts that did not load this time (the page shows the rest)
   ticker: string; name: string; exchange: string | null; currency: string; kind: string | null;
   sector: string | null; industry: string | null;
   quote: { price: number; prev_close: number | null; change_pct: number | null; market_state?: MarketState | null;

@@ -88,6 +88,7 @@ class YFinanceProvider:
 
     def __init__(self, workers: int = 8):
         self.workers = workers
+        self.errors: dict[str, str] = {}       # last failure per symbol, cleared when it works again
 
     def _one(self, t: str) -> Optional[Quote]:
         import yfinance as yf
@@ -103,11 +104,28 @@ class YFinanceProvider:
             cur, price = normalize_currency(cur_raw, fi["lastPrice"])
             _, prev = normalize_currency(cur_raw, prev_close(fi))
             if price is None or price != price:  # NaN
-                return None
+                raise ValueError("no price in the answer")
+            self.errors.pop(t, None)
             return Quote(t, float(price), float(prev) if prev else None, cur, time.time())
-        except Exception as e:  # unknown ticker, network, rate limit
-            log.warning("quote failed for %s: %s", t, e)
-            return None
+        except Exception as e:  # network, rate limit, or yfinance's "possibly delisted" for a failed download
+            first = f"{type(e).__name__}: {str(e)[:100]}"
+        # Second route: plain requests to either Yahoo server (yfinance pins some calls to one of them).
+        from . import yahoo_direct
+        try:
+            d = yahoo_direct.quote(t)
+            cur, price = normalize_currency(d["currency"], d["price"])
+            _, prev = normalize_currency(d["currency"], d["prev_close"])
+            self._cur_cache.setdefault(t, d["currency"])
+            self.errors.pop(t, None)
+            log.info("quote for %s via the direct route (yfinance: %s)", t, first)
+            return Quote(t, float(price), float(prev) if prev else None, cur, time.time())
+        except KeyError:
+            self.errors[t] = "Yahoo has no such symbol (check it: Tel Aviv .TA, London .L, crypto -USD)"
+        except Exception as e:
+            msg = str(e)[:160]
+            self.errors[t] = msg if msg.startswith("Yahoo") else "Yahoo Finance did not answer: " + msg
+        log.warning("quote failed for %s: %s", t, self.errors[t])
+        return None
 
     def quotes(self, tickers: list[str]) -> dict[str, Quote]:
         if not tickers:
@@ -228,10 +246,23 @@ class QuoteCache:
     """TTL cache in front of a provider. Thread-safe; concurrent callers for the
     same stale tickers share one fetch."""
 
-    def __init__(self, provider: PriceProvider, ttl: float = 60.0):
+    def __init__(self, provider: PriceProvider, ttl: float = 60.0, db=None):
+        """db: keep the last good price of each symbol on disk (see db.last_quotes), so prices
+        survive a restart while Yahoo is unreachable. Those show their real (old) time."""
         self.provider = provider
         self.ttl = ttl
+        self.db = db
         self._q: dict[str, Quote] = {}
+        if db is not None:
+            import json
+            for r in db.all("SELECT data FROM last_quotes"):
+                try:
+                    d = json.loads(r["data"])
+                    d.pop("change_pct", None)
+                    q = Quote(**d)
+                    self._q[q.ticker] = q
+                except Exception:
+                    pass
         self._lock = threading.Lock()
         self._fetch_lock = threading.Lock()
         self._ext: dict[str, tuple[float, Optional[dict]]] = {}     # last pre/after-hours trade per ticker
@@ -251,8 +282,26 @@ class QuoteCache:
                     self._add_extended(fresh)
                     with self._lock:
                         self._q.update(fresh)
+                    self._save(fresh)
         with self._lock:
             return {t: self._q[t] for t in tickers if t in self._q}
+
+    def errors(self, tickers: list[str]) -> dict[str, str]:
+        """Why the newest price is missing for these symbols (the last good one may still be shown)."""
+        e = getattr(self.provider, "errors", {}) or {}
+        return {t: e[t] for t in tickers if t in e}
+
+    def _save(self, fresh: dict[str, "Quote"]) -> None:
+        if self.db is None or not fresh:
+            return
+        import json
+        try:
+            with self.db.tx() as c:
+                c.executemany("INSERT INTO last_quotes(ticker, data, fetched_at) VALUES(?,?,?) "
+                              "ON CONFLICT(ticker) DO UPDATE SET data=excluded.data, fetched_at=excluded.fetched_at",
+                              [(t, json.dumps(q.to_dict()), q.fetched_at) for t, q in fresh.items()])
+        except Exception as e:      # a full disk must never break prices
+            log.warning("could not save last prices: %s", e)
 
     def _add_extended(self, quotes: dict[str, "Quote"]) -> None:
         """Market state + pre/after-hours trade for US stocks (one batch request)."""

@@ -50,7 +50,7 @@ def main(argv=None) -> int:
     elif a.cmd == "portfolio":
         from .portfolio import Portfolio
         from .prices import QuoteCache, YFinanceProvider
-        print(json.dumps(Portfolio(db, QuoteCache(YFinanceProvider())).snapshot(), indent=2, default=str))
+        print(json.dumps(Portfolio(db, QuoteCache(YFinanceProvider(), db=db)).snapshot(), indent=2, default=str))
     return 0
 
 

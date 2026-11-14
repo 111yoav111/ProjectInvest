@@ -1,0 +1,95 @@
+"""When Yahoo does not answer (network down, outage, rate limit) or the market is closed:
+saved prices, a second route, partial stock pages and readable errors. All offline."""
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from invest import prices, stock, yahoo_direct
+from invest.app import create_app
+from invest.portfolio import Portfolio
+from invest.prices import QuoteCache
+
+
+class Down:
+    """A provider whose source is unreachable."""
+    name = "down"
+
+    def __init__(self):
+        self.errors = {}
+
+    def quotes(self, tickers):
+        self.errors.update({t: "Yahoo Finance did not answer: ConnectError" for t in tickers})
+        return {}
+
+    def meta(self, t):
+        raise ConnectionError("down")
+
+
+def test_last_good_prices_survive_a_restart_while_yahoo_is_down(db, provider):
+    p = Portfolio(db, QuoteCache(provider, db=db))
+    p.set_shares("AAPL", 10, 150)
+    before = p.snapshot(force=True)
+    assert before["holdings"][0]["price"] == 200.0 and not before["price_errors"]
+    # restart, and Yahoo is unreachable: the saved close is shown, with its time and the reason
+    down = Portfolio(db, QuoteCache(Down(), db=db))
+    snap = down.snapshot(force=True)
+    h = snap["holdings"][0]
+    assert h["price"] == 200.0 and h["quote_time"] == before["holdings"][0]["quote_time"]
+    assert snap["missing_quotes"] == [] and "did not answer" in snap["price_errors"]["AAPL"]
+
+
+def test_quote_falls_back_to_the_direct_route(monkeypatch):
+    import yfinance as yf
+
+    class Broken:
+        @property
+        def fast_info(self):
+            raise KeyError("currentTradingPeriod")          # what yfinance raises after a failed download
+    monkeypatch.setattr(yf, "Ticker", lambda t: Broken())
+    monkeypatch.setattr(yahoo_direct, "quote", lambda t: {"price": 14060.0, "prev_close": 13970.0, "currency": "ILA"})
+    p = prices.YFinanceProvider()
+    q = p.quotes(["TEVA.TA"])["TEVA.TA"]
+    assert (q.price, q.prev_close, q.currency) == (140.6, 139.7, "ILS") and p.errors == {}
+
+    def missing(t):
+        raise KeyError("No data found, symbol may be delisted")
+    monkeypatch.setattr(yahoo_direct, "quote", missing)
+    assert p.quotes(["ZZZQ"]) == {} and "no such symbol" in p.errors["ZZZQ"]
+
+    def unreachable(t):
+        raise yahoo_direct.YahooUnavailable("ConnectTimeout")
+    monkeypatch.setattr(yahoo_direct, "quote", unreachable)
+    assert p.quotes(["GD"]) == {} and "did not answer" in p.errors["GD"]
+
+
+def test_stock_page_is_built_from_what_loads(monkeypatch, db, provider):
+    import yfinance as yf
+
+    class NoDetails:
+        @property
+        def info(self):
+            raise ConnectionError("Failed to connect to query1.finance.yahoo.com:443")
+
+        def history(self, **kw):
+            return pd.DataFrame({"Close": [100.0 + i for i in range(60)]}, index=pd.date_range("2026-08-01", periods=60))
+    monkeypatch.setattr(yf, "Ticker", lambda t: NoDetails())
+    monkeypatch.setattr(yahoo_direct, "quote", lambda t: {"price": 363.46, "prev_close": 363.07, "currency": "USD", "time": 1,
+        "name": "General Dynamics Corporation", "exchange": "NYSE", "type": "EQUITY", "low_52w": 306.77, "high_52w": 400.0,
+        "day_high": 365.0, "day_low": 360.0, "volume": 1000})
+    monkeypatch.setattr(yahoo_direct, "news", lambda t, n=8: [{"title": "Weekend news", "publisher": "X", "url": "https://x.test/a", "time": 1794652620}])
+    monkeypatch.setattr("invest.tools.yahoo.news", lambda t, n=8: (_ for _ in ()).throw(ConnectionError("down")))
+    monkeypatch.setattr(stock, "analyst_mix", lambda t: {})
+    d = stock.detail("GD", QuoteCache(provider))
+    assert d["name"] == "General Dynamics Corporation" and d["exchange"] == "NYSE"
+    assert d["news"] == [{"title": "Weekend news", "publisher": "X", "url": "https://x.test/a", "time": 1794652620}]
+    assert d["range_52w"] == [306.77, 400.0] and d["stats"]["ret_1m"] is not None
+    assert any("Company details" in g for g in d["gaps"])
+
+
+def test_unreachable_yahoo_is_a_readable_503_not_a_crash(db, provider, monkeypatch):
+    def boom(t, quotes):
+        raise yahoo_direct.YahooUnavailable("Failed to connect to query1.finance.yahoo.com:443")
+    monkeypatch.setattr(stock, "detail", boom)
+    c = TestClient(create_app(db=db, provider=provider, serve_web=False, background=False), raise_server_exceptions=False)
+    r = c.get("/api/stock/GD")
+    assert r.status_code == 503 and "not answering" in r.json()["detail"]
