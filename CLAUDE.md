@@ -27,7 +27,8 @@ Two parts:
   days without its chance baseline, and never call something a pattern below the "tendency" level.
 - Insiders tab: `backend/invest/disclosures` reads official sources live and keeps them in memory only
   (never on disk). House PDFs are parsed in `house.py` (tests/test_disclosures.py pins the layouts).
-  Never call a trade illegal; amounts are ranges; spouse/joint trades say whose account it was.
+  Senate (`senate.py`) runs only after the user ticks its terms in Settings; SEC Form 4 (`sec.py`) only with the
+  user's own contact in Settings (never a made-up one, never in the repo). Never call a trade illegal; amounts are ranges; spouse/joint trades say whose account it was.
 - Web: `cd web && npm test && npm run build` must pass (strict tsc). Phone logic lives in `web/src/local`
   (TypeScript port of the portfolio math: keep it in sync with `backend/invest/portfolio.py`).
 - Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity. The owner wants

@@ -240,6 +240,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     @app.get("/api/insiders/status")
     async def insiders_status(year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=2100)):
         from .disclosures import service
+        service.use_settings(get_settings(db))
         service.house_year(year)               # starts reading in the background if needed
         service.warm_uk()                      # the UK register is slow (~40 s): start it while the House loads
         return service.status(year)
@@ -247,18 +248,21 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     @app.get("/api/insiders/overview")
     async def insiders_overview(year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=2100)):
         from .disclosures import service
+        service.use_settings(get_settings(db))
         return await run(service.overview, year)
 
     @app.get("/api/insiders/person")
     async def insiders_person(name: str = Query(min_length=2, max_length=80),
                               year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=2100)):
         from .disclosures import service
+        service.use_settings(get_settings(db))
         return await run(service.person, name, year)
 
     @app.get("/api/insiders/company/{ticker}")
     async def insiders_company(ticker: str, year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=2100)):
         from .disclosures import service
-        return await run(service.company, _ticker(ticker), year)
+        service.use_settings(get_settings(db))
+        return await run(service.company, _ticker(ticker), year, get_settings(db))
 
     @app.get("/api/insiders/uk")
     async def insiders_uk(company: Optional[str] = Query(None, max_length=80)):

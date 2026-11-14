@@ -112,8 +112,9 @@ minister, an executive) or a stock. This must be exact: every trade you mention 
    Every House row is `[trade date, member, B/S, stock, amount range, owner, days late]`; each filing's PDF URL
    is in `sources`. Quote amounts as ranges, never as one number.
 2. **Then the web, only for what the tools do not cover** (keep it to ~6-10 searches):
-   - US Senate trades (efdsearch.senate.gov requires accepting terms in a browser: use news coverage of
-     specific filings and cite it as secondary, with its date)
+   - US Senate trades, only if the tool's `source` does not include the Senate (the user has not accepted
+     the Senate site's terms in Settings): use news coverage of specific filings, cited as secondary with its date.
+     Never accept those terms yourself.
    - US President, cabinet and senior officials: OGE Form 278-T / 278e (oge.gov)
    - EU Parliament declarations, other countries' registers if the person is from there
    - news around each notable trade date: committee hearings, contracts, legislation, earnings

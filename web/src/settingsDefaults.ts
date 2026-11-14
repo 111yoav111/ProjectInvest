@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS: Settings = {
   scans: { daily_report: { enabled: false, time: "08:30", scope: "holdings" },
            alerts: { enabled: false, move_pct: 5.0, news: true }, default_universe: "sp500" },
   agent: { allow_portfolio_edits: "on_request", web_chat: true },
+  sources: { senate_terms_accepted: false, sec_contact_name: "", sec_contact_email: "" },
 };
 
 type Obj = Record<string, unknown>;

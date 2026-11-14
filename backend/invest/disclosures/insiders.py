@@ -34,7 +34,36 @@ def kind_of(text: str, transaction: str = "") -> str:
     return "other"
 
 
-def company(ticker: str) -> dict:
+def company(ticker: str, settings: Optional[dict] = None) -> dict:
+    """SEC Form 4 when the user set an SEC contact (full history, 10b5-1 plans); Yahoo's list otherwise."""
+    out = _yahoo(ticker)
+    if settings is None:
+        return out
+    from . import sec
+    try:
+        s = sec.insider_trades(ticker, settings)
+        rows = s["rows"]
+        out["insider_trades"] = rows
+        out["insider_summary"] = _summary(rows)
+        out["insider_source"] = "SEC Form 4 (official)"
+        out["sources"]["sec"] = s["source"]
+    except sec.NeedsContact:
+        out["insider_source"] = "Yahoo Finance (add an SEC contact in Settings for the official, complete list)"
+    except Exception as e:
+        out["insider_source"] = "Yahoo Finance"
+        out["gaps"].append(f"SEC Form 4 did not load ({type(e).__name__}); showing Yahoo's list.")
+    return out
+
+
+def _summary(rows: list[dict]) -> dict:
+    buys, sells = [r for r in rows if r["kind"] == "buy"], [r for r in rows if r["kind"] == "sell"]
+    return {"buys": len(buys), "sells": len(sells), "buy_value": sum(r["value"] or 0 for r in buys),
+            "sell_value": sum(r["value"] or 0 for r in sells), "people_buying": len({r["name"] for r in buys}),
+            "people_selling": len({r["name"] for r in sells}), "from": rows[-1]["date"] if rows else None,
+            "planned_sells": sum(1 for r in sells if r.get("planned_10b5_1"))}
+
+
+def _yahoo(ticker: str) -> dict:
     import yfinance as yf
     from concurrent.futures import ThreadPoolExecutor
     t = yf.Ticker(ticker)
@@ -68,10 +97,8 @@ def company(ticker: str) -> dict:
                          "direct": (r.get("Ownership") or "") == "D"})
         rows.sort(key=lambda r: r["date"], reverse=True)
         out["insider_trades"] = rows
-        buys, sells = [r for r in rows if r["kind"] == "buy"], [r for r in rows if r["kind"] == "sell"]
-        out["insider_summary"] = {"buys": len(buys), "sells": len(sells), "buy_value": sum(r["value"] or 0 for r in buys),
-                                  "sell_value": sum(r["value"] or 0 for r in sells), "people_buying": len({r["name"] for r in buys}),
-                                  "people_selling": len({r["name"] for r in sells}), "from": rows[-1]["date"] if rows else None}
+        out["insider_summary"] = _summary(rows)
+        out["insider_source"] = "Yahoo Finance"
     except Exception as e:
         out["insider_trades"] = []
         out["gaps"].append(f"Insider trades did not load ({type(e).__name__}).")

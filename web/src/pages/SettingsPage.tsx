@@ -17,6 +17,8 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
   const P = s.profile;
   const setP = (p: Partial<Settings["profile"]>) => setS({ ...s, profile: { ...P, ...p } });
   const toggle = (arr: string[], v: string) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
+  const src = s.sources ?? { senate_terms_accepted: false, sec_contact_name: "", sec_contact_email: "" };
+  const setSrc = (p: Partial<NonNullable<Settings["sources"]>>) => setS({ ...s, sources: { ...src, ...p } });
   const pc = !phoneUi();      // profile, scans and advisor options belong to the PC advisor
 
   async function save() {
@@ -24,7 +26,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
     try {
       const profile = { ...P, configured: !!(P.risk_tolerance && P.horizon) };
       await onSave({ base_currency: s.base_currency, refresh_seconds: Number(s.refresh_seconds), layout: s.layout,
-                     profile, scans: s.scans, agent: s.agent });
+                     profile, scans: s.scans, agent: s.agent, ...(pc ? { sources: src } : {}) });
       setMsg("Saved.");
       setTimeout(() => setMsg(null), 2000);
     } catch (e) { setErr((e as Error).message); }
@@ -100,6 +102,19 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
             <option value="on_request">Only when I explicitly ask (“add 10 NVDA”)</option><option value="never">Never — read-only</option>
           </select></div>
         <label className="check"><input type="checkbox" checked={s.agent.web_chat} onChange={(e) => setS({ ...s, agent: { ...s.agent, web_chat: e.target.checked } })} /> Enable chat box in the web app (runs Claude Code on this machine)</label>
+      </div>
+
+      <div className="card">
+        <h2>Data sources (Insiders tab)</h2>
+        <p className="muted">Saved only in this app's local settings, never sent anywhere except to the SEC as the request's contact.</p>
+        <div className="row">
+          <div className="field"><label>SEC contact name</label>
+            <input value={src.sec_contact_name} placeholder="e.g. ProjectInvest" onChange={(e) => setSrc({ sec_contact_name: e.target.value })} /></div>
+          <div className="field"><label>SEC contact email</label>
+            <input type="email" value={src.sec_contact_email} placeholder="a mailbox you set up for this" onChange={(e) => setSrc({ sec_contact_email: e.target.value })} /></div>
+        </div>
+        <p className="muted">The SEC asks automated tools to name a contact. With one set, company insiders come from the official Form 4 filings (complete, with 10b5-1 plan flags); without it, from Yahoo's shorter list.</p>
+        <label className="check"><input type="checkbox" checked={src.senate_terms_accepted} onChange={(e) => setSrc({ senate_terms_accepted: e.target.checked })} /> I accept the Senate disclosure site's terms: I won't use Senate reports for any unlawful or commercial purpose, credit rating, or soliciting money (personal use only).</label>
       </div>
 
       </>}

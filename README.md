@@ -147,11 +147,15 @@ Who with power or inside knowledge bought or sold what, from official disclosure
 - **US House**: every Periodic Transaction Report (STOCK Act), read live from the Clerk of the House
   (PDFs; about half a minute the first time for a year, then instant until the app closes). Scanned
   paper reports are linked, not guessed. Late reports (over 45 days) and mistyped dates are flagged.
+- **US Senate** (optional): Periodic Transaction Reports from efdsearch.senate.gov, merged with the House.
+  Off until you tick the Senate site's terms in Settings > Data sources (personal, non-commercial use).
 - **UK MPs**: declared shareholdings from the Parliament register (the UK publishes holdings, not trades).
 - **Companies**: officials who traded the stock, the company's own insiders (Form 4, buys and sells
-  separated from awards and option exercises), and the biggest funds with their latest change.
+  separated from awards and option exercises; trades under a pre-arranged 10b5-1 plan are marked). With a contact
+  name and email in Settings > Data sources they come straight from the SEC (the SEC requires a contact on
+  automated requests; it stays in your local settings); without one, from Yahoo Finance's shorter list, and the biggest funds with their latest change.
 - **Deep check with AI**: the advisor uses the same data (`python -m invest.tools officials ...`,
-  compact output) and adds what the tools cannot read yet (US Senate, the executive branch, EU).
+  compact output) and adds what the tools cannot read yet (the executive branch, EU, and the Senate if it is off).
 
 Nothing is stored on your machine: it is read from the sources and kept in memory while the app runs.
 

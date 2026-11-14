@@ -82,9 +82,9 @@ function Search({ onPerson, onCompany }: { onPerson: (n: string) => void; onComp
 const SOURCES: [string, string, "live" | "ai" | "ask"][] = [
   ["US House", "Every trade report since 2013, read live from the Clerk of the House", "live"],
   ["UK MPs", "Declared shareholdings from the UK Parliament register (holdings, not trades)", "live"],
-  ["Company insiders", "Officers' and directors' Form 4 trades, as listed by Yahoo Finance (about the last 2 years)", "live"],
+  ["Company insiders", "Officers' and directors' Form 4 trades: straight from the SEC once you add a contact in Settings > Data sources, otherwise Yahoo Finance's list", "live"],
   ["Big funds", "Latest 13F / fund holdings of each stock", "live"],
-  ["US Senate", "The Senate site requires you to accept its terms of use first: not connected yet", "ask"],
+  ["US Senate", "Off until you accept the Senate site's terms in Settings > Data sources; then read live with the House", "ask"],
   ["US President & executive", "Ethics-office filings (PDF): covered by the AI deep check for now", "ai"],
   ["EU Parliament", "Yearly declarations: covered by the AI deep check for now", "ai"],
 ];
@@ -181,10 +181,11 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
   return (
     <>
       <div className="card ins-bar">
-        <span className="muted small">US House of Representatives · year</span> <YearPick year={year} setYear={setYear} />
+        <span className="muted small">{o?.chambers?.includes("Senate") ? "US House and Senate" : "US House of Representatives"} · year</span> <YearPick year={year} setYear={setYear} />
         {o && <span className="muted small"> · {o.read} reports read{o.scanned_paper.length ? `, ${o.scanned_paper.length} scanned on paper (linked, not read)` : ""}{o.failed.length ? `, ${o.failed.length} failed to download` : ""}</span>}
       </div>
       {err && <div className="err">{err}</div>}
+      {o?.senate_error && <div className="err">{o.senate_error}</div>}
       {loading && <Reading l={loading} />}
       {o && (
         <>
@@ -347,7 +348,7 @@ function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; ye
           <div className="ins-company-cols">
             <div className="card">
               <div className="card-head">
-                <div><h2>Company insiders</h2><p className="sub" style={{ margin: 0 }}>Officers, directors and 10% owners (SEC Form 4){s?.from ? ` since ${s.from}` : ""}.</p></div>
+                <div><h2>Company insiders</h2><p className="sub" style={{ margin: 0 }}>Officers, directors and 10% owners (SEC Form 4){s?.from ? ` since ${s.from}` : ""} · {c?.insider_source ?? "Yahoo Finance"}.</p></div>
                 <label className="check small" style={{ margin: 0 }}><input type="checkbox" checked={decisions} onChange={(e) => setDecisions(e.target.checked)} /> Buys and sells only</label>
               </div>
               <p className="muted small" style={{ marginTop: 0 }}>Awards, option exercises, gifts and tax withholding are pay or paperwork; buys and sells on the open market are the decisions.</p>
@@ -356,8 +357,8 @@ function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; ye
                   <thead><tr><th>Date</th><th>Insider</th><th>Role</th><th>What</th><th>Shares</th><th>Value</th></tr></thead>
                   <tbody>{ins.slice(0, 40).map((r, i) => (
                     <tr key={i} title={r.text ?? ""}><td>{r.date}</td><td>{r.name}</td><td className="small">{(r.role ?? "").replace("Chief Executive Officer", "CEO").replace("Chief Financial Officer", "CFO").replace("Chief Operating Officer", "COO").replace("Chief Technology Officer", "CTO")}</td>
-                      <td><span className={`side ${r.kind === "buy" ? "buy" : r.kind === "sell" ? "sell" : "other"}`}>{r.kind}</span></td>
-                      <td>{r.shares != null ? r.shares.toLocaleString() : "—"}</td><td>{usd(r.value)}</td></tr>))}</tbody>
+                      <td><span className={`side ${r.kind === "buy" ? "buy" : r.kind === "sell" ? "sell" : "other"}`}>{r.kind}</span>{r.planned_10b5_1 && <span className="muted small" title="Made under a pre-arranged 10b5-1 trading plan: scheduled in advance, a weaker signal"> plan</span>}</td>
+                      <td>{r.shares != null ? r.shares.toLocaleString() : "—"}</td><td>{usd(r.value)}{r.source && <> <a href={r.source} target="_blank" rel="noreferrer noopener" title="The Form 4 filing">↗</a></>}</td></tr>))}</tbody>
                 </table></div>
               )}
               <p className="small" style={{ marginBottom: 0 }}><a href={c.sources.sec} target="_blank" rel="noreferrer noopener">SEC filings ↗</a> · <a href={c.sources.insiders} target="_blank" rel="noreferrer noopener">Yahoo ↗</a></p>

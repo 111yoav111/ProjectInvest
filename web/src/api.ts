@@ -138,6 +138,7 @@ export type OfficialTrade = {
 export type InsidersLoading = { year: number; ready: boolean; loading: boolean; done: number; total: number; error: string | null };
 export type InsidersOverview = {
   loading?: InsidersLoading; year: number; source: string; filings: number; read: number;
+  chambers?: string[]; senate_enabled?: boolean; senate_error?: string | null;
   scanned_paper: { name: string; filed: string; source: string }[]; failed: { name: string; source: string; error: string }[];
   totals: { trades: number; members: number; buys: number; sells: number; late: number };
   members: { name: string; district: string; trades: number; buys: number; sells: number; min_total: number; last: string; tickers: string[] }[];
@@ -148,12 +149,12 @@ export type InsidersPerson = {
   loading?: InsidersLoading; year: number; query: string; matches: string[]; trades: OfficialTrade[];
   by_stock: { stock: string; buys: number; sells: number; min_total: number }[]; scanned_paper: { name: string; filed: string; source: string }[];
 };
-export type InsiderTrade = { date: string; name: string; role: string | null; kind: string; shares: number | null; value: number | null; text: string | null; direct: boolean };
+export type InsiderTrade = { date: string; name: string; role: string | null; kind: string; shares: number | null; value: number | null; text: string | null; direct: boolean; planned_10b5_1?: boolean; price?: number | null; source?: string };
 export type Holder = { holder: string; pct: number | null; shares: number | null; value: number | null; change_pct: number | null; reported: string };
 export type UkHolding = { name: string; party: string; constituency: string; company: string; business: string | null; threshold: string;
   since: string | null; ended: string | null; held_for: string | null; registered: string; source: string };
 export type InsidersCompany = {
-  ticker: string; name: string | null; gaps: string[];
+  ticker: string; name: string | null; gaps: string[]; insider_source?: string;
   insider_trades: InsiderTrade[];
   insider_summary?: { buys: number; sells: number; buy_value: number; sell_value: number; people_buying: number; people_selling: number; from: string | null };
   institutions: Holder[]; funds: Holder[]; ownership: { insiders_pct: number | null; institutions_pct: number | null; institutions: number | null } | null;
@@ -183,6 +184,7 @@ export type Settings = {
   scans: { daily_report: { enabled: boolean; time: string; scope: string };
            alerts: { enabled: boolean; move_pct: number; news: boolean }; default_universe: string };
   agent: { allow_portfolio_edits: "never" | "on_request"; web_chat: boolean };
+  sources?: { senate_terms_accepted: boolean; sec_contact_name: string; sec_contact_email: string };
 };
 
 export type Source = { title?: string; url: string };

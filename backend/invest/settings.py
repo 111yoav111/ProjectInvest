@@ -6,6 +6,7 @@ themselves. The advisor reads it but never invents it.
 from __future__ import annotations
 
 import copy
+import re
 from typing import Any
 
 from .db import DB
@@ -40,6 +41,12 @@ DEFAULTS: dict[str, Any] = {
         "allow_portfolio_edits": "on_request",   # never | on_request
         "web_chat": True,
     },
+    # Insiders tab. Both are the user's own choice; nothing is filled in for them.
+    "sources": {
+        "senate_terms_accepted": False,    # the Senate disclosure site's terms (no commercial use, credit rating or fundraising)
+        "sec_contact_name": "",            # the SEC requires a name and contact email on automated requests
+        "sec_contact_email": "",
+    },
 }
 
 
@@ -65,6 +72,9 @@ def update_settings(db: DB, patch: dict) -> dict:
     merged = _merge(DEFAULTS, cur)
     if not isinstance(merged["refresh_seconds"], (int, float)) or merged["refresh_seconds"] < 15:
         raise ValueError("refresh_seconds must be >= 15 (free data sources rate-limit)")
+    email = str(merged["sources"].get("sec_contact_email") or "").strip()
+    if email and not re.match(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$", email):
+        raise ValueError("SEC contact email does not look like an email address")
     if "base_currency" in cur:
         cur["base_currency"] = merged["base_currency"] = str(merged["base_currency"]).upper()
     db.set_json("settings", cur)

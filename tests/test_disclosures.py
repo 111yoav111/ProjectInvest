@@ -106,3 +106,70 @@ def test_officials_tool_is_compact(year, monkeypatch):
     y = out["years"][2026]
     assert y["trades"] == 8 and len(y["rows"]) == 3 and y["rows"][0][2] in ("B", "S", "S-part")
     assert len(str(out)) < 2500
+
+
+FORM4 = """<?xml version="1.0"?>
+<ownershipDocument>
+  <issuer><issuerCik>0000000001</issuerCik><issuerTradingSymbol>TEST</issuerTradingSymbol></issuer>
+  <reportingOwner>
+    <reportingOwnerId><rptOwnerCik>0000000002</rptOwnerCik><rptOwnerName>DOE JANE</rptOwnerName></reportingOwnerId>
+    <reportingOwnerRelationship><isDirector>0</isDirector><isOfficer>1</isOfficer><officerTitle>Chief Executive Officer</officerTitle></reportingOwnerRelationship>
+  </reportingOwner>
+  <aff10b5One>1</aff10b5One>
+  <nonDerivativeTable>
+    <nonDerivativeTransaction>
+      <securityTitle><value>Common Stock</value></securityTitle>
+      <transactionDate><value>2026-03-02</value></transactionDate>
+      <transactionCoding><transactionFormType>4</transactionFormType><transactionCode>S</transactionCode></transactionCoding>
+      <transactionAmounts><transactionShares><value>1000</value></transactionShares><transactionPricePerShare><value>12.5</value></transactionPricePerShare>
+        <transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode></transactionAmounts>
+      <postTransactionAmounts><sharesOwnedFollowingTransaction><value>9000</value></sharesOwnedFollowingTransaction></postTransactionAmounts>
+      <ownershipNature><directOrIndirectOwnership><value>D</value></directOrIndirectOwnership></ownershipNature>
+    </nonDerivativeTransaction>
+    <nonDerivativeTransaction>
+      <securityTitle><value>Common Stock</value></securityTitle>
+      <transactionDate><value>2026-03-01</value></transactionDate>
+      <transactionCoding><transactionCode>F</transactionCode></transactionCoding>
+      <transactionAmounts><transactionShares><value>200</value></transactionShares><transactionPricePerShare><value>12</value></transactionPricePerShare>
+        <transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode></transactionAmounts>
+      <ownershipNature><directOrIndirectOwnership><value>I</value></directOrIndirectOwnership></ownershipNature>
+    </nonDerivativeTransaction>
+  </nonDerivativeTable>
+</ownershipDocument>"""
+
+
+def test_sec_form4_parser_and_contact_rule():
+    import pytest
+    from invest.disclosures import sec
+    rows = sec.parse_form4(FORM4, "src")
+    assert [r["kind"] for r in rows] == ["sell", "tax withholding"]
+    r = rows[0]
+    assert r["name"] == "Doe Jane" and r["role"] == "Chief Executive Officer" and r["value"] == 12500
+    assert r["planned_10b5_1"] and r["direct"] and r["owned_after"] == 9000
+    assert rows[1]["direct"] is False
+    with pytest.raises(sec.NeedsContact):          # nothing is sent to the SEC without the user's own contact
+        sec.user_agent({"sources": {"sec_contact_name": "", "sec_contact_email": ""}})
+    assert sec.user_agent({"sources": {"sec_contact_name": "App", "sec_contact_email": "a@example.org"}}) == "App a@example.org"
+
+
+SENATE_PTR = """<html><body><table class="table"><thead><tr><th>#</th><th>Transaction Date</th></tr></thead><tbody>
+<tr><td>1</td><td>03/04/2026</td><td>Spouse</td><td><a href="https://finance.yahoo.com/quote/NVDA">NVDA</a></td>
+<td>NVIDIA Corporation - Common Stock</td><td>Stock</td><td>Purchase</td><td>$15,001 - $50,000</td><td>--</td></tr>
+<tr><td>2</td><td>03/05/2026</td><td>Self</td><td>--</td><td>US Treasury Bill</td><td>Other Securities</td><td>Sale (Partial)</td><td>$1,001 - $15,000</td><td>matured</td></tr>
+</tbody></table></body></html>"""
+
+
+def test_senate_parsers_and_terms_gate():
+    import pytest
+    from invest.disclosures import senate
+    t = senate.parse_ptr(SENATE_PTR)
+    assert t[0] == {"date": "2026-03-04", "owner": "spouse", "ticker": "NVDA", "asset": "NVIDIA Corporation - Common Stock",
+                    "type": "stock", "tx": "buy", "amount": "$15,001 - $50,000", "amount_min": 15001, "amount_max": 50000, "comment": None}
+    assert t[1]["ticker"] is None and t[1]["tx"] == "sell (partial)" and t[1]["comment"] == "matured"
+    f = senate.parse_results([["Jane", "Roe", "Roe, Jane (Senator)",
+                               '<a href="/search/view/ptr/abc-123/" target="_blank">Periodic Transaction Report for 03/10/2026</a>', "03/12/2026"],
+                              ["Jo", "Poe", "Poe, Jo (Senator)", '<a href="/search/view/paper/x1/" target="_blank">Paper</a>', "01/02/2026"]])
+    assert f[0]["url"].endswith("/search/view/ptr/abc-123/") and not f[0]["paper"] and f[0]["notified"] == "2026-03-12"
+    assert f[1]["paper"]
+    with pytest.raises(senate.NeedsTerms):        # the site is never contacted unless the user accepted its terms
+        senate.trades(2026, {"sources": {"senate_terms_accepted": False}})
