@@ -150,7 +150,7 @@ function Progress({ st, empty }: { st: FeedStatus[] | undefined; empty?: boolean
           <div className="progress"><span style={{ width: `${f.total ? Math.round((f.done / f.total) * 100) : 4}%` }} /></div>
         </div>))}
       {busy.length > 0 && <p className="muted small" style={{ margin: "6px 0 0" }}>{empty ? "The first trades appear in a few seconds." : "Showing what has been read so far, newest reports first. The page fills in as the rest arrives."}</p>}
-      {bad.map((f) => <p key={f.source} className="small late" style={{ margin: "6px 0 0" }}>{f.error}</p>)}
+      {bad.map((f) => <p key={f.source} className="small muted" style={{ margin: busy.length ? "6px 0 0" : 0, fontFamily: "inherit" }}>{f.error}</p>)}
     </div>
   );
 }
