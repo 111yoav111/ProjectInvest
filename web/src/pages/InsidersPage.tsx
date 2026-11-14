@@ -552,7 +552,11 @@ function MepCard({ m }: { m: Mep }) {
           {part("Paid outside work", d.paid_work)}
           {part("Boards and other roles", d.boards)}
           {part("Other private interests", d.other_interests)}
-          <p className="muted small">As written in the declaration, in the member's own language. An “X” marks a column ticked on the form (no income).</p>
+          <p className="muted small">As written in the declaration, in the member's own language. An “X” marks a column ticked on the form (no income).
+            {" "}<a href={`https://translate.google.com/?sl=auto&tl=en&op=translate&text=${encodeURIComponent(
+              [["Holdings in companies", d.holdings], ["Paid outside work", d.paid_work], ["Boards and other roles", d.boards], ["Other private interests", d.other_interests]]
+                .filter(([, r]) => Array.isArray(r) && r.length).map(([t, r]) => `${t}:\n${(r as string[]).map((x) => `- ${x}`).join("\n")}`).join("\n\n").slice(0, 4000))}`}
+              target="_blank" rel="noreferrer noopener" title="Opens Google Translate in your browser with this public text">Translate to English ↗</a></p>
         </>}
       <p className="small" style={{ marginBottom: 0 }}><a href={m.page} target="_blank" rel="noreferrer noopener">Declarations page ↗</a>
         {(m.links ?? []).slice(0, 3).map((l, i) => <span key={i}> · <a href={l.url} target="_blank" rel="noreferrer noopener">{l.title.slice(0, 50)} ↗</a></span>)}</p>
