@@ -2,9 +2,9 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { App as CapApp } from "@capacitor/app";
 import { api, type Settings, type Snapshot } from "./api";
 import { QuickAsk, useDockOpen, useWide } from "./components/QuickAsk";
-import { getDevice, initBackend, isNative, phoneUi } from "./device";
+import { getDevice, initBackend, isNative, patchDevice, phoneUi } from "./device";
 import { ago, setHideAmounts } from "./format";
-import { unlock } from "./lock";
+import { lockUnusable, unlock } from "./lock";
 import { Dashboard } from "./pages/Dashboard";
 
 // Pages other than the dashboard load when first opened: a smaller app to start (phone and PC).
@@ -37,18 +37,23 @@ const PULL_TRIGGER = 72;
 const RELOCK_AFTER_MS = 60_000;
 
 type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null; insiders?: string };
+/** decodeURIComponent that never throws: a stray "%" in a typed or pasted address keeps the raw text. */
+function decode(s: string): string {
+  try { return decodeURIComponent(s); } catch { return s; }
+}
+
 /** #/portfolio · #/stock/NVDA · #/advisor?q=Full%20scan%3A%20NVDA · #/advisor?report=12 */
 function parseHash(tabs: [Tab, string][]): Route {
   const h = window.location.hash.replace(/^#\/?/, "");
   const [path, query] = h.split("?");
   const params = new URLSearchParams(query || "");
   const q = params.get("q");
-  if (path.startsWith("stock/")) return { tab: "portfolio", stock: decodeURIComponent(path.slice(6)).toUpperCase() || null, sector: null, q: null };
+  if (path.startsWith("stock/")) return { tab: "portfolio", stock: decode(path.slice(6)).toUpperCase() || null, sector: null, q: null };
   if ((path === "insiders" || path.startsWith("insiders/")) && tabs.some(([t]) => t === "insiders"))
     return { tab: "insiders", stock: null, sector: null, q: null, insiders: path.slice("insiders".length) };
-  if (path.startsWith("timing/")) return { tab: "timing", stock: null, sector: null, q: null, timing: decodeURIComponent(path.slice(7)).toUpperCase() || null };
+  if (path.startsWith("timing/")) return { tab: "timing", stock: null, sector: null, q: null, timing: decode(path.slice(7)).toUpperCase() || null };
   if (path === "search") return { tab: "portfolio", stock: null, sector: null, q: null, search: true };
-  if (path.startsWith("sector/")) return { tab: "portfolio", stock: null, sector: decodeURIComponent(path.slice(7)) || null, q: null };
+  if (path.startsWith("sector/")) return { tab: "portfolio", stock: null, sector: decode(path.slice(7)) || null, q: null };
   const tab = tabs.some(([t]) => t === path) ? (path as Tab) : "portfolio";
   return { tab, stock: null, sector: null, q, report: params.get("report") ? Number(params.get("report")) : null };
 }
@@ -85,15 +90,23 @@ export default function App() {
     }
   }, []);
 
+  const [notice, setNotice] = useState<string | null>(null);
+  /** Unlock prompt; if the phone lost its screen lock, turn the app lock off and say so instead of locking out. */
+  const passLock = useCallback(async (): Promise<boolean> => {
+    const why = await lockUnusable();
+    if (why) { await patchDevice({ lock: false }); setNotice(why); return true; }
+    return unlock();
+  }, []);
+
   const boot = useCallback(async () => {
     const dev = await initBackend();
     setHideAmounts(!!dev?.hide_amounts);
-    if (dev?.lock && !(await unlock())) { setLocked(true); setReady(true); return; }
+    if (dev?.lock && !(await passLock())) { setLocked(true); setReady(true); return; }
     setLocked(false);
     setReady(true);
     try { setSettings(await api.settings()); } catch (e) { setErr((e as Error).message); }
     load();
-  }, [load]);
+  }, [load, passLock]);
 
   useEffect(() => { boot(); }, [boot]);
   useEffect(() => { document.documentElement.dataset.accent = settings?.layout.accent ?? "blue"; }, [settings]);
@@ -109,11 +122,11 @@ export default function App() {
       const dev = await getDevice();
       if (dev.lock && hiddenAt && Date.now() - hiddenAt > RELOCK_AFTER_MS) {
         setLocked(true);
-        if (await unlock()) setLocked(false);
+        if (await passLock()) setLocked(false);
       }
     });
     return () => { h.then((x) => x.remove()); };
-  }, []);
+  }, [passLock]);
 
   useEffect(() => {
     const f = () => { setRoute(parseHash(TABS)); window.scrollTo(0, 0); };
@@ -260,6 +273,7 @@ export default function App() {
         </div>
       )}
       {err && <div className="err">{err}</div>}
+      {notice && <div className="note" role="status" onClick={() => setNotice(null)}>{notice}</div>}
       <div className="shell">
       <main key={window.location.hash} className="page-enter">
       <Suspense fallback={<div className="skeleton" style={{ height: 320 }} />}>

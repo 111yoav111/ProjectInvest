@@ -375,3 +375,38 @@ describe("no connection: nothing is stored, the reason is shown", () => {
     expect(Object.keys(snap.price_errors ?? {})).toContain("AAPL");
   });
 });
+
+describe("review findings (phone)", () => {
+  it("history: a series with no closes (delisted, failed request) does not empty the chart", () => {
+    const closes = { AAPL: new Map([["2026-11-02", 100], ["2026-11-03", 110]]), GONE: new Map<string, number>() };
+    const txs: Tx[] = [tx(1, "buy", 1, 100, "2026-10-01"), { ...tx(2, "buy", 2, 5, "2026-10-01"), ticker: "GONE" }, { ...tx(3, "sell", 2, 6, "2026-10-05"), ticker: "GONE" },
+                       { ...tx(4, "buy", 1, 50, "2026-10-01"), ticker: "TEVA.TA" }];
+    const assets = { "TEVA.TA": { ticker: "TEVA.TA", name: "Teva", kind: "stock", currency: "ILS", exchange: null, sector: null, industry: null, country: null } };
+    const h = historySeries({ txs, mode: "actual", base: "USD", start: "2026-11-01", closes, fxCloses: { ILS: new Map() }, assets });
+    expect(h.points).toEqual([{ date: "2026-11-02", value: 100 }, { date: "2026-11-03", value: 110 }]);
+  });
+  it("history: a stock listed later (not held yet) does not cut the start of the chart", () => {
+    const closes = { AAPL: new Map([["2026-11-02", 100], ["2026-11-03", 110], ["2026-11-04", 120]]), NEW: new Map([["2026-11-04", 10]]) };
+    const txs: Tx[] = [tx(1, "buy", 1, 100, "2026-10-01"), { ...tx(2, "buy", 1, 10, "2026-11-04"), ticker: "NEW" }];
+    const h = historySeries({ txs, mode: "actual", base: "USD", start: "2026-11-01", closes, fxCloses: {}, assets: {} });
+    expect(h.points).toEqual([{ date: "2026-11-02", value: 100 }, { date: "2026-11-03", value: 110 }, { date: "2026-11-04", value: 130 }]);
+  });
+  it("numbers that are not numbers are refused with a readable error, never stored as null", async () => {
+    const b = new LocalBackend();
+    await expect(b.setHolding({ mode: "shares", ticker: "AAPL", shares: NaN, avg_cost: 1 })).rejects.toThrow(/shares must be a number/);
+    await expect(b.setHolding({ mode: "shares", ticker: "AAPL", shares: 1, avg_cost: "150,25" })).rejects.toThrow(/avg buy price must be a number/);
+    await expect(b.addTrade({ ticker: "AAPL", side: "buy", shares: 1, price: Infinity })).rejects.toThrow(/price must be a number/);
+    await expect(b.setCash("USD", NaN)).rejects.toThrow(/cash amount must be a number/);
+    expect((await b.exportData()).txs).toEqual([]);
+    expect((await b.exportData()).cash).toEqual({});
+  });
+  it("restoring a code from the PC keeps this phone's settings", async () => {
+    const b = new LocalBackend();
+    await b.patchSettings({ base_currency: "EUR" });
+    await b.importData({ v: 1, next_id: 2, txs: [tx(1, "buy", 1, 100)], cash: {}, assets: {}, watchlist: [], settings: {} });
+    expect((await b.settings()).base_currency).toBe("EUR");
+    expect((await b.exportData()).txs.length).toBe(1);
+    await b.importData({ v: 1, next_id: 1, txs: [], cash: {}, assets: {}, watchlist: [], settings: { base_currency: "ILS" } });
+    expect((await b.settings()).base_currency).toBe("ILS");      // a phone backup brings its own settings
+  });
+});

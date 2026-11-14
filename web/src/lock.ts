@@ -14,6 +14,20 @@ export async function lockAvailable(): Promise<{ ok: boolean; reason: string }> 
   }
 }
 
+/** The app lock is on but the phone no longer has a screen lock (PIN, pattern, fingerprint): authenticate
+ *  would fail every time and lock the user out for good. Returns why, or null when the lock can work
+ *  (also when the check itself fails: then the normal unlock prompt decides). */
+export async function lockUnusable(): Promise<string | null> {
+  if (!isNative()) return null;
+  try {
+    const r = await BiometricAuth.checkBiometry();
+    return r.isAvailable || r.deviceIsSecure ? null
+      : "The app lock was turned off because this phone no longer has a screen lock (PIN, pattern or fingerprint). Set one, then turn the app lock on again in Settings > This phone.";
+  } catch {
+    return null;
+  }
+}
+
 /** Resolves true when the user unlocked. */
 export async function unlock(): Promise<boolean> {
   if (!isNative()) return true;

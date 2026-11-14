@@ -26,10 +26,14 @@ export function money(v: number | null | undefined, cur = "USD", compact = false
 export function price(v: number | null | undefined, cur = "USD", compact = false): string {
   if (v == null || !isFinite(v)) return "—";
   const opts: Intl.NumberFormatOptions = { style: "currency", currency: cur };
-  if (compact && Math.abs(v) >= 100_000) Object.assign(opts, { notation: "compact", maximumFractionDigits: 1 });
-  else Object.assign(opts, { maximumFractionDigits: Math.abs(v) < 1 ? 4 : 2, minimumFractionDigits: 2 });
+  const a = Math.abs(v);
+  // The cache key names every option that changes: notation, and which size bucket picked the digits.
+  const kind = compact && a >= 100_000 ? "compact" : a > 0 && a < 0.01 ? "tiny" : a < 1 ? "small" : "std";
+  if (kind === "compact") Object.assign(opts, { notation: "compact", maximumFractionDigits: 1 });
+  else if (kind === "tiny") Object.assign(opts, { maximumSignificantDigits: 3 });     // 0.0000123, not 0.00
+  else Object.assign(opts, { maximumFractionDigits: kind === "small" ? 4 : 2, minimumFractionDigits: 2 });
   try {
-    return nf(`${cur}${compact}${Math.abs(v) < 1}`, opts).format(v);
+    return nf(`${cur}|${kind}`, opts).format(v);
   } catch {
     return `${v.toFixed(2)} ${cur}`;
   }

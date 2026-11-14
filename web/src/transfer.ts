@@ -2,17 +2,27 @@
 // The export is a short "transfer code": PIT1: + base64url(deflate-raw(JSON backup)),
 // small enough to send to yourself in a chat or email and paste into Import on the
 // other device. Works the same on the PC server and on the phone (no network needed).
-import { api } from "./api";
-import type { Data } from "./local/backend";
+import { api, getBackend } from "./api";
+import { guessCurrency, LocalBackend, type Data } from "./local/backend";
 
 export const CODE_PREFIX = "PIT1:";
 
 /** Everything needed to rebuild the portfolio elsewhere: trades, cash, watchlist, names. */
 export async function buildBackup(): Promise<Data> {
+  const b = getBackend();
+  if (b instanceof LocalBackend) return b.exportData();        // the phone has the whole document (assets of sold stocks too)
   const [txs, snap, watch] = await Promise.all([api.trades(), api.portfolio(), api.watchlist()]);
-  const assets = Object.fromEntries(snap.holdings.map((h) => [h.ticker, {
+  const assets: Data["assets"] = Object.fromEntries(snap.holdings.map((h) => [h.ticker, {
     ticker: h.ticker, name: h.name ?? h.ticker, kind: h.kind ?? "stock", currency: h.currency,
     exchange: null, sector: h.sector ?? null, industry: null, country: null }]));
+  // Every ticker in the trades and the watchlist needs its currency (sold stocks too: their history is in another currency).
+  for (const w of watch) if (!assets[w.ticker] && w.quote) assets[w.ticker] = { ticker: w.ticker, name: w.name ?? w.ticker,
+    kind: w.ticker.endsWith("-USD") ? "crypto" : "stock", currency: w.quote.currency, exchange: null, sector: null, industry: null, country: null };
+  const rest = [...new Set([...txs.map((t) => t.ticker), ...watch.map((w) => w.ticker)])].filter((t) => !assets[t]);
+  await Promise.all(rest.map(async (t) => {
+    const currency = await api.stockSeries(t, "1M").then((r) => r.currency).catch(() => guessCurrency(t));
+    assets[t] = { ticker: t, name: t, kind: t.endsWith("-USD") ? "crypto" : "stock", currency, exchange: null, sector: null, industry: null, country: null };
+  }));
   return {
     v: 1, next_id: Math.max(0, ...txs.map((t) => t.id)) + 1,
     txs: txs.map((t) => ({ id: t.id, ticker: t.ticker, side: t.side, shares: t.shares, price: t.price, fee: t.fee, date: t.date,

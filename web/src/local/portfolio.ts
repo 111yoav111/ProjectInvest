@@ -127,38 +127,39 @@ export function historySeries(args: {
   const { txs, mode, base, closes, fxCloses, assets } = args;
   const pos = openPositions(txs);
   const tickers = mode === "actual" ? [...new Set(txs.map((t) => t.ticker))] : [...pos.keys()];
-  const dates = [...new Set(tickers.flatMap((t) => [...(closes[t]?.keys() ?? [])]))].filter((d) => d >= args.start).sort();
+  const firstTx = txs.reduce((m, t) => (t.date < m ? t.date : m), "9999-12-31");
+  // "actual": nothing is held before the first trade, so those days are not shown
+  const dates = [...new Set(tickers.flatMap((t) => [...(closes[t]?.keys() ?? [])]))]
+    .filter((d) => d >= args.start && (mode !== "actual" || d >= firstTx)).sort();
   if (!dates.length) return { base_currency: base, mode, points: [] };
   // forward-fill each series over the shared calendar
   const ffill = (m: Map<string, number> | undefined) => {
     let last: number | null = null;
     return dates.map((d) => { const v = m?.get(d); if (v != null) last = v; return last; });
   };
-  const series = new Map(tickers.map((t) => [t, ffill(closes[t])]));
+  const has = (m: (number | null)[] | null | undefined): m is (number | null)[] => !!m && m.some((v) => v != null);
   const fxs = new Map(Object.entries(fxCloses).map(([c, m]) => [c, ffill(m)]));
-  // start where every needed series has a value (weekend starts: stocks have no price yet)
-  let first = 0;
-  while (first < dates.length && tickers.some((t) => {
+  const values = dates.map(() => 0);
+  const ok = dates.map(() => true);
+  // Start on the first day where every ticker HELD that day has a price and, if needed, an exchange rate
+  // (a weekend start: stocks have no price yet, crypto has; no price must not count as 0). A series with
+  // no closes at all (a delisted stock, a failed request) is left out, as on the PC
+  // (backend/invest/portfolio.py), instead of emptying the whole chart.
+  for (const t of tickers) {
+    const px = ffill(closes[t]);
     const cur = assets[t]?.currency || "USD";
-    return series.get(t)![first] == null || (cur !== base && fxs.get(cur)?.[first] == null);
-  })) first++;
-  const firstTx = txs.reduce((m, t) => (t.date < m ? t.date : m), "9999-12-31");
-  const points: { date: string; value: number }[] = [];
-  for (let i = first; i < dates.length; i++) {
-    const d = dates[i];
-    if (mode === "actual" && d < firstTx) continue;
-    let v = 0;
-    for (const t of tickers) {
-      const px = series.get(t)![i];
-      const cur = assets[t]?.currency || "USD";
-      const rate = cur === base ? 1 : fxs.get(cur)?.[i];
-      if (px == null || rate == null) continue;
+    const fx = cur === base ? null : fxs.get(cur);
+    if (!has(px) || (cur !== base && !has(fx))) continue;
+    dates.forEach((d, i) => {
       let sh = 0;
       if (mode === "current") sh = pos.get(t)?.shares ?? 0;
       else for (const x of txs) if (x.ticker === t && x.date <= d) sh += x.side === "buy" ? x.shares : -x.shares;
-      v += sh * px * rate;
-    }
-    points.push({ date: d, value: v });
+      const rate = cur === base ? 1 : fx![i];
+      if (px[i] == null || rate == null) { if (sh > EPS) ok[i] = false; return; }
+      values[i] += sh * px[i]! * rate;
+    });
   }
+  const first = Math.max(0, ok.indexOf(true));        // no such day: keep them all (as the PC does)
+  const points = dates.slice(first).map((date, k) => ({ date, value: values[first + k] }));
   return { base_currency: base, mode, points };
 }

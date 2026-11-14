@@ -36,7 +36,11 @@ export function TimingPage({ ticker, holdings, onPick, onOpenStock }: {
     let last: string | null = null;
     try { last = localStorage.getItem(LAST_KEY); } catch { /* private mode */ }
     const first = last || [...holdings].sort((a, b) => b.value - a.value).find((h) => h.kind !== "crypto")?.ticker;
-    if (first) onPick(first);
+    if (!first) return;
+    // Replace the address instead of adding to history (else Back lands here again and bounces forward),
+    // and tell the app's hash router: replaceState fires no hashchange by itself.
+    window.history.replaceState(window.history.state, "", `#/timing/${encodeURIComponent(first)}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
   }, [ticker]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

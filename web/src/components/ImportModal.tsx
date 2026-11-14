@@ -2,7 +2,7 @@
 // typed lines, a ProjectInvest backup), check the preview, import.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Snapshot } from "../api";
-import { parseImport, type ImportRow } from "../importer";
+import { importTrades, parseImport, type ImportRow } from "../importer";
 import { decodeTransfer } from "../transfer";
 import { num, price } from "../format";
 import { Modal } from "./Modals";
@@ -54,10 +54,11 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
 
   /** Step 2: confirm every symbol exists and turn company names into symbols. */
   async function review() {
-    const start: Row[] = parsed.rows.map((r) => ({ ...r, state: r.kind === "holding" ? "checking" : "ok" }));
+    // Backup rows keep their symbol as it is (its trades are filed under it): no lookup needed.
+    const start: Row[] = parsed.rows.map((r) => ({ ...r, name: r.label, state: r.kind === "holding" && !r.txs ? "checking" : "ok" }));
     setRows(start);
     await pool(start, 4, async (r, i) => {
-      if (r.kind !== "holding") return;
+      if (r.kind !== "holding" || r.txs) return;
       await check(i, r.ticker || r.query || "");
     });
   }
@@ -91,6 +92,7 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
       try {
         if (r.kind === "cash") await api.setCash(r.currency || snap.base_currency, r.amount ?? 0);
         else if (r.kind === "watch") await api.watch(r.ticker);
+        else if (r.txs?.length) await importTrades(api, r.ticker, r.txs);     // backup: every trade, so history and realized P/L come along
         else if (r.amount != null && r.shares == null) await api.setHolding({ mode: "amount", ticker: r.ticker, amount: r.amount, currency: snap.base_currency, date: r.date || boughtOn || undefined });
         else await api.setHolding({ mode: "shares", ticker: r.ticker, shares: r.shares, avg_cost: r.avg_cost ?? undefined, date: r.date || boughtOn || undefined });
         ok++;
@@ -157,7 +159,8 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
                              onChange={(e) => patch(i, { ticker: e.target.value.toUpperCase(), state: "new" })}
                              onBlur={(e) => r.state === "new" && check(i, e.target.value)} />)}</td>
                     <td className="tk-name">{r.kind === "cash" ? r.currency || snap.base_currency : r.kind === "watch" ? "Watchlist" : r.name ?? r.query ?? ""}</td>
-                    <td>{r.kind !== "holding" ? "" : r.shares != null ? num(r.shares) : "by amount"}</td>
+                    <td>{r.kind !== "holding" ? "" : r.txs ? <>{r.shares ? num(r.shares) : "sold"} <span className="muted small">· {r.txs.length} {r.txs.length === 1 ? "trade" : "trades"}</span></>
+                      : r.shares != null ? num(r.shares) : "by amount"}</td>
                     <td>{r.kind === "watch" ? "" : r.kind === "cash" || (r.amount != null && r.shares == null) ? price(r.amount, r.currency || snap.base_currency) : r.avg_cost != null ? num(r.avg_cost, 4) : <span className="muted">—</span>}</td>
                     <td className="small">
                       {r.state === "checking" ? <span className="muted">checking…</span>

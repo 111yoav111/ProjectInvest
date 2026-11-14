@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanSymbol, parseImport, parseNumber } from "./importer";
+import { cleanSymbol, importTrades, orderTrades, parseImport, parseNumber, type TradeSink } from "./importer";
 
 describe("bulk import parser", () => {
   it("reads numbers in the formats brokers use", () => {
@@ -58,10 +58,10 @@ describe("bulk import parser", () => {
     ] };
     const p = parseImport(JSON.stringify(backup));
     expect(p.format).toBe("backup");
-    expect(p.rows).toEqual([
-      { kind: "holding", ticker: "AAPL", shares: 6, avg_cost: 100, date: "2025-01-02", line: 1 },
-      { kind: "holding", ticker: "NVDA", shares: 1, avg_cost: null, date: "2025-02-02", line: 2 },
-      { kind: "cash", ticker: "", amount: 300, currency: "USD", line: 3 },
+    expect(p.rows.map(({ txs, ...r }) => ({ ...r, trades: txs?.map((t) => t.id) }))).toEqual([
+      { kind: "holding", ticker: "AAPL", shares: 6, avg_cost: 100, date: "2025-01-02", line: 1, label: undefined, trades: [1, 2] },
+      { kind: "holding", ticker: "NVDA", shares: 1, avg_cost: null, date: "2025-02-02", line: 2, label: undefined, trades: [3] },
+      { kind: "cash", ticker: "", amount: 300, currency: "USD", line: 3, trades: undefined },
     ]);
   });
   it("reports what it could not read instead of guessing", () => {
@@ -88,10 +88,10 @@ describe("transfer codes (Export on one device, Import on the other)", () => {
     expect(JSON.parse(json!)).toEqual(backup);
     const p = parseImport(json!);
     expect(p.format).toBe("backup");
-    expect(p.rows).toEqual([
-      { kind: "holding", ticker: "AAPL", shares: 20, avg_cost: 150.05, date: "2025-01-02", line: 1 },
-      { kind: "cash", ticker: "", amount: 250, currency: "USD", line: 2 },
-      { kind: "watch", ticker: "NVDA", line: 3 },
+    expect(p.rows.map(({ txs, ...r }) => ({ ...r, trades: txs?.length }))).toEqual([
+      { kind: "holding", ticker: "AAPL", shares: 20, avg_cost: 150.05, date: "2025-01-02", line: 1, label: "Apple Inc.", trades: 2 },
+      { kind: "cash", ticker: "", amount: 250, currency: "USD", line: 2, trades: undefined },
+      { kind: "watch", ticker: "NVDA", line: 3, trades: undefined },
     ]);
     expect(holdingsCsv(backup).split("\n")[1]).toBe('"AAPL","Apple Inc.","20","150.05","USD","2025-01-02"');
     await expect(decodeTransfer(code.slice(0, 30))).rejects.toThrow(/cut off or damaged/);
@@ -128,5 +128,100 @@ describe("import never turns numbers into the wrong thing (review findings)", ()
     expect(rows("AAPL 10 150 03/01/2024")).toEqual([["AAPL", 10, 150, "2024-03-01"]]);
     expect(rows("AAPL 10 150 2024-02-30")).toEqual([["AAPL", 10, 150, null]]);
     expect(rows("SAP 10 120,5 15.03.2024")).toEqual([["SAP", 10, 120.5, "2024-03-15"]]);
+  });
+});
+
+describe("backups keep the whole trade history (review findings)", () => {
+  const tx = (id: number, ticker: string, side: "buy" | "sell", shares: number, price: number, date: string, cost_known: 0 | 1 = 1) =>
+    ({ id, ticker, side, shares, price, fee: id === 1 ? 2 : 0, date, cost_known, source: cost_known ? "trade" as const : "shares" as const, note: null });
+  /** Records the calls the import makes, like the server would receive them. */
+  function sink(failOn?: string) {
+    const calls: string[] = [];
+    const b: TradeSink = {
+      setHolding: async (h) => { calls.push(`hold ${h.ticker} ${h.shares} ${h.avg_cost ?? "-"} ${h.date}`); },
+      addTrade: async (t) => { if (t.date === failOn) throw new Error("refused"); calls.push(`${t.side} ${t.ticker} ${t.shares}@${t.price} fee ${t.fee} ${t.date}`); return { id: calls.length }; },
+      deleteHolding: async (t) => { calls.push(`delete ${t}`); },
+    };
+    return { b, calls };
+  }
+  const backup = { v: 1, next_id: 6, cash: {}, watchlist: [], txs: [
+    tx(2, "AAPL", "sell", 4, 150, "2025-06-02"), tx(1, "AAPL", "buy", 10, 100, "2025-01-02"),
+    tx(3, "OLD", "buy", 5, 20, "2024-01-02"), tx(4, "OLD", "sell", 5, 30, "2024-05-02"),       // sold out: realized P/L only
+    tx(5, "NVDA", "buy", 1, 90, "2025-02-02", 0),
+  ] };
+  it("every stock comes with its trades, sold-out ones too", () => {
+    const p = parseImport(JSON.stringify(backup));
+    expect(p.rows.map((r) => [r.ticker, r.shares, r.txs?.map((t) => t.id)])).toEqual([["OLD", 0, [3, 4]], ["AAPL", 6, [1, 2]], ["NVDA", 1, [5]]]);
+  });
+  it("imports trade by trade in date order (fees, sells and unknown buy prices kept)", async () => {
+    const rows = parseImport(JSON.stringify(backup)).rows;
+    const { b, calls } = sink();
+    for (const r of rows) await importTrades(b, r.ticker, r.txs!);
+    expect(calls).toEqual([
+      "delete OLD", "buy OLD 5@20 fee 0 2024-01-02", "sell OLD 5@30 fee 0 2024-05-02",
+      "delete AAPL", "buy AAPL 10@100 fee 2 2025-01-02", "sell AAPL 4@150 fee 0 2025-06-02",
+      "hold NVDA 1 - 2025-02-02",
+    ]);
+  });
+  it("a refused trade leaves no half history and says which trade", async () => {
+    const aapl = parseImport(JSON.stringify(backup)).rows.find((r) => r.ticker === "AAPL")!;
+    const { b, calls } = sink("2025-06-02");
+    await expect(importTrades(b, "AAPL", aapl.txs!)).rejects.toThrow(/sell on 2025-06-02; AAPL was not imported/);
+    expect(calls.at(-1)).toBe("delete AAPL");
+  });
+  it("a backup with one broken stock still imports the others", () => {
+    const p = parseImport(JSON.stringify({ ...backup, txs: [...backup.txs, tx(6, "BAD", "sell", 1, 1, "2025-01-01")] }));
+    expect(p.rows.map((r) => r.ticker)).toEqual(["OLD", "AAPL", "NVDA"]);
+    expect(p.skipped).toMatchObject([{ text: "BAD", why: expect.stringMatching(/does not add up/) }]);
+  });
+});
+
+describe("broker trade histories: order and partial failures (review findings)", () => {
+  const rows = (t: string) => parseImport(t).rows.map((r) => [r.ticker, r.shares]);
+  it("newest-first files with a buy and a sell on the same day", () => {
+    const csv = "Date,Action,Symbol,Quantity,Price\n03/09/2024,Sell,MSFT,2,450\n03/01/2024,Sell,AAPL,5,170\n03/01/2024,Buy,AAPL,10,150\n02/01/2024,Buy,MSFT,4,400";
+    expect(rows(csv)).toEqual([["MSFT", 2], ["AAPL", 5]]);
+    expect(parseImport(csv).skipped).toEqual([]);
+  });
+  it("on one day, buys go before sells even in an oldest-first file", () => {
+    const t = (id: number, side: "buy" | "sell", date: string) => ({ id, ticker: "X", side, shares: 1, price: 1, fee: 0, date, cost_known: 1 as const, source: "trade" as const, note: null });
+    expect(orderTrades([t(1, "buy", "2024-01-01"), t(2, "sell", "2024-01-05"), t(3, "buy", "2024-01-05")]).map((x) => [x.side, x.date, x.id]))
+      .toEqual([["buy", "2024-01-01", 1], ["buy", "2024-01-05", 2], ["sell", "2024-01-05", 3]]);
+  });
+  it("one ticker that does not add up is reported; the others are kept", () => {
+    const p = parseImport("Date,Action,Symbol,Quantity,Price\n01/05/2024,Buy,AAPL,10,150\n01/06/2024,Sell,TSLA,3,200\n01/07/2024,Buy,MSFT,2,400");
+    expect(p.rows.map((r) => r.ticker)).toEqual(["AAPL", "MSFT"]);
+    expect(p.skipped).toMatchObject([{ text: "TSLA", why: expect.stringMatching(/does not add up/) }]);
+  });
+});
+
+describe("money formatting (review findings)", () => {
+  it("the compact format does not leak into later values, and tiny prices keep their digits", async () => {
+    const { price } = await import("./format");
+    expect(price(50_000, "EUR", true)).toBe("€50,000.00");      // first: not compact (below 100k)
+    expect(price(2_500_000, "EUR", true)).toBe("€2.5M");
+    expect(price(60_000, "EUR", true)).toBe("€60,000.00");
+    expect(price(0.0000123)).toBe("$0.0000123");
+    expect(price(0.5)).toBe("$0.50");
+    expect(price(0)).toBe("$0.00");
+  });
+});
+
+describe("export from the PC (review findings)", () => {
+  it("assets cover every ticker in the trades and the watchlist, so currencies survive for sold stocks", async () => {
+    const { setBackend, ServerBackend } = await import("./api");
+    const { buildBackup } = await import("./transfer");
+    const fake = Object.assign(new ServerBackend(), {
+      trades: async () => [{ id: 1, ticker: "VOD.L", side: "buy", shares: 1, price: 1, fee: 0, date: "2024-01-01", cost_known: 1, source: "trade", note: null },
+                           { id: 2, ticker: "VOD.L", side: "sell", shares: 1, price: 2, fee: 0, date: "2024-02-01", cost_known: 1, source: "trade", note: null }],
+      portfolio: async () => ({ holdings: [], cash: [] }),
+      watchlist: async () => [{ ticker: "SAP.DE", note: null, added_at: "x", name: "SAP", quote: { ticker: "SAP.DE", price: 1, prev_close: 1, currency: "EUR", change_pct: 0 } }],
+      stockSeries: async () => { throw new Error("offline"); },
+    });
+    setBackend(fake as never);
+    try {
+      const d = await buildBackup();
+      expect(Object.fromEntries(Object.values(d.assets).map((a) => [a.ticker, a.currency]))).toEqual({ "SAP.DE": "EUR", "VOD.L": "GBP" });
+    } finally { setBackend(new ServerBackend()); }
   });
 });

@@ -39,6 +39,13 @@ export function validTicker(t: string): string {
   return s;
 }
 
+/** A number the user typed, or a readable error (NaN would be stored as null in the JSON document). */
+function finite(v: unknown, what: string): number {
+  const n = typeof v === "string" && v.trim() === "" ? NaN : Number(v);
+  if (!Number.isFinite(n)) throw new Error(`${what} must be a number (got "${String(v)}")`);
+  return n;
+}
+
 export class LocalBackend implements Backend {
   readonly kind = "phone" as const;
   private data: Data | null = null;
@@ -66,7 +73,11 @@ export class LocalBackend implements Backend {
   async exportData(): Promise<Data> { return JSON.parse(JSON.stringify(await this.load())); }
   async importData(d: Data): Promise<void> {
     if (d?.v !== 1 || !Array.isArray(d.txs)) throw new Error("Not a ProjectInvest phone backup");
-    await this.mutate((cur) => Object.assign(cur, emptyData(), d));
+    // A code from the PC carries no phone settings (`settings: {}`): keep this phone's own then.
+    await this.mutate((cur) => {
+      const settings = d.settings && Object.keys(d.settings).length ? d.settings : cur.settings;
+      Object.assign(cur, emptyData(), d, { settings, assets: { ...cur.assets, ...(d.assets ?? {}) } });
+    });
   }
 
   // ---------------------------------------------------------------- prices
@@ -174,20 +185,22 @@ export class LocalBackend implements Backend {
     const date = (h.date as string) || today();
     let shares: number, price: number, known: boolean;
     if (h.mode === "shares") {
-      shares = Number(h.shares);
+      shares = finite(h.shares, "shares");
       if (!(shares > 0)) throw new Error("shares must be > 0");
       known = hasCost;
-      price = known ? Number(h.avg_cost) : q!.price;
+      price = known ? finite(h.avg_cost, "avg buy price") : q!.price;
+      if (!(price >= 0)) throw new Error("avg buy price must be >= 0");
     } else {
       if (!q) throw new Error("No price right now");
-      const amount = Number(h.amount);
+      const amount = finite(h.amount, "amount");
       if (!(amount > 0)) throw new Error("amount must be > 0");
       const cur = String(h.currency || (await this.settings()).base_currency).toUpperCase();
       const rate = (await this.fxMap([cur], q.currency))(cur);
       if (rate == null) throw new Error(`No FX rate ${cur}->${q.currency}`);
       shares = (amount * rate) / q.price;
       known = h.cost_basis != null && h.cost_basis !== "";
-      price = known ? (Number(h.cost_basis) * rate) / shares : q.price;
+      price = known ? (finite(h.cost_basis, "total paid") * rate) / shares : q.price;
+      if (!(price >= 0)) throw new Error("total paid must be >= 0");
     }
     return this.mutate(async (d) => {
       await this.ensureAsset(d, ticker);
@@ -211,7 +224,7 @@ export class LocalBackend implements Backend {
   async addTrade(t: Record<string, unknown>): Promise<{ id: number }> {
     const ticker = validTicker(String(t.ticker ?? ""));
     await this.priceOrNull(ticker);                // checks the symbol exists; offline is OK (price is given)
-    const shares = Number(t.shares), price = Number(t.price), fee = Number(t.fee ?? 0);
+    const shares = finite(t.shares, "shares"), price = finite(t.price, "price"), fee = finite(t.fee ?? 0, "fee");
     if (!(shares > 0) || !(price >= 0) || !(fee >= 0)) throw new Error("shares must be > 0, price and fee >= 0");
     if (t.side !== "buy" && t.side !== "sell") throw new Error("side must be buy or sell");
     return this.mutate(async (d) => {
@@ -237,6 +250,7 @@ export class LocalBackend implements Backend {
 
   setCash(currency: string, amount: number) {
     return this.mutate((d) => {
+      amount = finite(amount, "cash amount");
       const c = currency.trim().toUpperCase();
       if (!/^[A-Z]{3}$/.test(c)) throw new Error("Currency must be a 3-letter code");
       if (amount === 0) delete d.cash[c]; else d.cash[c] = amount;

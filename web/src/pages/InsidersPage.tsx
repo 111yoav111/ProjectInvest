@@ -2,7 +2,7 @@
 // Officials: US House trade reports (read live from the Clerk), UK MPs' declared shareholdings.
 // Companies: officials who traded the stock, the company's own insiders, the biggest holders.
 // Every row links to its official source. The AI deep check runs the advisor on the same data.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getBackend, ServerBackend, type InsidersCompany, type InsidersEu, type FeedStatus, type InsidersExecutive, type InsidersOverview, type InsidersStatus,
   type InsidersPerson, type Mep, type OfficialTrade, type UkHolding } from "../api";
 import { TickerInput } from "../components/Modals";
@@ -12,6 +12,7 @@ type View = { kind: "officials" | "companies" | "uk" | "executive" | "eu" } | { 
 const srv = () => getBackend() as ServerBackend;
 const THIS_YEAR = new Date().getFullYear();
 const YEARS = Array.from({ length: 6 }, (_, i) => THIS_YEAR - i);
+let chosenYear = THIS_YEAR;              // survives moving between Insiders routes (member, company, back)
 
 const usd = (v: number | null | undefined, compact = true) => v == null ? "—"
   : compact && Math.abs(v) >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : compact && Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(1)}M`
@@ -23,7 +24,8 @@ const side = (tx: string) => tx === "buy" ? "buy" : tx.startsWith("sell") ? "sel
 /** Parse "#/insiders/person/Nancy%20Pelosi" etc. */
 export function insidersRoute(path: string): View {
   const [, kind, ...rest] = path.split("/");
-  const arg = decodeURIComponent(rest.join("/"));
+  let arg = rest.join("/");
+  try { arg = decodeURIComponent(arg); } catch { /* a stray "%": keep the raw text */ }
   if (kind === "person" && arg) return { kind: "person", name: arg };
   if (kind === "company" && arg) return { kind: "company", ticker: arg.toUpperCase() };
   if (kind === "companies" || kind === "uk" || kind === "executive" || kind === "eu") return { kind };
@@ -40,7 +42,9 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk: (q: string)
     tick();
     return () => { alive = false; window.clearTimeout(timer); };
   }, []);
-  const [year, setYear] = useState(THIS_YEAR);
+  // The page remounts on every route change (App keys <main> by the address): keep the chosen year here.
+  const [year, setYearState] = useState(chosenYear);
+  const setYear = (y: number) => { chosenYear = y; setYearState(y); };
   const go = (p: string) => { window.location.hash = `#/insiders${p}`; };
   const openPerson = (n: string) => go(`/person/${encodeURIComponent(n)}`);
   const openCompany = (t: string) => go(`/company/${encodeURIComponent(t.toUpperCase())}`);
@@ -369,7 +373,8 @@ function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; ye
       if (!alive) return;
       setC(r);
       if (r.officials.loading?.length || r.uk_loading) timer = window.setTimeout(tick, 5000);          // reports still being read: keep filling in
-    }).catch((e) => alive && setErr((e as Error).message));
+      setErr(null);
+    }).catch((e) => { if (alive) { setErr((e as Error).message); timer = window.setTimeout(tick, 15000); } });   // try again: the server may be busy
     tick();
     return () => { alive = false; window.clearTimeout(timer); };
   }, [ticker, year]);
@@ -571,10 +576,15 @@ function Eu({ onAsk }: { onAsk: (q: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { srv().insidersEu().then((r) => setAll(r.members)).catch((e) => setErr((e as Error).message)); }, []);
+  const asked = useRef(0);                  // only the latest click may show its answer
   const look = async (name: string) => {
     if (name.trim().length < 2) return;
+    const n = ++asked.current;
     setBusy(true); setErr(null);
-    try { setRes(await srv().insidersEu(name.trim())); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    try {
+      const r = await srv().insidersEu(name.trim());
+      if (n === asked.current) setRes(r);
+    } catch (e) { if (n === asked.current) setErr((e as Error).message); } finally { if (n === asked.current) setBusy(false); }
   };
   const list = (all ?? []).filter((m) => !q || `${m.name} ${m.country} ${m.group}`.toLowerCase().includes(q.toLowerCase()));
   return (

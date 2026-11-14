@@ -1,7 +1,7 @@
 // Bulk import: turn whatever the user pastes (a broker export, a spreadsheet,
 // plain typed lines, or a ProjectInvest backup) into holdings to add.
 // Pure functions, no network: the modal resolves names to symbols afterwards.
-import { buildPositions, type Tx } from "./local/portfolio";
+import { buildPositions, type Position, type Tx } from "./local/portfolio";
 
 export type ImportRow = {
   kind: "holding" | "cash" | "watch";
@@ -13,6 +13,8 @@ export type ImportRow = {
   currency?: string;              // for cash
   date?: string | null;
   line: number;
+  label?: string;                 // company name from a backup
+  txs?: Tx[];                     // backup / transfer code: this stock's whole trade history (imported trade by trade)
 };
 export type Parsed = {
   format: "backup" | "table" | "text" | "empty";
@@ -111,6 +113,23 @@ const isoDate = (s: string | undefined): string | null => {
   return dot ? ok(+dot[3], +dot[2], +dot[1]) : null;
 };
 
+/** Trades in the order they happened. Broker files are often newest first: then rows of the same day are
+ *  reversed too, and on one day buys go before sells (a same-day buy and sell must not read as selling
+ *  shares not yet bought). Ids are renumbered in that order (buildPositions breaks date ties by id). */
+export function orderTrades(txs: Tx[]): Tx[] {
+  const dated = txs.filter((t) => t.date !== "1970-01-01");
+  const desc = dated.length > 1 && dated[0].date > dated[dated.length - 1].date;
+  return txs.map((t, i) => ({ t, i: desc ? -i : i }))
+    .sort((a, b) => (a.t.date < b.t.date ? -1 : a.t.date > b.t.date ? 1 : a.t.side !== b.t.side ? (a.t.side === "buy" ? -1 : 1) : a.i - b.i))
+    .map(({ t }, k) => ({ ...t, id: k + 1 }));
+}
+
+function byTicker(txs: Tx[]): Map<string, Tx[]> {
+  const m = new Map<string, Tx[]>();
+  for (const t of txs) { const l = m.get(t.ticker); if (l) l.push(t); else m.set(t.ticker, [t]); }
+  return m;
+}
+
 function parseTable(lines: string[], headerAt: number, delim: string, cols: Cols, out: Parsed) {
   const body = lines.slice(headerAt + 1);
   const comma = delim === ";" || usesDecimalComma(body.join("\n"));
@@ -154,12 +173,13 @@ function parseTable(lines: string[], headerAt: number, delim: string, cols: Cols
                     date: cols.date !== undefined ? isoDate(cells[cols.date]) : null, line: i + 1 });
   }
   if (history && txs.length) {
-    let pos: ReturnType<typeof buildPositions>;
-    try { pos = buildPositions(txs); } catch (e) {
-      out.skipped.push({ line: headerAt + 1, text: lines[headerAt], why: `trade history does not add up: ${(e as Error).message}` });
-      return;
-    }
-    for (const p of pos.values()) {
+    for (const [ticker, list] of byTicker(orderTrades(txs))) {
+      let p: Position;
+      // One stock that does not add up (a missing buy, an older file) is reported; the other stocks still import.
+      try { p = buildPositions(list).get(ticker)!; } catch (e) {
+        out.skipped.push({ line: 0, text: ticker, why: `trade history does not add up: ${(e as Error).message}` });
+        continue;
+      }
       if (p.shares <= 1e-9) { out.skipped.push({ line: 0, text: p.ticker, why: "sold out: no shares left" }); continue; }
       out.rows.push({ kind: "holding", ticker: p.ticker, shares: +p.shares.toFixed(8), avg_cost: p.cost_known ? p.cost / p.shares : null,
                       date: p.first_date === "1970-01-01" ? null : p.first_date, line: 0 });
@@ -217,19 +237,53 @@ function parseLine(text: string, line: number, out: Parsed) {
 }
 
 function parseBackup(text: string): Parsed | null {
-  let d: { v?: number; txs?: Tx[]; cash?: Record<string, number>; watchlist?: { ticker: string }[] };
+  let d: { v?: number; txs?: Tx[]; cash?: Record<string, number>; watchlist?: { ticker: string }[]; assets?: Record<string, { name?: string }> };
   try { d = JSON.parse(text); } catch { return null; }
   if (!d || d.v !== 1 || !Array.isArray(d.txs)) return null;
   const out: Parsed = { format: "backup", rows: [], skipped: [] };
   let n = 0;
-  for (const p of buildPositions(d.txs).values()) {
+  // One row per stock, carrying all its trades (sold-out stocks too: their realized P/L is part of the history).
+  const sorted = [...d.txs].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+  for (const [ticker, txs] of byTicker(sorted)) {
     n++;
-    if (p.shares <= 1e-9) continue;
-    out.rows.push({ kind: "holding", ticker: p.ticker, shares: +p.shares.toFixed(8), avg_cost: p.cost_known ? p.cost / p.shares : null, date: p.first_date, line: n });
+    let p: Position;
+    try { p = buildPositions(txs).get(ticker)!; } catch (e) {
+      out.skipped.push({ line: n, text: ticker, why: `trade history does not add up: ${(e as Error).message}` });
+      continue;
+    }
+    const open = p.shares > 1e-9;
+    out.rows.push({ kind: "holding", ticker, shares: open ? +p.shares.toFixed(8) : 0, avg_cost: open && p.cost_known ? p.cost / p.shares : null,
+                    date: p.first_date, line: n, label: d.assets?.[ticker]?.name, txs });
   }
   for (const [currency, amount] of Object.entries(d.cash ?? {})) if (amount) out.rows.push({ kind: "cash", ticker: "", amount, currency, line: ++n });
   for (const w of d.watchlist ?? []) if (w?.ticker) out.rows.push({ kind: "watch", ticker: String(w.ticker).toUpperCase(), line: ++n });
   return out;
+}
+
+/** What importTrades needs from the backend (api on the PC server or the phone). */
+export type TradeSink = {
+  setHolding(h: Record<string, unknown>): Promise<unknown>;
+  addTrade(t: Record<string, unknown>): Promise<{ id: number }>;
+  deleteHolding(t: string): Promise<unknown>;
+};
+
+/** Rebuild one stock from a backup, trade by trade in date order, through the normal add-trade API
+ *  (neither backend has a "replace everything" call that merges): realized P/L and history survive.
+ *  Replaces that stock's current trades. A first buy with no known price ("I own 10") goes in as a holding
+ *  without a buy price, as it was. If a trade is refused, the stock is cleared again (no half history). */
+export async function importTrades(b: TradeSink, ticker: string, txs: Tx[]): Promise<void> {
+  const list = [...txs].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+  if (!list.length) return;
+  const [head, ...rest] = list;
+  const add = (t: Tx) => b.addTrade({ ticker, side: t.side, shares: t.shares, price: t.price, fee: t.fee, date: t.date, note: t.note ?? undefined });
+  if (head.side === "buy" && !head.cost_known) await b.setHolding({ mode: "shares", ticker, shares: head.shares, date: head.date });
+  else { await b.deleteHolding(ticker); rest.unshift(head); }
+  for (const t of rest) {
+    try { await add(t); } catch (e) {
+      await b.deleteHolding(ticker).catch(() => undefined);
+      throw new Error(`${(e as Error).message} (the ${t.side} on ${t.date}; ${ticker} was not imported)`);
+    }
+  }
 }
 
 /** Same stock on several lines (several accounts / lots): one position, weighted average cost. */

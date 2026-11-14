@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, type Holding, type LookupHit, type Snapshot, type Trade } from "../api";
 import { money, shares } from "../format";
+import { parseNumber } from "../importer";
 
 export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -132,7 +133,13 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const n = (s: string) => (s.trim() === "" ? undefined : Number(s));
+  // Typed numbers: "150,25" (decimal comma) and "1,500.5" both work; anything else is a readable error, not NaN.
+  const n = (s: string) => {
+    if (s.trim() === "") return undefined;
+    const v = parseNumber(s);
+    if (!isFinite(v)) throw new Error(`"${s.trim()}" is not a number.`);
+    return v;
+  };
 
   async function save() {
     setErr(null);
@@ -218,9 +225,12 @@ export function CashModal({ snap, onClose, onSaved }: { snap: Snapshot; onClose:
   const [err, setErr] = useState<string | null>(null);
   async function save() {
     try {
+      const amounts = rows.map((r) => (r.amount.trim() ? parseNumber(r.amount) : 0));
+      const bad = rows.find((r, i) => r.currency.trim() && !isFinite(amounts[i]));
+      if (bad) return setErr(`"${bad.amount.trim()}" is not a number.`);
       const keep = new Set(rows.map((r) => r.currency.toUpperCase()));
       for (const c of snap.cash) if (!keep.has(c.currency)) await api.setCash(c.currency, 0);
-      for (const r of rows) if (r.currency.trim()) await api.setCash(r.currency.trim(), Number(r.amount || 0));
+      for (const [i, r] of rows.entries()) if (r.currency.trim()) await api.setCash(r.currency.trim(), amounts[i]);
       onSaved();
       onClose();
     } catch (e) { setErr((e as Error).message); }
