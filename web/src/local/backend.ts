@@ -333,8 +333,9 @@ export class LocalBackend implements Backend {
   insidersEu = async (name?: string) => (await this.ins()).eu(name);
   insidersDefaults = async () => ({ companies: (await this.ins()).DEFAULT_COMPANIES });
   insidersMore = async () => ({ months: (await this.ins()).loadMore() });
-  async insidersCompany(ticker: string) {
+  async insidersCompany(ticker: string, _year?: number, quick = false) {
     const t = validTicker(ticker);
+    if (quick) return (await this.ins()).company(t, (await this.load()).assets[t]?.name ?? null, true);
     let name = (await this.load()).assets[t]?.name ?? null;
     if (!name) { try { name = (await yahoo.quoteWithMeta(t)).meta.name ?? null; } catch { /* the name is optional */ } }
     return (await this.ins()).company(t, name);

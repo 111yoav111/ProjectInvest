@@ -281,10 +281,11 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         return await run(service.person, name, year)
 
     @app.get("/api/insiders/company/{ticker}")
-    async def insiders_company(ticker: str, year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=dt.date.today().year + 1)):
+    async def insiders_company(ticker: str, year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=dt.date.today().year + 1),
+                               quick: bool = False):
         from .disclosures import service
         service.use_settings(get_settings(db))
-        return await run(service.company, _ticker(ticker), year, get_settings(db))
+        return await run(service.company, _ticker(ticker), year, get_settings(db), quick)
 
     @app.get("/api/insiders/marks/{ticker}")
     async def insiders_marks(ticker: str):

@@ -182,8 +182,10 @@ export type InsiderTrade = { date: string; name: string; role: string | null; ki
 export type Holder = { holder: string; pct: number | null; shares: number | null; value: number | null; change_pct: number | null; reported: string };
 export type UkHolding = { name: string; party: string; constituency: string; company: string; business: string | null; threshold: string;
   since: string | null; ended: string | null; held_for: string | null; registered: string; source: string };
+export type UkAnswer = { source: string; note: string; holdings: UkHolding[]; partial?: boolean; progress?: { done: number; total: number }; error?: string | null };
 export type InsidersCompany = {
   ticker: string; name: string | null; gaps: string[]; insider_source?: string;
+  insiders_pending?: boolean;          // the quick answer: insiders and holders are still being fetched
   insider_trades: InsiderTrade[];
   insider_summary?: { buys: number; sells: number; buy_value: number; sell_value: number; people_buying: number; people_selling: number; from: string | null };
   institutions: Holder[]; funds: Holder[]; ownership: { insiders_pct: number | null; institutions_pct: number | null; institutions: number | null } | null;
@@ -263,8 +265,9 @@ export interface Backend {
   insidersStatus(year: number): Promise<InsidersStatus>;
   insidersOverview(year: number): Promise<InsidersOverview>;
   insidersPerson(name: string, year: number): Promise<InsidersPerson>;
-  insidersCompany(ticker: string, year: number): Promise<InsidersCompany>;
-  insidersUk(company?: string): Promise<{ source: string; note: string; holdings: UkHolding[] }>;
+  /** quick: only what is already in memory (officials); the page then asks again for insiders and holders. */
+  insidersCompany(ticker: string, year: number, quick?: boolean): Promise<InsidersCompany>;
+  insidersUk(company?: string): Promise<UkAnswer>;
   insidersExecutive(name?: string): Promise<InsidersExecutive>;
   insidersEu(name?: string): Promise<InsidersEu>;
   insidersDefaults(): Promise<{ companies: string[] }>;
@@ -325,8 +328,8 @@ export class ServerBackend implements Backend {
   insidersStatus = (year: number) => this.req<InsidersStatus>("GET", `/api/insiders/status?year=${year}`);
   insidersOverview = (year: number) => this.req<InsidersOverview>("GET", `/api/insiders/overview?year=${year}`);
   insidersPerson = (name: string, year: number) => this.req<InsidersPerson>("GET", `/api/insiders/person?name=${encodeURIComponent(name)}&year=${year}`);
-  insidersCompany = (t: string, year: number) => this.req<InsidersCompany>("GET", `/api/insiders/company/${encodeURIComponent(t)}?year=${year}`);
-  insidersUk = (company?: string) => this.req<{ source: string; note: string; holdings: UkHolding[] }>("GET", `/api/insiders/uk${company ? `?company=${encodeURIComponent(company)}` : ""}`);
+  insidersCompany = (t: string, year: number, quick = false) => this.req<InsidersCompany>("GET", `/api/insiders/company/${encodeURIComponent(t)}?year=${year}${quick ? "&quick=true" : ""}`);
+  insidersUk = (company?: string) => this.req<UkAnswer>("GET", `/api/insiders/uk${company ? `?company=${encodeURIComponent(company)}` : ""}`);
   insidersSummary = (t: string) => this.req<StockInsiders>("GET", `/api/insiders/summary/${encodeURIComponent(t)}`);
   insidersMarks = (t: string) => this.req<ChartMarks>("GET", `/api/insiders/marks/${encodeURIComponent(t)}`);
   insidersExecutive = (name?: string) => this.req<InsidersExecutive>("GET", `/api/insiders/executive${name ? `?name=${encodeURIComponent(name)}` : ""}`);
@@ -372,7 +375,7 @@ export const api: Omit<Backend, "kind"> = {
   insidersStatus: (y) => active.insidersStatus(y),
   insidersOverview: (y) => active.insidersOverview(y),
   insidersPerson: (n, y) => active.insidersPerson(n, y),
-  insidersCompany: (t, y) => active.insidersCompany(t, y),
+  insidersCompany: (t, y, q) => active.insidersCompany(t, y, q),
   insidersUk: (c) => active.insidersUk(c),
   insidersExecutive: (n) => active.insidersExecutive(n),
   insidersEu: (n) => active.insidersEu(n),

@@ -486,20 +486,30 @@ def eu_members(query: Optional[str] = None) -> dict:
     return {"source": "European Parliament open data", "members": eu.meps()}
 
 
-def uk_holdings(company: Optional[str] = None) -> dict:
-    rows = uk.shareholdings()
+def uk_holdings(company: Optional[str] = None, wait: bool = False) -> dict:
+    """UK MPs' declared holdings. While the register is still being read (about 40 s the first time) it returns
+    the pages that have arrived, with `partial`; `wait=True` (the advisor's tool) returns only the full list."""
+    rows, partial, done, total = uk.cached(), False, 0, 0
+    if rows is None and wait:
+        rows = uk.shareholdings()
+    elif rows is None:
+        partial = warm_uk()
+        rows, done, total = uk.so_far()
+        if not partial and uk.cached() is not None:            # it finished between the two looks
+            rows = uk.cached()
     if company:
         q = company.lower()
         rows = [r for r in rows if q in (r.get("company") or "").lower()]
     return {"source": "UK Parliament, Register of Members' Financial Interests (category 7, shareholdings)",
             "note": "The UK publishes holdings above GBP 70,000 or 15% of a company, not individual trades.",
-            "holdings": rows}
+            "holdings": rows, "partial": partial, "progress": {"done": done, "total": total},
+            "error": None if partial or rows or uk.cached() is not None else "The UK register did not answer; it is tried again in a few minutes."}
 
 
 DEFAULT_COMPANIES = ["AAPL", "MSFT", "NVDA", "MU", "GOOGL", "AMZN", "META", "AVGO", "TSLA", "AMD", "TSM", "ORCL", "NFLX", "PLTR", "INTC", "LMT"]
 
 
-def company(symbol: str, year: int, settings: Optional[dict] = None) -> dict:
+def company(symbol: str, year: int, settings: Optional[dict] = None, quick: bool = False) -> dict:
     """One stock: officials who traded it (this year and last), company insiders, big holders, UK MPs holding it."""
     from concurrent.futures import ThreadPoolExecutor
     from . import insiders
@@ -511,10 +521,17 @@ def company(symbol: str, year: int, settings: Optional[dict] = None) -> dict:
             return yahoo_direct.quote(s).get("name")
         except Exception:
             return None
-    with ThreadPoolExecutor(3) as ex:                 # the parts come from different places: fetch them side by side
-        f_ins, f_name = ex.submit(insiders.company, s, settings), ex.submit(name_of)
-        out = f_ins.result()
-        name = f_name.result()
+    if quick:
+        # The officials' part is in memory already: answer with it at once. The page asks again for the
+        # insiders and holders, which take a web request (many, with the SEC source).
+        out: dict = {"ticker": s, "gaps": [], "insider_trades": [], "institutions": [], "funds": [], "ownership": None,
+                     "sources": {}, "insiders_pending": True}
+        name = None
+    else:
+        with ThreadPoolExecutor(3) as ex:             # the parts come from different places: fetch them side by side
+            f_ins, f_name = ex.submit(insiders.company, s, settings), ex.submit(name_of)
+            out = f_ins.result()
+            name = f_name.result()
     out["name"] = name
     out["officials"] = ticker(s, [year, year - 1])
     out["partial"] = out["officials"]["partial"]

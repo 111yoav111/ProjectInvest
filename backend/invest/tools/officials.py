@@ -113,7 +113,7 @@ def run(action: str, arg: Optional[str], years: Optional[str], limit: int = 40) 
                 "uk_mps_holding": [[h["name"], h["party"], h["company"], h["since"]] for h in t.get("uk") or []],
                 "sources": t.get("sources"), "gaps": t.get("gaps")}
     if action == "uk":
-        u = _api("/api/insiders/uk", {"company": arg} if arg else {}) or service.uk_holdings(arg)
+        u = _wait("/api/insiders/uk", {"company": arg} if arg else {}, lambda: service.uk_holdings(arg, wait=True))
         return {"source": u["source"], "note": u["note"], "holdings": [[h["name"], h["party"], h["company"], h["since"], h["held_for"] or ""] for h in u["holdings"][:limit * 3]],
                 "cols": "[MP, party, company, holding since, held for (blank=self)]", "count": len(u["holdings"])}
     if action == "executive":

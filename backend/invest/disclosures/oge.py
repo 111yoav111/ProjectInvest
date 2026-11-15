@@ -153,21 +153,36 @@ def read(url: str) -> dict:
 
 
 def stream(feed, days: int = 400) -> None:
-    """Trades from the directly posted 278-Ts of the last `days` days into `feed`, newest report first."""
+    """Trades from the directly posted 278-Ts of the last `days` days into `feed`, newest report first.
+
+    The posted reports carry "278T" (or "278-T") in their file name, so two short searches list them in
+    about a second and reading starts at once. The full list (about 50 requests) is fetched alongside: it
+    adds the reports that are only released on request, and any posted report the short searches missed."""
     with _lock:
-        _index.pop("Transaction", None)            # a refresh asks OGE for the list again
-    rows = index()
+        for q in ("Transaction", "278T", "278-T"):
+            _index.pop(q, None)                    # a refresh asks OGE for the lists again
     since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - days * 86400))
-    mine = [f for f in rows if f["filed"] >= since]
-    direct = [f for f in mine if f["direct"]]
+    quick = {f["url"]: f for q in ("278T", "278-T") for f in index(q) if f["direct"] and f["filed"] >= since}
+    direct = sorted(quick.values(), key=lambda f: f["filed"], reverse=True)
     scanned: list[dict] = []
     failed: list[dict] = []
     partial: list[dict] = []
     feed.expect(len(direct))
-    feed.note(filings=len(mine), posted=len(direct), scanned=scanned, failed=failed, partial=partial,
-              newest=direct[0]["filed"] if direct else None,
-              on_request=[{"name": f["name"], "title": f["title"], "agency": f["agency"], "filed": f["filed"], "source": f["url"]}
-                          for f in mine if not f["direct"]][:200])
+    feed.note(filings=len(direct), posted=len(direct), scanned=scanned, failed=failed, partial=partial,
+              newest=direct[0]["filed"] if direct else None, on_request=[])
+    late: list[dict] = []
+
+    def rest() -> None:
+        try:
+            mine = [f for f in index() if f["filed"] >= since]
+        except Exception:
+            return
+        late.extend(f for f in mine if f["direct"] and f["url"] not in quick)
+        feed.note(filings=len({f["url"] for f in mine if f["direct"]} | set(quick)) + sum(1 for f in mine if not f["direct"]),
+                  on_request=[{"name": f["name"], "title": f["title"], "agency": f["agency"], "filed": f["filed"], "source": f["url"]}
+                              for f in mine if not f["direct"]][:200])
+    side = threading.Thread(target=rest, daemon=True)
+    side.start()
 
     def one(f):
         out: list[dict] = []
@@ -186,3 +201,8 @@ def stream(feed, days: int = 400) -> None:
         feed.add(out)
     with ThreadPoolExecutor(3) as ex:
         list(ex.map(one, direct))
+        side.join()
+        if late:                                   # posted reports the short searches did not list
+            feed.expect(len(direct) + len(late))
+            feed.note(posted=len(direct) + len(late))
+            list(ex.map(one, late))

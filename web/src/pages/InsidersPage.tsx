@@ -4,7 +4,7 @@
 // Every row links to its official source. The AI deep check runs the advisor on the same data.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, getBackend, type InsidersCompany, type InsidersEu, type FeedStatus, type InsidersExecutive, type InsidersOverview, type InsidersStatus,
-  type InsidersPerson, type Mep, type OfficialTrade, type UkHolding } from "../api";
+  type InsidersPerson, type Mep, type OfficialTrade, type UkAnswer, type UkHolding } from "../api";
 import { TickerInput } from "../components/Modals";
 import { pct } from "../format";
 
@@ -39,7 +39,7 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk?: (q: string
   const [status, setStatus] = useState<InsidersStatus | null>(null);
   useEffect(() => {                         // starts reading the sources early, and keeps the source chips honest
     let alive = true, timer = 0;
-    const tick = () => srv().insidersStatus(THIS_YEAR).then((r) => { if (alive) { setStatus(r); timer = window.setTimeout(tick, r.partial ? 3000 : 60000); } })
+    const tick = () => srv().insidersStatus(THIS_YEAR).then((r) => { if (alive) { setStatus(r); timer = window.setTimeout(tick, r.partial ? 1500 : 60000); } })
       .catch(() => { if (alive) timer = window.setTimeout(tick, 15000); });
     tick();
     return () => { alive = false; window.clearTimeout(timer); };
@@ -124,7 +124,7 @@ function Sources({ status }: { status: InsidersStatus | null }) {
   );
 }
 
-/** Loads a view and keeps it up to date: every 2.5 s while reports are still being read (rows appear as they
+/** Loads a view and keeps it up to date: every second while reports are still being read (rows appear as they
  *  arrive), then every 3 minutes so newly filed reports show up without a reload. */
 function useLoad<T extends { partial?: boolean }>(fn: () => Promise<T>, deps: unknown[], again = 0): { data: T | null; err: string | null } {
   const [data, setData] = useState<T | null>(null);
@@ -140,7 +140,7 @@ function useLoad<T extends { partial?: boolean }>(fn: () => Promise<T>, deps: un
         const r = await fn();
         if (!alive) return;
         setData(r); setErr(null);
-        timer = window.setTimeout(tick, r.partial ? 2500 : 180000);
+        timer = window.setTimeout(tick, r.partial ? 1000 : 180000);        // while reports arrive: every second
       } catch (e) { if (alive) { setErr((e as Error).message); timer = window.setTimeout(tick, 15000); } }
     };
     tick();
@@ -404,12 +404,16 @@ function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; ye
   useEffect(() => {
     let alive = true, timer = 0;
     setC(null); setErr(null);
+    let full = false;                       // the insiders and holders have arrived (they take a web request)
     const tick = () => srv().insidersCompany(ticker, year).then((r) => {
       if (!alive) return;
+      full = true;
       setC(r);
-      if (r.officials.loading?.length || r.uk_loading) timer = window.setTimeout(tick, 5000);          // reports still being read: keep filling in
+      if (r.officials.loading?.length || r.uk_loading) timer = window.setTimeout(tick, 3000);          // reports still being read: keep filling in
       setErr(null);
     }).catch((e) => { if (alive) { setErr((e as Error).message); timer = window.setTimeout(tick, 15000); } });   // try again: the server may be busy
+    // First what is already in memory (the officials), at once; the full answer replaces it when it arrives.
+    srv().insidersCompany(ticker, year, true).then((r) => { if (alive && !full) setC(r); }).catch(() => undefined);
     tick();
     return () => { alive = false; window.clearTimeout(timer); };
   }, [ticker, year]);
@@ -451,7 +455,7 @@ function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; ye
                 <label className="check small" style={{ margin: 0 }}><input type="checkbox" checked={decisions} onChange={(e) => setDecisions(e.target.checked)} /> Buys and sells only</label>
               </div>
               <p className="muted small" style={{ marginTop: 0 }}>Awards, option exercises, gifts and tax withholding are pay or paperwork; buys and sells on the open market are the decisions.</p>
-              {ins.length === 0 ? <p className="muted small">None in this period.</p> : (
+              {c.insiders_pending ? <div className="skeleton" style={{ height: 90 }} /> : ins.length === 0 ? <p className="muted small">None in this period.</p> : (
                 <div className="table-wrap"><table className="compact-table">
                   <thead><tr><th>Date</th><th>Insider</th><th className="wide-only">Role</th><th>What</th><th className="wide-only">Shares</th><th>Value</th></tr></thead>
                   <tbody>{ins.slice(0, 40).map((r, i) => (
@@ -506,10 +510,16 @@ function UkTable({ rows }: { rows: UkHolding[] }) {
 }
 
 function Uk({ onCompany }: { onCompany: (t: string) => void }) {
-  const [d, setD] = useState<{ note: string; holdings: UkHolding[] } | null>(null);
+  const [d, setD] = useState<UkAnswer | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState("");
-  useEffect(() => { srv().insidersUk().then(setD).catch((e) => setErr((e as Error).message)); }, []);
+  useEffect(() => {                         // the register arrives a page at a time: show each as it comes
+    let alive = true, timer = 0;
+    const tick = () => srv().insidersUk().then((r) => { if (!alive) return; setD(r); setErr(r.error ?? null); if (r.partial) timer = window.setTimeout(tick, 1500); })
+      .catch((e) => { if (alive) setErr((e as Error).message); });
+    tick();
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, []);
   const rows = (d?.holdings ?? []).filter((h) => !q || `${h.name} ${h.company} ${h.party}`.toLowerCase().includes(q.toLowerCase()));
   void onCompany;
   return (
@@ -519,6 +529,7 @@ function Uk({ onCompany }: { onCompany: (t: string) => void }) {
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter: name, party, company" style={{ maxWidth: 260 }} />
       </div>
       {err && <div className="err">{err}</div>}
+      {d?.partial && <p className="muted small">Reading the register: {d.progress?.total ? `${d.progress.done} of ${d.progress.total} pages` : "starting…"} · showing what has arrived.</p>}
       {!d && !err ? <div className="skeleton" style={{ height: 200 }} /> : <UkTable rows={rows} />}
     </div>
   );
