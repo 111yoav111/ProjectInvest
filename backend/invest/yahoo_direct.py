@@ -71,11 +71,16 @@ def quote(ticker: str) -> dict:
 def news(ticker: str, limit: int = 8) -> list[dict[str, Any]]:
     """Headlines from Yahoo's search endpoint, newest first, each with its publish time (epoch seconds).
     News keeps coming on weekends and holidays, so this never depends on the market being open."""
-    j = _get("/v1/finance/search", {"q": ticker, "quotesCount": 0, "newsCount": limit, "listsCount": 0})
+    j = _get("/v1/finance/search", {"q": ticker, "quotesCount": 0, "newsCount": limit + 6, "listsCount": 0})
     out = []
+    base = ticker.split(".")[0].split("-")[0].upper()
     for n in j.get("news") or []:
         url = n.get("link")
-        if n.get("title") and str(url or "").startswith("http"):
+        tags = [str(t).upper() for t in n.get("relatedTickers") or []]
+        # The search matches any text; keep the headlines Yahoo tagged with this stock (or that name its symbol).
+        about = ticker.upper() in tags or (len(base) > 1 and any(t.split(".")[0].split("-")[0] == base for t in tags)) \
+            or (len(base) >= 3 and base.lower() in str(n.get("title") or "").lower().split())
+        if n.get("title") and str(url or "").startswith("http") and about:
             out.append({"title": n["title"], "publisher": n.get("publisher"), "url": url, "time": n.get("providerPublishTime")})
     out.sort(key=lambda x: x.get("time") or 0, reverse=True)
     return out[:limit]

@@ -438,3 +438,24 @@ describe("stock splits", () => {
     expect(asOf(tx({ source: "amount", created_at: "2025-02-03" }))).toBe("2025-02-03");
   });
 });
+
+// ---------------------------------------------------------------- news relevance
+import { newsRelevance, pickNews } from "./yahoo";
+
+describe("stock news is about the stock", () => {
+  const n = (title: string, tags: string[], t = 0) => ({ title, link: "https://x.test/" + title.length, relatedTickers: tags, providerPublishTime: t });
+  it("drops headlines that neither carry the ticker nor name the company", () => {
+    const items = [n("Oil prices jump as tensions rise", ["CL=F", "XOM"], 9), n("MetLife tops insurer ranking", ["MET"], 1),
+                   n("Meta unveils new headset", ["META"], 8), n("Insurers rally; MetLife leads", [], 2)];
+    expect(pickNews(items, "MET", "MetLife, Inc.").map((x) => x.title)).toEqual(["MetLife tops insurer ranking", "Insurers rally; MetLife leads"]);
+  });
+  it("counts a market round-up tagged with many tickers less than a story about the stock", () => {
+    const roundup = n("Stocks to watch this week", ["AAPL", "MSFT", "T", "VZ", "KO", "PEP"], 9), own = n("AT&T raises its dividend", ["T"], 1);
+    expect(newsRelevance(own, "T", "AT&T Inc.")).toBeGreaterThan(newsRelevance(roundup, "T", "AT&T Inc."));
+    expect(pickNews([roundup, own], "T", "AT&T Inc.")[0].title).toBe("AT&T raises its dividend");
+  });
+  it("matches foreign listings by their base symbol and never matches a one-letter word in a title", () => {
+    expect(newsRelevance(n("Teva wins approval", ["TEVA"]), "TEVA.TA", "Teva Pharmaceutical Industries")).toBeGreaterThan(0);
+    expect(newsRelevance(n("What a week for markets", []), "T", "AT&T Inc.")).toBe(0);
+  });
+});

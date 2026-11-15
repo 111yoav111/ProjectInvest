@@ -187,8 +187,34 @@ export async function history(ticker: string, start: string): Promise<Map<string
 
 type SearchResp = {
   quotes?: { symbol?: string; shortname?: string; longname?: string; exchDisp?: string; exchange?: string; quoteType?: string; sector?: string; industry?: string; sectorDisp?: string; industryDisp?: string }[];
-  news?: { title?: string; publisher?: string; link?: string; providerPublishTime?: number }[];
+  news?: NewsItem[];
 };
+type NewsItem = { title?: string; publisher?: string; link?: string; providerPublishTime?: number; relatedTickers?: string[] };
+
+const GENERIC = new Set(["the", "inc", "corp", "corporation", "company", "co", "ltd", "limited", "plc", "group", "holdings", "holding", "sa", "ag", "nv",
+  "se", "class", "common", "stock", "shares", "ordinary", "trust", "fund", "etf", "usd", "international", "global", "industries", "technologies", "technology"]);
+
+/** How much a headline is about this stock: 0 = not at all (dropped). Yahoo's search returns anything that
+ *  matches the text typed, so a headline counts only if Yahoo tagged it with the ticker or it names the company.
+ *  A headline tagged with many tickers (a market round-up) counts less than one tagged with just this one. */
+export function newsRelevance(n: NewsItem, ticker: string, name: string): number {
+  const base = ticker.split(/[.\-=]/)[0].toUpperCase();
+  const tags = (n.relatedTickers ?? []).map((t) => t.toUpperCase());
+  const tagged = tags.includes(ticker.toUpperCase()) || tags.some((t) => t.split(/[.\-=]/)[0] === base && base.length > 1);
+  const title = (n.title ?? "").toLowerCase();
+  const words = name.toLowerCase().replace(/[^a-z0-9& ]+/g, " ").split(/\s+/).filter((w) => w.length >= 3 && !GENERIC.has(w));
+  const named = words.length > 0 && title.includes(words[0]) || (base.length >= 3 && new RegExp(`\\b${base.toLowerCase()}\\b`).test(title));
+  return (tagged ? (tags.length <= 3 ? 3 : 1.5) : 0) + (named ? 3 : 0);
+}
+
+/** The headlines about this stock, most relevant first, then newest. */
+export function pickNews(items: NewsItem[], ticker: string, name: string, limit = 8): NewsItem[] {
+  const seen = new Set<string>();
+  return items.filter((n) => n.title && n.link && /^https?:\/\//.test(n.link) && !seen.has(n.title) && !!seen.add(n.title))
+    .map((n) => ({ n, r: newsRelevance(n, ticker, name) })).filter((x) => x.r > 0)
+    .sort((a, b) => (Math.round(b.r) - Math.round(a.r)) || ((b.n.providerPublishTime ?? 0) - (a.n.providerPublishTime ?? 0)))
+    .slice(0, limit).map((x) => x.n);
+}
 
 /** Stock splits as [date, ratio]: ["2024-06-10", 10] = each share became 10. */
 export async function splits(ticker: string): Promise<[string, number][]> {
@@ -322,8 +348,7 @@ export async function stockDetail(ticker: string, quote: Quote | null): Promise<
     name !== ticker ? getJson<SearchResp>(`${HOSTS[1]}/v1/finance/search?q=${encodeURIComponent(name)}&quotesCount=0&newsCount=6&listsCount=0`, HEADERS)
       .catch(() => ({} as SearchResp)) : Promise.resolve({} as SearchResp),
   ]);
-  const seen = new Set<string>();
-  const allNews = [...(found.news ?? []), ...(byName.news ?? [])].filter((n) => n.title && !seen.has(n.title) && !!seen.add(n.title));
+  const allNews = pickNews([...(found.news ?? []), ...(byName.news ?? [])], ticker, name);
   return {
     ticker, name, exchange: m.fullExchangeName || m.exchangeName || null,
     currency: normCurrency(m.currency, null)[0], kind,
@@ -337,9 +362,7 @@ export async function stockDetail(ticker: string, quote: Quote | null): Promise<
              off_high: hi ? (quote?.price ?? last) / hi - 1 : null, volatility: vol },
     technicals: closes.length > 30 ? technicals(closes) : null,
     about,
-    news: allNews.filter((n) => n.title && n.link && /^https?:\/\//.test(n.link))
-      .sort((a, b) => (b.providerPublishTime ?? 0) - (a.providerPublishTime ?? 0)).slice(0, 8)
-      .map((n) => ({ title: n.title!, publisher: n.publisher ?? null, url: n.link!, time: n.providerPublishTime ?? null })),
+    news: allNews.map((n) => ({ title: n.title!, publisher: n.publisher ?? null, url: n.link!, time: n.providerPublishTime ?? null })),
     source: "Yahoo Finance (public data)",
   };
 }
