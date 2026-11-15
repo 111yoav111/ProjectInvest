@@ -323,6 +323,23 @@ export class LocalBackend implements Backend {
 
   /** Time-of-day statistics, computed on the phone (same algorithm as the PC: packages/intraday_timing). */
   private timingCache = new Map<string, { at: number; res: Timing }>();
+  // ---------------------------------------------------------------- Insiders (read on the phone, kept in memory only)
+  private ins = () => import("./insiders/service");            // loaded with the tab, not with the app
+  insidersStatus = async () => (await this.ins()).status();
+  insidersOverview = async () => (await this.ins()).overview();
+  insidersPerson = async (name: string) => (await this.ins()).person(name);
+  insidersExecutive = async (name?: string) => (await this.ins()).executive(name);
+  insidersUk = async (company?: string) => (await this.ins()).uk(company);
+  insidersEu = async (name?: string) => (await this.ins()).eu(name);
+  insidersDefaults = async () => ({ companies: (await this.ins()).DEFAULT_COMPANIES });
+  insidersMore = async () => ({ months: (await this.ins()).loadMore() });
+  async insidersCompany(ticker: string) {
+    const t = validTicker(ticker);
+    let name = (await this.load()).assets[t]?.name ?? null;
+    if (!name) { try { name = (await yahoo.quoteWithMeta(t)).meta.name ?? null; } catch { /* the name is optional */ } }
+    return (await this.ins()).company(t, name);
+  }
+
   async timing(ticker: string, view: TimingView): Promise<Timing> {
     const t = validTicker(ticker), key = `${t}|${view}`;
     const hit = this.timingCache.get(key);

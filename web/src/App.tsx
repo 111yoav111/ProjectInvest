@@ -30,7 +30,7 @@ const ICON: Record<Tab, string> = {
 };
 const ALL_TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["timing", "Timing"], ["insiders", "Insiders"], ["advisor", "Advisor"], ["settings", "Settings"]];
 // The advisor runs Claude Code on the PC; the phone app is portfolio, watchlist and settings only.
-const PHONE_TABS = ALL_TABS.filter(([t]) => t !== "advisor" && t !== "insiders");     // both need the PC server
+const PHONE_TABS = ALL_TABS.filter(([t]) => t !== "advisor");     // the advisor needs Claude Code on the PC
 // Phone bottom bar: the three sections plus Search (the app is for looking things up).
 const SEARCH_ICON = "M10.5 4a6.5 6.5 0 1 0 4.1 11.6l4.4 4.4 1.4-1.4-4.4-4.4A6.5 6.5 0 0 0 10.5 4zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z";
 const PULL_TRIGGER = 72;
@@ -295,8 +295,8 @@ export default function App() {
         <Watchlist tick={tick} onOpenStock={openStock} />
       ) : tab === "timing" ? (
         <TimingPage ticker={route.timing ?? null} holdings={snap.holdings} onPick={openTiming} onOpenStock={openStock} />
-      ) : tab === "insiders" && !phone ? (
-        <InsidersPage path={route.insiders ?? ""} onAsk={ask} />
+      ) : tab === "insiders" ? (
+        <InsidersPage path={route.insiders ?? ""} onAsk={phone ? undefined : ask} />
       ) : tab === "advisor" && !phone ? (
         <Advisor settings={settings} initialQuestion={route.q ?? ""} openReport={route.report ?? null} />
       ) : (
@@ -312,7 +312,7 @@ export default function App() {
       </div>
       {phone && (
         <nav className="bottom-nav" aria-label="Sections">
-          {([["portfolio", "Portfolio"], ["search", "Search"], ["watchlist", "Watchlist"], ["timing", "Timing"], ["settings", "Settings"]] as const).map(([t, l]) => {
+          {([["portfolio", "Portfolio"], ["search", "Search"], ["watchlist", "Watchlist"], ["timing", "Timing"], ["insiders", "Insiders"], ["settings", "Settings"]] as const).map(([t, l]) => {
             const on = t === "search" ? !!route.search : !route.search && tab === t;
             return (
               <button key={t} className={on ? "on" : ""} onClick={() => (t === "search" ? openSearch() : go(t))} aria-current={on ? "page" : undefined}>

@@ -166,6 +166,7 @@ export type InsidersEu = { source: string; note?: string; blocked?: string | nul
 export type InsidersOverview = {
   partial: boolean; progress: FeedStatus[]; newest_report: string | null; loaded_at: number | null; year: number; source: string; filings: number; read: number;
   signals: { window_days: number; bought_by_several: Signal[]; sold_by_several: Signal[]; largest: OfficialTrade[] };
+  window?: { months: number; since: string; step: number; max: number };      // phone: how far back it has read
   chambers?: string[]; senate_enabled?: boolean; senate_error?: string | null;
   scanned_paper: { name: string; filed: string; source: string }[]; failed: { name: string; source: string; error: string }[];
   totals: { trades: number; members: number; buys: number; sells: number; late: number; amended_duplicates_removed: number };
@@ -258,6 +259,17 @@ export interface Backend {
   stockSeries(ticker: string, range: string): Promise<StockSeries>;
   sector(name: string): Promise<SectorDetail>;
   timing(ticker: string, view: TimingView): Promise<Timing>;
+  // Insiders tab (the phone reads a window of recent reports itself; the PC server reads whole years)
+  insidersStatus(year: number): Promise<InsidersStatus>;
+  insidersOverview(year: number): Promise<InsidersOverview>;
+  insidersPerson(name: string, year: number): Promise<InsidersPerson>;
+  insidersCompany(ticker: string, year: number): Promise<InsidersCompany>;
+  insidersUk(company?: string): Promise<{ source: string; note: string; holdings: UkHolding[] }>;
+  insidersExecutive(name?: string): Promise<InsidersExecutive>;
+  insidersEu(name?: string): Promise<InsidersEu>;
+  insidersDefaults(): Promise<{ companies: string[] }>;
+  /** Phone only: read 4 more months of reports. */
+  insidersMore?(): Promise<{ months: number }>;
 }
 
 /** Talks to the Python server: same origin on the PC, or your PC's address
@@ -357,6 +369,15 @@ export const api: Omit<Backend, "kind"> = {
   stockSeries: (t, r) => active.stockSeries(t, r),
   sector: (n) => active.sector(n),
   timing: (t, v) => active.timing(t, v),
+  insidersStatus: (y) => active.insidersStatus(y),
+  insidersOverview: (y) => active.insidersOverview(y),
+  insidersPerson: (n, y) => active.insidersPerson(n, y),
+  insidersCompany: (t, y) => active.insidersCompany(t, y),
+  insidersUk: (c) => active.insidersUk(c),
+  insidersExecutive: (n) => active.insidersExecutive(n),
+  insidersEu: (n) => active.insidersEu(n),
+  insidersDefaults: () => active.insidersDefaults(),
+  insidersMore: () => active.insidersMore ? active.insidersMore() : Promise.resolve({ months: 0 }),
 };
 
 /** FastAPI validation errors ([{loc: ["body", "amount"], msg: "..."}]) as one sentence. */

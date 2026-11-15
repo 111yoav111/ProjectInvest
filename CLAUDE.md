@@ -32,6 +32,9 @@ Two parts:
   Executive branch: `oge.py` (OGE 278-T; scanned reports linked, never OCR-guessed). EU: `eu.py` (open-data
   MEP list + declaration holdings text as written). Senate (`senate.py`) runs only after the user ticks its terms in Settings; SEC Form 4 (`sec.py`) only with the
   user's own contact in Settings (never a made-up one, never in the repo). Never call a trade illegal; amounts are ranges; spouse/joint trades say whose account it was.
+- Insiders on the phone: `web/src/local/insiders/` reads the same sources in the app (pdf.js text as table lines,
+  so its parsers are simpler than the Python ones but must give the same rows; `insiders.test.ts`). It reads a
+  window of months (4, "load more" adds 4), never a whole year at once, and keeps everything in memory.
 - Stock splits: trades are stored as entered; all math goes through `split_adjust` (`portfolio.py`) / `splitAdjust`
   (`web/src/local/portfolio.ts`), same rules in both (tests/test_splits.py and local.test.ts mirror each other).
   A typed holding ("I own N shares") is only adjusted for splits after the day it was typed.

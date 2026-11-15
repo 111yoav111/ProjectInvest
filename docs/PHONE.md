@@ -39,6 +39,19 @@ nothing uploaded. To move to a new phone: **Settings → This phone → Copy bac
 The AI advisor is not in the phone app: it runs Claude Code on your PC (the **Advisor** tab and
 the quick-ask panel of the PC app, or `/invest` in a terminal).
 
+## Insiders on the phone
+
+The Insiders tab works on the phone without the PC. The phone reads the official reports itself:
+
+- **Officials (US House)** and **Executive** (President, cabinet, agency heads): the last 4 months of trade
+  reports, newest first, shown as they arrive. **Load 4 more months** reads further back (up to 24 months);
+  reports already read are reused. Three downloads at a time and one PDF read at a time keep it light.
+- **UK MPs** and **EU** work as on the PC.
+- Not on the phone: the Senate, company insiders' own trades and the biggest holders (their sources need the
+  PC), and the AI deep check. With the data source set to **My PC server**, the tab shows the PC's full version.
+
+Nothing is saved on the phone: reports are kept in memory while the app is open.
+
 ## 4. Security options (Settings → This phone)
 
 - **Lock with fingerprint / phone PIN**: off by default. When on, it asks on open and after

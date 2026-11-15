@@ -177,6 +177,9 @@ Who with power or inside knowledge bought or sold what, from official disclosure
 
 Nothing is stored on your machine: it is read from the sources and kept in memory while the app runs.
 
+The phone app has the Insiders tab too (House, executive branch, UK, EU), reading the last 4 months by
+default with a button to load more; see [docs/PHONE.md](docs/PHONE.md).
+
 ## Android app
 
 The same app runs on Android with **no server**: the portfolio lives on the phone, prices

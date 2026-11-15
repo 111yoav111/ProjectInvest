@@ -3,13 +3,14 @@
 // Companies: officials who traded the stock, the company's own insiders, the biggest holders.
 // Every row links to its official source. The AI deep check runs the advisor on the same data.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { getBackend, ServerBackend, type InsidersCompany, type InsidersEu, type FeedStatus, type InsidersExecutive, type InsidersOverview, type InsidersStatus,
+import { api, getBackend, type InsidersCompany, type InsidersEu, type FeedStatus, type InsidersExecutive, type InsidersOverview, type InsidersStatus,
   type InsidersPerson, type Mep, type OfficialTrade, type UkHolding } from "../api";
 import { TickerInput } from "../components/Modals";
 import { pct } from "../format";
 
 type View = { kind: "officials" | "companies" | "uk" | "executive" | "eu" } | { kind: "person"; name: string } | { kind: "company"; ticker: string };
-const srv = () => getBackend() as ServerBackend;
+const srv = () => api;                                   // the PC server, or the phone's own reader
+const onPhone = () => getBackend().kind === "phone";    // the phone reads a window of recent months and has no AI
 const THIS_YEAR = new Date().getFullYear();
 const YEARS = Array.from({ length: 6 }, (_, i) => THIS_YEAR - i);
 let chosenYear = THIS_YEAR;              // survives moving between Insiders routes (member, company, back)
@@ -32,7 +33,8 @@ export function insidersRoute(path: string): View {
   return { kind: "officials" };
 }
 
-export function InsidersPage({ path, onAsk }: { path: string; onAsk: (q: string) => void }) {
+type Ask = ((q: string) => void) | undefined;
+export function InsidersPage({ path, onAsk }: { path: string; onAsk?: (q: string) => void }) {
   const view = insidersRoute(path);
   const [status, setStatus] = useState<InsidersStatus | null>(null);
   useEffect(() => {                         // starts reading the sources early, and keeps the source chips honest
@@ -56,7 +58,7 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk: (q: string)
         <div className="card-head">
           <div>
             <h2>Insiders & officials</h2>
-            <p className="sub" style={{ margin: 0 }}>What politicians, company insiders and the biggest funds bought and sold, from their official disclosures.</p>
+            <p className="sub" style={{ margin: 0 }}>{onPhone() ? "What politicians and senior officials bought and sold, read on this phone from their official disclosures." : "What politicians, company insiders and the biggest funds bought and sold, from their official disclosures."}</p>
           </div>
           <div className="seg">
             <button className={section === "officials" ? "on" : ""} onClick={() => go("")}>Officials</button>
@@ -104,8 +106,10 @@ const SOURCES: [string, string, "live" | "ai" | "ask"][] = [
   ["UK MPs", "Declared shareholdings from the UK Parliament register (holdings, not trades)", "live"],
   ["EU Parliament", "MEPs from the Parliament's open data; their declared holdings and outside work, as written in the declaration", "live"],
 ];
+const PHONE_SOURCES = ["US House", "US President & executive", "UK MPs", "EU Parliament"];
 function Sources({ status }: { status: InsidersStatus | null }) {
   const sen = status?.progress.find((f) => f.source === "Senate");
+  if (onPhone()) return <div className="ins-sources">{SOURCES.filter(([n]) => PHONE_SOURCES.includes(n)).map(([n, why]) => <span key={n} className="src-chip live" title={why}>● {n}</span>)}</div>;
   return (
     <div className="ins-sources">
       {SOURCES.map(([n, why, s0]) => {
@@ -122,12 +126,15 @@ function Sources({ status }: { status: InsidersStatus | null }) {
 
 /** Loads a view and keeps it up to date: every 2.5 s while reports are still being read (rows appear as they
  *  arrive), then every 3 minutes so newly filed reports show up without a reload. */
-function useLoad<T extends { partial?: boolean }>(fn: () => Promise<T>, deps: unknown[]): { data: T | null; err: string | null } {
+function useLoad<T extends { partial?: boolean }>(fn: () => Promise<T>, deps: unknown[], again = 0): { data: T | null; err: string | null } {
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const shown = useRef("");
   useEffect(() => {
     let alive = true, timer = 0;
-    setData(null); setErr(null);
+    const key = JSON.stringify(deps);
+    if (shown.current !== key) { shown.current = key; setData(null); }      // a new subject clears the page; "again" only re-asks
+    setErr(null);
     const tick = async () => {
       try {
         const r = await fn();
@@ -138,7 +145,7 @@ function useLoad<T extends { partial?: boolean }>(fn: () => Promise<T>, deps: un
     };
     tick();
     return () => { alive = false; window.clearTimeout(timer); };
-  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [...deps, again]); // eslint-disable-line react-hooks/exhaustive-deps
   return { data, err };
 }
 
@@ -168,6 +175,28 @@ function TradesTable({ rows, onPerson, onCompany, showName = true, limit = 60, r
 }) {
   const [n, setN] = useState(limit);
   if (!rows.length) return <p className="muted small">No trades.</p>;
+  if (onPhone()) return (
+    <>
+      <div className="trade-list">
+        {rows.slice(0, n).map((t, i) => (
+          <div key={i} className="trade-item">
+            <div className="l1">
+              <span className={`side ${side(t.tx)}`}>{t.tx}</span>
+              {t.ticker && onCompany ? <button className="link tk" onClick={() => onCompany(t.ticker!)}>{t.ticker}</button> : <span className="tk">{t.ticker ?? t.asset.slice(0, 28)}</span>}
+              <span className="amt">{range(t)}</span>
+              <a href={t.source} target="_blank" rel="noreferrer noopener" aria-label="The official filing">↗</a>
+            </div>
+            <div className="l2 muted small">
+              {showName && <><button className="link" onClick={() => onPerson?.(t.name)}>{t.name}</button> {t.district} · </>}
+              {t.date_suspect ? <span className="late">{t.date} ?</span> : t.date}{gap(t) ? ` · reported ${gap(t)} later` : ` · reported ${t.notified}`}
+              {t.owner && t.owner !== "self" ? ` · ${t.owner}` : ""}{t.type !== "stock" ? ` · ${t.type}` : ""}
+              {t.late_days ? <span className="late"> · {t.late_days} days late</span> : t.late_notice ? <span className="late"> · late</span> : null}
+            </div>
+          </div>))}
+      </div>
+      {rows.length > n && <button className="btn sm" style={{ marginTop: 8 }} onClick={() => setN(n + 60)}>Show more ({rows.length - n} left)</button>}
+    </>
+  );
   return (
     <>
       <div className="table-wrap">
@@ -198,6 +227,7 @@ function TradesTable({ rows, onPerson, onCompany, showName = true, limit = 60, r
 }
 
 function YearPick({ year, setYear }: { year: number; setYear: (y: number) => void }) {
+  if (onPhone()) return null;                 // the phone reads the latest months, not a calendar year
   return <select value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Year" style={{ width: "auto" }}>{YEARS.map((y) => <option key={y}>{y}</option>)}</select>;
 }
 
@@ -219,15 +249,20 @@ function SignalList({ title, hint, rows, cls, onCompany }: { title: string; hint
 }
 
 function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYear: (y: number) => void; onPerson: (n: string) => void; onCompany: (t: string) => void }) {
-  const { data: o, err } = useLoad<InsidersOverview>(() => srv().insidersOverview(year), [year]);
+  const [again, setAgain] = useState(0);
+  const { data: o, err } = useLoad<InsidersOverview>(() => srv().insidersOverview(year), [year], again);
   const [only, setOnly] = useState<"all" | "buy" | "sell">("all");
   const [stocks, setStocks] = useState(true);
   const latest = useMemo(() => (o?.latest ?? []).filter((t) => (only === "all" || side(t.tx) === only) && (!stocks || STOCKLIKE.includes(t.type))), [o, only, stocks]);
   const has = !!o && o.totals.trades > 0;
+  const w = o?.window, [more, setMore] = useState(false);
+  const period = w ? `the last ${w.months} months` : String(year);
   return (
     <>
       <div className="card ins-bar">
-        <span className="muted small">{o?.chambers?.includes("Senate") ? "US House and Senate" : "US House of Representatives"} · year</span> <YearPick year={year} setYear={setYear} />
+        <span className="muted small">{o?.chambers?.includes("Senate") ? "US House and Senate" : "US House of Representatives"}{w ? ` · last ${w.months} months` : " · year"}</span> <YearPick year={year} setYear={setYear} />
+        {w && w.months < w.max && <button className="btn sm" disabled={more || !!o?.partial} title="Reads older reports too. It takes longer and uses more data."
+          onClick={() => { setMore(true); void api.insidersMore!().finally(() => { setMore(false); setAgain((n) => n + 1); }); }}>{o?.partial ? "Reading…" : `Load ${w.step} more months`}</button>}
         {o && <span className="muted small"> · {o.read} of {o.filings - o.scanned_paper.length} reports read{o.scanned_paper.length ? `, ${o.scanned_paper.length} scanned on paper (linked, not read)` : ""}{o.failed.length ? `, ${o.failed.length} failed to download` : ""}
           {o.newest_report ? ` · newest report filed ${o.newest_report}` : ""}{!o.partial && o.loaded_at ? ` · checked ${new Date(o.loaded_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>}
       </div>
@@ -236,7 +271,7 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
       <Progress st={o?.progress} empty={!has} />
       {has && o && (
         <>
-          <Tiles items={[["Trades reported in " + year, o.totals.trades.toLocaleString()], ["Members trading", o.totals.members], ["Buys", o.totals.buys.toLocaleString(), "up"],
+          <Tiles items={[["Trades reported in " + period, o.totals.trades.toLocaleString()], ["Members trading", o.totals.members], ["Buys", o.totals.buys.toLocaleString(), "up"],
             ["Sells", o.totals.sells.toLocaleString(), "down"], ["Reported late (over 45 days)", o.totals.late]]} />
           <div className="card">
             <h2>What stands out</h2>
@@ -246,7 +281,7 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
               <SignalList title="Sold by several members" hint="Different members who sold the same stock." rows={o.signals.sold_by_several} cls="down" onCompany={onCompany} />
             </div>
             {o.signals.largest.length > 0 && <>
-              <h3 className="small" style={{ margin: "14px 0 4px" }}>Largest stock trades of {year}</h3>
+              <h3 className="small" style={{ margin: "14px 0 4px" }}>Largest stock trades of {period}</h3>
               <TradesTable rows={o.signals.largest} onPerson={onPerson} onCompany={onCompany} limit={6} />
             </>}
           </div>
@@ -263,15 +298,15 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
           <div className="grid grid-2">
             <div className="card">
               <h2>Most active members</h2>
-              <p className="sub">By number of trades reported in {year} (a report can cover trades from late in the year before). Amounts are filed as ranges, so “at least” is the sum of the lower ends.</p>
+              <p className="sub">By number of trades reported in {period}{w ? "" : " (a report can cover trades from late in the year before)"}. Amounts are filed as ranges, so “at least” is the sum of the lower ends.</p>
               <div className="table-wrap">
                 <table className="compact-table">
-                  <thead><tr><th>Member</th><th>Trades</th><th>Buys</th><th>Sells</th><th>At least</th><th>Most traded</th></tr></thead>
+                  <thead><tr><th>Member</th><th>Trades</th><th>Buys</th><th>Sells</th><th className="wide-only">At least</th><th className="wide-only">Most traded</th></tr></thead>
                   <tbody>{o.members.slice(0, 25).map((m) => (
                     <tr key={m.name + m.district} className="click" onClick={() => onPerson(m.name)}>
                       <td><b>{m.name}</b> <span className="muted small">{m.district}</span></td><td>{m.trades}</td>
-                      <td className="up">{m.buys}</td><td className="down">{m.sells}</td><td>{usd(m.min_total)}</td>
-                      <td className="small">{m.tickers.slice(0, 4).join(" · ")}</td>
+                      <td className="up">{m.buys}</td><td className="down">{m.sells}</td><td className="wide-only">{usd(m.min_total)}</td>
+                      <td className="small wide-only">{m.tickers.slice(0, 4).join(" · ")}</td>
                     </tr>))}</tbody>
                 </table>
               </div>
@@ -299,7 +334,7 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
 
 // ---------------------------------------------------------------- one person
 function Person({ name, year, setYear, onCompany, onAsk, onBack }: {
-  name: string; year: number; setYear: (y: number) => void; onCompany: (t: string) => void; onAsk: (q: string) => void; onBack: () => void;
+  name: string; year: number; setYear: (y: number) => void; onCompany: (t: string) => void; onAsk: Ask; onBack: () => void;
 }) {
   const { data: p, err } = useLoad<InsidersPerson>(() => srv().insidersPerson(name, year), [name, year]);
   const buys = p?.trades.filter((t) => side(t.tx) === "buy").length ?? 0, sells = p?.trades.filter((t) => side(t.tx) === "sell").length ?? 0;
@@ -308,19 +343,19 @@ function Person({ name, year, setYear, onCompany, onAsk, onBack }: {
       <div className="card ins-bar">
         <button className="btn sm" onClick={onBack}>← All officials</button>
         <h2 style={{ margin: 0 }}>{p?.matches.length === 1 ? p.matches[0] : name}</h2>
-        <span className="muted small">year</span> <YearPick year={year} setYear={setYear} />
-        <button className="btn primary sm" style={{ marginLeft: "auto" }}
+        {!onPhone() && <span className="muted small">year</span>} <YearPick year={year} setYear={setYear} />
+        {onAsk && <button className="btn primary sm" style={{ marginLeft: "auto" }}
                 onClick={() => onAsk(`Insider & official deep check: ${p?.matches[0] ?? name}. All their disclosed trades (every year available), what stood out, timing against news and their committee work, and whether anything was reported late.`)}>
-          ✦ Deep check with AI</button>
+          ✦ Deep check with AI</button>}
       </div>
       {err && <div className="err">{err}</div>}
       <Progress st={p?.progress} empty={!p?.matches.length} />
       {p && (p.matches.length === 0 ? (p.partial ? null :
-        <div className="card empty"><h2>No trades for “{name}” in {year}</h2><p>Searched the House (and the Senate if it is on in Settings) and the executive branch. Try another year, part of the last name, the EU tab, or the AI deep check.</p></div>
+        <div className="card empty"><h2>No trades for “{name}” {onPhone() ? "in the months read so far" : `in ${year}`}</h2><p>{onPhone() ? "Searched the House and executive-branch reports the phone has read. Try part of the last name, load more months on the Officials page, or the EU tab." : "Searched the House (and the Senate if it is on in Settings) and the executive branch. Try another year, part of the last name, the EU tab, or the AI deep check."}</p></div>
       ) : (
         <>
           {p.matches.length > 1 && <div className="note">Matches {p.matches.join(", ")}. Type more of the name to narrow it.</div>}
-          <Tiles items={[["Trades reported in " + year, p.trades.length], ["Buys", buys, "up"], ["Sells", sells, "down"],
+          <Tiles items={[[onPhone() ? "Trades in the months read" : "Trades reported in " + year, p.trades.length], ["Buys", buys, "up"], ["Sells", sells, "down"],
             ["Reported late", p.trades.filter((t) => t.late_days).length], ["Scanned paper reports", p.scanned_paper.length]]} />
           <div className="grid grid-2">
             <div className="card">
@@ -342,7 +377,7 @@ function Person({ name, year, setYear, onCompany, onAsk, onBack }: {
               </ul>
             </div>
           </div>
-          <div className="card"><h2>All trades reported in {year}</h2><TradesTable rows={p.trades} onCompany={onCompany} showName={p.matches.length > 1} limit={80} /></div>
+          <div className="card"><h2>{onPhone() ? "All trades in the months read" : `All trades reported in ${year}`}</h2><TradesTable rows={p.trades} onCompany={onCompany} showName={p.matches.length > 1} limit={80} /></div>
         </>
       ))}
     </>
@@ -362,7 +397,7 @@ function Companies({ onCompany }: { onCompany: (t: string) => void }) {
   );
 }
 
-function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; year: number; onPerson: (n: string) => void; onAsk: (q: string) => void; onBack: () => void }) {
+function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; year: number; onPerson: (n: string) => void; onAsk: Ask; onBack: () => void }) {
   const [c, setC] = useState<InsidersCompany | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [decisions, setDecisions] = useState(true);
@@ -387,21 +422,21 @@ function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; ye
         <button className="btn sm" onClick={onBack}>← Companies</button>
         <h2 style={{ margin: 0 }}>{ticker} <span className="muted" style={{ fontWeight: 400 }}>{c?.name ?? ""}</span></h2>
         <a className="small" href={`#/stock/${ticker}`}>stock page ↗</a>
-        <button className="btn primary sm" style={{ marginLeft: "auto" }}
+        {onAsk && <button className="btn primary sm" style={{ marginLeft: "auto" }}
                 onClick={() => onAsk(`Insider & official deep check: ${ticker}. Who with power or inside knowledge bought or sold it (US House and Senate, executive branch, other countries' officials, company insiders, big funds), when, how much, and what it may mean.`)}>
-          ✦ Deep check with AI</button>
+          ✦ Deep check with AI</button>}
       </div>
       {err && <div className="err">{err}</div>}
       {!c && !err && <div className="skeleton" style={{ height: 220 }} />}
       {c && (
         <>
           {c.gaps.length > 0 && <div className="note">{c.gaps.join(" ")}</div>}
-          <Tiles items={[["Officials' buys", ob, "up"], ["Officials' sells", os, "down"],
+          <Tiles items={onPhone() ? [["Officials' buys", ob, "up"], ["Officials' sells", os, "down"]] : [["Officials' buys", ob, "up"], ["Officials' sells", os, "down"],
             ["Insider buys (open market)", s ? `${s.buys} · ${usd(s.buy_value)}` : "—", "up"], ["Insider sells", s ? `${s.sells} · ${usd(s.sell_value)}` : "—", "down"],
             ["Held by institutions", c.ownership?.institutions_pct != null ? pct(c.ownership.institutions_pct, false, 1) : "—"]]} />
           <div className="card">
             <h2>Officials who traded {ticker}</h2>
-            <p className="sub">Congress and the executive branch, {c.officials.years.join(" and ")}{c.officials.loading?.length ? ` · still reading: ${c.officials.loading.map((l) => `${l.source} ${l.done}/${l.total || "…"}`).join(", ")} (showing what has arrived)` : ""}.</p>
+            <p className="sub">Congress and the executive branch, {onPhone() ? "in the months read so far" : c.officials.years.join(" and ")}{c.officials.loading?.length ? ` · still reading: ${c.officials.loading.map((l) => `${l.source} ${l.done}/${l.total || "…"}`).join(", ")} (showing what has arrived)` : ""}.</p>
             {c.officials.people.length > 0 && (
               <div className="chips" style={{ marginBottom: 10 }}>{c.officials.people.slice(0, 16).map((p) => (
                 <button key={p.name} className="chip" onClick={() => onPerson(p.name)}>{p.name} <span className="up">{p.buys}</span>/<span className="down">{p.sells}</span></button>))}</div>
@@ -409,7 +444,7 @@ function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; ye
             <TradesTable rows={c.officials.trades} onPerson={onPerson} limit={25} />
             {c.uk.length > 0 && <><h2 style={{ marginTop: 16 }}>UK MPs holding it</h2><UkTable rows={c.uk} /></>}
           </div>
-          <div className="ins-company-cols">
+          <div className="ins-company-cols" style={onPhone() ? { display: "none" } : undefined}>
             <div className="card">
               <div className="card-head">
                 <div><h2>Company insiders</h2><p className="sub" style={{ margin: 0 }}>Officers, directors and 10% owners (SEC Form 4){s?.from ? ` since ${s.from}` : ""} · {c?.insider_source ?? "Yahoo Finance"}.</p></div>
@@ -490,7 +525,7 @@ function Uk({ onCompany }: { onCompany: (t: string) => void }) {
 }
 
 // ---------------------------------------------------------------- US executive branch
-function Executive({ onCompany, onAsk }: { onCompany: (t: string) => void; onAsk: (q: string) => void }) {
+function Executive({ onCompany, onAsk }: { onCompany: (t: string) => void; onAsk: Ask }) {
   const { data: e, err } = useLoad<InsidersExecutive>(() => srv().insidersExecutive(), []);
   const [who, setWho] = useState<string | null>(null);
   const rows = useMemo(() => (e?.trades ?? []).filter((t) => !who || t.name === who), [e, who]);
@@ -506,7 +541,7 @@ function Executive({ onCompany, onAsk }: { onCompany: (t: string) => void; onAsk
           <div className="card">
             <div className="card-head">
               <div><h2>Who traded</h2><p className="sub" style={{ margin: 0 }}>{e.note}</p></div>
-              <button className="btn sm" onClick={() => onAsk("Insider & official deep check: the US President and executive branch. Who traded what recently (OGE 278-T), anything timed close to their agency's decisions, and what it may mean.")}>✦ Deep check with AI</button>
+              {onAsk && <button className="btn sm" onClick={() => onAsk("Insider & official deep check: the US President and executive branch. Who traded what recently (OGE 278-T), anything timed close to their agency's decisions, and what it may mean.")}>✦ Deep check with AI</button>}
             </div>
             <div className="table-wrap"><table className="compact-table">
               <thead><tr><th>Official</th><th>Title</th><th>Trades</th><th>Buys</th><th>Sells</th><th>Last</th></tr></thead>
@@ -569,7 +604,7 @@ function MepCard({ m }: { m: Mep }) {
   );
 }
 
-function Eu({ onAsk }: { onAsk: (q: string) => void }) {
+function Eu({ onAsk }: { onAsk: Ask }) {
   const [all, setAll] = useState<Mep[] | null>(null);
   const [q, setQ] = useState("");
   const [res, setRes] = useState<InsidersEu | null>(null);
@@ -592,7 +627,7 @@ function Eu({ onAsk }: { onAsk: (q: string) => void }) {
       <div className="card">
         <div className="card-head">
           <div><h2>European Parliament</h2><p className="sub" style={{ margin: 0 }}>The EU has no trade reports. MEPs declare paid outside work, board seats, and only those company holdings that could affect policy or give them control, so most list none. Pick a member to read their latest declaration.</p></div>
-          <button className="btn sm" onClick={() => onAsk(`Insider & official deep check: EU Parliament${q ? ` member ${q}` : ""}. Declared holdings in listed companies, recent changes, and anything that overlaps their committee work.`)}>✦ Deep check with AI</button>
+          {onAsk && <button className="btn sm" onClick={() => onAsk(`Insider & official deep check: EU Parliament${q ? ` member ${q}` : ""}. Declared holdings in listed companies, recent changes, and anything that overlaps their committee work.`)}>✦ Deep check with AI</button>}
         </div>
         <form onSubmit={(e) => { e.preventDefault(); look(q); }}>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by name, country (DE, FR…) or group; Enter to read a declaration" style={{ maxWidth: 420 }} />
