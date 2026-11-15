@@ -137,3 +137,42 @@ describe("summaries and other sources", () => {
     expect(parseDeclaration(["a scan"]).found).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------- company insiders (Yahoo session)
+import { setHttpRaw } from "../http";
+import { companyInsiders, cookieHeader, kindOf, resetCompanySession } from "./company";
+
+describe("company insiders on the phone", () => {
+  it("reads the session cookie in either header form", () => {
+    expect(cookieHeader("A1=abc; Expires=Sat, 14 Nov 2027 08:00:00 GMT; Path=/, A3=def; Domain=.yahoo.com")).toBe("A1=abc; A3=def");
+    expect(cookieHeader(["A1=abc; Path=/", "A3=def; Secure"])).toBe("A1=abc; A3=def");
+    expect(cookieHeader(undefined)).toBe("");
+  });
+  it("opens a session once, separates decisions from pay, and reopens an expired session", async () => {
+    resetCompanySession();
+    const calls: string[] = []; let refuse = true;
+    setHttpRaw(async (url, headers): Promise<{ status: number; data: unknown; headers: Record<string, string> }> => {
+      calls.push(new URL(url).pathname);
+      if (url.startsWith("https://fc.yahoo.com")) return { status: 404, data: "", headers: { "Set-Cookie": "A3=tok; Path=/" } };
+      if (url.includes("getcrumb")) return { status: headers?.Cookie === "A3=tok" ? 200 : 401, data: "cr/umb", headers: {} };
+      if (refuse) { refuse = false; return { status: 401, data: {}, headers: {} }; }
+      expect(url).toContain("crumb=cr%2Fumb"); expect(headers?.Cookie).toBe("A3=tok");
+      return { status: 200, headers: {}, data: { quoteSummary: { result: [{
+        insiderTransactions: { transactions: [
+          { filerName: "DOE JANE", filerRelation: "Chief Executive Officer", transactionText: "Purchase at price 10.00 per share.", shares: { raw: 1000 }, value: { raw: 10000 }, startDate: { fmt: "2026-10-01" }, ownership: "D" },
+          { filerName: "ROE JOHN", filerRelation: "Director", transactionText: "Sale at price 12.00 per share.", shares: { raw: 500 }, value: { raw: 6000 }, startDate: { fmt: "2026-10-05" }, ownership: "I" },
+          { filerName: "ROE JOHN", filerRelation: "Director", transactionText: "Stock Award(Grant) at price 0.00 per share.", shares: { raw: 50 }, startDate: { fmt: "2026-09-01" }, ownership: "D" }] },
+        institutionOwnership: { ownershipList: [{ organization: "Big Fund", pctHeld: { raw: 0.08 }, position: { raw: 9 }, value: { raw: 99 }, pctChange: { raw: 0.01 }, reportDate: { fmt: "2026-06-30" } }] },
+        majorHoldersBreakdown: { insidersPercentHeld: { raw: 0.04 }, institutionsPercentHeld: { raw: 0.7 }, institutionsCount: { raw: 100 } } }] } } };
+    });
+    const c = await companyInsiders("TEST");
+    expect(c.insider_trades.map((t) => [t.date, t.name, t.kind, t.direct])).toEqual([["2026-10-05", "Roe John", "sell", false], ["2026-10-01", "Doe Jane", "buy", true], ["2026-09-01", "Roe John", "award", true]]);
+    expect(c.insider_summary).toMatchObject({ buys: 1, sells: 1, buy_value: 10000, sell_value: 6000, people_buying: 1, people_selling: 1 });
+    expect(c.institutions[0]).toMatchObject({ holder: "Big Fund", pct: 0.08, reported: "2026-06-30" });
+    expect(c.ownership).toEqual({ insiders_pct: 0.04, institutions_pct: 0.7, institutions: 100 });
+    expect(calls.filter((p) => p.includes("getcrumb")).length).toBe(2);          // one session, reopened once after the 401
+    expect(kindOf("Stock Gift at price 0.00 per share.")).toBe("gift");
+    await companyInsiders("TEST");
+    expect(calls.filter((p) => p.includes("quoteSummary")).length).toBe(2);      // the second look comes from memory
+  });
+});

@@ -447,7 +447,13 @@ export async function company(symbol: string, companyName: string | null): Promi
   const key = (companyName || symbol).split(",")[0].replace(/ Inc\.?| Corporation/g, "").trim().toLowerCase();
   const held = ukCache?.rows ?? null;
   if (!held) void uk().catch(() => undefined);
-  return { ticker: off.ticker, name: companyName, gaps: ["Company insiders' own trades and the biggest holders are shown in the PC app (they need a data source the phone cannot use)."],
-           insider_trades: [], institutions: [], funds: [], ownership: null, officials: off, uk: held && key ? held.filter((h) => h.company.toLowerCase().includes(key)) : [],
-           uk_loading: !held, sources: {}, partial: off.partial } as unknown as InsidersCompany;
+  const { companyInsiders } = await import("./company");
+  let part: Awaited<ReturnType<typeof companyInsiders>>;
+  try { part = await companyInsiders(off.ticker); }
+  catch (e) {
+    part = { insider_trades: [], institutions: [], funds: [], ownership: null, sources: {}, insider_source: undefined,
+             gaps: [`Company insiders and holders did not load (${(e as Error).message}).`] };
+  }
+  return { ticker: off.ticker, name: companyName, ...part, officials: off, uk: held && key ? held.filter((h) => h.company.toLowerCase().includes(key)) : [],
+           uk_loading: !held, partial: off.partial } as InsidersCompany;
 }

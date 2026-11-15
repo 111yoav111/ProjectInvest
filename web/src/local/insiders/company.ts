@@ -1,0 +1,80 @@
+// A company's own insiders and biggest holders on the phone, from Yahoo Finance: the same data and the
+// same rules as backend/invest/disclosures/insiders.py. Yahoo serves this only inside a session (a cookie
+// and a short token it hands out to any visitor), which is what the PC's data library does too.
+import type { Holder, InsidersCompany, InsiderTrade } from "../../api";
+import { getRaw } from "../http";
+
+const Q = "https://query2.finance.yahoo.com";
+let session: { cookie: string; crumb: string; at: number } | null = null;
+const cache = new Map<string, { at: number; data: CompanyPart }>();
+export type CompanyPart = Pick<InsidersCompany, "insider_trades" | "insider_summary" | "institutions" | "funds" | "ownership" | "sources" | "gaps" | "insider_source">;
+
+/** "A1=abc; Path=/; ..., A3=def; ..." (or one entry per cookie) -> "A1=abc; A3=def" */
+export function cookieHeader(setCookie: string | string[] | undefined): string {
+  const parts = (Array.isArray(setCookie) ? setCookie : (setCookie ?? "").split(/,(?=\s*[A-Za-z0-9_.-]+=)/)).map((c) => c.split(";")[0].trim());
+  return parts.filter((c) => /^[A-Za-z0-9_.-]+=.+/.test(c)).join("; ");
+}
+
+async function open(): Promise<{ cookie: string; crumb: string }> {
+  if (session && Date.now() - session.at < 30 * 60 * 1000) return session;
+  const first = await getRaw("https://fc.yahoo.com/");                  // answers 404, and sets the visitor cookie
+  const key = Object.keys(first.headers).find((k) => k.toLowerCase() === "set-cookie");
+  const cookie = cookieHeader(key ? first.headers[key] : undefined);
+  if (!cookie) throw new Error("Yahoo did not start a session");
+  const c = await getRaw(`${Q}/v1/test/getcrumb`, { Cookie: cookie });
+  const crumb = typeof c.data === "string" ? c.data.trim() : "";
+  if (c.status !== 200 || !crumb || crumb.length > 40 || crumb.includes("<")) throw new Error(`Yahoo did not start a session (HTTP ${c.status})`);
+  session = { cookie, crumb, at: Date.now() };
+  return session;
+}
+
+const KIND: [string, string][] = [["sale", "sell"], ["purchase", "buy"], ["buy", "buy"], ["award", "award"], ["grant", "award"],
+  ["option exercise", "option exercise"], ["exercise", "option exercise"], ["gift", "gift"], ["conversion", "conversion"], ["tax", "tax withholding"]];
+/** What the insider did. Only "buy" and "sell" are open-market decisions; the rest is pay or paperwork. */
+export const kindOf = (text: string) => KIND.find(([k]) => text.toLowerCase().includes(k))?.[1] ?? "other";
+
+type Raw = { raw?: number; fmt?: string };
+type Tx = { shares?: Raw; value?: Raw; transactionText?: string; filerName?: string; filerRelation?: string; startDate?: Raw; ownership?: string };
+type Own = { reportDate?: Raw; organization?: string; pctHeld?: Raw; position?: Raw; value?: Raw; pctChange?: Raw };
+type Summary = { insiderTransactions?: { transactions?: Tx[] }; institutionOwnership?: { ownershipList?: Own[] }; fundOwnership?: { ownershipList?: Own[] };
+  majorHoldersBreakdown?: { insidersPercentHeld?: Raw; institutionsPercentHeld?: Raw; institutionsCount?: Raw } };
+const title = (s: string) => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+
+export function parseSummary(ticker: string, r: Summary): CompanyPart {
+  const rows: InsiderTrade[] = (r.insiderTransactions?.transactions ?? []).map((t) => ({
+    date: t.startDate?.fmt ?? "", name: title(t.filerName ?? ""), role: t.filerRelation || null, kind: kindOf(t.transactionText ?? ""),
+    shares: t.shares?.raw ?? null, value: t.value?.raw || null, text: t.transactionText || null, direct: t.ownership === "D" }))
+    .sort((a, b) => (a.date < b.date ? 1 : -1));
+  const buys = rows.filter((x) => x.kind === "buy"), sells = rows.filter((x) => x.kind === "sell");
+  const sum = (xs: InsiderTrade[]) => xs.reduce((a, x) => a + (x.value ?? 0), 0);
+  const holders = (l?: Own[]): Holder[] => (l ?? []).map((o) => ({ holder: o.organization ?? "", pct: o.pctHeld?.raw ?? null, shares: o.position?.raw ?? null,
+    value: o.value?.raw ?? null, change_pct: o.pctChange?.raw ?? null, reported: o.reportDate?.fmt ?? "" }));
+  const m = r.majorHoldersBreakdown;
+  return {
+    insider_trades: rows, insider_source: "Yahoo Finance", gaps: [],
+    insider_summary: { buys: buys.length, sells: sells.length, buy_value: sum(buys), sell_value: sum(sells), people_buying: new Set(buys.map((x) => x.name)).size,
+                       people_selling: new Set(sells.map((x) => x.name)).size, from: rows.length ? rows[rows.length - 1].date : null },
+    institutions: holders(r.institutionOwnership?.ownershipList), funds: holders(r.fundOwnership?.ownershipList),
+    ownership: m ? { insiders_pct: m.insidersPercentHeld?.raw ?? null, institutions_pct: m.institutionsPercentHeld?.raw ?? null, institutions: m.institutionsCount?.raw ?? null } : null,
+    sources: { insiders: `https://finance.yahoo.com/quote/${ticker}/insider-transactions`, holders: `https://finance.yahoo.com/quote/${ticker}/holders`,
+               sec: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${ticker}&type=4&owner=include&count=40` },
+  };
+}
+
+/** Insider trades and holders for one stock (kept in memory for 10 minutes). */
+export async function companyInsiders(ticker: string): Promise<CompanyPart> {
+  const hit = cache.get(ticker);
+  if (hit && Date.now() - hit.at < 600000) return hit.data;
+  for (let attempt = 0; ; attempt++) {
+    const s = await open();
+    const r = await getRaw(`${Q}/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=insiderTransactions,institutionOwnership,fundOwnership,majorHoldersBreakdown&crumb=${encodeURIComponent(s.crumb)}`,
+                           { Cookie: s.cookie });
+    if ((r.status === 401 || r.status === 403) && attempt === 0) { session = null; continue; }      // the session expired: open a new one once
+    const res = (r.data as { quoteSummary?: { result?: Summary[] } } | undefined)?.quoteSummary?.result?.[0];
+    if (r.status !== 200 || !res) throw new Error(r.status === 404 ? "Yahoo has no insider data for this symbol" : `Yahoo answered HTTP ${r.status}`);
+    const data = parseSummary(ticker, res);
+    cache.set(ticker, { at: Date.now(), data });
+    return data;
+  }
+}
+export function resetCompanySession() { session = null; cache.clear(); }

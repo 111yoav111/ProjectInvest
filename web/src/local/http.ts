@@ -33,6 +33,27 @@ const browser: HttpGet = async (url, headers) => {
 
 let impl: HttpGet = Capacitor.isNativePlatform() ? native : browser;
 
+/** A request whose response headers matter (Yahoo's session cookie). Phone only: a desktop browser hides them. */
+export type HttpRaw = (url: string, headers?: Record<string, string>) => Promise<{ status: number; data: unknown; headers: Record<string, string> }>;
+const nativeRaw: HttpRaw = async (url, headers) => {
+  const h: Record<string, string> = { Accept: "*/*", "Accept-Language": "en-US,en;q=0.9", ...headers };
+  if (webviewUA && !h["User-Agent"]) h["User-Agent"] = webviewUA;
+  const r = await CapacitorHttp.get({ url, headers: h, responseType: "text", connectTimeout: 15000, readTimeout: 20000 });
+  let data: unknown = r.data;
+  if (typeof data === "string") { try { data = JSON.parse(data); } catch { /* text */ } }
+  return { status: r.status, data, headers: (r.headers ?? {}) as Record<string, string> };
+};
+const browserRaw: HttpRaw = async (url, headers) => {
+  const r = await fetch(url, { headers });
+  const text = await r.text();
+  let data: unknown = text;
+  try { data = JSON.parse(text); } catch { /* text */ }
+  return { status: r.status, data, headers: Object.fromEntries(r.headers.entries()) };
+};
+let rawImpl: HttpRaw = Capacitor.isNativePlatform() ? nativeRaw : browserRaw;
+export function setHttpRaw(fn: HttpRaw) { rawImpl = fn; }
+export const getRaw: HttpRaw = (url, headers) => rawImpl(url, headers);
+
 /** Tests swap in a fake. */
 export function setHttp(fn: HttpGet) { impl = fn; }
 

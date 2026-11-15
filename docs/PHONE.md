@@ -47,8 +47,9 @@ The Insiders tab works on the phone without the PC. The phone reads the official
   reports, newest first, shown as they arrive. **Load 4 more months** reads further back (up to 24 months);
   reports already read are reused. Three downloads at a time and one PDF read at a time keep it light.
 - **UK MPs** and **EU** work as on the PC.
-- Not on the phone: the Senate, company insiders' own trades and the biggest holders (their sources need the
-  PC), and the AI deep check. With the data source set to **My PC server**, the tab shows the PC's full version.
+- **Companies**: officials who traded the stock, plus the company's own insiders (open-market buys and sells
+  separated from awards and gifts) and its biggest holders, from Yahoo Finance.
+- Not on the phone: the Senate and the AI deep check. With the data source set to **My PC server**, the tab shows the PC's full version.
 
 Nothing is saved on the phone: reports are kept in memory while the app is open.
 

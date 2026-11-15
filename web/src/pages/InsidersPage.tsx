@@ -58,7 +58,7 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk?: (q: string
         <div className="card-head">
           <div>
             <h2>Insiders & officials</h2>
-            <p className="sub" style={{ margin: 0 }}>{onPhone() ? "What politicians and senior officials bought and sold, read on this phone from their official disclosures." : "What politicians, company insiders and the biggest funds bought and sold, from their official disclosures."}</p>
+            <p className="sub" style={{ margin: 0 }}>{onPhone() ? "What politicians, senior officials and company insiders bought and sold, read on this phone from their disclosures." : "What politicians, company insiders and the biggest funds bought and sold, from their official disclosures."}</p>
           </div>
           <div className="seg">
             <button className={section === "officials" ? "on" : ""} onClick={() => go("")}>Officials</button>
@@ -106,7 +106,7 @@ const SOURCES: [string, string, "live" | "ai" | "ask"][] = [
   ["UK MPs", "Declared shareholdings from the UK Parliament register (holdings, not trades)", "live"],
   ["EU Parliament", "MEPs from the Parliament's open data; their declared holdings and outside work, as written in the declaration", "live"],
 ];
-const PHONE_SOURCES = ["US House", "US President & executive", "UK MPs", "EU Parliament"];
+const PHONE_SOURCES = ["US House", "US President & executive", "Company insiders", "Big funds", "UK MPs", "EU Parliament"];
 function Sources({ status }: { status: InsidersStatus | null }) {
   const sen = status?.progress.find((f) => f.source === "Senate");
   if (onPhone()) return <div className="ins-sources">{SOURCES.filter(([n]) => PHONE_SOURCES.includes(n)).map(([n, why]) => <span key={n} className="src-chip live" title={why}>● {n}</span>)}</div>;
@@ -431,7 +431,7 @@ function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; ye
       {c && (
         <>
           {c.gaps.length > 0 && <div className="note">{c.gaps.join(" ")}</div>}
-          <Tiles items={onPhone() ? [["Officials' buys", ob, "up"], ["Officials' sells", os, "down"]] : [["Officials' buys", ob, "up"], ["Officials' sells", os, "down"],
+          <Tiles items={[["Officials' buys", ob, "up"], ["Officials' sells", os, "down"],
             ["Insider buys (open market)", s ? `${s.buys} · ${usd(s.buy_value)}` : "—", "up"], ["Insider sells", s ? `${s.sells} · ${usd(s.sell_value)}` : "—", "down"],
             ["Held by institutions", c.ownership?.institutions_pct != null ? pct(c.ownership.institutions_pct, false, 1) : "—"]]} />
           <div className="card">
@@ -444,7 +444,7 @@ function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; ye
             <TradesTable rows={c.officials.trades} onPerson={onPerson} limit={25} />
             {c.uk.length > 0 && <><h2 style={{ marginTop: 16 }}>UK MPs holding it</h2><UkTable rows={c.uk} /></>}
           </div>
-          <div className="ins-company-cols" style={onPhone() ? { display: "none" } : undefined}>
+          <div className="ins-company-cols">
             <div className="card">
               <div className="card-head">
                 <div><h2>Company insiders</h2><p className="sub" style={{ margin: 0 }}>Officers, directors and 10% owners (SEC Form 4){s?.from ? ` since ${s.from}` : ""} · {c?.insider_source ?? "Yahoo Finance"}.</p></div>
@@ -453,11 +453,11 @@ function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; ye
               <p className="muted small" style={{ marginTop: 0 }}>Awards, option exercises, gifts and tax withholding are pay or paperwork; buys and sells on the open market are the decisions.</p>
               {ins.length === 0 ? <p className="muted small">None in this period.</p> : (
                 <div className="table-wrap"><table className="compact-table">
-                  <thead><tr><th>Date</th><th>Insider</th><th>Role</th><th>What</th><th>Shares</th><th>Value</th></tr></thead>
+                  <thead><tr><th>Date</th><th>Insider</th><th className="wide-only">Role</th><th>What</th><th className="wide-only">Shares</th><th>Value</th></tr></thead>
                   <tbody>{ins.slice(0, 40).map((r, i) => (
-                    <tr key={i} title={r.text ?? ""}><td>{r.date}</td><td>{r.name}</td><td className="small">{(r.role ?? "").replace("Chief Executive Officer", "CEO").replace("Chief Financial Officer", "CFO").replace("Chief Operating Officer", "COO").replace("Chief Technology Officer", "CTO")}</td>
+                    <tr key={i} title={r.text ?? ""}><td>{r.date}</td><td>{r.name}{onPhone() && r.role ? <div className="muted small">{r.role}</div> : null}</td><td className="small wide-only">{(r.role ?? "").replace("Chief Executive Officer", "CEO").replace("Chief Financial Officer", "CFO").replace("Chief Operating Officer", "COO").replace("Chief Technology Officer", "CTO")}</td>
                       <td><span className={`side ${r.kind === "buy" ? "buy" : r.kind === "sell" ? "sell" : "other"}`}>{r.kind}</span>{r.planned_10b5_1 && <span className="muted small" title="Made under a pre-arranged 10b5-1 trading plan: scheduled in advance, a weaker signal"> plan</span>}</td>
-                      <td>{r.shares != null ? r.shares.toLocaleString() : "—"}</td><td>{usd(r.value)}{r.source && <> <a href={r.source} target="_blank" rel="noreferrer noopener" title="The Form 4 filing">↗</a></>}</td></tr>))}</tbody>
+                      <td className="wide-only">{r.shares != null ? r.shares.toLocaleString() : "—"}</td><td>{usd(r.value)}{r.source && <> <a href={r.source} target="_blank" rel="noreferrer noopener" title="The Form 4 filing">↗</a></>}</td></tr>))}</tbody>
                 </table></div>
               )}
               <p className="small" style={{ marginBottom: 0 }}><a href={c.sources.sec} target="_blank" rel="noreferrer noopener">SEC filings ↗</a> · <a href={c.sources.insiders} target="_blank" rel="noreferrer noopener">Yahoo ↗</a></p>
