@@ -177,15 +177,11 @@ Who with power or inside knowledge bought or sold what, from official disclosure
 
 Nothing is stored on your machine: it is read from the sources and kept in memory while the app runs.
 
-The phone app has the Insiders tab too (House, executive branch, UK, EU), reading the last 4 months by
-default with a button to load more; see [docs/PHONE.md](docs/PHONE.md).
-
 ## Android app
 
-The same app runs on Android with **no server**: the portfolio lives on the phone, prices
-come straight from Yahoo. The phone app is portfolio, watchlist and settings; the advisor is PC only.
-Install, modes and setup: **[docs/PHONE.md](docs/PHONE.md)**. APKs are built on demand by
-pushing a `phone-v*` tag.
+The phone app is built from the `ProjectInvest-Phone` branch (same screens, plus the Android project). It
+runs with **no server**: the portfolio lives on the phone and prices come straight from Yahoo; the advisor
+is PC only. Install, modes and setup are in that branch's `docs/PHONE.md`.
 
 ## Privacy
 
@@ -201,8 +197,8 @@ backend/invest/          FastAPI app, portfolio math, price provider, settings, 
                          web-chat bridge (chat.py), optional scheduler (scheduler.py)
 backend/invest/tools/    advisor data tools (python -m invest.tools)
 .claude/skills/invest/   the /invest Claude Code skill
-web/                     React + Vite + Recharts dashboard (+ phone mode in web/src/local)
-web/android/             Capacitor Android project (APK)
+web/                     React + Vite + Recharts dashboard (web/src/local: the phone's data layer, also
+                         used by the PC's export/transfer code; the Android project is on the Phone branch)
 packages/pattern_engine/ historical pattern search (advisor scan #1, and the Timing page)
 packages/intraday_timing/ time-of-day statistics for the Timing page (ported to the phone in web/src/local/timing.ts)
 tests/                   offline tests (fake price provider)

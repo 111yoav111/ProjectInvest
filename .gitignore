@@ -41,3 +41,6 @@ packages/pattern_engine/rust_kernel/target/
 *.swp
 .claude/settings.local.json
 *.tsbuildinfo
+
+# The Android project lives on the ProjectInvest-Phone branch; local build leftovers never belong here.
+web/android/
