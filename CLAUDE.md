@@ -16,6 +16,13 @@ Two parts:
 - No absolute local paths, tokens or keys in the repo. `python3 scripts/privacy_check.py` must pass
   (CI runs it on every push).
 
+## Branches
+- `ProjectInvest-PC`: the PC app only (no Android project, no phone build workflow, no phone docs).
+- `ProjectInvest-Phone`: the phone app (shared code + `web/android`, `android.yml`, `docs/PHONE.md`).
+  A phone build runs only for a commit with `[apk]` in its message on this branch.
+- Phone-only changes go only to the Phone branch. Changes both apps need (shared screens, backend, fixes) are
+  committed on one and cherry-picked to the other. Never fast-forward one branch to the other.
+
 ## Rules for working on the code
 - Private data lives in `data/` (or `$INVEST_DATA_DIR`) and is git-ignored. Never commit it,
   `.env`, API keys, or real portfolio numbers. Tests use the fake provider in `tests/conftest.py`.

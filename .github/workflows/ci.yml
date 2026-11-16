@@ -1,7 +1,7 @@
 name: ci
 on:
   push:
-    branches: [main, ProjectInvest-Phone]
+    branches: [ProjectInvest-PC, ProjectInvest-Phone, main]
   pull_request:
 
 concurrency:
