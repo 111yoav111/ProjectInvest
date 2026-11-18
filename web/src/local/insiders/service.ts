@@ -8,6 +8,7 @@ import { getJson, pool } from "../http";
 import { getBytes, text, unzip } from "./bytes";
 import { parsePtr } from "./house";
 import { parse278t } from "./oge";
+import { dataRows, dataStatus, isPaperUrl } from "./opendata";
 import { pdfLines } from "./pdfText";
 
 export const WINDOW_STEP = 4;                 // months read at first, and added by "load more"
@@ -18,7 +19,7 @@ const STOCKLIKE = ["stock", "option", "ETF"];
 const HOUSE = "https://disclosures-clerk.house.gov/public_disc";
 const OGE = "https://extapps2.oge.gov/201/Presiden.nsf/API.xsp/v3/rest";
 
-type Row = Omit<OfficialTrade, "late_days"> & { last?: string; filed: string; doc_id: string; notified_late?: boolean };
+type Row = Omit<OfficialTrade, "late_days"> & { last?: string; filed: string; doc_id: string; notified_late?: boolean | null };
 type Info = { filings: number; scanned: FilingLink[]; failed: FilingLink[]; partial: FilingLink[]; newest: string | null; posted?: number };
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -194,7 +195,7 @@ function late(t: Row): number | null {
 }
 const out = (t: Row): OfficialTrade => ({ name: t.name, district: t.district, asset: t.asset, ticker: t.ticker, type: t.type, tx: t.tx, date: t.date,
   owner: t.owner, amount: t.amount, amount_min: t.amount_min, amount_max: t.amount_max, source: t.source, date_suspect: t.date_suspect,
-  chamber: t.chamber, notified: reported(t), late_days: late(t), late_notice: t.notified_late, agency: t.agency, comment: t.comment });
+  chamber: t.chamber, notified: reported(t), late_days: late(t), late_notice: t.notified_late ?? undefined, agency: t.agency, comment: t.comment, via: t.via });
 const isBuy = (t: { tx: string }) => t.tx === "buy", isSell = (t: { tx: string }) => t.tx.startsWith("sell");
 
 /** An amended report lists its trades again: keep the copies from the newest report only. */
@@ -226,11 +227,28 @@ function signals(tr: Row[]): InsidersOverview["signals"] {
   return { window_days: 90, bought_by_several: pack("buyers"), sold_by_several: pack("sellers"), largest };
 }
 
+/** Reports the phone cannot read itself, from the open dataset: scanned paper House reports and the Senate. */
+function congressExtra(since: string): Row[] {
+  return dataRows().filter((t) => t.filed >= since && ((t.chamber === "house" && isPaperUrl(t.source)) || t.chamber === "senate"));
+}
+
 function congress() {
   const feeds = ensure();
-  const d = dedupe(feeds.flatMap((f) => f.rows));
-  const info = feeds[0].info, { st, partial } = progress(feeds);
-  return { tr: d.rows, dup: d.removed, info, st, partial };
+  const extra = congressExtra(state.houseSince || sinceFor(state.months));
+  const d = dedupe([...feeds.flatMap((f) => f.rows), ...extra]);
+  const filled = new Set(extra.filter((t) => t.chamber === "house").map((t) => t.source));
+  const base = feeds[0].info;
+  const info = { ...base, scanned: base.scanned.map((x) => ({ ...x, filled: filled.has(x.source) })),
+                 scannedFilled: base.scanned.filter((x) => filled.has(x.source)).length, senate: extra.some((t) => t.chamber === "senate") };
+  const { st, partial } = progress(feeds);
+  return { tr: d.rows, dup: d.removed, info, st: [...st, dataStatus()], partial };
+}
+
+/** Executive reports the phone did not read from their text (scanned 278-Ts, the President's), from the open dataset. */
+function execExtra(): Row[] {
+  const own = new Set(state.exec.rows.map((t) => t.source));
+  const since = state.execSince || sinceFor(state.months);
+  return dataRows().filter((t) => t.chamber === "executive" && t.filed >= since && !own.has(t.source));
 }
 
 export function status(): InsidersStatus {
@@ -263,8 +281,10 @@ export function overview(): InsidersOverview & { window: ReturnType<typeof windo
   const top = [...stocks.values()].map((s) => ({ ...s, people: s.people.size })).sort((a, b) => (b.buys + b.sells) - (a.buys + a.sells));
   const latest = [...tr].sort((a, b) => (reported(a) === reported(b) ? (a.date < b.date ? 1 : -1) : reported(a) < reported(b) ? 1 : -1));
   return {
-    year: new Date().getFullYear(), source: "Clerk of the U.S. House of Representatives (Periodic Transaction Reports)", chambers: ["House"],
-    senate_enabled: false, senate_error: null, partial, progress: st, newest_report: info.newest, loaded_at: st[0].loaded_at,
+    year: new Date().getFullYear(), source: "Clerk of the U.S. House of Representatives (Periodic Transaction Reports)"
+      + (info.senate || info.scannedFilled ? "; scanned and Senate reports via kadoa's open dataset" : ""),
+    chambers: info.senate ? ["House", "Senate"] : ["House"], senate_enabled: false, senate_error: null,
+    scanned_filled: info.scannedFilled, senate_via_dataset: info.senate, ai_available: false, partial, progress: st, newest_report: info.newest, loaded_at: st[0].loaded_at,
     filings: info.filings, read: st[0].done - info.failed.length, scanned_paper: info.scanned, failed: info.failed.map((x) => ({ ...x, error: "download failed" })),
     totals: { trades: tr.length, members: people.size, buys: tr.filter(isBuy).length, sells: tr.filter(isSell).length,
               late: tr.filter((t) => late(t)).length, amended_duplicates_removed: dup },
@@ -272,7 +292,7 @@ export function overview(): InsidersOverview & { window: ReturnType<typeof windo
   };
 }
 
-const execRows = () => state.exec.rows;
+const execRows = () => [...state.exec.rows, ...execExtra()];
 
 export function person(name: string): InsidersPerson {
   const { tr, info, st, partial } = congress();
@@ -309,8 +329,10 @@ export function ticker(symbol: string): InsidersCompany["officials"] & { partial
 
 export function executive(name?: string): InsidersExecutive {
   const f = ensureExec(), { st, partial } = progress([f]);
+  st.push(dataStatus());
   const q = (name ?? "").toLowerCase().trim();
-  const tr = f.rows.filter((t) => !q || t.name.toLowerCase().includes(q))
+  const extra = execExtra(), filledE = new Set(extra.map((t) => t.source));
+  const tr = [...f.rows, ...extra].filter((t) => !q || t.name.toLowerCase().includes(q))
     .sort((a, b) => (reported(a) === reported(b) ? (a.date < b.date ? 1 : -1) : reported(a) < reported(b) ? 1 : -1));
   const people = new Map<string, InsidersExecutive["people"][number]>();
   for (const t of tr) {
@@ -327,7 +349,8 @@ export function executive(name?: string): InsidersExecutive {
     partial, progress: st, newest_report: f.info.newest, filings: f.info.filings, posted: f.info.posted ?? f.info.filings,
     totals: { trades: tr.length, people: people.size, buys: tr.filter(isBuy).length, sells: tr.filter(isSell).length, late: tr.filter((t) => t.notified_late).length },
     people: [...people.values()].sort((a, b) => b.trades - a.trades), trades: tr.map(out),
-    scanned: f.info.scanned.filter(match), partial_reports: f.info.partial.filter(match), on_request: [],
+    scanned: f.info.scanned.filter(match).map((x) => ({ ...x, filled: filledE.has(x.source) })), partial_reports: f.info.partial.filter(match), on_request: [],
+    scanned_filled: f.info.scanned.filter((x) => filledE.has(x.source)).length, ai_available: false,
   };
 }
 

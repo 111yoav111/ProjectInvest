@@ -136,6 +136,7 @@ export type OfficialTrade = {
   owner: string; amount: string; amount_min: number | null; amount_max: number | null; source: string; late_days: number | null;
   date_suspect?: boolean;               // the filed trade date is after the report date: a typo in the filing
   chamber?: string; agency?: string | null; comment?: string | null; late_notice?: boolean;
+  via?: string;                         // not read by the app itself: "kadoa open dataset" or "read by AI from the scan"
 };
 /** One source being read in the background: rows are shown as they arrive. */
 export type FeedStatus = { source: string; state: "idle" | "loading" | "ready" | "error" | "off"; done: number; total: number; error: string | null; rows: number; loaded_at: number | null };
@@ -152,12 +153,15 @@ export type StockInsiders = {
 };
 export type InsidersStatus = { year: number; partial: boolean; progress: FeedStatus[]; senate_enabled: boolean };
 export type Signal = { ticker: string; name: string; people: number; names: string[]; other_side: number; last: string };
-export type FilingLink = { name: string; title?: string; agency?: string; filed: string; source: string; unread_rows?: number };
+/** A scanned report: `filled` when its rows came from the open dataset or the AI; `ai` is the AI reading's state (PC). */
+export type AiState = { state: "reading" | "done" | "error"; error?: string | null; rows?: unknown[]; unread?: number } | null;
+export type FilingLink = { name: string; title?: string; agency?: string; filed: string; source: string; unread_rows?: number; filled?: boolean; ai?: AiState };
 export type InsidersExecutive = {
   partial: boolean; progress: FeedStatus[]; newest_report: string | null; source: string; note: string; filings: number; posted: number;
   totals: { trades: number; people: number; buys: number; sells: number; late: number };
   people: { name: string; title: string; agency: string | null; trades: number; buys: number; sells: number; min_total: number; last: string }[];
   trades: OfficialTrade[]; scanned: FilingLink[]; partial_reports: FilingLink[]; on_request: FilingLink[];
+  scanned_filled?: number; ai_available?: boolean; ai_reading?: boolean;
 };
 export type MepDeclaration = { found: boolean; past_jobs: string[] | null; paid_work: string[] | null; boards: string[] | null;
   holdings: string[] | null; other_interests: string[] | null; declared: string | null };
@@ -169,7 +173,8 @@ export type InsidersOverview = {
   signals: { window_days: number; bought_by_several: Signal[]; sold_by_several: Signal[]; largest: OfficialTrade[] };
   window?: { months: number; since: string; step: number; max: number };      // phone: how far back it has read
   chambers?: string[]; senate_enabled?: boolean; senate_error?: string | null;
-  scanned_paper: { name: string; filed: string; source: string }[]; failed: { name: string; source: string; error: string }[];
+  scanned_paper: FilingLink[]; failed: { name: string; source: string; error: string }[];
+  scanned_filled?: number; senate_via_dataset?: boolean; ai_available?: boolean; ai_reading?: boolean;
   totals: { trades: number; members: number; buys: number; sells: number; late: number; amended_duplicates_removed: number };
   members: { name: string; district: string; trades: number; buys: number; sells: number; min_total: number; last: string; tickers: string[] }[];
   stocks: { ticker: string; name: string; buys: number; sells: number; people: number; last: string }[];
@@ -332,6 +337,7 @@ export class ServerBackend implements Backend {
   insidersCompany = (t: string, year: number, quick = false) => this.req<InsidersCompany>("GET", `/api/insiders/company/${encodeURIComponent(t)}?year=${year}${quick ? "&quick=true" : ""}`);
   insidersUk = (company?: string) => this.req<UkAnswer>("GET", `/api/insiders/uk${company ? `?company=${encodeURIComponent(company)}` : ""}`);
   insidersSummary = (t: string) => this.req<StockInsiders>("GET", `/api/insiders/summary/${encodeURIComponent(t)}`);
+  insidersAiRead = (url: string) => this.req<{ state: string }>("POST", "/api/insiders/ai-read", { url });
   insidersMarks = (t: string) => this.req<ChartMarks>("GET", `/api/insiders/marks/${encodeURIComponent(t)}`);
   insidersExecutive = (name?: string) => this.req<InsidersExecutive>("GET", `/api/insiders/executive${name ? `?name=${encodeURIComponent(name)}` : ""}`);
   insidersEu = (name?: string) => this.req<InsidersEu>("GET", `/api/insiders/eu${name ? `?name=${encodeURIComponent(name)}` : ""}`);

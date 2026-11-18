@@ -194,7 +194,7 @@ def stream(year: int, feed, workers: int = 8) -> None:
         failed: list[dict] = []
         feed.expect(len(todo))
         feed.note(filings=len(filings), failed=failed, newest=todo[0]["filed"] if todo else None,
-                  scanned_paper=[{"name": f["name"], "filed": f["filed"], "source": pdf_url(year, f["doc_id"])} for f in paper])
+                  scanned_paper=[{"name": f["name"], "filed": f["filed"], "district": f["district"], "source": pdf_url(year, f["doc_id"])} for f in paper])
 
         def one(f):
             rows: list[dict] = []

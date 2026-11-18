@@ -370,3 +370,54 @@ def test_stock_box_groups_by_person_and_keeps_both_groups(year, monkeypatch):
     assert len(ins) == 2 and {n["who"]: n["n"] for n in ins} == {"Big Seller": 3, "Jane Chief": 1}       # one row per person; the award is not a trade
     assert any(n["group"] == "official" and n["side"] == "buy" for n in s["notable"])                    # officials always get a place
     assert s["officials"]["d90"]["buys"] >= 1 and "advice" in s["how_to_read"]
+
+
+DATASET = [
+    {"id": "house_9116403_g6", "source_id": "house_clerk", "transaction_date": "2026-10-22", "filing_date": "2026-11-10", "owner": "JT",
+     "ticker": None, "asset_name": "Example Energy Fund (XLE)", "asset_type": None, "transaction_type": "Sale (Full)", "amount_range_low": 1001,
+     "amount_range_high": 15000, "amount_range_label": "$1,001 - $15,000", "filer_name": 'Charles J. "Chuck" Member', "branch": "congress",
+     "chamber": "house", "office": "U.S. Representative · ZZ-01", "doc_url": "https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/9116403.pdf"},
+    {"id": "house_20099999_g1", "source_id": "house_clerk", "transaction_date": "2026-03-02", "filing_date": "2026-03-10", "owner": None,
+     "ticker": "AAPL", "asset_name": "Apple", "asset_type": "ST", "transaction_type": "Purchase", "amount_range_low": 1001, "amount_range_high": 15000,
+     "amount_range_label": "$1,001 - $15,000", "filer_name": "Test Member", "office": "U.S. Representative · ZZ-01",
+     "doc_url": "https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/20099999.pdf"},
+    {"id": "senate_x_t1", "source_id": "senate_efd", "transaction_date": "2026-10-21", "filing_date": "2026-11-04", "owner": "Spouse", "ticker": "AAPL",
+     "asset_name": "Apple Inc. - Common Stock", "asset_type": "Stock", "transaction_type": "Sale (Partial)", "amount_range_low": 1001,
+     "amount_range_high": 15000, "amount_range_label": "$1,001 - $15,000", "filer_name": "Jane Roe", "chamber": "senate",
+     "doc_url": "https://efdsearch.senate.gov/search/view/ptr/x/"},
+    {"id": "oge_x_g1", "source_id": "oge_executive", "transaction_date": "2026-08-31", "filing_date": "2026-10-08", "owner": None, "ticker": "EPAM",
+     "asset_name": "EPAM SYS INC", "asset_type": None, "transaction_type": "Purchase", "amount_range_low": 50001, "amount_range_high": 100000,
+     "amount_range_label": "$50,001 - $100,000", "filer_name": "Donald J Trump", "office": "President", "notification_received_over_30d": 0,
+     "doc_url": "https://extapps2.oge.gov/201/Presiden.nsf/PAS+Index/X/$FILE/scan.pdf"}]
+
+
+def test_open_dataset_fills_only_what_the_app_cannot_read(year, monkeypatch):
+    from invest.disclosures import opendata
+    rows = [opendata.to_row(r) for r in DATASET]
+    assert rows[0]["district"] == "ZZ01" and rows[0]["owner"] == "joint" and rows[0]["ticker"] == "XLE" and rows[0]["tx"] == "sell"
+    assert rows[2]["owner"] == "spouse" and rows[2]["tx"] == "sell (partial)" and rows[3]["chamber"] == "executive"
+    assert opendata.is_paper(rows[0]["source"]) and not opendata.is_paper(rows[1]["source"])
+    monkeypatch.setitem(opendata._cache, "rows", rows)
+    o = service.overview(2026)
+    vias = {(t["chamber"], t.get("via")) for t in o["latest"]}
+    assert ("house", "kadoa open dataset") in vias and ("senate", "kadoa open dataset") in vias      # paper House + Senate
+    assert not any(t["source"].endswith("20099999.pdf") and t.get("via") for t in o["latest"])       # electronic House: the app's own copy only
+    assert "Senate" in o["chambers"] and o["senate_via_dataset"]
+    e = service.executive()
+    assert any(t["name"] == "Donald J Trump" and t["via"] == "kadoa open dataset" for t in e["trades"])
+
+
+def test_ai_rows_are_checked_and_never_guessed():
+    from invest.disclosures import ai_read
+    rows, dropped = ai_read.check([
+        {"asset": "ARGAN INC (AGX)", "ticker": "agx", "type": "sale", "date": "8/31/2026", "amount": "$15,001 - $50,000", "unclear": False, "owner": "SP"},
+        {"asset": "Something", "type": "purchase", "date": "13/40/2026", "amount": "$1,001 - $15,000", "unclear": False},      # impossible date
+        {"asset": "Other", "type": "purchase", "date": "08/31/2026", "amount": "about $5k", "unclear": False},              # not a range
+        {"asset": "Blurry", "type": "sale", "date": "08/31/2026", "amount": "$1,001 - $15,000", "unclear": True},          # unclear: dropped
+        {"asset": "Backwards", "type": "sale", "date": "08/31/2026", "amount": "$50,000 - $15,001", "unclear": False}], "2026-10-08")
+    assert dropped == 4 and len(rows) == 1
+    r = rows[0]
+    assert (r["ticker"], r["tx"], r["date"], r["owner"], r["amount_min"], r["amount_max"], r["via"]) == ("AGX", "sell", "2026-08-31", "spouse", 15001, 50000, ai_read.VIA)
+    import pytest
+    with pytest.raises(ValueError):                 # only official report PDFs
+        ai_read.start("https://example.org/x.pdf", {"name": "x", "filed": "2026-01-01", "chamber": "house"})

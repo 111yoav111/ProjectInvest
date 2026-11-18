@@ -3,7 +3,7 @@
 // Companies: officials who traded the stock, the company's own insiders, the biggest holders.
 // Every row links to its official source. The AI deep check runs the advisor on the same data.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, getBackend, type InsidersCompany, type InsidersEu, type FeedStatus, type InsidersExecutive, type InsidersOverview, type InsidersStatus,
+import { api, getBackend, ServerBackend, type FilingLink, type InsidersCompany, type InsidersEu, type FeedStatus, type InsidersExecutive, type InsidersOverview, type InsidersStatus,
   type InsidersPerson, type Mep, type OfficialTrade, type UkAnswer, type UkHolding } from "../api";
 import { TickerInput } from "../components/Modals";
 import { pct } from "../format";
@@ -20,6 +20,9 @@ const usd = (v: number | null | undefined, compact = true) => v == null ? "—"
   : compact && Math.abs(v) >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v).toLocaleString()}`;
 const range = (t: OfficialTrade) => t.amount_min && t.amount_max ? `${usd(t.amount_min)}–${usd(t.amount_max)}` : t.amount_min ? usd(t.amount_min) : t.amount;
 const gap = (t: OfficialTrade) => { const d = Math.round((Date.parse(t.notified) - Date.parse(t.date)) / 864e5); return t.date_suspect || !Number.isFinite(d) || d < 0 ? "" : `${d} d`; };
+const viaText = (v: string) => (v.includes("AI") ? "read by AI" : "via open dataset");
+const viaTitle = (v: string) => (v.includes("AI") ? "A scanned report: the AI read its pages; every row was checked, unclear rows were left out. Check the PDF."
+  : "A report this app cannot read itself (a scan, or the Senate site refused this network): this row comes from kadoa's open dataset of the same official filings.");
 const side = (tx: string) => tx === "buy" ? "buy" : tx.startsWith("sell") ? "sell" : "other";
 
 /** Parse "#/insiders/person/Nancy%20Pelosi" etc. */
@@ -140,7 +143,8 @@ function useLoad<T extends { partial?: boolean }>(fn: () => Promise<T>, deps: un
         const r = await fn();
         if (!alive) return;
         setData(r); setErr(null);
-        timer = window.setTimeout(tick, r.partial ? 1000 : 180000);        // while reports arrive: every second
+        // while reports arrive: every second; while the AI reads a scan: every 5 s; otherwise every 3 minutes
+        timer = window.setTimeout(tick, r.partial ? 1000 : (r as { ai_reading?: boolean }).ai_reading ? 5000 : 180000);
       } catch (e) { if (alive) { setErr((e as Error).message); timer = window.setTimeout(tick, 15000); } }
     };
     tick();
@@ -186,6 +190,7 @@ function TradesTable({ rows, onPerson, onCompany, showName = true, limit = 60, r
               <span className="amt">{range(t)}</span>
               <a href={t.source} target="_blank" rel="noreferrer noopener" aria-label="The official filing">↗</a>
             </div>
+            {t.via && <div className="via small">{viaText(t.via)}</div>}
             <div className="l2 muted small">
               {showName && <><button className="link" onClick={() => onPerson?.(t.name)}>{t.name}</button> {t.district} · </>}
               {t.date_suspect ? <span className="late">{t.date} ?</span> : t.date}{gap(t) ? ` · reported ${gap(t)} later` : ` · reported ${t.notified}`}
@@ -215,7 +220,8 @@ function TradesTable({ rows, onPerson, onCompany, showName = true, limit = 60, r
                 <td className="muted small">{t.owner === "self" ? "" : t.owner}</td>
                 <td className="small">{reportedFirst ? gap(t) : t.notified}{t.late_days ? <span className="late" title="The STOCK Act gives 45 days"> {t.late_days} days late</span>
                   : t.late_notice ? <span className="late" title="Reported more than 30 days after the official was told of the trade"> late</span> : null}</td>
-                <td><a href={t.source} target="_blank" rel="noreferrer noopener" title="The official filing (PDF)">filing ↗</a></td>
+                <td><a href={t.source} target="_blank" rel="noreferrer noopener" title="The official filing (PDF)">filing ↗</a>
+                  {t.via && <div className="via small" title={viaTitle(t.via)}>{viaText(t.via)}</div>}</td>
               </tr>
             ))}
           </tbody>
@@ -263,7 +269,7 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
         <span className="muted small">{o?.chambers?.includes("Senate") ? "US House and Senate" : "US House of Representatives"}{w ? ` · last ${w.months} months` : " · year"}</span> <YearPick year={year} setYear={setYear} />
         {w && w.months < w.max && <button className="btn sm" disabled={more || !!o?.partial} title="Reads older reports too. It takes longer and uses more data."
           onClick={() => { setMore(true); void api.insidersMore!().finally(() => { setMore(false); setAgain((n) => n + 1); }); }}>{o?.partial ? "Reading…" : `Load ${w.step} more months`}</button>}
-        {o && <span className="muted small"> · {o.read} of {o.filings - o.scanned_paper.length} reports read{o.scanned_paper.length ? `, ${o.scanned_paper.length} scanned on paper (linked, not read)` : ""}{o.failed.length ? `, ${o.failed.length} failed to download` : ""}
+        {o && <span className="muted small"> · {o.read} of {o.filings - o.scanned_paper.length} reports read{o.scanned_paper.length ? `, ${o.scanned_paper.length} scanned on paper${o.scanned_filled ? ` (${o.scanned_filled} filled in from the open dataset or the AI)` : " (linked, not read)"}` : ""}{o.senate_via_dataset ? " · Senate via the open dataset" : ""}{o.failed.length ? `, ${o.failed.length} failed to download` : ""}
           {o.newest_report ? ` · newest report filed ${o.newest_report}` : ""}{!o.partial && o.loaded_at ? ` · checked ${new Date(o.loaded_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>}
       </div>
       {err && <div className="err">{err}</div>}
@@ -325,6 +331,7 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
               })}</div>
             </div>
           </div>
+          <ScannedCard rows={o.scanned_paper} ai={!!o.ai_available} title="Scanned paper reports" />
           {o.totals.amended_duplicates_removed > 0 && <p className="muted small">{o.totals.amended_duplicates_removed} trades that an amended report listed again are counted once.</p>}
         </>
       )}
@@ -566,19 +573,52 @@ function Executive({ onCompany, onAsk }: { onCompany: (t: string) => void; onAsk
             <div className="card-head"><h2>{who ? `${who}'s trades` : "Just posted"}</h2>{who && <button className="btn sm" onClick={() => setWho(null)}>Everyone</button>}</div>
             <TradesTable rows={rows} onCompany={onCompany} onPerson={(n) => setWho(n)} />
           </div>
-          {(e.scanned.length > 0 || e.partial_reports.length > 0) && (
+          <ScannedCard rows={e.scanned} ai={!!e.ai_available} title="Scanned reports (the President's, and others)" />
+          {e.partial_reports.length > 0 && (
             <div className="card">
-              <h2>Read these yourself</h2>
+              <h2>Rows that could not be read</h2>
               <ul className="small">
-                {e.scanned.slice(0, 12).map((s, i) => <li key={`s${i}`}>{s.name} ({s.title}), filed {s.filed}: a scanned report, so the app does not guess its contents. <a href={s.source} target="_blank" rel="noreferrer noopener">PDF ↗</a></li>)}
                 {e.partial_reports.map((s, i) => <li key={`p${i}`}>{s.name}, filed {s.filed}: {s.unread_rows} row(s) could not be read. <a href={s.source} target="_blank" rel="noreferrer noopener">PDF ↗</a></li>)}
               </ul>
-              <p className="muted small" style={{ marginBottom: 0 }}>{e.on_request.length ? `${e.filings - e.posted} other reports from this period are released only on request (OGE Form 201).` : ""}</p>
             </div>
           )}
+          {e.on_request.length > 0 && <p className="muted small">{e.filings - e.posted} other reports from this period are released only on request (OGE Form 201).</p>}
         </>
       )}
     </>
+  );
+}
+
+// ---------------------------------------------------------------- scanned reports
+/** Reports that are only images. Filled in from the open dataset when it has them; on the PC the AI can read
+ *  the others on request (the phone has no AI). */
+function ScannedCard({ rows, ai, title }: { rows: FilingLink[]; ai: boolean; title: string }) {
+  const [asked, setAsked] = useState<Record<string, string>>({});
+  if (!rows.length) return null;
+  const open = rows.filter((r) => !r.filled);
+  const read = async (url: string) => {
+    setAsked((a) => ({ ...a, [url]: "reading" }));
+    try { await (getBackend() as ServerBackend).insidersAiRead(url); }
+    catch (e) { setAsked((a) => ({ ...a, [url]: (e as Error).message })); }
+  };
+  return (
+    <div className="card">
+      <h2>{title}</h2>
+      <p className="sub">{rows.length - open.length} of {rows.length} filled in{rows.length - open.length ? " from kadoa's open dataset or the AI (rows are marked)" : ""}.
+        {open.length ? (ai && !onPhone() ? " The others are images only: the AI can read one when you ask (it takes a minute or two)." : " The others are images only: open the PDF.") : ""}</p>
+      {open.length > 0 && <ul className="small scanned-list">
+        {open.slice(0, 30).map((r) => {
+          const st = r.ai?.state ?? asked[r.source];
+          return (
+            <li key={r.source}>{r.name}{r.title ? ` (${r.title})` : ""}, filed {r.filed} · <a href={r.source} target="_blank" rel="noreferrer noopener">PDF ↗</a>
+              {ai && !onPhone() && (st === "reading" ? <span className="muted"> · the AI is reading it…</span>
+                : st === "error" || (st && st !== "done" && st !== "reading") ? <span className="late"> · {r.ai?.error ?? st}</span>
+                : st === "done" ? <span className="muted"> · read: {(r.ai?.rows ?? []).length} rows{r.ai?.unread ? `, ${r.ai.unread} unclear left out` : ""}</span>
+                : <> · <button className="link" onClick={() => void read(r.source)}>Read with AI</button></>)}
+            </li>);
+        })}
+      </ul>}
+    </div>
   );
 }
 

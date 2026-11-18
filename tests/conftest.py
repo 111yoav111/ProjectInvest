@@ -65,3 +65,12 @@ def db(tmp_path):
 @pytest.fixture
 def provider():
     return FakeProvider()
+
+
+@pytest.fixture(autouse=True)
+def _no_open_dataset(monkeypatch):
+    """Tests run offline: the open dataset is empty unless a test fills it."""
+    from invest.disclosures import opendata
+    monkeypatch.setitem(opendata._cache, "rows", [])
+    monkeypatch.setitem(opendata._cache, "at", 1e12)
+    monkeypatch.setitem(opendata._cache, "busy", False)
