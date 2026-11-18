@@ -49,7 +49,9 @@ The Insiders tab works on the phone without the PC. The phone reads the official
 - **UK MPs** and **EU** work as on the PC.
 - **Companies**: officials who traded the stock, plus the company's own insiders (open-market buys and sells
   separated from awards and gifts) and its biggest holders, from Yahoo Finance.
-- Not on the phone: the Senate and the AI deep check. With the data source set to **My PC server**, the tab shows the PC's full version.
+- **Senate** and **scanned reports** (paper House reports, the President's scanned reports): the phone cannot
+  read these itself, so they come from kadoa's open dataset of the same filings (the latest ~3 months), marked as such.
+- Not on the phone: the AI (deep check, reading other scanned reports). With the data source set to **My PC server**, the tab shows the PC's full version.
 
 Nothing is saved on the phone: reports are kept in memory while the app is open.
 
