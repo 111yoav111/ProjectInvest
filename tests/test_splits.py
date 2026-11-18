@@ -53,3 +53,22 @@ def test_no_lookup_for_new_rows_and_failed_lookups_do_not_break(db, provider):
     assert pf.positions()["AAPL"].shares == 1 and calls == []       # nothing older than yesterday: not asked
     pf.add_trade("NVDA", "buy", 2, 100.0, date="2020-01-01")
     assert pf.positions()["NVDA"].shares == 2 and calls.count("NVDA") == 1          # failed lookup: as entered, asked once
+
+
+def test_history_says_which_holding_made_it_start_late(db, provider):
+    import numpy as np
+    import pandas as pd
+    base = provider.history
+
+    def history(tickers, start):                   # NVDA "listed" 20 days into the range
+        df = base(tickers, start)
+        if "NVDA" in df:
+            df.loc[df.index[:20], "NVDA"] = np.nan
+        return df
+    provider.history = history
+    provider.splits = lambda t: []
+    pf = Portfolio(db, QuoteCache(provider))
+    pf.set_shares("AAPL", 2, avg_cost=100.0)
+    pf.set_shares("NVDA", 3, avg_cost=100.0)
+    h = pf.history((pd.Timestamp.today() - pd.Timedelta(days=60)).strftime("%Y-%m-%d"), mode="current")
+    assert h["started_by"] == ["NVDA"] and len(h["points"]) == 42 - 20

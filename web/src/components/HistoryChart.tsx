@@ -35,9 +35,12 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
   // Labels follow the dates actually shown: a chart that starts at a recent first buy covers days, not years.
   const spanDays = pts.length > 1 ? (Date.parse(pts[pts.length - 1].date) - Date.parse(pts[0].date)) / 864e5 : 0;
   const short = spanDays <= 120, sparse = pts.length <= 12;
-  const tick = (d: string) => new Date(d).toLocaleDateString("en-US", short ? { month: "short", day: "numeric" } : { month: "short", year: "2-digit" });
+  // "Oct 2025", not "Oct 25" (which reads as a day). Dates are read as calendar days, not shifted by time zone.
+  const day = (d: string) => new Date(`${d}T12:00:00`);
+  const tick = (d: string) => day(d).toLocaleDateString("en-US", short ? { month: "short", day: "numeric" } : { month: "short", year: "numeric" });
   const wanted: Record<string, number> = { "1M": 30, "3M": 91, "6M": 182, "1Y": 365, "3Y": 1095, "5Y": 1826, MAX: 3650 };
-  const cut = mode === "actual" && pts.length > 1 && (wanted[range] ?? 0) > spanDays * 1.5 + 10;
+  const cut = pts.length > 1 && (wanted[range] ?? 0) > spanDays * 1.5 + 10;
+  const by = h?.started_by ?? [];
 
   return (
     <div className="card">
@@ -47,7 +50,9 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
           <p className="sub" style={{ margin: 0 }}>
             Today's holdings, valued back in time · excludes cash
             {chg != null && <> · <span className={tone(chg)} title={mode === "actual" ? "Change in the value held, so it includes what you bought and sold in this period" : undefined}>{pct(chg)}</span> {mode === "actual" ? "value change (incl. buys and sells)" : "this period"}</>}
-            {cut && <> · starts at your first buy, {new Date(pts[0].date).toLocaleDateString("en-US", { dateStyle: "medium" })}</>}
+            {cut && <> · starts {day(pts[0].date).toLocaleDateString("en-US", { month: "short", year: "numeric" })}{by.length
+              ? `: ${by.slice(0, 3).join(", ")}${by.length > 3 ? ` and ${by.length - 3} more` : ""} ${by.length === 1 ? "has" : "have"} no prices before that`
+              : mode === "actual" ? ", at your first buy" : ""}</>}
           </p>
         </div>
         <div className="row" style={{ flex: "0 1 auto", gap: 8, minWidth: 0 }}>
@@ -78,7 +83,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
               <Tooltip cursor={{ stroke: "var(--axis)" }} content={({ active, payload }) =>
                 active && payload?.length ? (
                   <div className="chart-tip">
-                    <div className="t">{new Date(payload[0].payload.date).toLocaleDateString("en-US", { dateStyle: "medium" })}</div>
+                    <div className="t">{day(payload[0].payload.date).toLocaleDateString("en-US", { dateStyle: "medium" })}</div>
                     <div className="v">{money(payload[0].value as number, cur)}</div>
                   </div>
                 ) : null} />

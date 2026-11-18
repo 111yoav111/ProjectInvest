@@ -164,6 +164,7 @@ export function historySeries(args: {
   const fxs = new Map(Object.entries(fxCloses).map(([c, m]) => [c, ffill(m)]));
   const values = dates.map(() => 0);
   const ok = dates.map(() => true);
+  const gaps = new Map<string, boolean[]>();          // per ticker: days it is held but has no price (they push the start)
   // Start on the first day where every ticker HELD that day has a price and, if needed, an exchange rate
   // (a weekend start: stocks have no price yet, crypto has; no price must not count as 0). A series with
   // no closes at all (a delisted stock, a failed request) is left out, as on the PC
@@ -173,16 +174,21 @@ export function historySeries(args: {
     const cur = assets[t]?.currency || "USD";
     const fx = cur === base ? null : fxs.get(cur);
     if (!has(px) || (cur !== base && !has(fx))) continue;
+    const gap = dates.map(() => false);
+    gaps.set(t, gap);
     dates.forEach((d, i) => {
       let sh = 0;
       if (mode === "current") sh = pos.get(t)?.shares ?? 0;
       else for (const x of txs) if (x.ticker === t && x.date <= d) sh += x.side === "buy" ? x.shares : -x.shares;
       const rate = cur === base ? 1 : fx![i];
-      if (px[i] == null || rate == null) { if (sh > EPS) ok[i] = false; return; }
+      if (px[i] == null || rate == null) { if (sh > EPS) { ok[i] = false; gap[i] = true; } return; }
       values[i] += sh * px[i]! * rate;
     });
   }
   const first = Math.max(0, ok.indexOf(true));        // no such day: keep them all (as the PC does)
   const points = dates.slice(first).map((date, k) => ({ date, value: values[first + k] }));
-  return { base_currency: base, mode, points };
+  // Which holdings made the chart start late (same rule as the PC): held, with no price the day before the start.
+  const late = first > 0 && (Date.parse(dates[first]) - Date.parse(dates[0])) / 864e5 > 7;
+  const started_by = late ? [...gaps].filter(([, g]) => g[first - 1]).map(([t]) => t).sort() : [];
+  return { base_currency: base, mode, points, started_by };
 }
