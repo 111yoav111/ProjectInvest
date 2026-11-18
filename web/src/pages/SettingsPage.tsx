@@ -137,7 +137,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
                 <span className="swatch" style={{ background: c }} />{l}</button>
             ))}
           </div></div>
-        <label className="check"><input type="checkbox" checked={s.layout.show_sector_chart} onChange={(e) => setS({ ...s, layout: { ...s.layout, show_sector_chart: e.target.checked } })} /> Second allocation chart</label>
+        {!phoneUi() && <label className="check"><input type="checkbox" checked={s.layout.show_sector_chart} onChange={(e) => setS({ ...s, layout: { ...s.layout, show_sector_chart: e.target.checked } })} /> Second allocation chart</label>}
         <label className="check"><input type="checkbox" checked={s.layout.show_history} onChange={(e) => setS({ ...s, layout: { ...s.layout, show_history: e.target.checked } })} /> Value over time</label>
         <label className="check"><input type="checkbox" checked={s.layout.show_table} onChange={(e) => setS({ ...s, layout: { ...s.layout, show_table: e.target.checked } })} /> Holdings table</label>
       </div>

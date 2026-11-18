@@ -121,7 +121,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
               {L.main_chart !== "kind" && <p className="muted small" style={{ margin: "8px 0 0" }}>
                 {L.main_chart === "holdings" ? "Tap a stock for details." : "Tap a sector for its index, news and big companies."}</p>}
             </div>
-            {L.show_sector_chart && (
+            {L.show_sector_chart && !phoneUi() && (      /* phone: the main chart already switches holdings / sector / type */
               <div className="card sec-second">
                 <h2>{titles[second]}</h2>
                 <p className="sub">{second === "sector" ? "Tap a sector: its index vs the market, news, big companies" : "Share of total value"}</p>
