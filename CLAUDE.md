@@ -36,7 +36,10 @@ Two parts:
   (never on disk). Each source is a `Feed` (`feed.py`): readers call `feed.add()` per report so pages show rows as
   they arrive (`partial` + `progress` in every answer); never go back to "wait for the whole year". PDF text goes
   through `pdftext.extract` (process pool). Do not spoof a browser to get past a site's refusal. House PDFs are parsed in `house.py` (tests/test_disclosures.py pins the layouts).
-  Executive branch: `oge.py` (OGE 278-T; scanned reports linked, never OCR-guessed). EU: `eu.py` (open-data
+  Executive branch: `oge.py` (OGE 278-T; scanned reports are never guessed from their machine-read text).
+  Reports the app cannot read itself (scanned House paper reports, the President's scanned 278-Ts, the Senate when its
+  site refuses the network) come from kadoa's open dataset (`opendata.py` / `web/src/local/insiders/opendata.ts`),
+  marked `via`; on the PC the AI can read a scan on request (`ai_read.py`: rows checked, unclear rows dropped). EU: `eu.py` (open-data
   MEP list + declaration holdings text as written). Senate (`senate.py`) runs only after the user ticks its terms in Settings; SEC Form 4 (`sec.py`) only with the
   user's own contact in Settings (never a made-up one, never in the repo). Never call a trade illegal; amounts are ranges; spouse/joint trades say whose account it was.
 - Insiders on the phone: `web/src/local/insiders/` reads the same sources in the app (pdf.js text as table lines,

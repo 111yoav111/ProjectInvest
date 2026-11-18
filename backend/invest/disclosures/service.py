@@ -13,7 +13,7 @@ import time
 from collections import Counter, defaultdict
 from typing import Any, Optional
 
-from . import eu, house, oge, senate, uk
+from . import ai_read, eu, house, oge, opendata, senate, uk
 from .feed import Feed
 
 LATE_DAYS = 45                 # the STOCK Act deadline for reporting a trade
@@ -151,7 +151,7 @@ def _late(t: dict) -> Optional[int]:
 
 def _row(t: dict) -> dict:
     return {**{k: t.get(k) for k in ("name", "district", "asset", "ticker", "type", "tx", "date", "owner",
-                                    "amount", "amount_min", "amount_max", "source", "date_suspect", "chamber")},
+                                    "amount", "amount_min", "amount_max", "source", "date_suspect", "chamber", "via")},
             "notified": _reported(t), "late_days": _late(t), "late_notice": t.get("notified_late")}
 
 
@@ -180,9 +180,23 @@ def _congress(year: int) -> tuple[list[dict], dict, list[dict], bool, int]:
         info["scanned_paper"] += list(i.get("scanned_paper") or [])
         info["failed"] += list(i.get("failed") or [])
         info["newest"] = max(filter(None, [info["newest"], i.get("newest")]), default=None)
-    rows, dup = _dedupe(rows)
+    # Reports the app cannot read itself: scanned paper House reports (from the open dataset, or read by the AI
+    # on request) and, when the Senate site gives nothing here, the Senate's reports from the open dataset.
+    sen = next((f for f in feeds if f.name == "Senate"), None)
+    own_senate = bool(sen and sen.snapshot()[0])
+    ai = ai_read.all_rows()
+    extra = [t for t in opendata.rows() if t["filed"][:4] == str(year) and
+             ((t["chamber"] == "house" and opendata.is_paper(t["source"]) and t["source"] not in ai) or
+              (t["chamber"] == "senate" and not own_senate))]
+    extra += [t for u, rs in ai.items() for t in rs if t["chamber"] == "house" and t["filed"][:4] == str(year)]
+    filled = {t["source"] for t in extra if t["chamber"] == "house"}
+    info["scanned_filled"] = sum(1 for p in info["scanned_paper"] if p["source"] in filled)
+    info["scanned_paper"] = [{**p, "filled": p["source"] in filled, "ai": ai_read.state(p["source"])} for p in info["scanned_paper"]]
+    info["senate_via_dataset"] = not own_senate and any(t["chamber"] == "senate" for t in extra)
+    rows, dup = _dedupe(rows + extra)
     st, partial = _progress(feeds)
-    info["read"] = sum(x["done"] for x in st) - len(info["failed"])
+    st.append(opendata.status())
+    info["read"] = sum(x["done"] for x in st[:-1]) - len(info["failed"])
     return rows, info, st, partial, dup
 
 
@@ -244,14 +258,20 @@ def overview(year: int) -> dict:
     top = sorted(({**s, "people": len(s["people"])} for s in stocks.values()), key=lambda s: -(s["buys"] + s["sells"]))
     # Newest first by when the report became public (that is what "new" means here), then by trade date.
     latest = sorted(tr, key=lambda t: (_reported(t), t["date"] if not t.get("date_suspect") else ""), reverse=True)
-    chambers = [x["source"] for x in st if x["state"] != "off"]
+    chambers = [x["source"] for x in st if x["state"] != "off" and x["source"] in ("House", "Senate")]
+    if info.get("senate_via_dataset") and "Senate" not in chambers:
+        chambers.append("Senate")
     src = "Clerk of the U.S. House of Representatives (Periodic Transaction Reports)"
     if "Senate" in chambers:
         src += " + U.S. Senate eFD (Periodic Transaction Reports)"
+    if info.get("senate_via_dataset") or info.get("scanned_filled"):
+        src += "; scanned and Senate reports via kadoa's open dataset"
     sen = next((x for x in st if x["source"] == "Senate"), None)
     return {"year": year, "source": src, "chambers": chambers, "senate_enabled": senate.accepted(_settings),
             "senate_error": sen["error"] if sen else None, "partial": partial, "progress": st, "newest_report": info["newest"],
             "filings": info["filings"], "read": info["read"], "scanned_paper": info["scanned_paper"], "failed": info["failed"],
+            "scanned_filled": info.get("scanned_filled", 0), "senate_via_dataset": info.get("senate_via_dataset", False),
+            "ai_available": bool(ai_read.claude_bin()), "ai_reading": any(j["state"] == "reading" for j in ai_read.states().values()),
             "totals": {"trades": len(tr), "members": len(people), "buys": sum(1 for t in tr if t["tx"] == "buy"),
                        "sells": sum(1 for t in tr if t["tx"].startswith("sell")), "late": sum(1 for t in tr if _late(t)),
                        "amended_duplicates_removed": dup},
@@ -259,9 +279,22 @@ def overview(year: int) -> dict:
             "loaded_at": max((x["loaded_at"] or 0 for x in st), default=0) or None}
 
 
+def _exec_extra(own: list[dict], info: dict) -> list[dict]:
+    """Executive rows the app cannot read itself (scanned 278-Ts, the President's): from the open dataset, or
+    read by the AI on request. Only reports this app did not read from their text."""
+    read = {t["source"] for t in own}
+    scanned = {x["source"] for x in info.get("scanned") or []}
+    ai = ai_read.all_rows()
+    out = [t for t in opendata.rows() if t["chamber"] == "executive" and t["source"] not in read and t["source"] not in ai
+           and (t["source"] in scanned or t["filed"] >= (dt.date.today() - dt.timedelta(days=400)).isoformat())]
+    out += [t for rs in ai.values() for t in rs if t["chamber"] == "executive"]
+    return out
+
+
 def _exec_rows() -> list[dict]:
-    """Executive trades read so far (never starts a download)."""
-    return feed("executive").snapshot()[0]
+    """Executive trades read so far, with the scanned reports filled in (never starts a download)."""
+    rows, info = feed("executive").snapshot()
+    return rows + _exec_extra(rows, info)
 
 
 def person(name: str, year: int) -> dict:
@@ -452,7 +485,11 @@ def executive(who: Optional[str] = None) -> dict:
     """President, cabinet and senior officials: their trades, who traded most, reports that are scanned or on request."""
     f = ensure_exec()
     tr, d = f.snapshot()
+    extra = _exec_extra(tr, d)
+    filled = {t["source"] for t in extra}
+    tr = tr + extra
     st, partial = _progress([f])
+    st.append(opendata.status())
     q = (who or "").lower().strip()
     if q:
         tr = [t for t in tr if q in t["name"].lower()]
@@ -475,8 +512,23 @@ def executive(who: Optional[str] = None) -> dict:
                        "sells": sum(t["tx"].startswith("sell") for t in tr), "late": sum(bool(t.get("notified_late")) for t in tr)},
             "people": sorted(people.values(), key=lambda p: -p["trades"]),
             "trades": [{**_row(t), "agency": t.get("agency"), "comment": t.get("comment")} for t in tr],
-            "scanned": [x for x in list(d.get("scanned") or []) if match(x)], "partial_reports": [x for x in list(d.get("partial") or []) if match(x)],
+            "scanned": [{**x, "filled": x["source"] in filled, "ai": ai_read.state(x["source"])} for x in list(d.get("scanned") or []) if match(x)],
+            "scanned_filled": sum(1 for x in d.get("scanned") or [] if x["source"] in filled), "ai_available": bool(ai_read.claude_bin()), "ai_reading": any(j["state"] == "reading" for j in ai_read.states().values()), "partial_reports": [x for x in list(d.get("partial") or []) if match(x)],
             "on_request": [r for r in (d.get("on_request") or []) if match(r)][:60], "failed": list(d.get("failed") or [])}
+
+
+def ai_read_report(url: str) -> dict:
+    """Start the AI reading one scanned report the app linked (House paper or executive 278-T)."""
+    meta = None
+    for f in [feed("executive")] + [x for (k, _), x in list(_feeds.items()) if k == "house"]:
+        _, info = f.snapshot()
+        for s in list(info.get("scanned") or []) + list(info.get("scanned_paper") or []):
+            if s.get("source") == url:
+                meta = {"name": s["name"], "filed": s["filed"], "chamber": "executive" if f.name == "Executive" else "house",
+                        "district": s.get("district") or (s.get("title") or "")[:60] or None, "agency": s.get("agency")}
+    if meta is None:
+        raise KeyError("That report is not one of the scanned reports listed here")
+    return ai_read.start(url, meta)
 
 
 # ---------------------------------------------------------------- European Parliament

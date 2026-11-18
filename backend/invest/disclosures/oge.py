@@ -189,7 +189,7 @@ def stream(feed, days: int = 400) -> None:
         try:
             r = read(f["url"])
             if not r["electronic"]:
-                scanned.append({"name": f["name"], "title": f["title"], "filed": f["filed"], "source": f["url"]})
+                scanned.append({"name": f["name"], "title": f["title"], "agency": f["agency"], "filed": f["filed"], "source": f["url"]})
             else:
                 if r.get("unread_rows"):
                     partial.append({"name": f["name"], "filed": f["filed"], "unread_rows": r["unread_rows"], "source": f["url"]})

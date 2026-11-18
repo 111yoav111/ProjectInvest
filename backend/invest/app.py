@@ -303,6 +303,15 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         service.ensure_exec()
         return await run(service.stock_summary, _ticker(ticker), get_settings(db))
 
+    @app.post("/api/insiders/ai-read")
+    async def insiders_ai_read(body: dict):
+        """Have the AI read one scanned report (PC only). Rows appear on the pages when it is done."""
+        from .disclosures import service
+        try:
+            return await run(service.ai_read_report, str(body.get("url") or ""))
+        except (KeyError, ValueError) as e:
+            raise HTTPException(400, str(e).strip("'\""))
+
     @app.get("/api/insiders/executive")
     async def insiders_executive(name: Optional[str] = Query(None, max_length=80)):
         from .disclosures import service

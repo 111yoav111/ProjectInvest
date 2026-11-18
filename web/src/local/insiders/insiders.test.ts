@@ -176,3 +176,22 @@ describe("company insiders on the phone", () => {
     expect(calls.filter((p) => p.includes("quoteSummary")).length).toBe(2);      // the second look comes from memory
   });
 });
+
+// ---------------------------------------------------------------- the open dataset (same rules as the PC)
+import { isPaperUrl, toRow } from "./opendata";
+
+describe("open dataset rows", () => {
+  it("map to the app's rows like the PC does", () => {
+    const r = toRow({ source_id: "house_clerk", transaction_date: "2026-10-22", filing_date: "2026-11-10", owner: "JT", ticker: null, asset_name: "Example Energy Fund (XLE)",
+      asset_type: null, transaction_type: "Sale (Full)", amount_range_low: 1001, amount_range_high: 15000, amount_range_label: "$1,001 - $15,000",
+      filer_name: 'Charles J. "Chuck" Member', office: "U.S. Representative · ZZ-01", doc_url: "https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/9116403.pdf" })!;
+    expect([r.district, r.owner, r.ticker, r.tx, r.chamber, r.via]).toEqual(["ZZ01", "joint", "XLE", "sell", "house", "kadoa open dataset"]);
+    expect(r.name).toBe("Charles J. Chuck Member");
+    const s = toRow({ source_id: "senate_efd", transaction_date: "2026-10-21", filing_date: "2026-11-04", owner: "Spouse", ticker: "AAPL", asset_name: "Apple", asset_type: "Stock",
+      transaction_type: "Sale (Partial)", amount_range_low: 1001, amount_range_high: 15000, filer_name: "Jane Roe" })!;
+    expect([s.district, s.owner, s.tx, s.type]).toEqual(["Senate", "spouse", "sell (partial)", "stock"]);
+    expect(toRow({ source_id: "house_clerk", transaction_date: "bad", filing_date: "2026-11-04", transaction_type: "Purchase" })).toBeNull();
+    expect(isPaperUrl("https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/9116403.pdf")).toBe(true);
+    expect(isPaperUrl("https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/20035807.pdf")).toBe(false);
+  });
+});

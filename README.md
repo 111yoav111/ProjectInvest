@@ -175,6 +175,12 @@ Who with power or inside knowledge bought or sold what, from official disclosure
 - **Deep check with AI**: the advisor uses the same data (`python -m invest.tools officials ...`,
   compact output) and adds what the tools cannot read (other countries, request-only OGE reports, and the Senate if it is off).
 
+- **Reports the app cannot read itself** are filled in, and marked as such: scanned paper House reports, the
+  President's scanned reports, and the Senate when its site refuses your network come from
+  [kadoa's open dataset](https://github.com/kadoa-org/congress-trading-monitor) of the same official filings
+  (the latest ~3 months, refreshed daily). On the PC, the AI can also read any other scanned report when you click
+  **Read with AI** (it reads the page images, every row is checked, and unclear rows are left out).
+
 Nothing is stored on your machine: it is read from the sources and kept in memory while the app runs.
 
 ## Android app
