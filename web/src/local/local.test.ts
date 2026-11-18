@@ -459,3 +459,16 @@ describe("stock news is about the stock", () => {
     expect(newsRelevance(n("What a week for markets", []), "T", "AT&T Inc.")).toBe(0);
   });
 });
+
+describe("value over time names the holding that makes it start late", () => {
+  it("returns started_by like the PC", () => {
+    const dates = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+    const m = (from: number) => new Map(dates.slice(from).map((d, i) => [d, 100 + i] as [string, number]));
+    const tx = (id: number, t: string): Tx => ({ id, ticker: t, side: "buy", shares: 1, price: 1, fee: 0, date: "2025-06-01", cost_known: 1, source: "trade", note: null });
+    const A = (t: string) => ({ ticker: t, name: t, kind: "stock", currency: "USD", exchange: null, sector: null, industry: null, country: null });
+    const h = historySeries({ txs: [tx(1, "AAA"), tx(2, "NEW")], mode: "current", base: "USD", start: dates[0], closes: { AAA: m(0), NEW: m(15) }, fxCloses: {},
+                              assets: { AAA: A("AAA"), NEW: A("NEW") } });
+    expect(h.started_by).toEqual(["NEW"]);
+    expect(h.points[0].date).toBe(dates[15]);
+  });
+});

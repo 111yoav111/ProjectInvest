@@ -360,6 +360,7 @@ class Portfolio:
         # must not count as 0). A ticker sold before a newer one was listed no longer cuts the chart,
         # and a series with no closes at all is left out of the choice.
         ok = pd.Series(True, index=idx)
+        gaps: dict[str, pd.Series] = {}       # per ticker: days it is held but has no price (they push the start)
         for t in tickers:
             if t not in px or not px[t].notna().any():
                 continue
@@ -378,12 +379,20 @@ class Portfolio:
                     d.loc[d.index >= when] += r["shares"] if r["side"] == "buy" else -r["shares"]
                 shares = d
             priced = px[t].notna() if cur == base else px[t].notna() & rate.notna()
-            ok &= ~(shares > EPS) | priced
+            gaps[t] = (shares > EPS) & ~priced
+            ok &= ~gaps[t]
             total = total.add((shares * px[t] * rate).fillna(0.0), fill_value=0.0)
+        started_by: list[str] = []
         if ok.any():
-            total = total.loc[ok.idxmax():]
+            first = ok.idxmax()
+            total = total.loc[first:]
+            # Which holdings made the chart start late: held, with no price the day before the start. A start a
+            # few days in (a weekend, a holiday) is not worth a note.
+            k = idx.get_loc(first)
+            if k > 0 and (first - idx[0]).days > 7:
+                started_by = sorted(t for t, g in gaps.items() if bool(g.iloc[k - 1]))
         pts = [{"date": d.strftime("%Y-%m-%d"), "value": float(v)} for d, v in total.items() if np.isfinite(v)]
-        return {"base_currency": base, "mode": mode, "points": pts}
+        return {"base_currency": base, "mode": mode, "points": pts, "started_by": started_by}
 
 
 def _group(holdings: list[dict], key: str, cash_total: float) -> list[dict]:

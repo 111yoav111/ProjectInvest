@@ -23,7 +23,8 @@ export type Snapshot = {
   ext_session?: "pre" | "post" | null;
   price_errors?: Record<string, string>;
 };
-export type History = { base_currency: string; mode: string; points: { date: string; value: number }[] };
+export type History = { base_currency: string; mode: string; points: { date: string; value: number }[];
+  started_by?: string[] };            // holdings with no earlier prices, which made the chart start later than the range asked
 /** Everything the stock page shows (phone: from Yahoo; PC server: from yfinance, with fundamentals). */
 export type StockDetail = {
   gaps?: string[];                      // parts that did not load this time (the page shows the rest)
