@@ -1,40 +1,91 @@
-# ProjectInvest
+<div align="center">
 
-A local investing workstation in two parts:
+<img src="docs/readme/hero-pc.webp" alt="ProjectInvest on the PC: the portfolio dashboard in a browser, with the Android app next to it" width="100%">
 
-1. **Portfolio**: a local web app with a live allocation donut, total value, P/L,
-   history and holdings. No AI is involved, and the data stays on your machine.
-2. **Advisor**: a Claude Code skill that runs a deep, sourced scan of a stock or
-   of the market. It covers pattern history, company info, ratings, insiders,
-   government, financials, news and competitors. It runs on your Claude Code
-   subscription, with no API key or per-call cost. You can use it from the
-   terminal (`/invest`) or from the chat box in the web app.
+<br>
 
-> The user is the judge. The advisor shows the full picture with sources first.
-> Its own opinion stays hidden behind a button. Not financial advice.
+<img src="https://img.shields.io/badge/Python-3.10%2B-3987e5?style=flat-square&labelColor=1a1a19&logo=python&logoColor=white" alt="Python 3.10+">
+<img src="https://img.shields.io/badge/FastAPI-SQLite-199e70?style=flat-square&labelColor=1a1a19&logo=fastapi&logoColor=white" alt="FastAPI and SQLite">
+<img src="https://img.shields.io/badge/React-Vite%20%2B%20Recharts-3987e5?style=flat-square&labelColor=1a1a19&logo=react&logoColor=white" alt="React, Vite, Recharts">
+<img src="https://img.shields.io/badge/advisor-Claude%20Code-9085e9?style=flat-square&labelColor=1a1a19&logo=claude&logoColor=white" alt="Advisor: Claude Code">
+<img src="https://img.shields.io/badge/serves%20on-127.0.0.1-c98500?style=flat-square&labelColor=1a1a19" alt="Serves on 127.0.0.1">
+<img src="https://img.shields.io/badge/API%20keys-none%20needed-199e70?style=flat-square&labelColor=1a1a19" alt="No API keys needed">
 
-## Quick start (Linux)
+<br><br>
+
+<a href="#quick-start"><img src="docs/readme/btn-linux.png" alt="Run ./start.sh" height="52"></a>
+<a href="../../tree/ProjectInvest-Phone"><img src="docs/readme/btn-phone.png" alt="The Android app (ProjectInvest-Phone branch)" height="52"></a>
+
+<br>
+
+[Quick start](#quick-start) · [Portfolio](#portfolio) · [Timing](#timing) · [Insiders](#insiders) · [Advisor](#the-advisor) · [Phone](#the-phone-app) · [Development](#development)
+
+</div>
+
+<br>
+
+## Why ProjectInvest
+
+Most portfolio apps want an account, a subscription and your data on their servers. Most "AI stock
+pickers" give you a confident verdict and no way to check it.
+
+ProjectInvest does neither. It is a **local investing workstation in two parts**:
+
+1. **Portfolio.** A web app that runs on your own machine: a live allocation donut, total value, P/L,
+   history and holdings. No AI is involved, and your data stays in a folder on your disk.
+2. **Advisor.** A Claude Code skill that runs a deep, sourced scan of a stock or of the market: pattern
+   history, company, ratings, insiders, government, financials, news and competitors. It runs on your
+   Claude Code subscription, with no API key and no per-call cost. Use it from the terminal (`/invest`)
+   or from the chat box in the web app.
+
+> **You are the judge.** The advisor shows the full picture with its sources first. Its own opinion
+> stays hidden behind a button. Not financial advice.
+
+<br>
+
+<div align="center">
+<img src="docs/readme/two-apps.webp" alt="The PC app and the Android app: same screens, connected by a transfer code, a PC-server mode and shared code" width="100%">
+</div>
+
+This branch, **`ProjectInvest-PC`**, is the PC app. Its sibling,
+[`ProjectInvest-Phone`](../../tree/ProjectInvest-Phone), holds the same code plus the Android project.
+The two share every screen and every formula; your portfolio moves between them only when you tell it to.
+
+<br>
+
+## Quick start
 
 ```bash
 ./start.sh
 ```
 
-It creates `.venv`, installs everything, builds the web app and opens
-**http://127.0.0.1:8765**. Requirements: Python 3.10+ and Node.js 20+.
+That's it. It creates `.venv`, installs everything, builds the web app and opens
+**http://127.0.0.1:8765**. You need Python 3.10+ and Node.js 20+.
 On Arch: `sudo pacman -S python nodejs npm`.
 
-To use the advisor, open Claude Code in this folder and type `/invest`. You can also
-use the **Advisor** tab in the web app, which needs the `claude` CLI logged in.
+For the advisor, open Claude Code in this folder and type `/invest`. Or use the **Advisor** tab in the
+web app, which needs the `claude` CLI logged in.
+
+<br>
 
 ## Portfolio
 
-**Import** adds many holdings at once: paste lines like `AAPL 10 150`, paste rows from a
-spreadsheet, or drop your broker's CSV export. Company names are matched to symbols, and you
-check the list before anything is saved.
+<img src="docs/readme/f-portfolio.webp" alt="Portfolio page: total value, today's change, total P/L, allocation donut by holding, a second donut by sector, value over time" width="100%">
 
-**Export** (next to Import, on the PC and the phone) gives a short transfer code: copy it, send it
-to yourself, and paste it into **Import** on the other device. Trades, buy prices, cash and the
-watchlist all come along. On the PC, Export also saves a backup file or a CSV of your holdings.
+<sub>Screenshots use made-up holdings and simulated prices.</sub>
+
+Every holding gets **its own slice**: no "Other" bucket, however many you own. Flip the donut between
+holding, sector and type, add a second donut next to it, and watch the value over time (what you
+actually had, or today's holdings valued back in time).
+
+**Getting your holdings in**
+
+- **Import** adds many at once: paste lines like `AAPL 10 150`, paste rows from a spreadsheet, or drop
+  your broker's CSV export. Company names are matched to symbols, and you check the list before
+  anything is saved.
+- **Export** gives a short transfer code: copy it, send it to yourself, and paste it into **Import** on
+  the other device (PC or phone). Trades, buy prices, cash and the watchlist all come along. On the PC,
+  Export also saves a backup file or a CSV of your holdings.
 
 There are three ways to enter a holding, and you can mix them per stock:
 
@@ -44,40 +95,118 @@ There are three ways to enter a holding, and you can mix them per stock:
 | Money amount | `$5,000 in AAPL`, optional total paid | Converted to shares at today's price |
 | Trade log | every buy/sell with date, price, fee | Average-cost method, realized P/L |
 
-Stock splits are handled for you: enter trades as they were on the day (10 shares at $400), and if the
-stock split later (10-for-1), the totals count them as 100 shares at $40. The trade list still shows what
-you typed, with a small "= 100 after the split" note. A holding typed as "I own N shares" is taken as
-current on the day you typed it.
+**Stock splits are handled for you.** Enter trades as they were on the day (10 shares at $400). If the
+stock splits later (10-for-1), the totals count them as 100 shares at $40. The trade list still shows
+what you typed, with a small "= 100 after the split" note. A holding typed as "I own N shares" is taken
+as current on the day you typed it.
 
-- **Any market Yahoo Finance covers**: US (`AAPL`), Tel Aviv (`TEVA.TA`, agorot are
-  converted to ILS automatically), crypto (`BTC-USD`), ETFs, London (`.L`) and more.
-  Cash can be held in several currencies. Everything is converted to your base currency.
-- **Live updates**: prices refresh every 60 s by default (configurable, min 15 s)
-  while the tab is visible. Only tickers you hold or watch are fetched.
-- **Data source**: `yfinance` (free, about 15 min delayed). The provider sits behind
-  one interface (`backend/invest/prices.py`), so Finnhub or another vendor can be added.
-- **Views**: donut by holding, sector or type, a second donut, value over time
-  (actual vs. current holdings) and a sortable holdings table. Turn each one on
-  or off in Settings.
+**What it covers**
 
-## Advisor (Claude Code)
+- **Any market Yahoo Finance covers**: US (`AAPL`), Tel Aviv (`TEVA.TA`, agorot are converted to ILS
+  automatically), crypto (`BTC-USD`), ETFs, London (`.L`) and more. Cash can be held in several
+  currencies; everything is converted to your base currency.
+- **Live updates**: prices refresh every 60 s by default (configurable, min 15 s) while the tab is
+  visible. Only tickers you hold or watch are fetched.
+- **Data source**: `yfinance` (free, about 15 min delayed). The provider sits behind one interface
+  (`backend/invest/prices.py`), so Finnhub or another vendor can be added.
+- **Views**: donut by holding, sector or type, a second donut, value over time and a sortable holdings
+  table. Turn each one on or off in Settings.
 
-Use it from a terminal or from the web app:
+### Any stock, one page
+
+<img src="docs/readme/f-stock.webp" alt="Stock page for NVDA: price, one-year chart, and who among insiders and officials bought or sold it" width="100%">
+
+Click any holding (or search any symbol) for its chart from one day to five years, your position, key
+numbers, the trend, and **who with inside knowledge or political power traded it**. Two switches under
+the chart drop small markers on the trade days: officials' trades and company insiders' trades.
+
+<br>
+
+## Timing
+
+<img src="docs/readme/f-timing.webp" alt="Timing page: on 63% of days the low came between 12:00 and 13:30, against 22% by chance alone, labelled a real tendency" width="100%">
+
+**"At what time of day is this stock usually at its lowest?"** Pick any symbol and get an answer like
+*"On 63% of days the low came between 12:00 and 13:30"*, with charts that compare the days.
+It runs without the AI, on the PC and on the phone.
+
+The catch, and the fun part: **every share of days is shown next to what chance alone would give.**
+Stocks swing most right after the open, so the day's low *and* high land there in every stock. The
+baseline keeps that clock, and only a real habit of dipping at a certain time beats it. A window is
+labelled a **real tendency** only if it beats that baseline after correcting for having tried every
+window, *and* holds on the newest days it was not chosen on. Anything weaker is never called a pattern.
+
+The same page answers a second question, **close or next morning?** (buy near the close or at the next
+open), and has a day-by-day heat map where a real habit shows up as a column of L's. Details:
+[packages/intraday_timing](packages/intraday_timing/README.md).
+
+On the PC the page also has **Pattern history**: past periods whose price moved like the stock's recent
+stretch, what followed, and whether that differs from any random period.
+
+<br>
+
+## Insiders
+
+<img src="docs/readme/insiders.webp" alt="Insiders tab sources: US House, US Senate, OGE 278-T, SEC Form 4, 13F funds, EU Parliament, UK MPs, and an open dataset for scanned reports" width="100%">
+
+<img src="docs/readme/f-insiders.webp" alt="Insiders tab: totals for the year, what stands out, largest stock trades and the newest reports" width="100%">
+
+Who with power or inside knowledge bought or sold what, from official disclosures:
+
+- **US House**: every Periodic Transaction Report (STOCK Act), read live from the Clerk of the House.
+  Trades appear as each report is read (newest reports first, a few seconds for the first ones); the
+  list of reports is re-checked every 15 minutes, so a new filing shows up shortly after the Clerk posts
+  it. Late reports (over 45 days) and mistyped dates are flagged; trades repeated by an amended report
+  are counted once. "What stands out" lists stocks several members bought or sold.
+- **US Senate** (optional): Periodic Transaction Reports from efdsearch.senate.gov, merged with the
+  House. Off until you tick the Senate site's terms in Settings > Data sources (personal, non-commercial
+  use). The Senate site refuses some countries and networks outright (browser included); the app then
+  says so.
+- **US President and executive branch**: OGE Form 278-T trade reports posted by the Office of Government
+  Ethics (President, Vice President, cabinet, agency heads), read live. Reports OGE releases only on
+  request (Form 201) are listed.
+- **EU Parliament**: every sitting MEP (Parliament open data) and the holdings section of their latest
+  declaration of private interests (holdings, paid outside work, board seats), as written. The
+  Parliament's site turns away Python's HTTP client but serves `curl` (and its robots.txt allows these
+  pages), so the app uses the system's `curl` for them.
+- **UK MPs**: declared shareholdings from the Parliament register (the UK publishes holdings, not trades).
+- **Companies**: officials who traded the stock, and the company's own insiders (Form 4, buys and sells
+  separated from awards and option exercises; trades under a pre-arranged 10b5-1 plan are marked). With
+  a contact name and email in Settings > Data sources they come straight from the SEC (the SEC requires
+  a contact on automated requests; it stays in your local settings); without one, from Yahoo Finance's
+  shorter list. Plus the biggest funds with their latest change.
+- **Reports the app cannot read itself** are filled in, and marked as such: scanned paper House
+  reports, the President's scanned reports, and the Senate when its site refuses your network come from
+  [kadoa's open dataset](https://github.com/kadoa-org/congress-trading-monitor) of the same official
+  filings (the latest ~3 months, refreshed daily). On the PC, the AI can also read any other scanned
+  report when you click **Read with AI**: it reads the page images, every row is checked, and unclear
+  rows are left out.
+- **Deep check with AI**: the advisor uses the same data (`python -m invest.tools officials ...`,
+  compact output) and adds what the tools cannot read (other countries, request-only OGE reports, and
+  the Senate if it is off).
+
+Amounts are ranges, as filed; spouse and joint trades say whose account it was; nothing here calls a
+trade illegal. **Nothing is stored on your machine**: it is read from the sources and kept in memory
+while the app runs.
+
+<br>
+
+## The advisor
+
+<img src="docs/readme/advisor.webp" alt="The advisor's eight areas: pattern history, company, ratings, insiders and funds, government, reported data, news, competitors; the AI opinion is behind a Show AI opinion button" width="100%">
+
+<sub>Illustration: the signals shown are examples of the format, not a call on any stock.</sub>
 
 ```bash
 claude            # in this folder, then:  /invest analyze NVDA
 ```
 
-The **Advisor** tab in the web app has a chat box that runs `claude -p` (headless Claude Code)
-on your machine and streams the answer back. Every analysis is saved as a report you can
-reopen later. Chats are saved on your PC the moment you send a message (Advisor → Chats): the
-advisor keeps working if you close the page, and any chat can be reopened and continued. On wide screens a **Quick ask** panel sits on the right of every page (a button
-on smaller ones): short answers with live data, in the same conversation as the Advisor tab.
-
-**Accuracy guards.** `quote` gives live prices with the time of the last trade; every `brief`
-lists what is stale and must be re-checked (`freshness.must_check`); and `report save` compares
-the report's prices with the market and refuses a report that is off by more than 1.5% or states
-facts without a source. Saved reports show the verified price and time.
+The **Advisor** tab has a chat box that runs `claude -p` (headless Claude Code) on your machine and
+streams the answer back. Every analysis is saved as a report you can reopen later. Chats are saved on
+your PC the moment you send a message (Advisor > Chats): the advisor keeps working if you close the
+page, and any chat can be reopened and continued. On wide screens a **Quick ask** panel sits on the
+right of every page (a button on smaller ones): short answers with live data, in the same conversation
+as the Advisor tab.
 
 ### What it scans for each stock
 
@@ -92,35 +221,45 @@ facts without a source. Saved reports show the verified price and time.
 | 7 | News | Company headlines, plus web search for **world** (rates, tariffs, wars), **country** and **sector** |
 | 8 | Competitors | Auto peers (Yahoo industry leaders, editable) side by side, plus their recent moves from the web |
 
-"What should I buy now?" first runs a market screener (`scan`: dip / long-term / momentum / value
-on the S&P 500, Nasdaq-100, all US stocks or your watchlist), then the full scan on the top 3–5.
+"What should I buy now?" first runs a market screener (`scan`: dip / long-term / momentum / value on the
+S&P 500, Nasdaq-100, all US stocks or your watchlist), then the full scan on the top 3 to 5.
 
-**Reports** are short: a summary, then one signal per area (bullish/bearish/neutral/mixed),
-2–5 facts each with source links, and charts where they help. The AI's own opinion is hidden
-behind a **Show AI opinion** button. You decide.
+**Reports are short**: a summary, then one signal per area (bullish / bearish / neutral / mixed), 2 to 5
+facts each with source links, and charts where they help. The AI's own opinion is hidden behind a
+**Show AI opinion** button. You decide.
+
+**Accuracy guards.** `quote` gives live prices with the time of the last trade; every `brief` lists what
+is stale and must be re-checked (`freshness.must_check`); and `report save` compares the report's prices
+with the market and refuses a report that is off by more than 1.5% or states facts without a source.
+Saved reports show the verified price and time.
 
 ### Data tools
 
 ```bash
 python -m invest.tools --help
-python -m invest.tools brief NVDA                     # all structured areas at once (~4k tokens)
+python -m invest.tools brief NVDA                       # all structured areas at once (~4k tokens)
 python -m invest.tools scan --style dip --universe sp500
 python -m invest.tools patterns-build --universe sp500  # optional: full-universe pattern search
 ```
 
 ### Settings that control the AI
 
-- **Investor profile** (risk, horizon, style, sectors to avoid, max position) is empty until
-  *you* fill it in. The advisor never makes one up.
+<img src="docs/readme/f-settings.webp" alt="Settings: the investor profile is empty until you fill it in; scans and alerts are off by default" width="100%">
+
+- **Investor profile** (risk, horizon, style, sectors to avoid, max position) is empty until *you* fill
+  it in. The advisor never makes one up.
 - **AI portfolio edits**: "only when I ask" (default) or "never". Edits also need an explicit
   `--user-asked` flag in the tool, and the web chat only allows them under the first setting.
-- **Daily report / alerts**: off by default. Alerts (big moves) use no AI. The daily report runs
-  Claude Code at the time you set, while the server is running.
+- **Daily report / alerts**: off by default. Alerts (big moves) use no AI. The daily report runs Claude
+  Code at the time you set, while the server is running.
 
-### Optional: fewer permission prompts in the terminal
+<details>
+<summary><b>Optional: fewer permission prompts in the terminal</b></summary>
 
-Claude Code asks before running each tool command. To pre-approve the read-only data tools,
-add this to `.claude/settings.local.json` (git-ignored) yourself:
+<br>
+
+Claude Code asks before running each tool command. To pre-approve the read-only data tools, add this to
+`.claude/settings.local.json` (git-ignored) yourself:
 
 ```json
 { "permissions": {
@@ -130,95 +269,66 @@ add this to `.claude/settings.local.json` (git-ignored) yourself:
     "ask": ["Bash(python -m invest.tools edit:*)"] } }
 ```
 
-## Timing page
+</details>
 
-**Timing** answers "at what time of day is this stock usually at its lowest?" for any symbol:
-"On 60% of days the low came between 12:00 and 14:00", with charts that compare the days.
-It runs without the AI, on the PC and on the phone.
+<br>
 
-Every share of days is shown next to what chance alone would give. Stocks swing most right after
-the open, so the day's low *and* high land there in every stock; the baseline keeps that clock and
-only a real habit of dipping at a certain time beats it. A window is labelled a **real tendency**
-only if it beats that baseline after correcting for having tried every window, and also holds on
-the newest days it was not chosen on. Details: [packages/intraday_timing](packages/intraday_timing/README.md).
+## The phone app
 
-On the PC the same page has **Pattern history**: past periods whose price moved like the stock's
-recent stretch, what followed, and whether that differs from any random period.
+<img src="docs/readme/phones-1.webp" alt="The Android app: portfolio donut, holdings list, a stock page, and the same portfolio with money amounts hidden" width="100%">
 
-## Insiders tab (PC)
+The same app runs on Android with **no server**: the portfolio lives on the phone, and prices come
+straight from Yahoo. It has Portfolio, Watchlist, Timing and Insiders; the advisor is PC only. Moving
+your portfolio across takes one transfer code (Export here, Import there), or point the phone at this
+PC with **My PC server** mode.
 
-Who with power or inside knowledge bought or sold what, from official disclosures:
+The phone app is built from the [`ProjectInvest-Phone`](../../tree/ProjectInvest-Phone) branch (same
+screens, plus the Android project). Install, modes and setup are in that branch's `docs/PHONE.md`.
 
-- **US House**: every Periodic Transaction Report (STOCK Act), read live from the Clerk of the House.
-  Trades appear as each report is read (newest reports first, a few seconds for the first ones); the list of
-  reports is re-checked every 15 minutes, so a new filing shows up shortly after the Clerk posts it. Scanned
-  paper reports are linked, not guessed. Late reports (over 45 days) and mistyped dates are flagged; trades
-  repeated by an amended report are counted once. "What stands out" lists stocks several members bought or sold.
-- **US Senate** (optional): Periodic Transaction Reports from efdsearch.senate.gov, merged with the House.
-  Off until you tick the Senate site's terms in Settings > Data sources (personal, non-commercial use).
-  The Senate site refuses some countries and networks outright (browser included); the app then says so.
-- **US President & executive branch**: OGE Form 278-T trade reports posted by the Office of Government
-  Ethics (President, Vice President, cabinet, agency heads), read live. Scanned reports are linked, not guessed;
-  reports OGE releases only on request (Form 201) are listed.
-- **EU Parliament**: every sitting MEP (Parliament open data) and the holdings section of their latest
-  declaration of private interests (holdings, paid outside work, board seats), as written. The Parliament's
-  site turns away Python's HTTP client but serves `curl` (and its robots.txt allows these pages), so the app
-  uses the system's `curl` for them.
-- **UK MPs**: declared shareholdings from the Parliament register (the UK publishes holdings, not trades).
-- **Companies**: officials who traded the stock, the company's own insiders (Form 4, buys and sells
-  separated from awards and option exercises; trades under a pre-arranged 10b5-1 plan are marked). With a contact
-  name and email in Settings > Data sources they come straight from the SEC (the SEC requires a contact on
-  automated requests; it stays in your local settings); without one, from Yahoo Finance's shorter list, and the biggest funds with their latest change.
-- **On the price chart**: on any stock's page, two switches under the chart add small markers for officials'
-  trades and company insiders' trades (up = bought, down = sold), placed on the trade day; hovering shows who,
-  how much and when it was reported. Off by default.
-- **Deep check with AI**: the advisor uses the same data (`python -m invest.tools officials ...`,
-  compact output) and adds what the tools cannot read (other countries, request-only OGE reports, and the Senate if it is off).
-
-- **Reports the app cannot read itself** are filled in, and marked as such: scanned paper House reports, the
-  President's scanned reports, and the Senate when its site refuses your network come from
-  [kadoa's open dataset](https://github.com/kadoa-org/congress-trading-monitor) of the same official filings
-  (the latest ~3 months, refreshed daily). On the PC, the AI can also read any other scanned report when you click
-  **Read with AI** (it reads the page images, every row is checked, and unclear rows are left out).
-
-Nothing is stored on your machine: it is read from the sources and kept in memory while the app runs.
-
-## Android app
-
-The phone app is built from the `ProjectInvest-Phone` branch (same screens, plus the Android project). It
-runs with **no server**: the portfolio lives on the phone and prices come straight from Yahoo; the advisor
-is PC only. Install, modes and setup are in that branch's `docs/PHONE.md`.
+<br>
 
 ## Privacy
 
-- The server binds to `127.0.0.1` only.
-- Everything personal lives in `data/` (or `$INVEST_DATA_DIR`): the SQLite portfolio,
-  settings, reports and downloaded price stores. **`data/` and `.env` are git-ignored.**
+- The server binds to `127.0.0.1` only. To reach it from the phone, it refuses to listen beyond your PC
+  without an access token.
+- Everything personal lives in `data/` (or `$INVEST_DATA_DIR`): the SQLite portfolio, settings, reports
+  and downloaded price stores. **`data/` and `.env` are git-ignored.**
 - No API keys are needed. Optional keys go in `.env` (see `.env.example`), never in code.
+- Insider data is read live and kept in memory only.
 
-## Layout
+<br>
+
+## How it is built
 
 ```
-backend/invest/          FastAPI app, portfolio math, price provider, settings, reports,
-                         web-chat bridge (chat.py), optional scheduler (scheduler.py)
-backend/invest/tools/    advisor data tools (python -m invest.tools)
-.claude/skills/invest/   the /invest Claude Code skill
-web/                     React + Vite + Recharts dashboard (web/src/local: the phone's data layer, also
-                         used by the PC's export/transfer code; the Android project is on the Phone branch)
-packages/pattern_engine/ historical pattern search (advisor scan #1, and the Timing page)
+backend/invest/           FastAPI app, portfolio math, price provider, settings, reports,
+                          web-chat bridge (chat.py), optional scheduler (scheduler.py)
+backend/invest/tools/     advisor data tools (python -m invest.tools)
+backend/invest/disclosures/  Insiders: House, Senate, OGE, SEC, EU, UK readers (in memory only)
+.claude/skills/invest/    the /invest Claude Code skill
+web/                      React + Vite + Recharts dashboard (web/src/local: the phone's data layer, also
+                          used by the PC's export/transfer code; the Android project is on the Phone branch)
+packages/pattern_engine/  historical pattern search (advisor scan #1, and the Timing page)
 packages/intraday_timing/ time-of-day statistics for the Timing page (ported to the phone in web/src/local/timing.ts)
-tests/                   offline tests (fake price provider)
-start.sh                 one-command start
+tests/                    offline tests (fake price provider)
+start.sh                  one-command start
 ```
 
 ## Development
 
 ```bash
 source .venv/bin/activate
-pytest -q tests                           # backend, offline
-(cd packages/pattern_engine && pytest -q) # pattern engine
+pytest -q tests                            # backend, offline
+(cd packages/pattern_engine && pytest -q)  # pattern engine
 (cd packages/intraday_timing && pytest -q) # time-of-day statistics
-./start.sh --dev                          # Vite hot reload on :5173, API on :8765
+(cd web && npm test && npm run build)      # web: tests and a strict TypeScript build
+./start.sh --dev                           # Vite hot reload on :5173, API on :8765
 ```
 
-CI runs one light Ubuntu job: the offline tests and the web build.
+CI runs one light Ubuntu job on every push: the offline tests, the web build and a privacy check.
+
+<br>
+
+<div align="center">
+<sub>ProjectInvest shows data and sources. It does not give financial advice, and you make every decision.</sub>
+</div>

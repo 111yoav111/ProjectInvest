@@ -28,7 +28,7 @@ PATTERNS = {
     "Anthropic key": re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
 }
 EXAMPLE_HOST = "100.101.102.103"      # the made-up address the phone settings show as an example
-SKIP_SUFFIX = (".png", ".jpg", ".jar", ".lock", "package-lock.json", "Cargo.lock", ".enc")
+SKIP_SUFFIX = (".png", ".jpg", ".webp", ".jar", ".lock", "package-lock.json", "Cargo.lock", ".enc")
 
 
 def git(*a: str) -> str:
