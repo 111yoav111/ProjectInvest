@@ -325,7 +325,13 @@ pytest -q tests                            # backend, offline
 ./start.sh --dev                           # Vite hot reload on :5173, API on :8765
 ```
 
-CI runs one light Ubuntu job on every push: the offline tests, the web build and a privacy check.
+Before pushing, run everything CI runs with one command:
+
+```bash
+scripts/check.sh      # privacy check, all tests (also as if today were every weekday, a year end and a leap day), web build
+```
+
+CI runs this same script in one light Ubuntu job on every push, so a green run here means a green CI.
 
 <br>
 
