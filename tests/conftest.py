@@ -74,3 +74,17 @@ def _no_open_dataset(monkeypatch):
     monkeypatch.setitem(opendata._cache, "rows", [])
     monkeypatch.setitem(opendata._cache, "at", 1e12)
     monkeypatch.setitem(opendata._cache, "busy", False)
+
+
+@pytest.fixture(autouse=True)
+def _test_today():
+    """INVEST_TEST_TODAY=YYYY-MM-DD runs the suite as if that were today (CI runs it on every weekday),
+    so a test that only passes on some days of the week fails at once instead of on a random later push."""
+    import os
+    day = os.environ.get("INVEST_TEST_TODAY")
+    if not day:
+        yield
+        return
+    import time_machine
+    with time_machine.travel(f"{day} 15:00:00+00:00", tick=True):
+        yield

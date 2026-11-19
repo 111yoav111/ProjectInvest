@@ -28,6 +28,10 @@ Two parts:
   `.env`, API keys, or real portfolio numbers. Tests use the fake provider in `tests/conftest.py`.
 - Tests must run offline: `pytest -q tests`, `(cd packages/pattern_engine && pytest -q)` and
   `(cd packages/intraday_timing && pytest -q)`.
+- **Before every push run `scripts/check.sh`** (CI runs the same script; every failed CI run emails the owner).
+  Push only when it ends with "All checks passed." It also runs the suites as if today were each day of a week,
+  a year end and a leap day (`INVEST_TEST_TODAY`): a test must never depend on today's date or weekday. Build
+  expected values from the test's own data, or pin the clock with `time_machine` when the data is from a fixed year.
 - Timing page: the algorithm is `packages/intraday_timing` (Python, PC) and its line-by-line port
   `web/src/local/timing.ts` (phone). Change both together; `packages/intraday_timing/tests/fixture.json`
   pins them to the same numbers (regenerate with `python tests/make_fixture.py`). Never show a share of
