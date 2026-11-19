@@ -1,228 +1,238 @@
-# ProjectInvest
+<div align="center">
 
-A local investing workstation in two parts:
+<img src="docs/readme/hero-phone.webp" alt="ProjectInvest on Android: three phones showing the portfolio donut, a stock chart and the Timing page" width="100%">
 
-1. **Portfolio**: a local web app with a live allocation donut, total value, P/L,
-   history and holdings. No AI is involved, and the data stays on your machine.
-2. **Advisor**: a Claude Code skill that runs a deep, sourced scan of a stock or
-   of the market. It covers pattern history, company info, ratings, insiders,
-   government, financials, news and competitors. It runs on your Claude Code
-   subscription, with no API key or per-call cost. You can use it from the
-   terminal (`/invest`) or from the chat box in the web app.
+<br>
 
-> The user is the judge. The advisor shows the full picture with sources first.
-> Its own opinion stays hidden behind a button. Not financial advice.
+<img src="https://img.shields.io/badge/Android-APK-199e70?style=flat-square&labelColor=1a1a19&logo=android&logoColor=white" alt="Android APK">
+<img src="https://img.shields.io/badge/phone%20app-0.6.0-3987e5?style=flat-square&labelColor=1a1a19" alt="Phone app 0.6.0">
+<img src="https://img.shields.io/badge/Capacitor-React%20%2B%20TypeScript-3987e5?style=flat-square&labelColor=1a1a19&logo=capacitor&logoColor=white" alt="Capacitor, React, TypeScript">
+<img src="https://img.shields.io/badge/server-none-199e70?style=flat-square&labelColor=1a1a19" alt="No server">
+<img src="https://img.shields.io/badge/cloud%20backup-off-c98500?style=flat-square&labelColor=1a1a19" alt="Cloud backup off">
+<img src="https://img.shields.io/badge/lock-fingerprint%20%2F%20PIN-9085e9?style=flat-square&labelColor=1a1a19" alt="Fingerprint or PIN lock">
 
-## Quick start (Linux)
+<br><br>
 
-```bash
-./start.sh
-```
+<a href="../../releases"><img src="docs/readme/btn-apk.png" alt="Download the APK" height="52"></a>
+<a href="docs/PHONE.md"><img src="docs/readme/btn-guide.png" alt="Phone guide: docs/PHONE.md" height="52"></a>
+<a href="../../tree/ProjectInvest-PC"><img src="docs/readme/btn-pc.png" alt="The PC app (ProjectInvest-PC branch)" height="52"></a>
 
-It creates `.venv`, installs everything, builds the web app and opens
-**http://127.0.0.1:8765**. Requirements: Python 3.10+ and Node.js 20+.
-On Arch: `sudo pacman -S python nodejs npm`.
+<br>
 
-To use the advisor, open Claude Code in this folder and type `/invest`. You can also
-use the **Advisor** tab in the web app, which needs the `claude` CLI logged in.
+[Install](#install-in-three-steps) · [Tour](#a-quick-tour) · [Phone and PC](#phone-and-pc) · [Insiders](#insiders-on-the-phone) · [Security](#security) · [New builds](#new-builds-and-updates) · [The PC side](#the-pc-side)
 
-## Portfolio
+</div>
 
-**Import** adds many holdings at once: paste lines like `AAPL 10 150`, paste rows from a
-spreadsheet, or drop your broker's CSV export. Company names are matched to symbols, and you
-check the list before anything is saved.
+<br>
 
-**Export** (next to Import, on the PC and the phone) gives a short transfer code: copy it, send it
-to yourself, and paste it into **Import** on the other device. Trades, buy prices, cash and the
-watchlist all come along. On the PC, Export also saves a backup file or a CSV of your holdings.
+## Why a phone app
 
-There are three ways to enter a holding, and you can mix them per stock:
+ProjectInvest started as a local investing workstation on the PC: a private portfolio dashboard, plus an
+AI advisor that shows its sources before its opinion. This branch, **`ProjectInvest-Phone`**, puts the
+portfolio half of it in your pocket.
 
-| Mode | You type | Notes |
+There is **no server and no hosting cost**. Your portfolio is stored only on the phone, in the app's
+private storage. Live prices come straight from Yahoo, the same source as the PC app. No account, no
+sign-up, no Google cloud backup (it is switched off), nothing uploaded.
+
+> The phone app is portfolio, watchlist, timing, insiders and settings. The AI advisor runs Claude Code,
+> so it stays on the PC. Not financial advice.
+
+<br>
+
+## Install in three steps
+
+1. **Get the APK.** On GitHub, open [**Releases**](../../releases), take the latest `phone-v…` and
+   download the `.apk` on your phone.
+2. **Install it.** Allow "install unknown apps" for your browser when Android asks.
+3. **Bring your holdings.** Open ProjectInvest, tap **Import** and paste your holdings, a broker CSV, or
+   a transfer code from the PC (PC: **Portfolio > Export > Copy code**). Or **+ Add holding** for one at
+   a time.
+
+The full guide (modes, signing, updates) is in **[docs/PHONE.md](docs/PHONE.md)**.
+
+<br>
+
+## A quick tour
+
+<img src="docs/readme/phones-1.webp" alt="Portfolio donut, holdings list, a stock page, and the same portfolio with money amounts hidden" width="100%">
+
+<sub>Screenshots use made-up holdings and simulated prices.</sub>
+
+- **Portfolio**: total value, last session, total P/L, and an allocation donut where every holding is its
+  own slice (no "Other", however many you own). Flip it between holding, sector and type.
+- **Any stock**: chart from one day to five years, your position, key numbers and the trend.
+- **Hide amounts**: one switch turns every money amount into `••••`. Percentages stay, so you can still
+  check your day on the bus.
+
+<img src="docs/readme/phones-2.webp" alt="Timing on the phone: the low came between 12:00 and 13:30 on 63% of days against 22% by chance; this phone's settings" width="100%">
+
+- **Timing**: "at what time of day is this stock usually at its lowest?" Every share of days is shown
+  next to what chance alone would give, and a window is called a **real tendency** only when it beats
+  that baseline after correcting for having tried every window, and holds on the newest days too. It is
+  the PC's algorithm, ported line by line to TypeScript and pinned to the same numbers by a shared test
+  fixture.
+- **This phone**: lock, backup and restore, where your data comes from, and in-app updates.
+
+**Getting holdings in and out**
+
+| | How |
+|---|---|
+| Import | Paste lines like `AAPL 10 150`, rows from a spreadsheet, or your broker's CSV. Names are matched to symbols and you check the list first |
+| From the PC | PC: **Export > Copy code**. Phone: **Import**, paste. Trades, buy prices, cash and watchlist come along |
+| To the PC | Phone: **Export > Copy code**. PC: **Import** |
+| New phone | **Settings > This phone > Copy backup**, then **Restore from clipboard** on the new one |
+
+Holdings can be shares, a money amount or a full trade log, and you can mix them per stock. Stock splits
+are handled for you: enter trades as they were on the day, and the totals count them after the split.
+Any market Yahoo Finance covers works: US (`AAPL`), Tel Aviv (`TEVA.TA`, agorot converted to ILS),
+crypto (`BTC-USD`), ETFs, London (`.L`) and more.
+
+<br>
+
+## Phone and PC
+
+<img src="docs/readme/two-apps.webp" alt="The PC app and the Android app: same screens, connected by a transfer code, a PC-server mode and shared code" width="100%">
+
+The two branches are one project. **`ProjectInvest-PC`** is the PC app; this branch has the same code
+plus the Android project (`web/android`), the APK build (`.github/workflows/android.yml`) and the phone
+guide (`docs/PHONE.md`). Fixes both apps need are made once and cherry-picked to the other branch; the
+portfolio math (`web/src/local/portfolio.ts`) and the timing statistics (`web/src/local/timing.ts`) are
+TypeScript ports of the Python, kept in step by tests.
+
+| | On the phone | On the PC |
 |---|---|---|
-| Shares | `10 AAPL`, optional avg buy price | Without a price, P/L shows "—" rather than a guess |
-| Money amount | `$5,000 in AAPL`, optional total paid | Converted to shares at today's price |
-| Trade log | every buy/sell with date, price, fee | Average-cost method, realized P/L |
+| Portfolio, prices, charts | yes, stored on the phone | yes, SQLite on your disk |
+| Timing | yes | yes, plus Pattern history |
+| Insiders | yes, 4 months at a time | yes, a whole year, plus the AI reading scans |
+| AI advisor (`/invest`) | no | yes |
+| Fingerprint lock, hide amounts | yes | no |
 
-Stock splits are handled for you: enter trades as they were on the day (10 shares at $400), and if the
-stock split later (10-for-1), the totals count them as 100 shares at $40. The trade list still shows what
-you typed, with a small "= 100 after the split" note. A holding typed as "I own N shares" is taken as
-current on the day you typed it.
+**Two data source modes** (Settings > This phone):
 
-- **Any market Yahoo Finance covers**: US (`AAPL`), Tel Aviv (`TEVA.TA`, agorot are
-  converted to ILS automatically), crypto (`BTC-USD`), ETFs, London (`.L`) and more.
-  Cash can be held in several currencies. Everything is converted to your base currency.
-- **Live updates**: prices refresh every 60 s by default (configurable, min 15 s)
-  while the tab is visible. Only tickers you hold or watch are fetched.
-- **Data source**: `yfinance` (free, about 15 min delayed). The provider sits behind
-  one interface (`backend/invest/prices.py`), so Finnhub or another vendor can be added.
-- **Views**: donut by holding, sector or type, a second donut, value over time
-  (actual vs. current holdings) and a sortable holdings table. Turn each one on
-  or off in Settings.
+- **On this phone** (default): no setup.
+- **My PC server**: the app shows your home ProjectInvest instead (the same portfolio as the PC). Run the
+  server with a token on your PC:
 
-## Advisor (Claude Code)
+  ```bash
+  python -m invest serve --host 0.0.0.0 --token <a long random token>
+  ```
 
-Use it from a terminal or from the web app:
+  Then enter `http://<PC address>:8765` and the token in the app. Use
+  [Tailscale](https://tailscale.com) (free) so the phone reaches the PC privately from anywhere, over an
+  encrypted connection. Without a token the server refuses to listen beyond your PC.
+
+<br>
+
+## Insiders on the phone
+
+<img src="docs/readme/insiders.webp" alt="Insiders sources: US House, US Senate, OGE 278-T, company insiders, funds, EU Parliament, UK MPs, and an open dataset for scanned reports" width="100%">
+
+The Insiders tab works on the phone without the PC. The phone reads the official reports itself:
+
+- **Officials (US House)** and **Executive** (President, cabinet, agency heads): the last 4 months of
+  trade reports, newest first, shown as they arrive. **Load 4 more months** reads further back (up to 24
+  months); reports already read are reused. Three downloads at a time and one PDF read at a time keep it
+  light.
+- **UK MPs** and **EU** work as on the PC.
+- **Companies**: officials who traded the stock, plus the company's own insiders (open-market buys and
+  sells separated from awards and gifts) and its biggest holders, from Yahoo Finance.
+- **Senate** and **scanned reports** (paper House reports, the President's scanned reports): the phone
+  cannot read these itself, so they come from
+  [kadoa's open dataset](https://github.com/kadoa-org/congress-trading-monitor) of the same filings (the
+  latest ~3 months), marked as such.
+- Not on the phone: the AI (deep check, reading other scanned reports). With the data source set to
+  **My PC server**, the tab shows the PC's full version.
+
+Amounts are ranges, as filed, and nothing here calls a trade illegal. **Nothing is saved on the phone**:
+reports are kept in memory while the app is open.
+
+<br>
+
+## Security
+
+- **Lock with fingerprint / phone PIN**: off by default. When on, it asks on open and after 1 minute in
+  the background.
+- **Hide money amounts**: shows `••••` instead of amounts; percentages stay.
+- **Private storage only**: the portfolio is one small JSON document in the app's private storage, which
+  other apps cannot read. Android's cloud backup is switched off for it.
+- **PC mode needs a token**: the PC server will not listen on your network without one.
+
+<br>
+
+## New builds and updates
+
+APKs are built on GitHub **only when you ask**, so normal CI stays cheap. Any of these works:
+
+- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.6.1`,
+  target branch `ProjectInvest-Phone` > **Publish**. The APK is attached to that release a few minutes
+  later.
+- **From the PC**: `git tag phone-v0.6.1 && git push origin phone-v0.6.1`
+- **Or** put `[apk]` in a commit message on this branch (handy when Claude makes the change). The release
+  is created automatically.
+
+About 6 to 10 minutes later the APK is on the **Releases** page (also under Actions > artifacts).
+
+**Updates without reinstalling.** Android only installs a new version over the old one (keeping your
+data) if both are signed with the same key. Set a `PI_KEY_PASSWORD` repository secret once: the first
+build creates the app's signing key, encrypts it with that password (AES-256) and commits only the
+encrypted file. From then on, **Settings > This phone > Check for updates** > Download > Install, and
+Android shows "update", not a new install. Step by step: [docs/PHONE.md](docs/PHONE.md#updates-without-reinstalling-one-time-setup).
+
+<br>
+
+## The PC side
+
+<img src="docs/readme/advisor.webp" alt="The advisor's eight areas: pattern history, company, ratings, insiders and funds, government, reported data, news, competitors; the AI opinion is behind a Show AI opinion button" width="100%">
+
+<sub>Illustration: the signals shown are examples of the format, not a call on any stock.</sub>
+
+This branch also runs the full PC app, since the code is shared:
 
 ```bash
-claude            # in this folder, then:  /invest analyze NVDA
+./start.sh        # creates .venv, installs, builds the web app, opens http://127.0.0.1:8765
 ```
 
-The **Advisor** tab in the web app has a chat box that runs `claude -p` (headless Claude Code)
-on your machine and streams the answer back. Every analysis is saved as a report you can
-reopen later. Chats are saved on your PC the moment you send a message (Advisor → Chats): the
-advisor keeps working if you close the page, and any chat can be reopened and continued. On wide screens a **Quick ask** panel sits on the right of every page (a button
-on smaller ones): short answers with live data, in the same conversation as the Advisor tab.
+On the PC you also get the **advisor**: a Claude Code skill (`/invest analyze NVDA`) that scans a stock
+from eight angles (pattern history, company, ratings, insiders and funds, government, reported data,
+news, competitors), gives every fact a source, refuses reports whose prices are off the market, and
+keeps its own opinion behind a **Show AI opinion** button. It runs on your Claude Code subscription,
+with no API key. Requirements: Python 3.10+ and Node.js 20+.
 
-**Accuracy guards.** `quote` gives live prices with the time of the last trade; every `brief`
-lists what is stale and must be re-checked (`freshness.must_check`); and `report save` compares
-the report's prices with the market and refuses a report that is off by more than 1.5% or states
-facts without a source. Saved reports show the verified price and time.
+The full PC tour, with screenshots of every page, is on the
+[`ProjectInvest-PC`](../../tree/ProjectInvest-PC) branch.
 
-### What it scans for each stock
+<br>
 
-| # | Area | Data |
-|---|---|---|
-| 1 | Pattern history | `packages/pattern_engine`: past periods shaped like the last N months, outcomes vs random baseline |
-| 2 | Company | Profile, valuation, margins, balance sheet (Yahoo) |
-| 3 | Ratings | Analyst mix, price targets, up/downgrades, ESG. Credit ratings come from web search |
-| 4 | Insiders & funds | Open-market buys vs sales (grants excluded), 13F top holders and their changes |
-| 5 | Government | US federal contracts (USAspending.gov). Congress trades, policy/subsidies and the political agenda come from the web |
-| 6 | Reported data | Annual + quarterly revenue, margins, FCF, EPS surprises, next earnings |
-| 7 | News | Company headlines, plus web search for **world** (rates, tariffs, wars), **country** and **sector** |
-| 8 | Competitors | Auto peers (Yahoo industry leaders, editable) side by side, plus their recent moves from the web |
-
-"What should I buy now?" first runs a market screener (`scan`: dip / long-term / momentum / value
-on the S&P 500, Nasdaq-100, all US stocks or your watchlist), then the full scan on the top 3–5.
-
-**Reports** are short: a summary, then one signal per area (bullish/bearish/neutral/mixed),
-2–5 facts each with source links, and charts where they help. The AI's own opinion is hidden
-behind a **Show AI opinion** button. You decide.
-
-### Data tools
-
-```bash
-python -m invest.tools --help
-python -m invest.tools brief NVDA                     # all structured areas at once (~4k tokens)
-python -m invest.tools scan --style dip --universe sp500
-python -m invest.tools patterns-build --universe sp500  # optional: full-universe pattern search
-```
-
-### Settings that control the AI
-
-- **Investor profile** (risk, horizon, style, sectors to avoid, max position) is empty until
-  *you* fill it in. The advisor never makes one up.
-- **AI portfolio edits**: "only when I ask" (default) or "never". Edits also need an explicit
-  `--user-asked` flag in the tool, and the web chat only allows them under the first setting.
-- **Daily report / alerts**: off by default. Alerts (big moves) use no AI. The daily report runs
-  Claude Code at the time you set, while the server is running.
-
-### Optional: fewer permission prompts in the terminal
-
-Claude Code asks before running each tool command. To pre-approve the read-only data tools,
-add this to `.claude/settings.local.json` (git-ignored) yourself:
-
-```json
-{ "permissions": {
-    "allow": ["Bash(python -m invest.tools brief:*)", "Bash(python -m invest.tools portfolio:*)",
-              "Bash(python -m invest.tools scan:*)", "Bash(python -m invest.tools patterns:*)",
-              "Bash(python -m invest.tools report:*)", "Write(/.inbox/**)", "WebSearch", "WebFetch"],
-    "ask": ["Bash(python -m invest.tools edit:*)"] } }
-```
-
-## Timing page
-
-**Timing** answers "at what time of day is this stock usually at its lowest?" for any symbol:
-"On 60% of days the low came between 12:00 and 14:00", with charts that compare the days.
-It runs without the AI, on the PC and on the phone.
-
-Every share of days is shown next to what chance alone would give. Stocks swing most right after
-the open, so the day's low *and* high land there in every stock; the baseline keeps that clock and
-only a real habit of dipping at a certain time beats it. A window is labelled a **real tendency**
-only if it beats that baseline after correcting for having tried every window, and also holds on
-the newest days it was not chosen on. Details: [packages/intraday_timing](packages/intraday_timing/README.md).
-
-On the PC the same page has **Pattern history**: past periods whose price moved like the stock's
-recent stretch, what followed, and whether that differs from any random period.
-
-## Insiders tab (PC)
-
-Who with power or inside knowledge bought or sold what, from official disclosures:
-
-- **US House**: every Periodic Transaction Report (STOCK Act), read live from the Clerk of the House.
-  Trades appear as each report is read (newest reports first, a few seconds for the first ones); the list of
-  reports is re-checked every 15 minutes, so a new filing shows up shortly after the Clerk posts it. Scanned
-  paper reports are linked, not guessed. Late reports (over 45 days) and mistyped dates are flagged; trades
-  repeated by an amended report are counted once. "What stands out" lists stocks several members bought or sold.
-- **US Senate** (optional): Periodic Transaction Reports from efdsearch.senate.gov, merged with the House.
-  Off until you tick the Senate site's terms in Settings > Data sources (personal, non-commercial use).
-  The Senate site refuses some countries and networks outright (browser included); the app then says so.
-- **US President & executive branch**: OGE Form 278-T trade reports posted by the Office of Government
-  Ethics (President, Vice President, cabinet, agency heads), read live. Scanned reports are linked, not guessed;
-  reports OGE releases only on request (Form 201) are listed.
-- **EU Parliament**: every sitting MEP (Parliament open data) and the holdings section of their latest
-  declaration of private interests (holdings, paid outside work, board seats), as written. The Parliament's
-  site turns away Python's HTTP client but serves `curl` (and its robots.txt allows these pages), so the app
-  uses the system's `curl` for them.
-- **UK MPs**: declared shareholdings from the Parliament register (the UK publishes holdings, not trades).
-- **Companies**: officials who traded the stock, the company's own insiders (Form 4, buys and sells
-  separated from awards and option exercises; trades under a pre-arranged 10b5-1 plan are marked). With a contact
-  name and email in Settings > Data sources they come straight from the SEC (the SEC requires a contact on
-  automated requests; it stays in your local settings); without one, from Yahoo Finance's shorter list, and the biggest funds with their latest change.
-- **On the price chart**: on any stock's page, two switches under the chart add small markers for officials'
-  trades and company insiders' trades (up = bought, down = sold), placed on the trade day; hovering shows who,
-  how much and when it was reported. Off by default.
-- **Deep check with AI**: the advisor uses the same data (`python -m invest.tools officials ...`,
-  compact output) and adds what the tools cannot read (other countries, request-only OGE reports, and the Senate if it is off).
-
-- **Reports the app cannot read itself** are filled in, and marked as such: scanned paper House reports, the
-  President's scanned reports, and the Senate when its site refuses your network come from
-  [kadoa's open dataset](https://github.com/kadoa-org/congress-trading-monitor) of the same official filings
-  (the latest ~3 months, refreshed daily). On the PC, the AI can also read any other scanned report when you click
-  **Read with AI** (it reads the page images, every row is checked, and unclear rows are left out).
-
-Nothing is stored on your machine: it is read from the sources and kept in memory while the app runs.
-
-The phone app has the Insiders tab too (House, executive branch, UK, EU), reading the last 4 months by
-default with a button to load more; see [docs/PHONE.md](docs/PHONE.md).
-
-## Android app
-
-The same app runs on Android with **no server**: the portfolio lives on the phone, prices
-come straight from Yahoo. The phone app is portfolio, watchlist and settings; the advisor is PC only.
-Install, modes and setup: **[docs/PHONE.md](docs/PHONE.md)**. APKs are built on demand by
-pushing a `phone-v*` tag.
-
-## Privacy
-
-- The server binds to `127.0.0.1` only.
-- Everything personal lives in `data/` (or `$INVEST_DATA_DIR`): the SQLite portfolio,
-  settings, reports and downloaded price stores. **`data/` and `.env` are git-ignored.**
-- No API keys are needed. Optional keys go in `.env` (see `.env.example`), never in code.
-
-## Layout
+## How it is built
 
 ```
-backend/invest/          FastAPI app, portfolio math, price provider, settings, reports,
-                         web-chat bridge (chat.py), optional scheduler (scheduler.py)
-backend/invest/tools/    advisor data tools (python -m invest.tools)
-.claude/skills/invest/   the /invest Claude Code skill
-web/                     React + Vite + Recharts dashboard (+ phone mode in web/src/local)
-web/android/             Capacitor Android project (APK)
-packages/pattern_engine/ historical pattern search (advisor scan #1, and the Timing page)
-packages/intraday_timing/ time-of-day statistics for the Timing page (ported to the phone in web/src/local/timing.ts)
-tests/                   offline tests (fake price provider)
-start.sh                 one-command start
+web/                      React + Vite + Recharts: the screens both apps share
+web/src/local/            the phone's data layer: portfolio math, Yahoo client, storage, timing, insiders
+web/android/              Capacitor Android project (APK)
+.github/workflows/android.yml   on-demand APK build and GitHub Release
+docs/PHONE.md             install, modes, signing and updates
+backend/invest/           the PC server: FastAPI app, portfolio math, price provider, Insiders readers
+.claude/skills/invest/    the /invest Claude Code skill (PC)
+packages/pattern_engine/  historical pattern search (PC)
+packages/intraday_timing/ time-of-day statistics (ported to web/src/local/timing.ts)
+tests/                    offline tests (fake price provider)
 ```
 
 ## Development
 
 ```bash
-source .venv/bin/activate
-pytest -q tests                           # backend, offline
-(cd packages/pattern_engine && pytest -q) # pattern engine
-(cd packages/intraday_timing && pytest -q) # time-of-day statistics
-./start.sh --dev                          # Vite hot reload on :5173, API on :8765
+cd web
+npm test                 # phone logic (portfolio math, Yahoo parsing, import, timing, insiders, updates)
+npm run dev              # then open http://127.0.0.1:5173/?phone  (phone UI in the browser)
+npm run build && npx cap sync android    # update the Android project
 ```
 
-CI runs one light Ubuntu job: the offline tests and the web build.
+The Python side has its own offline tests: `pytest -q tests`, `(cd packages/pattern_engine && pytest -q)`
+and `(cd packages/intraday_timing && pytest -q)`.
+
+<br>
+
+<div align="center">
+<sub>ProjectInvest shows data and sources. It does not give financial advice, and you make every decision.</sub>
+</div>
