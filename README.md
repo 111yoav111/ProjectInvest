@@ -57,7 +57,7 @@ The full guide (modes, signing, updates) is in **[docs/PHONE.md](docs/PHONE.md)*
 
 <img src="docs/readme/phones-1.webp" alt="Portfolio donut, holdings list, a stock page, and the same portfolio with money amounts hidden" width="100%">
 
-<sub>Screenshots use made-up holdings and simulated prices.</sub>
+<sub>Everything in these pictures is made up: the companies (XXX, YYY, ...), the prices and the amounts.</sub>
 
 - **Portfolio**: total value, last session, total P/L, and an allocation donut where every holding is its
   own slice (no "Other", however many you own). Flip it between holding, sector and type.
@@ -65,7 +65,7 @@ The full guide (modes, signing, updates) is in **[docs/PHONE.md](docs/PHONE.md)*
 - **Hide amounts**: one switch turns every money amount into `••••`. Percentages stay, so you can still
   check your day on the bus.
 
-<img src="docs/readme/phones-2.webp" alt="Timing on the phone: the low came between 12:00 and 13:30 on 63% of days against 22% by chance; this phone's settings" width="100%">
+<img src="docs/readme/phones-2.webp" alt="Timing on the phone: the low came between 12:00 and 13:30 on 66% of days against 20% by chance; this phone's settings" width="100%">
 
 - **Timing**: "at what time of day is this stock usually at its lowest?" Every share of days is shown
   next to what chance alone would give, and a window is called a **real tendency** only when it beats
