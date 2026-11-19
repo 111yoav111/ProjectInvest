@@ -231,6 +231,14 @@ npm run build && npx cap sync android    # update the Android project
 The Python side has its own offline tests: `pytest -q tests`, `(cd packages/pattern_engine && pytest -q)`
 and `(cd packages/intraday_timing && pytest -q)`.
 
+Before pushing, run everything CI runs with one command:
+
+```bash
+scripts/check.sh      # privacy check, all tests (also as if today were every weekday, a year end and a leap day), web build
+```
+
+CI runs this same script, so a green run here means a green CI.
+
 <br>
 
 <div align="center">
