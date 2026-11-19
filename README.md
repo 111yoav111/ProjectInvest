@@ -72,7 +72,7 @@ web app, which needs the `claude` CLI logged in.
 
 <img src="docs/readme/f-portfolio.webp" alt="Portfolio page: total value, today's change, total P/L, allocation donut by holding, a second donut by sector, value over time" width="100%">
 
-<sub>Screenshots use made-up holdings and simulated prices.</sub>
+<sub>Everything in these pictures is made up: the companies (XXX, YYY, ...), the people (Member A, Official B, ...), the prices and the amounts.</sub>
 
 Every holding gets **its own slice**: no "Other" bucket, however many you own. Flip the donut between
 holding, sector and type, add a second donut next to it, and watch the value over time (what you
@@ -114,7 +114,7 @@ as current on the day you typed it.
 
 ### Any stock, one page
 
-<img src="docs/readme/f-stock.webp" alt="Stock page for NVDA: price, one-year chart, and who among insiders and officials bought or sold it" width="100%">
+<img src="docs/readme/f-stock.webp" alt="Stock page for a made-up company: price, one-year chart, and who among insiders and officials bought or sold it" width="100%">
 
 Click any holding (or search any symbol) for its chart from one day to five years, your position, key
 numbers, the trend, and **who with inside knowledge or political power traded it**. Two switches under
@@ -124,10 +124,10 @@ the chart drop small markers on the trade days: officials' trades and company in
 
 ## Timing
 
-<img src="docs/readme/f-timing.webp" alt="Timing page: on 63% of days the low came between 12:00 and 13:30, against 22% by chance alone, labelled a real tendency" width="100%">
+<img src="docs/readme/f-timing.webp" alt="Timing page: on 66% of days the low came between 12:00 and 13:30, against 20% by chance alone, labelled a real tendency" width="100%">
 
 **"At what time of day is this stock usually at its lowest?"** Pick any symbol and get an answer like
-*"On 63% of days the low came between 12:00 and 13:30"*, with charts that compare the days.
+*"On 66% of days the low came between 12:00 and 13:30"*, with charts that compare the days.
 It runs without the AI, on the PC and on the phone.
 
 The catch, and the fun part: **every share of days is shown next to what chance alone would give.**
