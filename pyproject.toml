@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7"]
+dev = ["pytest>=7", "time-machine>=2.10"]
 
 [project.scripts]
 invest = "invest.__main__:main"

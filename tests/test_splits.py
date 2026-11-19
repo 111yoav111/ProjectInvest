@@ -60,10 +60,13 @@ def test_history_says_which_holding_made_it_start_late(db, provider):
     import pandas as pd
     base = provider.history
 
+    seen = {}
+
     def history(tickers, start):                   # NVDA "listed" 20 days into the range
         df = base(tickers, start)
         if "NVDA" in df:
             df.loc[df.index[:20], "NVDA"] = np.nan
+            seen["df"] = df
         return df
     provider.history = history
     provider.splits = lambda t: []
@@ -71,4 +74,9 @@ def test_history_says_which_holding_made_it_start_late(db, provider):
     pf.set_shares("AAPL", 2, avg_cost=100.0)
     pf.set_shares("NVDA", 3, avg_cost=100.0)
     h = pf.history((pd.Timestamp.today() - pd.Timedelta(days=60)).strftime("%Y-%m-%d"), mode="current")
-    assert h["started_by"] == ["NVDA"] and len(h["points"]) == 42 - 20
+    # The fake has no stock prices on weekends, so the first NVDA price can land a day or two after day 20
+    # depending on today's weekday: take the expected start from the data, never from a fixed count.
+    df = seen["df"]
+    first = df["NVDA"].first_valid_index()
+    assert h["started_by"] == ["NVDA"]
+    assert h["points"][0]["date"] == first.strftime("%Y-%m-%d") and len(h["points"]) == len(df.loc[first:])

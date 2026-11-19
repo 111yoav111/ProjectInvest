@@ -76,6 +76,19 @@ def test_scanned_paper_ids_and_urls():
     assert house.pdf_url(2026, "20035691").endswith("/ptr-pdfs/2026/20035691.pdf")
 
 
+@pytest.fixture(autouse=True)
+def _in_2026():
+    """The filings below are from 2026 and the app reads "this year and last": run every test here in 2026,
+    on today's month and day (or INVEST_TEST_TODAY's), so the tests keep passing in later years."""
+    import datetime as dt
+    import os
+    import time_machine
+    t = dt.date.fromisoformat(os.environ.get("INVEST_TEST_TODAY") or dt.date.today().isoformat())
+    day = dt.date(2026, t.month, min(t.day, 28) if t.month == 2 else t.day)
+    with time_machine.travel(f"{day} 15:00:00+00:00", tick=True):
+        yield
+
+
 @pytest.fixture
 def year(monkeypatch):
     p = house.parse_ptr(PTR)
