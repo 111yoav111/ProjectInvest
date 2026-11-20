@@ -2,6 +2,7 @@
 // Advisor tab and compact in the quick-ask panel.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { bootChats, checkChatStatus, newChat, sendChat, stopChat, useChat, type ChatMode } from "../chatStore";
+import { parseAnswer, questionOf } from "../chart/session";
 
 /** Minimal formatting for replies: **bold** and `code`. Everything else stays plain text. */
 function rich(text: string): ReactNode[] {
@@ -49,7 +50,7 @@ export function ChatBox({ mode, context, chips, initial = "", placeholder, compa
               ? <button className="link" onClick={() => onOpenReport(m.report!)}>▸ Report saved: open it</button>
               : <>· {m.text}</>}
           </div>
-        ) : <div key={i} className={`msg ${m.role}`}>{m.role === "assistant" ? rich(m.text) : m.text}</div>)}
+        ) : <div key={i} className={`msg ${m.role}`}>{m.role === "assistant" ? rich(parseAnswer(m.text).text || m.text) : questionOf(m.text)}</div>)}
         {chat.busy && <div className="msg tool working"><span className="spinner" /> working · {chat.started && <Elapsed since={chat.started} />}</div>}
       </div>
       <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>

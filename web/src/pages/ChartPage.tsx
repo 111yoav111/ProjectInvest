@@ -23,7 +23,7 @@ import { type Drawing, type Pt, type Prefs, loadDrawings, loadPrefs, saveDrawing
 import { VERDICT, nextWeekdays, offsetIn, coneLines, horizonText, inWindow, lookalikesEdge, lowWindow, mergeMarks, newsOnBars, positionAt, timingView, type Mark, type NewsItem } from "../chart/layers";
 import { crossEvents, monthNote, readChart, seasonality } from "../chart/reading";
 import { ChartSession } from "../chart/ChartSession";
-import { applyAnswer, chartContext, emptyLayer, parseAnswer, visibleDraws, type AiCmd, type AiPt, type Layer } from "../chart/session";
+import { applyAnswer, chartContext, dateOnly, emptyLayer, nextNumber, parseAnswer, visibleDraws, type AiCmd, type AiDraw, type AiPt, type Layer, type Sent, type Span } from "../chart/session";
 
 const RANGES = ["1D", "5D", "1M", "3M", "6M", "YTD", "1Y", "2Y", "5Y", "10Y", "MAX"] as const;
 const INTERVALS = [["auto", "Auto"], ["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["30m", "30m"], ["1h", "1h"], ["1d", "1D"], ["1wk", "1W"], ["1mo", "1M"]] as const;
@@ -95,6 +95,27 @@ function barOnOrAfter(times: number[], date: string): number {
   return times[i] >= t ? i : Math.min(i + 1, times.length - 1);
 }
 
+/** The first bar starting on or after chart time t (times sorted); times.length when none. */
+function barOnOrAfterT(times: number[], t: number): number {
+  let lo = 0, hi = times.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (times[m] < t) lo = m + 1; else hi = m; }
+  return lo;
+}
+/** A span's end: a date with no time means the whole of that day. */
+const spanEnd = (t: number) => (dateOnly(t) ? t + 86399 : t);
+/** Is an advisor drawing on the loaded bars? (Levels and bands always are.) */
+function aiInside(d: AiDraw, times: number[], daily: boolean): boolean {
+  if (!times.length) return false;
+  const pad = daily ? 4 * 86400 : 0, a = Math.floor(times[0] / 86400) * 86400 - pad, z = times[times.length - 1] + 86400 + pad;
+  const ok = (t: number) => t >= a && t <= z;
+  switch (d.k) {
+    case "hline": case "band": case "invalid": return true;
+    case "line": return ok(d.a.t) && ok(d.b.t);
+    case "zone": return spanEnd(d.to) >= a && d.from <= z;
+    case "mark": case "note": return ok(d.t);
+  }
+}
+
 export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
   ticker: string; holding: Holding | null; holdings?: Holding[]; onBack: () => void; onAsk?: (question: string) => void;
 }) {
@@ -126,7 +147,12 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
   const aiDone = useRef(new Set<number>());
   const aiSeq = useRef(0);
   const [pointer, setPointer] = useState<AiPt | null>(null);
-  const [pointing, setPointing] = useState(false);
+  const [pointing, setPointing] = useState<"" | "bar" | "span">("");
+  const [span, setSpan] = useState<Span | null>(null);
+  const spanStart = useRef<number | null>(null);
+  const [hl, setHl] = useState<number | null>(null);                 // the advisor drawing the user is hovering in its text
+  const [askNow, setAskNow] = useState<{ q: string; id: number } | null>(null);   // a question sent from elsewhere on the page
+  const [back, setBack] = useState<{ range: string; interval: string } | null>(null);  // the view before an example
   const [tab, setTab] = useState<"info" | "advisor">("info");
   const focusRef = useRef<{ from: number; to: number } | null>(null);
   const [look, setLook] = useState<{ p: PatternPage | null; err: string | null; busy: boolean }>({ p: null, err: null, busy: false });
@@ -264,9 +290,13 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
   const redo = useCallback(() => setDraw((d) => (d.redo.length ? { list: d.redo[d.redo.length - 1], undo: [...d.undo, d.list], redo: d.redo.slice(0, -1) } : d)), []);
   click.current = (x, y) => {
     const c = chart.current, times = shownRef.current.times;
-    if (pointing && c && main.current && times.length) {              // the user points at a bar for the advisor
+    if (pointing && c && main.current && times.length) {              // the user points at a bar, or picks a span, for the advisor
       const raw = main.current.coordinateToPrice(y), lg = c.timeScale().coordinateToLogical(x);
-      if (raw != null && lg != null) { setPointer({ t: times[Math.max(0, Math.min(times.length - 1, Math.round(lg)))], p: raw as number }); setPointing(false); }
+      if (raw == null || lg == null) return;
+      const t = times[Math.max(0, Math.min(times.length - 1, Math.round(lg)))];
+      if (pointing === "bar") { setPointer({ t, p: raw as number }); setPointing(""); }
+      else if (spanStart.current == null) spanStart.current = t;
+      else { setSpan({ from: Math.min(spanStart.current, t), to: Math.max(spanStart.current, t) }); spanStart.current = null; setPointing(""); }
       return;
     }
     if (tool === "cursor" || !c || !main.current || !times.length || y > c.panes()[0].getHeight()) return;   // drawings go on the price pane
@@ -384,15 +414,21 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
         ? { time: T(i), value: 1, color } : { time: T(i), value: 0, color: "rgba(0,0,0,0)" })));
     }
 
-    // the advisor's zones, behind the bars
-    const aiShown = visibleDraws(ai);
-    const zones = aiShown.filter((x) => x.d.k === "zone");
-    if (zones.length) {
-      const span = (z: (typeof zones)[number]["d"]) => z.k === "zone" ? [z.from, daily ? z.to + 86399 : z.to] : [0, -1];
-      const sh = add(c.addSeries(HistogramSeries, { priceScaleId: "aizone", lastValueVisible: false, priceLineVisible: false, base: 0 }));
-      sh.priceScale().applyOptions({ scaleMargins: { top: 0, bottom: 0 }, visible: false });
-      sh.setData(times.map((t, i) => (zones.some((z) => { const [a, b2] = span(z.d); return t >= a && t <= b2; })
-        ? { time: T(i), value: 1, color: "rgba(213,81,129,0.10)" } : { time: T(i), value: 0, color: "rgba(0,0,0,0)" })));
+    // the advisor's zones, behind the bars: a span without a price band is a strip along the time axis (the bars
+    // stay readable); an example from the past is lightly shaded full height
+    const aiShown = visibleDraws(ai).filter(({ d }) => aiInside(d, times, daily));
+    const zones = aiShown.filter((x) => x.d.k === "zone") as { d: Extract<AiDraw, { k: "zone" }>; n: number }[];
+    for (const kind of ["strip", "example"] as const) {
+      const zs = zones.filter((z) => (kind === "example" ? !!z.d.example : !z.d.example && z.d.lo == null));
+      if (!zs.length) continue;
+      const sh = add(c.addSeries(HistogramSeries, { priceScaleId: `ai${kind}`, lastValueVisible: false, priceLineVisible: false, base: 0 }));
+      sh.priceScale().applyOptions({ scaleMargins: { top: kind === "strip" ? 0.955 : 0, bottom: 0 }, visible: false });
+      const color = (n: number) => kind === "strip" ? (hl && hl !== n ? "rgba(213,81,129,0.25)" : "rgba(213,81,129,0.65)") : "rgba(213,81,129,0.07)";
+      sh.setData(times.map((t, i) => {
+        const end = i + 1 < times.length ? times[i + 1] : t + (times[i] - (times[i - 1] ?? t - 86400));
+        const z = zs.find((x) => t <= spanEnd(x.d.to) && end > x.d.from);         // the bar overlaps the span
+        return z ? { time: T(i), value: 1, color: color(z.n) } : { time: T(i), value: 0, color: "rgba(0,0,0,0)" };
+      }));
     }
 
     // main series
@@ -512,25 +548,41 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
       }
     }
 
-    // the advisor's drawings (numbered, in its color) and the bar the user points at
+    // the advisor's drawings (numbered, in its color; a label ending in "?" is its own guess: dotted) and the
+    // bar the user points at. Drawings outside the loaded bars are left out rather than squeezed onto the edge.
     const aiMarks: Mark[] = [];
+    const at = (t: number) => (!daily && dateOnly(t) ? Math.min(times.length - 1, barOnOrAfterT(times, t)) : nearest(times, t));
+    const seg = (a: AiPt, b2: AiPt, color: string, width: 1 | 2 | 3, style: LineStyle) => {
+      const [p1, p2] = [{ time: T(at(a.t)), value: a.p }, { time: T(at(b2.t)), value: b2.p }].sort((x, y) => x.time - y.time);
+      if (p1.time === p2.time) return;
+      add(c.addSeries(LineSeries, { color, lineWidth: width, lineStyle: style, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false })).setData([p1, p2]);
+    };
     for (const { d, n } of aiShown) {
-      if (d.k === "hline") m.createPriceLine({ price: d.p, color: ADVISOR, lineWidth: 2, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `${n}` });
-      else if (d.k === "line" || (d.k === "zone" && d.lo != null && d.hi != null)) {
-        const segs = d.k === "line" ? [[d.a, d.b]] : [[{ t: d.from, p: d.lo! }, { t: d.to, p: d.lo! }], [{ t: d.from, p: d.hi! }, { t: d.to, p: d.hi! }]];
-        for (const [a, b2] of segs) {
-          const [p1, p2] = [{ time: snap(a.t), value: a.p }, { time: snap(b2.t), value: b2.p }].sort((x, y) => x.time - y.time);
-          if (p1.time === p2.time) continue;
-          const s = add(c.addSeries(LineSeries, { color: ADVISOR, lineWidth: 2, lineStyle: d.k === "zone" ? LineStyle.Dashed : LineStyle.Solid,
-                                                  priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }));
-          s.setData([p1, p2]);
+      const faded = hl != null && hl !== n, color = faded ? "rgba(213,81,129,0.4)" : ADVISOR, width = (hl === n ? 3 : 2) as 2 | 3;
+      const style = d.label.trim().endsWith("?") ? LineStyle.Dotted : LineStyle.Solid;
+      const num1 = (t: number, pos: "aboveBar" | "belowBar", shape: Mark["shape"] = "circle") => aiMarks.push({ time: times[at(t)], position: pos, shape, color, text: `${n}` });
+      if (d.k === "hline") m.createPriceLine({ price: d.p, color, lineWidth: width, lineStyle: style === LineStyle.Dotted ? style : LineStyle.Dashed, axisLabelVisible: true, title: `${n}` });
+      else if (d.k === "invalid") m.createPriceLine({ price: d.p, color: faded ? "rgba(168,167,159,0.4)" : "#a8a79f", lineWidth: width, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `${n} ✗` });
+      else if (d.k === "band") for (const p of [d.lo, d.hi]) m.createPriceLine({ price: p, color, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: p === d.hi, title: p === d.hi ? `${n}` : "" });
+      else if (d.k === "line") {
+        seg(d.a, d.b, color, width, style);
+        num1(d.b.t, d.b.p >= d.a.p ? "aboveBar" : "belowBar", d.arrow ? (d.b.p >= d.a.p ? "arrowUp" : "arrowDown") : "circle");
+      } else if (d.k === "zone") {
+        if (d.lo != null && d.hi != null) {
+          seg({ t: d.from, p: d.lo }, { t: d.to, p: d.lo }, color, 1, LineStyle.Dashed);
+          seg({ t: d.from, p: d.hi }, { t: d.to, p: d.hi }, color, 1, LineStyle.Dashed);
         }
-        if (d.k === "line") aiMarks.push({ time: snap(d.b.t), position: d.b.p >= d.a.p ? "aboveBar" : "belowBar", shape: "circle", color: ADVISOR, text: `${n}` });
-        else aiMarks.push({ time: snap(d.from), position: "aboveBar", shape: "square", color: ADVISOR, text: `${n}` });
-      } else if (d.k === "zone") aiMarks.push({ time: snap(d.from), position: "aboveBar", shape: "square", color: ADVISOR, text: `${n}` });
-      else if (d.k === "mark") aiMarks.push({ time: snap(d.t), position: d.pos === "above" ? "aboveBar" : "belowBar", shape: d.pos === "above" ? "arrowDown" : "arrowUp", color: ADVISOR, text: `${n}` });
+        num1(d.from, "aboveBar", "square");
+      } else if (d.k === "mark") num1(d.t, d.pos === "above" ? "aboveBar" : "belowBar", d.pos === "above" ? "arrowDown" : "arrowUp");
+      else if (d.k === "note") {
+        const i = at(d.t);
+        seg({ t: times[Math.max(0, i - 2)], p: d.p }, { t: times[Math.min(times.length - 1, i + 2)], p: d.p }, color, width, style);
+        num1(d.t, "aboveBar");
+      }
     }
-    if (pointer) aiMarks.push({ time: snap(pointer.t), position: "belowBar", shape: "arrowUp", color: "#f0efec", text: "◎" });
+    if (pointer) aiMarks.push({ time: times[nearest(times, pointer.t)], position: "belowBar", shape: "arrowUp", color: "#f0efec", text: "◎" });
+    if (span) aiMarks.push({ time: times[nearest(times, span.from)], position: "belowBar", shape: "square", color: "#f0efec", text: "[" },
+                           { time: times[nearest(times, span.to)], position: "belowBar", shape: "square", color: "#f0efec", text: "]" });
 
     // marks: your trades, dividends and splits, insider / official trades (one marker set, sorted by time)
     const mk: Mark[] = [...aiMarks];
@@ -577,7 +629,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     const r = c.timeScale().getVisibleLogicalRange();
     setStats(r ? rangeStats(bars, times, r.from, r.to, iv) : rangeStats(bars, times, 0, bars.length - 1, iv));
   }, [shown, computed, prefs.type, prefs.scale, prefs.volume, prefs.mine, prefs.events, prefs.officials, prefs.insiders, prefs.news, prefs.crosses, compares, draw.list,
-      measure, trades, marks, holding, ticker, iv, prefs.range, data, daily, newsAt, crosses, lowWin, wantLook, look.p, edge, earnAt, reportAt, prefs.reports, offOf, ai, pointer]);
+      measure, trades, marks, holding, ticker, iv, prefs.range, data, daily, newsAt, crosses, lowWin, wantLook, look.p, edge, earnAt, reportAt, prefs.reports, offOf, ai, pointer, span, hl]);
 
   // ---------- chart session: answers draw on the advisor's layer; chart actions run when their step is shown
   const onAnswer = useCallback((answer: string, replay: boolean) => {
@@ -606,6 +658,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
       else if (c.k === "compare") {
         if (c.ticker !== ticker) setCompares((v) => (v.some((x) => x.t === c.ticker) || v.length >= COMPARE_COLORS.length ? v : [...v, { t: c.ticker, d: null }]));
       } else if (c.k === "focus") {
+        if (c.example) setBack((b) => b ?? { range: prefs.range, interval: prefs.interval });   // "back to now" returns here
         focusRef.current = { from: c.from, to: c.to };
         const t0 = shownRef.current.times[0];
         if (t0 != null && c.from < t0) {                       // further back than the bars loaded: load enough
@@ -693,7 +746,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     return s1 ? { shares: s1.shares, avg: s1.avg, now: pl(s1, stats.b), change: pl(s1, stats.b) - pl(s0, stats.a) } : null;
   })() : null;
   /** The chart's state for the advisor (chart/session.ts sends the price summary only when it changed). */
-  const sessionContext = (last: string | null) => {
+  const sessionContext = (sent: Sent) => {
     const r = chart.current?.timeScale().getVisibleLogicalRange();
     const a = r ? Math.max(0, Math.floor(r.from)) : 0, z = r ? Math.min(bars.length - 1, Math.ceil(r.to)) : bars.length - 1;
     const lastI = Math.min(z, bars.length - 1);
@@ -708,15 +761,29 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     ].filter(Boolean);
     const userDraws = draw.list.map((d) => d.kind === "hline" ? `level ${fmtV(d.a.p)}` : d.kind === "trend" && d.b ? `trend line ${dayOf(d.a.t)} ${fmtV(d.a.p)} -> ${dayOf(d.b.t)} ${fmtV(d.b.p)}`
       : d.b ? `Fibonacci ${dayOf(d.a.t)} ${fmtV(d.a.p)} -> ${dayOf(d.b.t)} ${fmtV(d.b.p)}` : "");
-    const aiDraws = visibleDraws(ai).map(({ d, n }) => `${n} ${d.k}${d.k === "hline" ? ` ${fmtV(d.p)}` : ""} "${d.label}"`);
+    const aiDraws = ai.draws.map(({ d, n, step }) => `#${n} ${d.k}${d.k === "hline" || d.k === "invalid" ? ` ${fmtV(d.p)}` : d.k === "band" ? ` ${fmtV(d.lo)}-${fmtV(d.hi)}` : ""} "${d.label}"`
+      + (step > ai.step ? ` (in step ${step}, not shown yet)` : "") + (aiInside(d, times, daily) ? "" : " (outside the bars loaded)"));
+    const inSpan = span ? bars.filter((x) => x.t >= span.from && x.t <= span.to) : [];
+    const now = new Date();
     return chartContext({
+      now: `${now.toLocaleString("en-US", { weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, timeZoneName: "short" })}`,
       ticker, interval: iv, range: prefs.range, currency: cur, tz: data?.tz ?? null, bars: bars.slice(a, z + 1),
       indicators: computed.filter((c) => c.outs.length).map((c) => ({ label: label(c.def, { ...defaults(c.def), ...c.x.params }), values: c.outs.map((o) => o.data[lastI] ?? null) })),
-      layers, userDraws: userDraws.filter(Boolean), pointer, aiDraws,
+      layers, userDraws: userDraws.filter(Boolean), aiDraws, nextNumber: nextNumber(ai),
+      pointer: pointer ? { ...pointer, bar: bars[nearest(times, pointer.t)] ?? null } : null,
+      span: span && inSpan.length ? { ...span, bars: inSpan } : null,
       position: held0 ? `${num(held0.shares)} shares at average cost ${fmtV(held0.avg)}` : null,
-    }, last);
+    }, sent);
   };
   const openSession = () => { setPanel(true); setTab("advisor"); };
+  /** "Teach me this indicator": asks the advisor in the chart session. */
+  const askAbout = (q: string) => { openSession(); setAskNow({ q, id: Date.now() }); };
+  const goBack = () => {
+    if (!back) return;
+    set({ range: back.range, interval: back.interval });
+    setBack(null);
+    chart.current?.timeScale().fitContent();
+  };
 
   if (!server) return (
     <div className="card empty"><h2>Full chart</h2><p>The full chart page works with the PC app.</p><button className="btn" onClick={onBack}>← Back</button></div>
@@ -807,11 +874,14 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
           )}
           {loading && <div className="pro-loading"><span className="spinner" /></div>}
           {err && <div className="pro-err">{err}</div>}
+          {back && <button className="pro-back" onClick={goBack}>← Back to now</button>}
           {data?.clamped && <div className="pro-note">{iv} bars only go back {data.days} days (Yahoo's limit): pick a larger bar size for a longer view.</div>}
           <div ref={box} className={`pro-canvas ${tool !== "cursor" ? "drawing" : ""}`} />
         </div>
 
-        {panel && (<div className="pro-right">
+        {/* always mounted (hidden when the panel is closed): an answer in progress keeps arriving and the
+            saved session is not replayed twice */}
+        {(<div className="pro-right" hidden={!panel}>
         {onAsk && (
           <div className="pro-tabs" role="tablist">
             <button role="tab" aria-selected={tab === "info"} className={tab === "info" ? "on" : ""} onClick={() => setTab("info")}>Chart</button>
@@ -823,9 +893,10 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
           // kept mounted while the Chart tab is shown, so an answer in progress keeps arriving
           <aside className="pro-side pro-side-advisor" hidden={tab !== "advisor"}>
             <ChartSession ticker={ticker} context={sessionContext} onAnswer={onAnswer} layer={ai} onStep={setAiStep}
-                          onReset={() => { setAi(emptyLayer()); aiRef.current = emptyLayer(); setAiQueue([]); setPointer(null); }}
-                          pointing={pointing} onPoint={() => setPointing((v) => !v)} hasPointer={!!pointer}
-                          hasUserDraws={draw.list.length > 0} onKeep={keepAi} />
+                          onReset={() => { setAi(emptyLayer()); aiRef.current = emptyLayer(); setAiQueue([]); setPointer(null); setSpan(null); setBack(null); }}
+                          pointing={pointing} onPoint={(m) => { spanStart.current = null; setPointing(m); }} hasPointer={!!pointer} hasSpan={!!span}
+                          onClearPick={() => { setPointer(null); setSpan(null); }} hasUserDraws={draw.list.length > 0} onKeep={keepAi}
+                          onHighlight={setHl} askNow={askNow} />
           </aside>
         )}
         {(
@@ -903,6 +974,8 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
                 <div key={x.uid} className="pro-item">
                   <button className="link" onClick={() => setEditing(editing === x.uid ? null : x.uid)} title="Settings">{label(def, { ...defaults(def), ...x.params })}</button>
                   <span className="spacer" />
+                  {onAsk && <button className="icon" title="Ask the advisor to teach this indicator on this chart"
+                                    onClick={() => askAbout(`Teach me ${label(def, { ...defaults(def), ...x.params })} on this chart: what it measures, what it says now, and when it misleads. Show it step by step.`)}>?</button>}
                   <button className="icon" onClick={() => patchInd(x.uid, { hidden: !x.hidden })} title={x.hidden ? "Show" : "Hide"}>{x.hidden ? "◌" : "●"}</button>
                   <button className="icon" onClick={() => set({ indicators: prefs.indicators.filter((y) => y.uid !== x.uid) })} title="Remove">×</button>
                   {editing === x.uid && (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyAnswer, chartContext, chartTime, emptyLayer, parseAnswer, parseCommand, questionOf, summary, swings, visibleDraws, type ChartState } from "./session";
+import { applyAnswer, chartContext, chartTime, emptyLayer, followUps, nextNumber, parseAnswer, parseCommand, questionOf, summary, swings, visibleDraws, type ChartState } from "./session";
 
 const D = (s: string) => Date.parse(`${s}T00:00:00Z`) / 1000;
 
@@ -21,10 +21,23 @@ describe("the advisor's drawing commands", () => {
     expect(parseCommand("compare spy")).toEqual({ k: "compare", ticker: "SPY" });
     expect(parseCommand('step "What a breakout looks like"')).toEqual({ k: "step", title: "What a breakout looks like" });
     expect(parseCommand("clear")).toEqual({ k: "clear" });
+    expect(parseCommand('band 290 280 "range"')).toEqual({ k: "band", lo: 280, hi: 290, label: "range" });
+    expect(parseCommand('invalid 270 "a close below breaks the trend"')).toEqual({ k: "invalid", p: 270, label: "a close below breaks the trend" });
+    expect(parseCommand('arrow 2026-01-02 100 2026-01-09 110 "up"')).toMatchObject({ k: "line", arrow: true });
+    expect(parseCommand('note 2026-01-02 105.5 "gap"')).toEqual({ k: "note", t: D("2026-01-02"), p: 105.5, label: "gap" });
+    expect(parseCommand('next "Why here?" "Show an example"')).toEqual({ k: "next", questions: ["Why here?", "Show an example"] });
+    // the prompt's own quoted "date time" form
+    expect(parseCommand('mark "2026-11-20 10:30" above "x"')).toMatchObject({ k: "mark", t: Date.parse("2026-11-20T10:30:00Z") / 1000 });
+  });
+  it("an example zooms to its span", () => {
+    const a = parseAnswer('```chart\nexample 2025-03-01 2025-05-01 "the same setup in 2025"\nnext "What happened after?"\n```');
+    expect(a.cmds.map((c) => c.k)).toEqual(["zone", "focus", "next"]);
+    expect(a.cmds[1]).toMatchObject({ k: "focus", example: true });
+    expect(followUps(a.cmds)).toEqual(["What happened after?"]);
   });
   it("drops anything malformed or unknown", () => {
     for (const bad of ["hline abc", "line 2026-01-01 1 2026-01-01 2", "line 2026-02-30 1 2026-03-01 2", "mark 2026-01-01 left",
-      "view forever", "ind <script>", "compare $$$", "rm -rf /", "zone 2026-01-01", "focus yesterday today", ""])
+      "view forever", "view 0D", "view 999Y", "ind <script>", "compare $$$", "rm -rf /", "zone 2026-01-01", "focus yesterday today", "band 5 5", ""])
       expect(parseCommand(bad)).toBeNull();
     expect(parseCommand(`hline 1 "${"x".repeat(200)}"`)).toEqual({ k: "hline", p: 1, label: "x".repeat(60) });
   });
@@ -54,17 +67,20 @@ describe("the advisor's layer", () => {
     expect(r.layer.step).toBe(1);                                           // opens at its first step
     expect(visibleDraws(r.layer).map((d) => d.n)).toEqual([1, 2]);
     expect(r.actions).toEqual([{ c: { k: "ind", id: "rsi", params: [14] }, step: 1 }]);
-    const next = applyAnswer(r.layer, parseAnswer('```chart\nhline 5 "d"\n```').cmds);   // the user was still on step 1
-    expect(next.layer.draws.map((d) => d.n)).toEqual([1, 2, 3, 4]);         // numbering continues
-    expect(next.layer.step).toBe(2);                                         // earlier steps all shown with the new drawing
+    expect(nextNumber(r.layer)).toBe(4);
+    // a plain answer while the user is still on step 1: everything shows, numbering continues
+    const next = applyAnswer(r.layer, parseAnswer('```chart\nhline 5 "d"\n```').cmds);
+    expect(next.layer.draws.map((d) => d.n)).toEqual([1, 2, 3, 4]);
     expect(visibleDraws(next.layer).map((d) => d.n)).toEqual([1, 2, 3, 4]);
-    const cleared = applyAnswer(next.layer, parseAnswer('```chart\nclear\nhline 9 "e"\n```').cmds);
+    // a new lesson: old drawings stay shown, the steps are the new ones
+    const lesson = applyAnswer(next.layer, parseAnswer('```chart\nstep "one"\nhline 6 "e"\nstep "two"\nhline 7 "f"\n```').cmds);
+    expect(lesson.layer.steps).toEqual(["one", "two"]);
+    expect(lesson.layer.step).toBe(1);
+    expect(visibleDraws(lesson.layer).map((d) => d.n)).toEqual([1, 2, 3, 4, 5]);
+    const cleared = applyAnswer(lesson.layer, parseAnswer('```chart\nclear\nhline 9 "e"\n```').cmds);
     expect(cleared.layer.draws.map((d) => [d.n, d.d.k])).toEqual([[1, "hline"]]);
-    expect(cleared.layer.steps).toEqual([]) ; expect(cleared.cleared).toBe(true);           // old steps go with the drawings
-    const again = applyAnswer(next.layer, one.slice());                               // the same lesson after a clear
-    const fresh = applyAnswer(applyAnswer(again.layer, [{ k: "clear" }]).layer, one);
-    expect(fresh.layer.steps).toEqual(["first", "second"]);
-    expect(fresh.layer.step).toBe(1);
+    expect(cleared.layer.steps).toEqual([]);
+    expect(cleared.cleared).toBe(true);
     expect(applyAnswer(emptyLayer(), one, true).layer.step).toBe(2);         // a replayed session shows everything
   });
 });
@@ -74,18 +90,25 @@ describe("what the advisor is told", () => {
     const c = 100 + 20 * Math.sin(i / 10);
     return { t: D("2026-01-01") + i * 86400, o: c - 0.5, h: c + 1, l: c - 1, c, v: 1000 };
   });
-  const state: ChartState = { ticker: "AAPL", interval: "1d", range: "6M", currency: "USD", tz: "America/New_York", bars,
+  const state: ChartState = { now: "Fri 2026-11-20 17:51", ticker: "AAPL", interval: "1d", range: "6M", currency: "USD", tz: "America/New_York", bars,
     indicators: [{ label: "RSI 14", values: [46.4] }], layers: ["news on the bars"], userDraws: ["level 110.00"],
-    pointer: { t: D("2026-02-01"), p: 101 }, aiDraws: [], position: null };
+    pointer: { t: D("2026-02-01"), p: 101, bar: bars[31] }, span: { from: bars[10].t, to: bars[20].t, bars: bars.slice(10, 21) },
+    aiDraws: [], nextNumber: 1, position: "10 shares at 100" };
   it("sends the price summary once, then only says it is unchanged", () => {
-    const a = chartContext(state, null);
-    expect(a.text).toMatch(/^<chart>\nAAPL · 1d bars · range 6M · USD/);
-    expect(a.text).toContain("price summary (each row 2 bars) date,o,h,l,c:");
+    const a = chartContext(state, {});
+    expect(a.text).toMatch(/^<chart>\nAAPL · 1d bars · range 6M · USD · exchange time America\/New_York · now Fri 2026-11-20 17:51/);
+    expect(a.text).toContain("price summary: (each row 2 bars) date,o,h,l,c,v:");
+    expect(a.text).toContain("user selected 2026-01-11 .. 2026-01-21 (11 bars)");
+    expect(a.text).toContain("your next drawing is #1");
     expect(a.text).toContain("swings:");
     expect(a.text).toContain("user's drawings: level 110.00");
     expect(a.text).toContain("user points at 2026-02-01 price 101.00 (bar O");
-    const b = chartContext(state, a.seriesKey);
-    expect(b.text).toContain("price summary: unchanged since your last message");
+    const b = chartContext(state, a.sent);
+    expect(b.text).toContain("price summary: unchanged");
+    expect(b.text).toContain("user's drawings: unchanged");
+    expect(b.text).toContain("user's position: unchanged");
+    const c = chartContext({ ...state, userDraws: ["level 120.00"] }, a.sent);
+    expect(c.text).toContain("user's drawings: level 120.00");                 // a changed part is sent again
     expect(b.text.length).toBeLessThan(a.text.length / 3);                    // follow-ups are small
     expect(a.text.length).toBeLessThan(3500);                                // ~900 tokens with the full summary
   });
@@ -98,6 +121,6 @@ describe("what the advisor is told", () => {
     const s = summary(bars.slice(0, 4), 2, false);
     expect(s.per).toBe(2);
     expect(s.rows.split("\n")[0].split(",")).toEqual(["2026-01-01", bars[0].o.toFixed(2), Math.max(bars[0].h, bars[1].h).toFixed(2),
-      Math.min(bars[0].l, bars[1].l).toFixed(2), bars[1].c.toFixed(2)]);
+      Math.min(bars[0].l, bars[1].l).toFixed(2), bars[1].c.toFixed(2), "2K"]);                // volume summed: 2 x 1000
   });
 });

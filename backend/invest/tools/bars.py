@@ -30,8 +30,8 @@ def bars(ticker: str, interval: str = "1d", rng: str = "1Y", start: Optional[str
          max_rows: int = 150) -> dict:
     from .. import stock
     max_rows = max(10, min(int(max_rows), 400))
-    if start:                                                # a span by dates: fetch enough range to cover it
-        d0 = dt.date.fromisoformat(start)
+    if start or end:                                         # a span by dates: fetch enough range to cover it
+        d0 = dt.date.fromisoformat(start or end)
         rng = f"{max(2, (dt.date.today() - d0).days + 3)}D"
     r = stock.ohlc(ticker, interval, rng)
     b = r["bars"]
@@ -46,6 +46,8 @@ def bars(ticker: str, interval: str = "1d", rng: str = "1Y", start: Optional[str
             if (not start or dt.datetime.fromtimestamp(x + off[i], dt.timezone.utc).date().isoformat() >= start)
             and (not end or dt.datetime.fromtimestamp(x + off[i], dt.timezone.utc).date().isoformat() <= end)]
     if not keep:
+        if r.get("clamped"):
+            raise KeyError(f"Yahoo keeps {interval} bars only for the last {r.get('days')} days: use a larger --interval for that span")
         raise KeyError(f"No {interval} bars for {ticker} in that span")
     pick = lambda col: [b[col][i] for i in keep]             # noqa: E731
     intraday = interval not in ("1d", "1wk", "1mo")

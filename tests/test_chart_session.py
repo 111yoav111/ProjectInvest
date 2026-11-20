@@ -14,10 +14,11 @@ T0 = 1_600_000_000            # a fixed day; nothing here depends on today
 
 def test_chart_mode_prompt_is_short_and_has_the_drawing_language():
     s = chat.system_prompt("on_request", "chart")
-    assert "```chart" in s and "hline PRICE" in s and "step \"title\"" in s
+    assert "```chart" in s and "hline PRICE" in s and "invalid PRICE" in s and "example DATE DATE" in s
     assert "Before anything else, read and follow" not in s        # no 16 KB skill read for every chart question
     assert "never tell the user to buy or sell" in s
-    assert "invest.tools bars" in s and len(s) < 4000
+    assert "invest.tools bars" in s and len(s) < 4500
+    assert "{" not in s and "time now" not in s.lower()                  # nothing that changes: recorded once per session
     full = chat.system_prompt("on_request", "full")
     assert "```chart" not in full                                   # other chats are unchanged
     assert "Bash(python -m invest.tools bars:*)" in chat.build_cmd("x", None, "on_request", "chart")
@@ -61,3 +62,20 @@ def test_bars_tool_keeps_the_dates_asked(monkeypatch):
     assert [x.split(",")[0] for x in r["rows"].split("\n")[1:]] == ["2020-09-14", "2020-09-15", "2020-09-16"]
     assert seen["rng"].endswith("D")                                 # a span by dates asks for enough days
     assert json.dumps(r)                                             # plain JSON for the agent
+
+
+def test_tools_option_only_when_the_cli_has_it(monkeypatch):
+    chat._help.clear()
+    monkeypatch.setattr(chat, "claude_bin", lambda: "fake-claude")
+    monkeypatch.setitem(chat._help, "fake-claude", "  --tools <tools...>   Built-in tools")
+    cmd = chat.build_cmd("x", None, "on_request", "chart")
+    assert cmd[cmd.index("--tools") + 1] == chat.CHART_TOOLS
+    assert "--tools" not in chat.build_cmd("x", None, "on_request", "full")
+    monkeypatch.setitem(chat._help, "fake-claude", "  --model <model>")           # an older Claude Code
+    assert "--tools" not in chat.build_cmd("x", None, "on_request", "chart")
+
+
+def test_chart_chat_title_is_the_question(db):
+    c = chat.Chats(db)
+    cid = c.create("<chart>\nAAPL · 1d bars · range 1Y\nmore state\n</chart>\nwhy did it drop?", "chart")
+    assert c.row(cid)["title"] == "Chart AAPL: why did it drop?"

@@ -175,9 +175,11 @@ the chart drop small markers on the trade days: officials' trades and company in
   **news** on the bar it came out in; officials' and company insiders' trades.
 - **Month by month:** each calendar month's average move and share of up years, next to the share of all months.
 - **Advisor on the chart** (chart sessions): talk with the advisor right on the chart. It explains what it sees and
-  draws it on its own layer (numbered levels, trend lines, zones and notes), adds the indicators it talks about,
-  zooms to examples from the past and compares symbols, one teaching step at a time (Back / Next). You steer it:
-  point at a bar, draw your own lines and ask about them, keep any of its lines as yours. Each question carries a
+  draws it on its own layer (numbered levels, bands, trend lines, zones and notes; "#3" in its text picks out
+  drawing 3), adds the indicators it talks about, shows examples from the past (with a way back) and compares
+  symbols, one teaching step at a time (Back / Next). Every reading comes with the price that would prove it
+  wrong. You steer it: point at a bar, select a span, draw your own lines and ask about them, tap its follow-up
+  questions, or press "?" next to an indicator to have it taught on your chart; keep any of its lines as yours. Each question carries a
   compact summary of the chart (the price summary only when the chart changed), so answers are quick and cheap.
   The session is saved per symbol and comes back with its drawings.
 
