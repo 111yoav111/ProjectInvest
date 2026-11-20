@@ -19,11 +19,19 @@ function onTail(line: Line, fn: (v: number[]) => Line): Line {
 
 /** Rolling highest high and lowest low over n bars (current bar included). */
 function rollingHL(bars: Bar[], n: number): { hh: Line; ll: Line } {
-  const hh = nulls(bars.length), ll = nulls(bars.length);
-  for (let i = n - 1; i < bars.length; i++) {
-    let h = -Infinity, l = Infinity;
-    for (let j = i - n + 1; j <= i; j++) { h = Math.max(h, bars[j].h); l = Math.min(l, bars[j].l); }
-    hh[i] = h; ll[i] = l;
+  // Monotonic queues of bar indexes: O(n) for any window length (a plain re-scan is O(n * window)).
+  const len = bars.length, hh = nulls(len), ll = nulls(len);
+  if (n < 1) return { hh, ll };
+  const qh = new Int32Array(len), ql = new Int32Array(len);
+  let hh0 = 0, hh1 = 0, lh0 = 0, lh1 = 0;              // [head, tail) of each queue
+  for (let i = 0; i < len; i++) {
+    while (hh1 > hh0 && bars[qh[hh1 - 1]].h <= bars[i].h) hh1--;
+    qh[hh1++] = i;
+    while (lh1 > lh0 && bars[ql[lh1 - 1]].l >= bars[i].l) lh1--;
+    ql[lh1++] = i;
+    if (qh[hh0] <= i - n) hh0++;
+    if (ql[lh0] <= i - n) lh0++;
+    if (i >= n - 1) { hh[i] = bars[qh[hh0]].h; ll[i] = bars[ql[lh0]].l; }
   }
   return { hh, ll };
 }
@@ -141,11 +149,18 @@ export function stoch(bars: Bar[], k = 14, smoothK = 3, d = 3): { k: Line; d: Li
     const h = hh[i], l = ll[i];
     return h === null || l === null || h === l ? null : (100 * (b.c - l)) / (h - l);
   });
-  const smaLine = (line: Line, n: number): Line => line.map((_, i) => {
-    if (i < n - 1) return null;
-    const w = line.slice(i - n + 1, i + 1);
-    return w.some((x) => x === null) ? null : (w as number[]).reduce((a, b) => a + b, 0) / n;
-  });
+  // running mean of the last n values, null while the window holds a null (O(n), no per-bar copies)
+  const smaLine = (line: Line, n: number): Line => {
+    const out = nulls(line.length);
+    let sum = 0, nullsIn = 0;
+    for (let i = 0; i < line.length; i++) {
+      const x = line[i];
+      if (x === null) nullsIn++; else sum += x;
+      if (i >= n) { const y = line[i - n]; if (y === null) nullsIn--; else sum -= y; }
+      if (i >= n - 1 && nullsIn === 0) out[i] = sum / n;
+    }
+    return out;
+  };
   const kk = smaLine(raw, smoothK);
   return { k: kk, d: smaLine(kk, d) };
 }

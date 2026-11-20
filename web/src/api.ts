@@ -150,6 +150,13 @@ export type Ohlc = {
   tz: string | null; gmtoffset: number; bars: { t: number; o: number; h: number; l: number; c: number; v: number }[];
   events: { dividends: { t: number; amount: number }[]; splits: { t: number; ratio: string }[] }; prev_close: number | null; fetched_at: number;
 };
+/** The server sends bars as columns (a third smaller and faster to encode and parse than one object per bar). */
+export type OhlcColumns = { t: number[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[] };
+export function barsFromColumns(b: OhlcColumns): Ohlc["bars"] {
+  const n = b.t.length, out: Ohlc["bars"] = new Array(n);
+  for (let i = 0; i < n; i++) out[i] = { t: b.t[i], o: b.o[i], h: b.h[i], l: b.l[i], c: b.c[i], v: b.v[i] };
+  return out;
+}
 export type ChartMarks = { ticker: string; marks: ChartMark[]; partial: boolean; officials_years: number[]; insider_source: string | null; gaps: string[] };
 type SideCounts = { buys: number; sells: number; buyers: number; sellers: number; buy_amount: number; sell_amount: number };
 export type StockInsiders = {
@@ -347,7 +354,8 @@ export class ServerBackend implements Backend {
   insidersAiRead = (url: string) => this.req<{ state: string }>("POST", "/api/insiders/ai-read", { url });
   earnings = (t: string) => this.req<{ ticker: string; dates: string[]; next: string | null; in_days: number | null }>("GET", `/api/stock/${encodeURIComponent(t)}/earnings`);
   ohlc = (t: string, interval: string, range: string) =>
-    this.req<Ohlc>("GET", `/api/stock/${encodeURIComponent(t)}/ohlc?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}`);
+    this.req<Omit<Ohlc, "bars"> & { bars: OhlcColumns }>("GET", `/api/stock/${encodeURIComponent(t)}/ohlc?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}`)
+      .then((r) => ({ ...r, bars: barsFromColumns(r.bars) }));
   insidersMarks = (t: string) => this.req<ChartMarks>("GET", `/api/insiders/marks/${encodeURIComponent(t)}`);
   insidersExecutive = (name?: string) => this.req<InsidersExecutive>("GET", `/api/insiders/executive${name ? `?name=${encodeURIComponent(name)}` : ""}`);
   insidersEu = (name?: string) => this.req<InsidersEu>("GET", `/api/insiders/eu${name ? `?name=${encodeURIComponent(name)}` : ""}`);

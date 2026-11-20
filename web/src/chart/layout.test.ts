@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_PREFS, parseDrawings, parsePrefs } from "./layout";
 import { DEFS, clampParam, defaults, label } from "./registry";
 import { autoInterval } from "../pages/ChartPage";
+import { barsFromColumns } from "../api";
 
 describe("chart page settings", () => {
   it("falls back to defaults for missing or broken settings", () => {
@@ -55,5 +56,12 @@ describe("indicator registry", () => {
     expect(clampParam(p, 9.6)).toBe(10);
     expect(clampParam(p, NaN)).toBe(14);
     expect(clampParam({ ...p, step: 0.1, min: 0.5, max: 5 }, 2.25)).toBe(2.25);
+  });
+});
+
+describe("bars from the server's columns", () => {
+  it("rebuilds one bar per time", () => {
+    expect(barsFromColumns({ t: [1, 2], o: [1, 2], h: [3, 4], l: [0, 1], c: [2, 3], v: [10, 20] }))
+      .toEqual([{ t: 1, o: 1, h: 3, l: 0, c: 2, v: 10 }, { t: 2, o: 2, h: 4, l: 1, c: 3, v: 20 }]);
   });
 });

@@ -9,6 +9,7 @@ import math
 import time
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 
 from .prices import normalize_currency, us_extended_eligible
@@ -259,7 +260,8 @@ def _ratio(r: float) -> str:
 
 def ohlc(ticker: str, interval: str = "1d", rng: str = "1Y") -> dict:
     """Candles for the pro chart: {ticker, currency, interval, range, days, clamped, tz, gmtoffset,
-    bars: [{t, o, h, l, c, v}], events: {dividends: [{t, amount}], splits: [{t, ratio}]}, prev_close, fetched_at}.
+    bars: {t: [...], o: [...], h: [...], l: [...], c: [...], v: [...]} (columns: a third smaller and much faster to
+    encode than one object per bar), events: {dividends: [{t, amount}], splits: [{t, ratio}]}, prev_close, fetched_at}.
     Prices are split/dividend adjusted (auto_adjust) and in major units. Kept in memory only."""
     import yfinance as yf
     from . import ranges
@@ -299,25 +301,22 @@ def ohlc(ticker: str, interval: str = "1d", rng: str = "1Y") -> dict:
     tz: Optional[str] = None
     gmtoffset = 0
     meta: dict = {}
-    rows: list[tuple] = []                                  # (t, o, h, l, c, v)
     divs: list[tuple] = []                                  # (t, amount)
     splits: list[tuple] = []                                # (t, ratio)
+    nan = float("nan")
     if not df.empty:
         idx = df.index
         if getattr(idx, "tz", None) is not None:
             tz = str(idx.tz)
             off = idx[-1].utcoffset()
             gmtoffset = int(off.total_seconds()) if off is not None else 0
-        cols = {c: df[c].tolist() if c in df else [None] * len(df)
-                for c in ("Open", "High", "Low", "Close", "Volume", "Dividends", "Stock Splits")}
-        for i, ts in enumerate(idx):
-            t_ = int(pd.Timestamp(ts).timestamp())
-            rows.append((t_, cols["Open"][i], cols["High"][i], cols["Low"][i], cols["Close"][i], cols["Volume"][i]))
-            d, s = _f(cols["Dividends"][i]), _f(cols["Stock Splits"][i])
-            if d and d > 0:
-                divs.append((t_, d))
-            if s and s > 0:
-                splits.append((t_, s))
+        col = lambda c: df[c].to_numpy(dtype=float, na_value=nan) if c in df else np.full(len(df), nan)  # noqa: E731
+        per_s = {"s": 1, "ms": 10**3, "us": 10**6, "ns": 10**9}[getattr(idx, "unit", "ns")]
+        ts = np.asarray(pd.DatetimeIndex(idx).asi8, dtype=np.int64) // per_s       # epoch seconds
+        o, h, l_, c, v = col("Open"), col("High"), col("Low"), col("Close"), col("Volume")
+        dv, sp = col("Dividends"), col("Stock Splits")
+        divs = [(int(ts[i]), float(dv[i])) for i in np.flatnonzero(dv > 0)]
+        splits = [(int(ts[i]), float(sp[i])) for i in np.flatnonzero(sp > 0)]
     else:
         # Second route (either Yahoo server), as in series(). Its 1-hour bars are called "60m".
         from . import yahoo_direct
@@ -334,11 +333,13 @@ def ohlc(ticker: str, interval: str = "1d", rng: str = "1Y") -> dict:
         tz = meta.get("exchangeTimezoneName")
         gmtoffset = int(_f(meta.get("gmtoffset")) or 0)
         q = ((res.get("indicators") or {}).get("quote") or [{}])[0] or {}
-        ts_list = res.get("timestamp") or []
-        n = len(ts_list)
-        get = lambda k: (q.get(k) or []) + [None] * max(0, n - len(q.get(k) or []))  # noqa: E731
-        for t_, o, h, l_, c, v in zip(ts_list, get("open"), get("high"), get("low"), get("close"), get("volume")):
-            rows.append((int(t_), o, h, l_, c, v))
+        ts = np.asarray(res.get("timestamp") or [], dtype=np.int64)
+        n = len(ts)
+
+        def arr(k: str) -> np.ndarray:                       # Yahoo's lists may be short or hold nulls
+            xs = [nan if x is None else x for x in (q.get(k) or [])][:n]
+            return np.asarray(xs + [nan] * (n - len(xs)), dtype=float)
+        o, h, l_, c, v = arr("open"), arr("high"), arr("low"), arr("close"), arr("volume")
         ev = res.get("events") or {}
         for e in (ev.get("dividends") or {}).values():
             if _f(e.get("amount")) and e.get("date") is not None:
@@ -349,15 +350,20 @@ def ohlc(ticker: str, interval: str = "1d", rng: str = "1Y") -> dict:
                 splits.append((int(e["date"]), num / den))
     div = 100.0 if cur_raw in MINOR else 1.0
     cur, _ = normalize_currency(cur_raw, None)
-    by_t: dict[int, dict] = {}
-    for t_, o, h, l_, c, v in rows:
-        o, h, l_, c = _f(o), _f(h), _f(l_), _f(c)
-        if None in (o, h, l_, c):
-            continue
-        by_t[t_] = {"t": t_, "o": o / div, "h": h / div, "l": l_ / div, "c": c / div, "v": int(_f(v) or 0)}
-    if not by_t:
+    # Vectorized: drop bars missing a price, keep the last bar of a repeated time, sort, keep the newest
+    # OHLC_MAX_BARS. Prices are rounded to what a quote can carry (Yahoo sends float noise such as 270.8299865722656).
+    ok = np.isfinite(o) & np.isfinite(h) & np.isfinite(l_) & np.isfinite(c)
+    ts, o, h, l_, c, v = ts[ok], o[ok], h[ok], l_[ok], c[ok], v[ok]
+    if not len(ts):
         raise KeyError(f"No price history for {ticker}")
-    bars = [by_t[k] for k in sorted(by_t)][-OHLC_MAX_BARS:]
+    order = np.argsort(ts, kind="stable")
+    ts, o, h, l_, c, v = ts[order], o[order], h[order], l_[order], c[order], v[order]
+    last = np.append(ts[1:] != ts[:-1], True)               # the last of each run of equal times wins
+    ts, o, h, l_, c, v = (x[last][-OHLC_MAX_BARS:] for x in (ts, o, h, l_, c, v))
+    nd = 4 if float(np.nanmedian(np.abs(c))) / div >= 1 else 8
+    rnd = lambda x: np.round(x / div, nd).tolist()            # noqa: E731
+    bars = {"t": ts.astype(np.int64).tolist(), "o": rnd(o), "h": rnd(h), "l": rnd(l_), "c": rnd(c),
+            "v": np.nan_to_num(v, nan=0.0).astype(np.int64).tolist()}
     events = {"dividends": [{"t": t_, "amount": a / div} for t_, a in sorted(set(divs))],
               "splits": [{"t": t_, "ratio": _ratio(r)} for t_, r in sorted(set(splits))]}
     prev = None

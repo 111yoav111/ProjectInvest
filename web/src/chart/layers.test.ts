@@ -108,4 +108,16 @@ describe("exchange offsets", () => {
     expect(offsetIn(null, 3600)(0)).toBe(3600);
     expect(offsetIn("Not/AZone", 7)(0)).toBe(7);
   });
+  it("switches at the exact hour of the change", () => {
+    const off = offsetIn("America/New_York", 0);
+    // 2024-03-10: clocks went forward at 02:00 local = 07:00 UTC
+    expect(off(Date.UTC(2024, 2, 10, 6, 59) / 1000)).toBe(-5 * 3600);
+    expect(off(Date.UTC(2024, 2, 10, 7, 0) / 1000)).toBe(-4 * 3600);
+    // 2024-11-03: back at 02:00 local (EDT) = 06:00 UTC
+    expect(off(Date.UTC(2024, 10, 3, 5, 59) / 1000)).toBe(-4 * 3600);
+    expect(off(Date.UTC(2024, 10, 3, 6, 0) / 1000)).toBe(-5 * 3600);
+    const lon = offsetIn("Europe/London", 0);
+    expect(lon(Date.UTC(2024, 6, 1) / 1000)).toBe(3600);
+    expect(lon(Date.UTC(2024, 0, 1) / 1000)).toBe(0);
+  });
 });

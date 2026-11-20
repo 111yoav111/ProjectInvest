@@ -134,15 +134,34 @@ export function offsetIn(tz: string | null | undefined, fallback: number): (t: n
   try {
     fmt = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
   } catch { return () => fallback; }
-  const cache = new Map<number, number>();
-  return (t: number) => {
-    const k = Math.floor(t / 3600);                      // offsets change on the hour (or half hour): one lookup per hour
-    let off = cache.get(k);
-    if (off === undefined) {
-      const p = Object.fromEntries(fmt.formatToParts(new Date(k * 3600 * 1000)).map((x) => [x.type, x.value]));
-      off = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) / 1000 - k * 3600;
-      cache.set(k, off);
+  const H = 3600, seen = new Map<number, number>();
+  const at = (h: number): number => {                       // the offset at the start of UTC hour h (one Intl call, cached)
+    let v = seen.get(h);
+    if (v === undefined) {
+      const p = Object.fromEntries(fmt.formatToParts(new Date(h * H * 1000)).map((x) => [x.type, x.value]));
+      v = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) / 1000 - h * H;
+      seen.set(h, v);
     }
-    return off;
+    return v;
+  };
+  // Offsets change a few times a year at most, never twice within 16 days (Morocco's Ramadan pause is ~30). Per
+  // 16-day block: if both ends agree, the whole block has that offset; otherwise the change hour is found by
+  // bisection. Neighbouring blocks share their ends: about one Intl call per block plus ~9 per change.
+  const BLOCK = 16 * 24;
+  const blocks = new Map<number, { off: number } | { a: number; b: number; change: number }>();
+  return (t: number) => {
+    const h = Math.floor(t / H), k = Math.floor(h / BLOCK);
+    let bl = blocks.get(k);
+    if (!bl) {
+      const h0 = k * BLOCK, h1 = h0 + BLOCK, a = at(h0), b = at(h1);
+      if (a === b) bl = { off: a };
+      else {
+        let lo = h0, hi = h1;                               // at(lo) === a, at(hi) !== a
+        while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (at(mid) === a) lo = mid; else hi = mid; }
+        bl = { a, b: at(hi), change: hi };
+      }
+      blocks.set(k, bl);
+    }
+    return "off" in bl ? bl.off : h < bl.change ? bl.a : bl.b;
   };
 }

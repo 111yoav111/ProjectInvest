@@ -234,7 +234,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     const now = Date.now() / 1000;
     return seasonality(monthly.bars.map((b) => ({ ...b, t: b.t + off(b.t) })) as Bar[], now + off(now));
   }, [monthly]);
-  const lowWin = wantTiming ? lowWindow(timing.t) : null;
+  const lowWin = useMemo(() => (wantTiming ? lowWindow(timing.t) : null), [wantTiming, timing.t]);   // stable: it is a dependency of the chart rebuild
   const edge = lookalikesEdge(look.p);
   const dayOf = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
   const earnAt = useMemo(() => new Set((earn?.dates ?? []).map((d) => barOnOrAfter(shown.times, d)).filter((i) => i >= 0 && (!daily || true))), [earn, shown, daily]);

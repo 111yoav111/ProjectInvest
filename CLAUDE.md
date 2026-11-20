@@ -63,7 +63,10 @@ Two parts:
   (TypeScript port of the portfolio math: keep it in sync with `backend/invest/portfolio.py`).
 - Full chart page (PC only, `#/chart/T`): `web/src/pages/ChartPage.tsx` on lightweight-charts (Apache-2.0: keep its
   `attributionLogo` and the README notice). Indicator math is our own (`web/src/chart/indicators.ts`, from published
-  formulas; never port code from other charting products); bars from `/api/stock/{t}/ohlc` (`stock.ohlc`).
+  formulas; never port code from other charting products); bars from `/api/stock/{t}/ohlc` (`stock.ohlc`, numpy,
+  sent as columns and encoded with orjson; the page turns them back into bars in `api.ts`). Chart times are each bar's
+  exchange clock (`offsetIn` in `chart/layers.ts`, per bar: DST-safe). Keep the chart rebuild's dependencies stable
+  (memoize objects): an unstable one makes it redraw in a loop.
 - Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity. The owner wants
   every holding as its own pie slice (no "Other"): past 8, `seriesColor()` uses lighter/darker steps.
 - Keep tool outputs compact: the agent reads them, and tokens cost time.

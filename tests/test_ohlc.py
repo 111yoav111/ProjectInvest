@@ -16,6 +16,13 @@ from invest.app import create_app
 T0 = 1_600_000_000            # a fixed day in 2020; the fake returns its own dates, never "today"
 
 
+def rows(r: dict) -> list[dict]:
+    """The response's columns ({t: [...], o: [...], ...}) as one dict per bar, for readable checks."""
+    b = r["bars"]
+    assert len({len(v) for v in b.values()}) == 1              # every column has one value per bar
+    return [dict(zip("tohlcv", x)) for x in zip(b["t"], b["o"], b["h"], b["l"], b["c"], b["v"])]
+
+
 def frame(n=5, step=86400, tz="America/New_York", **cols) -> pd.DataFrame:
     idx = pd.to_datetime([T0 + i * step for i in range(n)], unit="s", utc=True).tz_convert(tz)
     base = np.arange(1, n + 1, dtype=float) * 10
@@ -52,9 +59,9 @@ def test_daily_bars_and_events(yf):
     r = stock.ohlc("AAPL", "1d", "1Y")
     assert r["ticker"] == "AAPL" and r["currency"] == "USD" and r["interval"] == "1d" and r["range"] == "1Y"
     assert not r["clamped"] and r["days"] == 365 and r["prev_close"] is None
-    assert [b["t"] for b in r["bars"]] == [T0 + i * 86400 for i in range(5)]
-    assert r["bars"][0] == {"t": T0, "o": 10.0, "h": 12.0, "l": 9.0, "c": 11.0, "v": 0}
-    assert all(isinstance(b["t"], int) and isinstance(b["v"], int) for b in r["bars"])
+    assert [b["t"] for b in rows(r)] == [T0 + i * 86400 for i in range(5)]
+    assert rows(r)[0] == {"t": T0, "o": 10.0, "h": 12.0, "l": 9.0, "c": 11.0, "v": 0}
+    assert all(isinstance(b["t"], int) and isinstance(b["v"], int) for b in rows(r))
     assert r["events"] == {"dividends": [{"t": T0 + 86400, "amount": 0.24}], "splits": [{"t": T0 + 3 * 86400, "ratio": "4:1"}]}
     assert r["tz"] == "America/New_York"
     newest = pd.Timestamp(T0 + 4 * 86400, unit="s", tz="UTC").tz_convert("America/New_York")
@@ -65,7 +72,7 @@ def test_daily_bars_and_events(yf):
 
 def test_nan_rows_dropped_and_volume_none(yf):
     yf.df = frame(4, Close=np.array([11, np.nan, 31, 41.0]), Volume=np.array([1, 2, np.nan, 4.0]))
-    bars = stock.ohlc("AAPL", "1d", "6M")["bars"]
+    bars = rows(stock.ohlc("AAPL", "1d", "6M"))
     assert [b["t"] for b in bars] == [T0, T0 + 2 * 86400, T0 + 3 * 86400]
     assert bars[1]["v"] == 0
 
@@ -75,7 +82,7 @@ def test_minor_units_divided(yf):
     yf.df = frame(2, **{"Dividends": np.array([0, 5.0]), "Stock Splits": np.array([0, 2.0])})
     r = stock.ohlc("VOD.L", "1d", "1M")
     assert r["currency"] == "GBP"
-    assert r["bars"][0]["o"] == pytest.approx(0.10) and r["bars"][0]["v"] == 0 and r["bars"][1]["v"] == 100
+    assert rows(r)[0]["o"] == pytest.approx(0.10) and rows(r)[0]["v"] == 0 and rows(r)[1]["v"] == 100
     assert r["events"]["dividends"][0]["amount"] == pytest.approx(0.05)
     assert r["events"]["splits"][0]["ratio"] == "2:1"
 
@@ -97,7 +104,7 @@ def test_max_uses_period_and_bar_cap(yf, monkeypatch):
     yf.df = frame(6, step=30 * 86400)
     r = stock.ohlc("AAPL", "1mo", "MAX")
     assert yf.calls[0]["period"] == "max" and r["days"] is None and not r["clamped"]
-    assert [b["t"] for b in r["bars"]] == [T0 + i * 30 * 86400 for i in (3, 4, 5)]
+    assert [b["t"] for b in rows(r)] == [T0 + i * 30 * 86400 for i in (3, 4, 5)]
 
 
 def test_one_day_prev_close(yf):
@@ -129,9 +136,9 @@ def test_fallback_to_yahoo_direct(yf, monkeypatch):
     r = stock.ohlc("TEVA.TA", "1h", "1M")
     assert seen["interval"] == "60m" and seen["period1"] < seen["period2"]
     assert r["currency"] == "ILS" and r["tz"] == "Asia/Jerusalem" and r["gmtoffset"] == 7200
-    assert [b["t"] for b in r["bars"]] == [T0, T0 + 60, T0 + 120]          # sorted, unique, None open dropped
-    assert r["bars"][0] == {"t": T0, "o": 0.01, "h": 0.01, "l": 0.01, "c": 0.01, "v": 10}
-    assert r["bars"][1]["v"] == 0
+    assert [b["t"] for b in rows(r)] == [T0, T0 + 60, T0 + 120]          # sorted, unique, None open dropped
+    assert rows(r)[0] == {"t": T0, "o": 0.01, "h": 0.01, "l": 0.01, "c": 0.01, "v": 10}
+    assert rows(r)[1]["v"] == 0
     assert r["events"]["dividends"] == [{"t": T0, "amount": 0.5}]
 
 
@@ -147,7 +154,7 @@ def test_endpoint(db, provider, yf):
     r = c.get("/api/stock/aapl/ohlc?interval=1d&range=1y")
     assert r.status_code == 200
     j = r.json()
-    assert j["ticker"] == "AAPL" and j["range"] == "1Y" and len(j["bars"]) == 2 and j["gmtoffset"] == -4 * 3600
+    assert j["ticker"] == "AAPL" and j["range"] == "1Y" and len(j["bars"]["t"]) == 2 and set(j["bars"]) == set("tohlcv") and j["gmtoffset"] == -4 * 3600
     assert c.get("/api/stock/AAPL/ohlc?interval=2m").status_code == 400
     assert c.get("/api/stock/AAPL/ohlc?range=forever").status_code == 400
 
@@ -188,3 +195,22 @@ def test_earnings_missing_is_empty(monkeypatch):
     stock._earn_cache.clear()
     r = stock.earnings("SPY", today=dt.date(2020, 5, 1))
     assert r["dates"] == [] and r["next"] is None and r["in_days"] is None
+
+
+def test_prices_rounded_and_small_prices_keep_digits(yf):
+    yf.df = frame(3, Open=np.array([270.8299865722656] * 3), Close=np.array([270.83000183105469] * 3))
+    b = rows(stock.ohlc("AAPL", "1d", "1Y"))[0]
+    assert b["o"] == 270.83 and b["c"] == 270.83            # Yahoo's float noise is gone
+    yf.df = frame(3, Open=np.full(3, 0.000123456789), High=np.full(3, 0.0002), Low=np.full(3, 0.0001), Close=np.full(3, 0.00012345678))
+    b = rows(stock.ohlc("SHIB-USD", "1d", "1Y"))[0]
+    assert b["o"] == 0.00012346 and b["c"] == 0.00012346    # sub-dollar prices keep 8 decimals
+
+
+def test_fast_json_and_its_fallback(monkeypatch):
+    import json as std
+    from invest import app as app_mod
+    obj = {"bars": {"t": [1, 2], "c": [1.5, 270.83]}, "tz": None, "name": "Café"}
+    fast = app_mod._dumps(obj)
+    monkeypatch.setitem(sys.modules, "orjson", None)           # as if orjson were not installed
+    slow = app_mod._dumps(obj)
+    assert std.loads(fast) == std.loads(slow) == obj

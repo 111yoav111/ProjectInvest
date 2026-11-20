@@ -15,7 +15,7 @@ from typing import Literal, Optional
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -92,6 +92,15 @@ def _is_network(e: BaseException) -> bool:
             return True
         e, seen = e.__cause__ or e.__context__, seen + 1
     return False
+
+
+def _dumps(obj) -> bytes:
+    """Compact JSON for large answers: orjson (a Rust encoder, ~6x faster) when installed, else the standard library."""
+    try:
+        import orjson
+        return orjson.dumps(obj)
+    except ImportError:
+        return json.dumps(obj, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
 def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None,
@@ -250,7 +259,9 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     async def stock_ohlc(ticker: str, interval: str = "1d", range: str = "1Y"):
         from . import stock
         from . import ranges
-        return await run(stock.ohlc, _ticker(ticker), interval, ranges.normalize(range))
+        r = await run(stock.ohlc, _ticker(ticker), interval, ranges.normalize(range))
+        # Up to 20,000 bars of plain numbers: encoded directly (FastAPI's generic encoder walks every value first)
+        return Response(content=_dumps(r), media_type="application/json")
 
     @app.get("/api/stock/{ticker}/earnings")
     async def stock_earnings(ticker: str):

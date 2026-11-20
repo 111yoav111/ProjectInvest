@@ -17,6 +17,7 @@ dependencies = [
     "httpx>=0.25",
     "pypdf>=4",           # reads the House trade reports (PDF) for the Insiders tab
     "lxml>=5",
+    "orjson>=3.9",        # fast JSON for the chart's bars (Rust; the app falls back to the json module without it)
     "tzdata; sys_platform == 'win32'",   # Windows has no time-zone database for Python's zoneinfo
 ]
 
