@@ -17,6 +17,8 @@ step() { printf '\n== %s\n' "$*"; }
 # No test may depend on the date: the suites also run as if today were each day of one week, a year
 # end and a leap day (tests/conftest.py and web/src/testToday.ts read INVEST_TEST_TODAY).
 DATES="2026-11-16 2026-11-17 2026-11-18 2026-11-19 2026-11-20 2026-11-21 2026-11-22 2026-12-31 2027-01-01 2028-02-29"
+# CHECK_DATES=0 runs each suite once (the Windows CI job: the date runs do not depend on the system, Linux covers them).
+if [ "${CHECK_DATES:-1}" = 0 ]; then DATES=""; fi
 
 step "privacy check"
 "$PY" scripts/privacy_check.py
