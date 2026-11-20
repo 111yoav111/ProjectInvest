@@ -29,7 +29,7 @@ def load_dotenv() -> None:
     f = REPO_ROOT / ".env"
     if not f.exists():
         return
-    for line in f.read_text().splitlines():
+    for line in f.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue

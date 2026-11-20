@@ -21,7 +21,7 @@ def _read_tickers(path: str) -> list[str]:
         df = pd.read_csv(path)
         col = next(c for c in df.columns if c.lower() in ("ticker", "symbol"))
         return df[col].astype(str).str.strip().tolist()
-    return [ln.strip() for ln in open(path) if ln.strip() and not ln.startswith("#")]
+    return [ln.strip() for ln in open(path, encoding="utf-8") if ln.strip() and not ln.startswith("#")]
 
 
 def _read_meta(path: str | None) -> dict:

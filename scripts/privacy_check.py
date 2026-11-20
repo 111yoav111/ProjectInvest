@@ -32,7 +32,7 @@ SKIP_SUFFIX = (".png", ".jpg", ".webp", ".jar", ".lock", "package-lock.json", "C
 
 
 def git(*a: str) -> str:
-    return subprocess.run(["git", *a], capture_output=True, text=True, check=True).stdout
+    return subprocess.run(["git", *a], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
 
 
 def main() -> int:

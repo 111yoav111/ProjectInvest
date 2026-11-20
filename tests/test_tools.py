@@ -161,7 +161,7 @@ def test_cli_report_save_consumes_inbox_draft(cli, tmp_path):
     inbox = tmp_path / ".inbox"
     inbox.mkdir()
     f = inbox / "report.json"
-    f.write_text(json.dumps({"summary": "s", "sections": []}))
+    f.write_text(json.dumps({"summary": "s", "sections": []}), encoding="utf-8")
     code, res = cli("report", "save", str(f), "--title", "Draft")
     assert code == 0 and res["saved"] and not f.exists()
 

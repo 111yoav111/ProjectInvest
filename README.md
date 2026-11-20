@@ -193,6 +193,12 @@ This branch also runs the full PC app, since the code is shared:
 ./start.sh        # creates .venv, installs, builds the web app, opens http://127.0.0.1:8765
 ```
 
+On Windows, double-click **`start.bat`** (or run `.\start.ps1` in PowerShell; `-Dev` for hot reload): it
+does the same as `start.sh`. You need Python 3.10+ from [python.org](https://www.python.org/downloads/)
+(tick *Add python.exe to PATH*), Node.js 20+ from [nodejs.org](https://nodejs.org/) and
+[Git](https://git-scm.com/download/win), whose Git Bash Claude Code uses on Windows for the advisor's tools.
+If PowerShell refuses to run scripts, `start.bat` starts the script for that run only.
+
 On the PC you also get the **advisor**: a Claude Code skill (`/invest analyze NVDA`) that scans a stock
 from eight angles (pattern history, company, ratings, insiders and funds, government, reported data,
 news, competitors), gives every fact a source, refuses reports whose prices are off the market, and
@@ -217,6 +223,8 @@ backend/invest/           the PC server: FastAPI app, portfolio math, price prov
 packages/pattern_engine/  historical pattern search (PC)
 packages/intraday_timing/ time-of-day statistics (ported to web/src/local/timing.ts)
 tests/                    offline tests (fake price provider)
+start.sh                  one-command start (Linux, macOS)
+start.ps1, start.bat      one-command start (Windows)
 ```
 
 ## Development
@@ -237,7 +245,10 @@ Before pushing, run everything CI runs with one command:
 scripts/check.sh      # privacy check, all tests (also as if today were every weekday, a year end and a leap day), web build
 ```
 
-CI runs this same script, so a green run here means a green CI.
+On Windows, run it from Git Bash: `bash scripts/check.sh` (it finds `.venv\Scripts\python.exe`).
+
+CI runs this same script on every push, on Ubuntu and on Windows, so a green run here means a green CI.
+The Windows job also checks that `start.ps1` parses and that the server starts and answers.
 
 <br>
 

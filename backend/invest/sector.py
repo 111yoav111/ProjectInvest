@@ -16,7 +16,7 @@ from . import config
 
 @lru_cache(maxsize=1)
 def table() -> dict:
-    return json.loads((config.REPO_ROOT / "web" / "src" / "sectors.json").read_text())
+    return json.loads((config.REPO_ROOT / "web" / "src" / "sectors.json").read_text(encoding="utf-8"))
 
 
 def _f(x) -> Optional[float]:

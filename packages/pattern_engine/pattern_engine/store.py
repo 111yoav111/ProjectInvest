@@ -67,14 +67,14 @@ class PriceStore:
         np.savez_compressed(path.with_suffix(".npz"), tickers=self.tickers, dates=self.dates,
                             log_close=self.log_close.astype(np.float32), market=self.market,
                             benchmark=np.array(self.benchmark or ""))
-        path.with_suffix(".meta.json").write_text(json.dumps(self.meta))
+        path.with_suffix(".meta.json").write_text(json.dumps(self.meta), encoding="utf-8")
 
     @classmethod
     def load(cls, path: str | Path) -> "PriceStore":
         path = Path(path)
         z = np.load(path.with_suffix(".npz"))
         meta_p = path.with_suffix(".meta.json")
-        meta = json.loads(meta_p.read_text()) if meta_p.exists() else {}
+        meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.exists() else {}
         bench = str(z["benchmark"]) if "benchmark" in z.files else ""
         return cls(tickers=z["tickers"], dates=z["dates"],
                    log_close=z["log_close"], meta=meta, market=z["market"], benchmark=bench or None)

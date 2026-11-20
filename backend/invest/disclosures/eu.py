@@ -97,6 +97,9 @@ class Blocked(RuntimeError):
     """The Parliament's site did not serve the page to this app."""
 
 
+REDIRECT_MARK = "\n@@projectinvest-redirect@@"
+
+
 def _site(url: str) -> bytes:
     """One page or PDF from the Parliament's site, with the system's curl (see the module note).
     Redirects are followed here, one at a time, and only to the Parliament's own addresses."""
@@ -106,13 +109,16 @@ def _site(url: str) -> bytes:
             raise ValueError("not a European Parliament address")
         if not curl:
             raise Blocked("the `curl` tool is not installed, and the Parliament's site refuses Python's own HTTP client")
+        # The redirect target is written after a marker at the end of the output (older curl builds, such as the one
+        # in early Windows 10 releases, cannot write it to stderr).
         r = subprocess.run([curl, "-sS", "--fail", "--proto", "=https", "--max-time", "40", "--max-filesize", "20000000",
-                            "-w", "%{stderr}%{redirect_url}", "--", url], capture_output=True, timeout=60)
+                            "-w", REDIRECT_MARK + "%{redirect_url}", "--", url], capture_output=True, timeout=60)
         if r.returncode != 0:
             raise Blocked(f"the Parliament's site did not serve the page ({r.stderr.decode(errors='ignore').strip()[:80] or 'curl error'})")
-        nxt = r.stderr.decode(errors="ignore").strip()
+        body, _, nxt = r.stdout.rpartition(REDIRECT_MARK.encode())
+        nxt = nxt.decode(errors="ignore").strip()
         if not nxt:
-            return r.stdout
+            return body
         url = nxt
     raise Blocked("the Parliament's site redirected too many times")
 

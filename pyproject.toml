@@ -9,7 +9,7 @@ description = "Local investor dashboard + data tools for a Claude Code advisor"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.110",
-    "uvicorn>=0.27",
+    "uvicorn>=0.30",      # on Windows: an event loop that can start the advisor (subprocesses)
     "pydantic>=2",
     "pandas>=2.0",
     "numpy>=1.24",
@@ -17,6 +17,7 @@ dependencies = [
     "httpx>=0.25",
     "pypdf>=4",           # reads the House trade reports (PDF) for the Insiders tab
     "lxml>=5",
+    "tzdata; sys_platform == 'win32'",   # Windows has no time-zone database for Python's zoneinfo
 ]
 
 [project.optional-dependencies]

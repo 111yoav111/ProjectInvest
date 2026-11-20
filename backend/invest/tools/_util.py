@@ -86,12 +86,12 @@ def cached(key: str, ttl_s: float, fn: Callable[[], Any]) -> Any:
     f = cache_dir() / f"{h}.json"
     if f.exists() and time.time() - f.stat().st_mtime < ttl_s:
         try:
-            return json.loads(f.read_text())
+            return json.loads(f.read_text(encoding="utf-8"))
         except Exception:
             pass
     val = fn()
     try:
-        f.write_text(json.dumps(val, default=str))
+        f.write_text(json.dumps(val, default=str), encoding="utf-8")
     except Exception:
         pass
     return val
