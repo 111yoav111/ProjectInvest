@@ -67,6 +67,10 @@ Two parts:
   sent as columns and encoded with orjson; the page turns them back into bars in `api.ts`). Chart times are each bar's
   exchange clock (`offsetIn` in `chart/layers.ts`, per bar: DST-safe). Keep the chart rebuild's dependencies stable
   (memoize objects): an unstable one makes it redraw in a loop.
+- Chart sessions (advisor on the chart, PC): chat mode "chart" (`chat.py` CHART brief, no skill read per question).
+  The page sends a compact <chart> state (`chartContext` in `web/src/chart/session.ts`; price summary only when it
+  changed) and draws the advisor's ```chart commands on its own layer (`parseCommand`: strict, unknown lines dropped).
+  Change the drawing language in both places (CHART prompt + parser + tests). Data: `invest.tools bars` (compact CSV).
 - Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity. The owner wants
   every holding as its own pie slice (no "Other"): past 8, `seriesColor()` uses lighter/darker steps.
 - Keep tool outputs compact: the agent reads them, and tokens cost time.

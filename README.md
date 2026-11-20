@@ -174,7 +174,12 @@ the chart drop small markers on the trade days: officials' trades and company in
 - **Your advisor reports** on the day they were written, with how the price moved since; **earnings** days;
   **news** on the bar it came out in; officials' and company insiders' trades.
 - **Month by month:** each calendar month's average move and share of up years, next to the share of all months.
-- **Ask the advisor:** sends what is on screen (range, indicators, facts, layers, your position) to the advisor.
+- **Advisor on the chart** (chart sessions): talk with the advisor right on the chart. It explains what it sees and
+  draws it on its own layer (numbered levels, trend lines, zones and notes), adds the indicators it talks about,
+  zooms to examples from the past and compares symbols, one teaching step at a time (Back / Next). You steer it:
+  point at a bar, draw your own lines and ask about them, keep any of its lines as yours. Each question carries a
+  compact summary of the chart (the price summary only when the chart changed), so answers are quick and cheap.
+  The session is saved per symbol and comes back with its drawings.
 
 Settings and drawings stay in your browser; prices are read live and never saved.
 
