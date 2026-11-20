@@ -115,8 +115,10 @@ describe("portfolio math (same rules as portfolio.py)", () => {
     const closes = { AAPL: new Map([["2026-11-02", 100], ["2026-11-03", 110]]), "BTC-USD": new Map([["2026-11-01", 50], ["2026-11-02", 50], ["2026-11-03", 60]]) };
     const txs: Tx[] = [{ ...tx(1, "buy", 1, 100, "2026-10-01") }, { ...tx(2, "buy", 1, 50, "2026-10-01"), ticker: "BTC-USD" }];
     const h = historySeries({ txs, mode: "current", base: "USD", start: "2026-11-01", closes, fxCloses: {}, assets: {} });
-    expect(h.points.map((p) => p.date)).toEqual(["2026-11-02", "2026-11-03"]);
-    expect(h.points[1].value).toBe(170);
+    // Sunday: only crypto has a price. The stock is not counted as zero (that would show 50): the day is
+    // chained from Monday's full value with the change of what was priced on both days.
+    expect(h.points.map((p) => p.date)).toEqual(["2026-11-01", "2026-11-02", "2026-11-03"]);
+    expect(h.points.map((p) => p.value)).toEqual([150, 150, 170]);
   });
 });
 
@@ -460,15 +462,20 @@ describe("stock news is about the stock", () => {
   });
 });
 
-describe("value over time names the holding that makes it start late", () => {
-  it("returns started_by like the PC", () => {
+describe("value over time goes back past a recent IPO (same rule as the PC)", () => {
+  it("follows the other holdings before the new one existed, and ends at today's value", () => {
     const dates = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
-    const m = (from: number) => new Map(dates.slice(from).map((d, i) => [d, 100 + i] as [string, number]));
-    const tx = (id: number, t: string): Tx => ({ id, ticker: t, side: "buy", shares: 1, price: 1, fee: 0, date: "2025-06-01", cost_known: 1, source: "trade", note: null });
+    const m = (from: number, f: (i: number) => number) => new Map(dates.slice(from).map((d, i) => [d, f(from + i)] as [string, number]));
+    const tx = (id: number, t: string, sh: number): Tx => ({ id, ticker: t, side: "buy", shares: sh, price: 1, fee: 0, date: "2025-06-01", cost_known: 1, source: "trade", note: null });
     const A = (t: string) => ({ ticker: t, name: t, kind: "stock", currency: "USD", exchange: null, sector: null, industry: null, country: null });
-    const h = historySeries({ txs: [tx(1, "AAA"), tx(2, "NEW")], mode: "current", base: "USD", start: dates[0], closes: { AAA: m(0), NEW: m(15) }, fxCloses: {},
-                              assets: { AAA: A("AAA"), NEW: A("NEW") } });
-    expect(h.started_by).toEqual(["NEW"]);
-    expect(h.points[0].date).toBe(dates[15]);
+    const aaa = (i: number) => 100 + i, neu = (i: number) => 50 + 2 * i;
+    const h = historySeries({ txs: [tx(1, "AAA", 2), tx(2, "NEW", 3)], mode: "current", base: "USD", start: dates[0],
+                              closes: { AAA: m(0, aaa), NEW: m(15, neu) }, fxCloses: {}, assets: { AAA: A("AAA"), NEW: A("NEW") } });
+    const v = new Map(h.points.map((p) => [p.date, p.value]));
+    expect(h.points[0].date).toBe(dates[0]);                                       // not cut at the listing
+    expect(h.joined).toEqual([{ ticker: "NEW", from: dates[15] }]);
+    expect(v.get(dates[39])).toBeCloseTo(2 * aaa(39) + 3 * neu(39), 9);             // today's real value
+    expect(v.get(dates[10])! / v.get(dates[11])!).toBeCloseTo(aaa(10) / aaa(11), 12);   // before: AAA's change
+    expect(v.get(dates[20])! / v.get(dates[21])!).toBeCloseTo((2 * aaa(20) + 3 * neu(20)) / (2 * aaa(21) + 3 * neu(21)), 12);
   });
 });

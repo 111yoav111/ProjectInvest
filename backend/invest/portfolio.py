@@ -361,6 +361,7 @@ class Portfolio:
         # and a series with no closes at all is left out of the choice.
         ok = pd.Series(True, index=idx)
         gaps: dict[str, pd.Series] = {}       # per ticker: days it is held but has no price (they push the start)
+        vals: dict[str, pd.Series] = {}       # per ticker: its value each day, NaN where it has no price
         for t in tickers:
             if t not in px or not px[t].notna().any():
                 continue
@@ -382,6 +383,9 @@ class Portfolio:
             gaps[t] = (shares > EPS) & ~priced
             ok &= ~gaps[t]
             total = total.add((shares * px[t] * rate).fillna(0.0), fill_value=0.0)
+            vals[t] = shares * px[t] * rate
+        if mode == "current":
+            return {"base_currency": base, "mode": mode, **_chained(vals)}
         started_by: list[str] = []
         if ok.any():
             first = ok.idxmax()
@@ -392,7 +396,52 @@ class Portfolio:
             if k > 0 and (first - idx[0]).days > 7:
                 started_by = sorted(t for t, g in gaps.items() if bool(g.iloc[k - 1]))
         pts = [{"date": d.strftime("%Y-%m-%d"), "value": float(v)} for d, v in total.items() if np.isfinite(v)]
-        return {"base_currency": base, "mode": mode, "points": pts, "started_by": started_by}
+        return {"base_currency": base, "mode": mode, "points": thin(pts), "started_by": started_by}
+
+
+MAX_POINTS = 1500       # a chart is ~1,000 px wide: more points only slow it down
+
+
+def thin(pts: list[dict]) -> list[dict]:
+    """Every k-th point of a very long series (decades of days), always keeping the last one."""
+    if len(pts) <= MAX_POINTS:
+        return pts
+    k = -(-len(pts) // MAX_POINTS)
+    out = pts[::k]
+    return out if out[-1] is pts[-1] else out + [pts[-1]]
+
+
+def _chained(vals: dict[str, pd.Series]) -> dict:
+    """Today's holdings valued back in time, as far back as ANY of them has prices.
+
+    A holding that only started trading later (a recent IPO) has no value before that, and adding it
+    the day it appears would show a jump nobody earned. So each day's change is measured on the holdings
+    priced on both days, and the line is chained back from today's value: before a holding existed, the line
+    follows what the others did. `joined` says which holdings start later, and from when."""
+    if not vals:
+        return {"points": [], "joined": []}
+    v = pd.DataFrame(vals)
+    any_px = v.notna().any(axis=1)
+    if not any_px.any():
+        return {"points": [], "joined": []}
+    v = v.loc[any_px.idxmax():]
+    prev = v.shift(1)
+    both = v.notna() & prev.notna()
+    num, den = v.where(both).sum(axis=1), prev.where(both).sum(axis=1)
+    r = (num / den).where(den > 0, 1.0)
+    r.iloc[0] = 1.0
+    last = float(v.iloc[-1].sum(skipna=True))
+    after = r[::-1].cumprod()[::-1].shift(-1).fillna(1.0)      # the product of every later day's change
+    total = last / after
+    start = v.index[0]
+    joined = []
+    for t in v.columns:
+        f = v[t].first_valid_index()
+        if f is not None and (f - start).days > 7:
+            joined.append({"ticker": t, "from": f.strftime("%Y-%m-%d")})
+    joined.sort(key=lambda j: (j["from"], j["ticker"]))
+    pts = [{"date": d.strftime("%Y-%m-%d"), "value": float(x)} for d, x in total.items() if np.isfinite(x)]
+    return {"points": thin(pts), "joined": joined, "started_by": []}
 
 
 def _group(holdings: list[dict], key: str, cash_total: float) -> list[dict]:

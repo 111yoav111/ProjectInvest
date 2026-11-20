@@ -141,6 +141,43 @@ export function snapshot(args: {
 }
 
 /** Daily value of holdings (excludes cash), same two modes as the PC app. */
+/** Today's holdings valued back in time, as far back as ANY of them has prices (same rule as _chained in
+ *  backend/invest/portfolio.py): each day's change is measured on the holdings priced on both days and the line
+ *  is chained back from today's value, so a holding that started trading later (a recent IPO) neither cuts the
+ *  chart nor adds a jump the day it appears. `joined` says which holdings start later, and from when. */
+const MAX_POINTS = 1500;      // same as backend/invest/portfolio.py: a chart is ~1,000 px wide
+/** Every k-th point of a very long series (decades of days), always keeping the last one. */
+export function thin<T>(pts: T[]): T[] {
+  if (pts.length <= MAX_POINTS) return pts;
+  const k = Math.ceil(pts.length / MAX_POINTS);
+  const out = pts.filter((_, i) => i % k === 0);
+  return out[out.length - 1] === pts[pts.length - 1] ? out : [...out, pts[pts.length - 1]];
+}
+
+export function chained(dates: string[], vals: Map<string, (number | null)[]>): Pick<History, "points" | "joined" | "started_by"> {
+  const cols = [...vals.values()];
+  const first = dates.findIndex((_, i) => cols.some((c) => c[i] != null));
+  if (first < 0) return { points: [], joined: [], started_by: [] };
+  const n = dates.length, r = dates.map(() => 1);
+  for (let i = first + 1; i < n; i++) {
+    let num = 0, den = 0;
+    for (const c of cols) if (c[i] != null && c[i - 1] != null) { num += c[i]!; den += c[i - 1]!; }
+    r[i] = den > 0 ? num / den : 1;
+  }
+  const last = cols.reduce((a, c) => a + (c[n - 1] ?? 0), 0);
+  const total: number[] = new Array(n);
+  total[n - 1] = last;
+  for (let i = n - 2; i >= first; i--) total[i] = total[i + 1] / r[i + 1];
+  const points = dates.slice(first).map((date, k) => ({ date, value: total[first + k] })).filter((p) => Number.isFinite(p.value));
+  const joined: { ticker: string; from: string }[] = [];
+  for (const [t, c] of vals) {
+    const f = c.findIndex((x, i) => i >= first && x != null);
+    if (f >= 0 && (Date.parse(dates[f]) - Date.parse(dates[first])) / 864e5 > 7) joined.push({ ticker: t, from: dates[f] });
+  }
+  joined.sort((a, b) => (a.from === b.from ? (a.ticker < b.ticker ? -1 : 1) : a.from < b.from ? -1 : 1));
+  return { points: thin(points), joined, started_by: [] };
+}
+
 export function historySeries(args: {
   txs: Tx[]; mode: "actual" | "current"; base: string; start: string;
   closes: Record<string, Map<string, number>>;     // ticker -> date -> close (asset currency)
@@ -165,6 +202,7 @@ export function historySeries(args: {
   const values = dates.map(() => 0);
   const ok = dates.map(() => true);
   const gaps = new Map<string, boolean[]>();          // per ticker: days it is held but has no price (they push the start)
+  const vals = new Map<string, (number | null)[]>();  // per ticker: its value each day, null where it has no price
   // Start on the first day where every ticker HELD that day has a price and, if needed, an exchange rate
   // (a weekend start: stocks have no price yet, crypto has; no price must not count as 0). A series with
   // no closes at all (a delisted stock, a failed request) is left out, as on the PC
@@ -176,6 +214,8 @@ export function historySeries(args: {
     if (!has(px) || (cur !== base && !has(fx))) continue;
     const gap = dates.map(() => false);
     gaps.set(t, gap);
+    const val: (number | null)[] = dates.map(() => null);
+    vals.set(t, val);
     dates.forEach((d, i) => {
       let sh = 0;
       if (mode === "current") sh = pos.get(t)?.shares ?? 0;
@@ -183,12 +223,14 @@ export function historySeries(args: {
       const rate = cur === base ? 1 : fx![i];
       if (px[i] == null || rate == null) { if (sh > EPS) { ok[i] = false; gap[i] = true; } return; }
       values[i] += sh * px[i]! * rate;
+      val[i] = sh * px[i]! * rate;
     });
   }
+  if (mode === "current") return { base_currency: base, mode, ...chained(dates, vals) };
   const first = Math.max(0, ok.indexOf(true));        // no such day: keep them all (as the PC does)
   const points = dates.slice(first).map((date, k) => ({ date, value: values[first + k] }));
   // Which holdings made the chart start late (same rule as the PC): held, with no price the day before the start.
   const late = first > 0 && (Date.parse(dates[first]) - Date.parse(dates[0])) / 864e5 > 7;
   const started_by = late ? [...gaps].filter(([, g]) => g[first - 1]).map(([t]) => t).sort() : [];
-  return { base_currency: base, mode, points, started_by };
+  return { base_currency: base, mode, points: thin(points), started_by };
 }

@@ -44,9 +44,17 @@ def _get(path: str, params: dict) -> dict:
     raise YahooUnavailable(f"Yahoo Finance did not answer ({str(last)[:120] or type(last).__name__})")
 
 
-def chart(ticker: str, rng: str = "1d", interval: str = "5m", prepost: bool = False) -> dict:
-    """One chart result: {"meta": {...}, "timestamp": [...], "indicators": {...}}."""
-    j = _get(f"/v8/finance/chart/{ticker}", {"range": rng, "interval": interval, "includePrePost": str(prepost).lower()})
+def chart(ticker: str, rng: str = "1d", interval: str = "5m", prepost: bool = False,
+          period1: Optional[int] = None, period2: Optional[int] = None) -> dict:
+    """One chart result: {"meta": {...}, "timestamp": [...], "indicators": {...}}.
+    With period1/period2 (epoch seconds) it covers exactly those dates; Yahoo then keeps the bar size asked
+    (with a long `range` such as "max" it switches daily bars to monthly by itself)."""
+    params: dict = {"interval": interval, "includePrePost": str(prepost).lower()}
+    if period1 is not None:
+        params.update(period1=int(period1), period2=int(period2 if period2 is not None else time.time()))
+    else:
+        params["range"] = rng
+    j = _get(f"/v8/finance/chart/{ticker}", params)
     res = ((j.get("chart") or {}).get("result") or [None])[0]
     if not res:
         err = (j.get("chart") or {}).get("error") or {}

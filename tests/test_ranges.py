@@ -34,9 +34,17 @@ def test_history_falls_back_to_the_direct_route(monkeypatch):
     from invest import prices, yahoo_direct
     monkeypatch.setattr(yf, "download", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("blocked")))
     ts = [int(pd.Timestamp(d).timestamp()) for d in ("2026-01-05", "2026-01-06", "2026-01-07")]
-    monkeypatch.setattr(yahoo_direct, "chart", lambda t, rng, interval, prepost=False: {
+    monkeypatch.setattr(yahoo_direct, "chart", lambda t, rng="1d", interval="1d", prepost=False, period1=None, period2=None: {
         "meta": {"gmtoffset": 0}, "timestamp": ts, "indicators": {"quote": [{"close": [10.0, None, 12.0]}]}})
     p = prices.YFinanceProvider()
     monkeypatch.setitem(p._cur_cache, "AAA", "USD")
     df = p.history(["AAA"], "2026-01-06")
     assert list(df["AAA"].dropna()) == [12.0] and str(df.index[-1].date()) == "2026-01-07"
+
+
+def test_long_series_are_thinned_but_keep_the_last_day():
+    from invest.portfolio import MAX_POINTS, thin
+    pts = [{"date": str(i), "value": float(i)} for i in range(10097)]
+    out = thin(pts)
+    assert len(out) <= MAX_POINTS + 1 and out[0] is pts[0] and out[-1] is pts[-1]
+    assert thin(pts[:200]) == pts[:200]

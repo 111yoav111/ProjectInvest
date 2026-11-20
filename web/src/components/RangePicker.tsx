@@ -14,7 +14,7 @@ export function RangePicker({ ranges, value, onChange }: { ranges: readonly stri
   return (
     <div className="range-pick">
       <div className="seg">
-        {ranges.map((r) => <button key={r} className={value === r ? "on" : ""} onClick={() => { setBad(false); onChange(r); }}>{r}</button>)}
+        {ranges.map((r) => <button key={r} className={value === r ? "on" : ""} onClick={() => { setBad(false); setText(""); onChange(r); }}>{r}</button>)}
       </div>
       <form onSubmit={(e) => { e.preventDefault(); apply(); }} className={`range-custom${custom ? " on" : ""}${bad ? " bad" : ""}`}>
         <input value={text} onChange={(e) => { setText(e.target.value); setBad(false); }} onBlur={() => text.trim() && apply()}
