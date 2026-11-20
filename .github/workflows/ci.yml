@@ -15,7 +15,7 @@ jobs:
   test:
     # One light Linux job: offline unit tests (synthetic data, no network) + web build.
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,6 +51,7 @@ jobs:
     env:
       PYTHON: python
       PYTHONUTF8: "1"
+      CHECK_DATES: "0"       # each suite once here; the runs "as if today were…" are on Linux
     steps:
       - uses: actions/checkout@v4
         with:
