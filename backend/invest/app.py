@@ -246,6 +246,12 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         from . import ranges
         return await run(stock.series, _ticker(ticker), ranges.normalize(range))
 
+    @app.get("/api/stock/{ticker}/ohlc")
+    async def stock_ohlc(ticker: str, interval: str = "1d", range: str = "1Y"):
+        from . import stock
+        from . import ranges
+        return await run(stock.ohlc, _ticker(ticker), interval, ranges.normalize(range))
+
     @app.get("/api/timing/{ticker}")
     async def timing_ep(ticker: str, view: str = "30m", force: bool = False):
         """When during the day is this stock usually at its low? (packages/intraday_timing)"""

@@ -61,6 +61,9 @@ Two parts:
   A typed holding ("I own N shares") is only adjusted for splits after the day it was typed.
 - Web: `cd web && npm test && npm run build` must pass (strict tsc). Phone logic lives in `web/src/local`
   (TypeScript port of the portfolio math: keep it in sync with `backend/invest/portfolio.py`).
+- Full chart page (PC only, `#/chart/T`): `web/src/pages/ChartPage.tsx` on lightweight-charts (Apache-2.0: keep its
+  `attributionLogo` and the README notice). Indicator math is our own (`web/src/chart/indicators.ts`, from published
+  formulas; never port code from other charting products); bars from `/api/stock/{t}/ohlc` (`stock.ohlc`).
 - Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity. The owner wants
   every holding as its own pie slice (no "Other"): past 8, `seriesColor()` uses lighter/darker steps.
 - Keep tool outputs compact: the agent reads them, and tokens cost time.

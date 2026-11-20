@@ -140,6 +140,31 @@ the chart drop small markers on the trade days: officials' trades and company in
 
 <br>
 
+### Full chart (PC)
+
+<img src="docs/readme/f-chart.webp" alt="Full chart page: SPY daily candles for one year with moving averages, bands, volume, RSI and MACD panes, and statistics for the visible range" width="100%">
+
+**Full chart** next to a stock's chart opens a large charting page:
+
+- **Chart types:** candles, hollow candles, Heikin-Ashi, OHLC bars, line, area, baseline.
+- **Bars and ranges:** 1-minute to monthly bars, any range from one day to the whole history (or type one, like `18m`).
+- **20 indicators**, each with settings you can change:
+  - on the price: moving averages (simple, exponential, weighted), VWAP, Bollinger Bands®, Keltner and Donchian
+    channels, Ichimoku, Parabolic SAR, Supertrend;
+  - in their own panes: RSI, MACD, stochastic, ADX, CCI, Williams %R, rate of change, OBV, money flow,
+    ATR, standard deviation.
+- **Scales and compare:** price, log, percent and index-to-100 scales; compare with other symbols (SPY, QQQ...).
+- **Drawings:** horizontal lines, trend lines, Fibonacci retracements and a measure tool, with a magnet,
+  undo/redo and keyboard shortcuts.
+- **Marks:** your own trades and average cost, dividends and splits, and officials' or insiders' trades.
+- **Visible range stats:** change, high and low, distance from the high, biggest drop, yearly volatility and
+  average volume, for the bars on screen.
+- **Snapshot** saves the chart as an image.
+
+Settings and drawings stay in your browser; prices are read live and never saved.
+
+<br>
+
 ## Timing
 
 <img src="docs/readme/f-timing.webp" alt="Timing page: on 66% of days the low came between 12:00 and 13:30, against 20% by chance alone, labelled a real tendency" width="100%">
@@ -324,7 +349,7 @@ backend/invest/           FastAPI app, portfolio math, price provider, settings,
 backend/invest/tools/     advisor data tools (python -m invest.tools)
 backend/invest/disclosures/  Insiders: House, Senate, OGE, SEC, EU, UK readers (in memory only)
 .claude/skills/invest/    the /invest Claude Code skill
-web/                      React + Vite + Recharts dashboard (web/src/local: the phone's data layer, also
+web/                      React + Vite + Recharts dashboard (web/src/chart: the full chart page's indicators; web/src/local: the phone's data layer, also
                           used by the PC's export/transfer code; the Android project is on the Phone branch)
 packages/pattern_engine/  historical pattern search (advisor scan #1, and the Timing page)
 packages/intraday_timing/ time-of-day statistics for the Timing page (ported to the phone in web/src/local/timing.ts)
@@ -356,6 +381,13 @@ CI runs this same script on every push, on Ubuntu and on Windows, so a green run
 The Windows job also checks that `start.ps1` parses and that the server starts and answers.
 
 <br>
+
+## Third-party notices
+
+The full chart page uses **TradingView Lightweight Charts™** (Apache License 2.0):
+Copyright (c) 2026 TradingView, Inc., https://www.tradingview.com/. The library's attribution logo stays on
+the chart. ProjectInvest is not made or endorsed by TradingView. Bollinger Bands® is a registered trademark of
+John Bollinger. The indicator math is written for this project from the published formulas (`web/src/chart/indicators.ts`).
 
 <div align="center">
 <sub>ProjectInvest shows data and sources. It does not give financial advice, and you make every decision.</sub>

@@ -243,6 +243,138 @@ def series(ticker: str, rng: str) -> dict:
     return {"range": rng, "currency": cur, "prev_close": prev, "points": pts, "fetched_at": time.time()}
 
 
+OHLC_INTERVALS = ("1m", "5m", "15m", "30m", "1h", "1d", "1wk", "1mo")
+OHLC_RANGES = {"1D": 1, "5D": 5, "1M": 31, "3M": 92, "6M": 183, "1Y": 365, "2Y": 731, "5Y": 1827, "10Y": 3653}
+# Yahoo serves small bars only for recent days: ask for at most this many days of them.
+OHLC_LIMITS = {"1m": 7, "5m": 60, "15m": 60, "30m": 60, "1h": 730}
+OHLC_MAX_BARS = 20000
+MINOR = ("ILA", "GBp", "GBX", "ZAc")
+
+
+def _ratio(r: float) -> str:
+    from fractions import Fraction
+    f = Fraction(r).limit_denominator(1000)
+    return f"{f.numerator}:{f.denominator}"
+
+
+def ohlc(ticker: str, interval: str = "1d", rng: str = "1Y") -> dict:
+    """Candles for the pro chart: {ticker, currency, interval, range, days, clamped, tz, gmtoffset,
+    bars: [{t, o, h, l, c, v}], events: {dividends: [{t, amount}], splits: [{t, ratio}]}, prev_close, fetched_at}.
+    Prices are split/dividend adjusted (auto_adjust) and in major units. Kept in memory only."""
+    import yfinance as yf
+    from . import ranges
+    if interval not in OHLC_INTERVALS:
+        raise ValueError(f"interval must be one of {', '.join(OHLC_INTERVALS)}")
+    rng = ranges.normalize(rng)
+    now = time.time()
+    if rng == "MAX":
+        days: Optional[int] = None
+    elif rng == "YTD" or rng in OHLC_RANGES or ranges.parse(rng):
+        days = (dt.date.today() - ranges.start_date(rng, OHLC_RANGES)).days
+    else:
+        raise ValueError(f"range must be one of {', '.join([*OHLC_RANGES, 'YTD', 'MAX'])} or a span like 90D, 6W, 18M, 2Y")
+    limit = OHLC_LIMITS.get(interval)
+    clamped = limit is not None and (days is None or days > limit)
+    if clamped:
+        days = limit
+        start_ts = now - limit * 86400 + 3600           # a little inside Yahoo's "last N days" window
+    elif rng == "1D":
+        start_ts = None                                 # the last session, also on weekends (like series)
+    elif days is not None:
+        start_ts = dt.datetime.combine(dt.date.today() - dt.timedelta(days=days), dt.time()).timestamp()
+    else:
+        start_ts = None
+    period = "1d" if rng == "1D" else "max"
+    t = yf.Ticker(ticker)
+    try:
+        if start_ts is None:
+            df = t.history(period=period, interval=interval, auto_adjust=True, actions=True)
+        else:
+            df = t.history(start=dt.datetime.fromtimestamp(start_ts, dt.timezone.utc), interval=interval,
+                           auto_adjust=True, actions=True)
+        cur_raw = t.fast_info["currency"] if not df.empty else None
+    except Exception as e:
+        log.info("ohlc via yfinance failed for %s: %s", ticker, e)
+        df, cur_raw = pd.DataFrame(), None
+    tz: Optional[str] = None
+    gmtoffset = 0
+    meta: dict = {}
+    rows: list[tuple] = []                                  # (t, o, h, l, c, v)
+    divs: list[tuple] = []                                  # (t, amount)
+    splits: list[tuple] = []                                # (t, ratio)
+    if not df.empty:
+        idx = df.index
+        if getattr(idx, "tz", None) is not None:
+            tz = str(idx.tz)
+            off = idx[-1].utcoffset()
+            gmtoffset = int(off.total_seconds()) if off is not None else 0
+        cols = {c: df[c].tolist() if c in df else [None] * len(df)
+                for c in ("Open", "High", "Low", "Close", "Volume", "Dividends", "Stock Splits")}
+        for i, ts in enumerate(idx):
+            t_ = int(pd.Timestamp(ts).timestamp())
+            rows.append((t_, cols["Open"][i], cols["High"][i], cols["Low"][i], cols["Close"][i], cols["Volume"][i]))
+            d, s = _f(cols["Dividends"][i]), _f(cols["Stock Splits"][i])
+            if d and d > 0:
+                divs.append((t_, d))
+            if s and s > 0:
+                splits.append((t_, s))
+    else:
+        # Second route (either Yahoo server), as in series(). Its 1-hour bars are called "60m".
+        from . import yahoo_direct
+        y_int = "60m" if interval == "1h" else interval
+        try:
+            if start_ts is None:
+                res = yahoo_direct.chart(ticker, period, y_int)
+            else:
+                res = yahoo_direct.chart(ticker, "max", y_int, period1=int(start_ts), period2=int(now))
+        except KeyError:
+            raise KeyError(f"No price history for {ticker}")
+        meta = res.get("meta") or {}
+        cur_raw = meta.get("currency")
+        tz = meta.get("exchangeTimezoneName")
+        gmtoffset = int(_f(meta.get("gmtoffset")) or 0)
+        q = ((res.get("indicators") or {}).get("quote") or [{}])[0] or {}
+        ts_list = res.get("timestamp") or []
+        n = len(ts_list)
+        get = lambda k: (q.get(k) or []) + [None] * max(0, n - len(q.get(k) or []))  # noqa: E731
+        for t_, o, h, l_, c, v in zip(ts_list, get("open"), get("high"), get("low"), get("close"), get("volume")):
+            rows.append((int(t_), o, h, l_, c, v))
+        ev = res.get("events") or {}
+        for e in (ev.get("dividends") or {}).values():
+            if _f(e.get("amount")) and e.get("date") is not None:
+                divs.append((int(e["date"]), _f(e["amount"])))
+        for e in (ev.get("splits") or {}).values():
+            num, den = _f(e.get("numerator")), _f(e.get("denominator"))
+            if num and den and e.get("date") is not None:
+                splits.append((int(e["date"]), num / den))
+    div = 100.0 if cur_raw in MINOR else 1.0
+    cur, _ = normalize_currency(cur_raw, None)
+    by_t: dict[int, dict] = {}
+    for t_, o, h, l_, c, v in rows:
+        o, h, l_, c = _f(o), _f(h), _f(l_), _f(c)
+        if None in (o, h, l_, c):
+            continue
+        by_t[t_] = {"t": t_, "o": o / div, "h": h / div, "l": l_ / div, "c": c / div, "v": int(_f(v) or 0)}
+    if not by_t:
+        raise KeyError(f"No price history for {ticker}")
+    bars = [by_t[k] for k in sorted(by_t)][-OHLC_MAX_BARS:]
+    events = {"dividends": [{"t": t_, "amount": a / div} for t_, a in sorted(set(divs))],
+              "splits": [{"t": t_, "ratio": _ratio(r)} for t_, r in sorted(set(splits))]}
+    prev = None
+    if rng == "1D":
+        try:
+            from .prices import prev_close
+            prev = _f(prev_close(t.fast_info))
+        except Exception:
+            prev = None
+        if prev is None:
+            prev = _f(meta.get("previousClose") or meta.get("chartPreviousClose"))
+        prev = prev / div if prev else None
+    return {"ticker": ticker, "currency": cur, "interval": interval, "range": rng, "days": days,
+           "clamped": clamped, "tz": tz, "gmtoffset": gmtoffset, "bars": bars, "events": events,
+           "prev_close": prev, "fetched_at": time.time()}
+
+
 def _big(x) -> Optional[str]:
     x = _f(x)
     if x is None:

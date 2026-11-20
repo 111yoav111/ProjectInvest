@@ -1,0 +1,198 @@
+import { describe, it, expect } from "vitest";
+import {
+  type Bar, adx, atr, bollinger, cci, donchian, ema, heikinAshi, ichimoku, keltner, macd, mfi, obv,
+  parabolicSAR, roc, rsi, sma, stddev, stoch, supertrend, vwap, williamsR, wma,
+} from "./indicators";
+
+const T0 = 1_000_000_000 - (1_000_000_000 % 86400); // a fixed UTC midnight, never "today"
+const bar = (i: number, c: number, spread = 1, v = 100, step = 86400): Bar =>
+  ({ t: T0 + i * step, o: c, h: c + spread, l: c - spread, c, v });
+const rising = (n: number) => Array.from({ length: n }, (_, i) => 10 + i);
+const barsOf = (cs: number[], spread = 1) => cs.map((c, i) => bar(i, c, spread));
+const wave = Array.from({ length: 80 }, (_, i) => 50 + 10 * Math.sin(i / 4) + i * 0.1);
+const waveBars = barsOf(wave, 2);
+const nullCount = (l: (number | null)[]) => l.filter((x) => x === null).length;
+const leadingNulls = (l: (number | null)[]) => { const i = l.findIndex((x) => x !== null); return i < 0 ? l.length : i; };
+
+describe("moving averages", () => {
+  it("sma: constant series, hand example, warm-up, short input", () => {
+    expect(sma([5, 5, 5, 5], 3)).toEqual([null, null, 5, 5]);
+    expect(sma([1, 2, 3, 4, 5], 2)).toEqual([null, 1.5, 2.5, 3.5, 4.5]);
+    expect(sma([1, 2], 3)).toEqual([null, null]);
+  });
+  it("ema: seeded with the SMA, then alpha = 2/(n+1)", () => {
+    const e = ema([1, 2, 3, 4], 3); // seed 2, alpha 0.5 -> 0.5*4 + 0.5*2 = 3
+    expect(e).toEqual([null, null, 2, 3]);
+    expect(ema([7, 7, 7, 7, 7], 2).slice(1)).toEqual([7, 7, 7, 7]);
+    expect(ema([1], 3)).toEqual([null]);
+  });
+  it("wma: weights 1..n", () => {
+    expect(wma([1, 2, 3], 3)).toEqual([null, null, (1 + 4 + 9) / 6]);
+    expect(wma([1, 2], 3)).toEqual([null, null]);
+  });
+  it("stddev: population formula", () => {
+    expect(stddev([2, 4, 4, 4, 5, 5, 7, 9], 8)[7]).toBeCloseTo(2, 12);
+    expect(stddev([3, 3, 3], 2)).toEqual([null, 0, 0]);
+  });
+  it("bollinger: mid equals sma, bands symmetric at k sd", () => {
+    const b = bollinger(wave, 20, 2), s = sma(wave, 20), sd = stddev(wave, 20);
+    expect(b.mid).toEqual(s);
+    expect(nullCount(b.upper)).toBe(19);
+    for (let i = 19; i < wave.length; i++) {
+      expect((b.upper[i] as number) - (b.mid[i] as number)).toBeCloseTo(2 * (sd[i] as number), 10);
+      expect((b.mid[i] as number) - (b.lower[i] as number)).toBeCloseTo(2 * (sd[i] as number), 10);
+    }
+  });
+  it("roc: percent change vs n back, null on a zero base", () => {
+    expect(roc([10, 11, 12, 15], 2)).toEqual([null, null, 20, (100 * 4) / 11]);
+    expect(roc([0, 1, 2], 1)).toEqual([null, null, 100]);
+  });
+});
+
+describe("vwap", () => {
+  it("daily bars accumulate from the start", () => {
+    const bars = [bar(0, 10, 0, 1), bar(1, 20, 0, 3)];
+    expect(vwap(bars)).toEqual([10, (10 + 60) / 4]);
+  });
+  it("intraday bars reset at each UTC day", () => {
+    const hour = 3600;
+    const bars = [0, 1, 2, 24, 25].map((h, i) => ({ ...bar(0, 10 + i, 0, 1), t: T0 + h * hour }));
+    const v = vwap(bars);
+    expect(v[2]).toBeCloseTo(11, 12); // mean of 10, 11, 12
+    expect(v[3]).toBe(13); // new day resets
+    expect(v[4]).toBeCloseTo(13.5, 12);
+  });
+  it("zero volume gives null", () => {
+    expect(vwap([bar(0, 10, 0, 0)])).toEqual([null]);
+  });
+});
+
+describe("oscillators", () => {
+  it("rsi: rising = 100, flat = 50, falling = 0, warm-up n", () => {
+    expect(rsi(rising(20), 14).slice(14).every((x) => x === 100)).toBe(true);
+    expect(rsi(new Array(20).fill(3), 14).slice(14).every((x) => x === 50)).toBe(true);
+    expect(rsi(rising(20).reverse(), 14)[19]).toBe(0);
+    expect(leadingNulls(rsi(wave, 14))).toBe(14);
+    expect(rsi([1, 2, 3], 14)).toEqual([null, null, null]);
+  });
+  it("rsi: hand example with n = 2", () => {
+    // changes +2, -1, +1: seed gain 1, loss 0.5; then gain (1+1)/2 = 1, loss 0.25 -> RS 4 -> 80
+    const r = rsi([10, 12, 11, 12], 2);
+    expect(r[2]).toBeCloseTo(100 - 100 / 3, 10);
+    expect(r[3]).toBeCloseTo(80, 10);
+  });
+  it("macd: macd = ema fast - ema slow, hist = macd - signal, warm-up", () => {
+    const m = macd(wave, 12, 26, 9), f = ema(wave, 12), s = ema(wave, 26);
+    expect(leadingNulls(m.macd)).toBe(25);
+    expect(leadingNulls(m.signal)).toBe(25 + 8);
+    expect(m.macd[40]).toBeCloseTo((f[40] as number) - (s[40] as number), 12);
+    expect(m.hist[40]).toBeCloseTo((m.macd[40] as number) - (m.signal[40] as number), 12);
+    expect(macd([1, 2, 3]).signal).toEqual([null, null, null]);
+  });
+  it("stoch: close at the top of the range = 100, warm-up", () => {
+    const st = stoch(barsOf(rising(30).map((x) => x), 0), 14, 3, 3);
+    expect(st.k[29]).toBe(100);
+    expect(st.d[29]).toBe(100);
+    expect(leadingNulls(st.k)).toBe(13 + 2);
+    expect(leadingNulls(st.d)).toBe(13 + 4);
+  });
+  it("williamsR: top of range 0, bottom -100, flat null", () => {
+    expect(williamsR(barsOf(rising(5), 0), 3)[4]).toBe(-0);
+    expect(williamsR(barsOf(rising(5).reverse(), 0), 3)[4]).toBe(-100);
+    expect(williamsR(barsOf([2, 2, 2], 0), 3)[2]).toBeNull();
+  });
+  it("mfi: rising typical price = 100, flat = 50, bounded", () => {
+    expect(mfi(barsOf(rising(20)), 14)[19]).toBe(100);
+    expect(mfi(barsOf(new Array(20).fill(5)), 14)[19]).toBe(50);
+    const m = mfi(waveBars, 14);
+    expect(leadingNulls(m)).toBe(14);
+    expect(m.every((x) => x === null || (x >= 0 && x <= 100))).toBe(true);
+  });
+  it("cci: hand example and flat null", () => {
+    // tp = 1,2,3 (spread 0); mean 2, mean dev 2/3; (3 - 2) / (0.015 * 2/3) = 100
+    expect(cci(barsOf([1, 2, 3], 0), 3)[2]).toBeCloseTo(100, 10);
+    expect(cci(barsOf([4, 4, 4], 1), 3)[2]).toBeNull();
+  });
+});
+
+describe("volatility and trend", () => {
+  it("atr: constant range, gaps count via previous close, Wilder warm-up", () => {
+    expect(atr(barsOf(new Array(10).fill(10), 1), 5).slice(4)).toEqual([2, 2, 2, 2, 2, 2]);
+    // TR: 2, then |h - prevC| = 13 - 10 = 3 -> seed (2 + 3) / 2 = 2.5
+    expect(atr([bar(0, 10), bar(1, 12)], 2)).toEqual([null, 2.5]);
+    expect(atr(barsOf([1, 2]), 14)).toEqual([null, null]);
+  });
+  it("obv: sign follows the close direction", () => {
+    const bars = [bar(0, 10, 1, 5), bar(1, 11, 1, 7), bar(2, 9, 1, 3), bar(3, 9, 1, 4)];
+    expect(obv(bars)).toEqual([0, 7, 4, 4]);
+  });
+  it("adx: strong uptrend has +DI > -DI and high ADX; warm-up 2n - 1", () => {
+    const r = adx(barsOf(rising(40)), 5);
+    expect(leadingNulls(r.plusDI)).toBe(5);
+    expect(leadingNulls(r.adx)).toBe(9);
+    expect(r.minusDI[39]).toBe(0);
+    expect(r.plusDI[39] as number).toBeGreaterThan(0);
+    expect(r.adx[39]).toBeCloseTo(100, 10);
+    expect(adx(barsOf([1, 2, 3]), 14).adx).toEqual([null, null, null]);
+  });
+  it("donchian: high/low/mid over n", () => {
+    const d = donchian(barsOf([5, 8, 6, 2], 1), 3);
+    expect(d.upper).toEqual([null, null, 9, 9]);
+    expect(d.lower).toEqual([null, null, 4, 1]);
+    expect(d.mid).toEqual([null, null, 6.5, 5]);
+  });
+  it("keltner: mid is EMA, bands at mult x ATR", () => {
+    const k = keltner(waveBars, 20, 2, 10), e = ema(wave, 20), a = atr(waveBars, 10);
+    expect(k.mid).toEqual(e);
+    expect((k.upper[50] as number) - (k.mid[50] as number)).toBeCloseTo(2 * (a[50] as number), 10);
+    expect(leadingNulls(k.lower)).toBe(19);
+  });
+  it("ichimoku: lengths, displacement and lagging close", () => {
+    const n = waveBars.length, r = ichimoku(waveBars, 9, 26, 52, 26);
+    expect(r.conversion.length).toBe(n);
+    expect(r.spanA.length).toBe(n + 26);
+    expect(r.spanB.length).toBe(n + 26);
+    expect(r.lagging.length).toBe(n);
+    expect(leadingNulls(r.conversion)).toBe(8);
+    expect(leadingNulls(r.base)).toBe(25);
+    expect(leadingNulls(r.spanA)).toBe(25 + 26);
+    expect(leadingNulls(r.spanB)).toBe(51 + 26);
+    expect(r.spanA[30 + 26]).toBeCloseTo(((r.conversion[30] as number) + (r.base[30] as number)) / 2, 12);
+    expect(r.lagging[0]).toBe(wave[26]);
+    expect(r.lagging.slice(n - 26).every((x) => x === null)).toBe(true);
+  });
+  it("parabolicSAR: below price in an uptrend, above in a downtrend, flips", () => {
+    const upBars = barsOf(rising(20)), s = parabolicSAR(upBars);
+    expect(s[0]).toBeNull();
+    for (let i = 1; i < 20; i++) expect(s[i] as number).toBeLessThanOrEqual(upBars[i].l);
+    const down = barsOf(rising(20).reverse()), sd = parabolicSAR(down);
+    for (let i = 1; i < 20; i++) expect(sd[i] as number).toBeGreaterThanOrEqual(down[i].h);
+    const vee = barsOf([...rising(10), ...rising(10).reverse()]);
+    const sv = parabolicSAR(vee);
+    expect(sv[19] as number).toBeGreaterThan(vee[19].h); // flipped above after the turn
+    expect(parabolicSAR([bar(0, 1)])).toEqual([null]);
+  });
+  it("supertrend: uptrend follows a band below price, flips on a crash", () => {
+    const upBars = barsOf(rising(30)), st = supertrend(upBars, 10, 3);
+    expect(leadingNulls(st.line)).toBe(9);
+    expect(st.up.slice(0, 9).every((u) => !u)).toBe(true);
+    expect(st.up[29]).toBe(true);
+    expect(st.line[29] as number).toBeLessThan(upBars[29].l);
+    const crash = barsOf([...rising(30), 10, 9, 8]), sc = supertrend(crash, 10, 3);
+    expect(sc.up[32]).toBe(false);
+    expect(sc.line[32] as number).toBeGreaterThan(crash[32].h);
+  });
+});
+
+describe("heikinAshi", () => {
+  it("first bar formula and recursion", () => {
+    const bars: Bar[] = [{ t: T0, o: 10, h: 14, l: 8, c: 12, v: 1 }, { t: T0 + 86400, o: 12, h: 15, l: 11, c: 14, v: 2 }];
+    const ha = heikinAshi(bars);
+    expect(ha[0]).toEqual({ t: T0, o: 11, h: 14, l: 8, c: 11, v: 1 });
+    expect(ha[1].o).toBe(11);
+    expect(ha[1].c).toBe(13);
+    expect(ha[1].h).toBe(15);
+    expect(ha[1].l).toBe(11);
+    expect(heikinAshi([])).toEqual([]);
+  });
+});

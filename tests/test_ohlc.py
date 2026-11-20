@@ -1,0 +1,152 @@
+"""OHLC candles for the pro chart (stock.ohlc and /api/stock/{t}/ohlc), offline: yfinance and Yahoo are faked."""
+from __future__ import annotations
+
+import sys
+import time
+import types
+
+import numpy as np
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from invest import stock, yahoo_direct
+from invest.app import create_app
+
+T0 = 1_600_000_000            # a fixed day in 2020; the fake returns its own dates, never "today"
+
+
+def frame(n=5, step=86400, tz="America/New_York", **cols) -> pd.DataFrame:
+    idx = pd.to_datetime([T0 + i * step for i in range(n)], unit="s", utc=True).tz_convert(tz)
+    base = np.arange(1, n + 1, dtype=float) * 10
+    data = {"Open": base, "High": base + 2, "Low": base - 1, "Close": base + 1,
+            "Volume": np.arange(n) * 100.0, "Dividends": np.zeros(n), "Stock Splits": np.zeros(n)}
+    data.update(cols)
+    return pd.DataFrame(data, index=idx)
+
+
+class FakeTicker:
+    df = pd.DataFrame()
+    currency = "USD"
+    calls: list = []
+
+    def __init__(self, sym):
+        self.sym = sym
+        self.fast_info = {"currency": self.currency, "regularMarketPreviousClose": 9.0}
+
+    def history(self, **kw):
+        FakeTicker.calls.append(kw)
+        return FakeTicker.df
+
+
+@pytest.fixture
+def yf(monkeypatch):
+    FakeTicker.df, FakeTicker.currency, FakeTicker.calls = pd.DataFrame(), "USD", []
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=FakeTicker))
+    monkeypatch.setattr(yahoo_direct, "chart", lambda *a, **k: (_ for _ in ()).throw(KeyError("unexpected")))
+    return FakeTicker
+
+
+def test_daily_bars_and_events(yf):
+    yf.df = frame(5, **{"Dividends": np.array([0, 0.24, 0, 0, 0]), "Stock Splits": np.array([0, 0, 0, 4.0, 0])})
+    r = stock.ohlc("AAPL", "1d", "1Y")
+    assert r["ticker"] == "AAPL" and r["currency"] == "USD" and r["interval"] == "1d" and r["range"] == "1Y"
+    assert not r["clamped"] and r["days"] == 365 and r["prev_close"] is None
+    assert [b["t"] for b in r["bars"]] == [T0 + i * 86400 for i in range(5)]
+    assert r["bars"][0] == {"t": T0, "o": 10.0, "h": 12.0, "l": 9.0, "c": 11.0, "v": 0}
+    assert all(isinstance(b["t"], int) and isinstance(b["v"], int) for b in r["bars"])
+    assert r["events"] == {"dividends": [{"t": T0 + 86400, "amount": 0.24}], "splits": [{"t": T0 + 3 * 86400, "ratio": "4:1"}]}
+    assert r["tz"] == "America/New_York"
+    newest = pd.Timestamp(T0 + 4 * 86400, unit="s", tz="UTC").tz_convert("America/New_York")
+    assert r["gmtoffset"] == int(newest.utcoffset().total_seconds()) == -4 * 3600
+    kw = yf.calls[0]
+    assert kw["interval"] == "1d" and kw["auto_adjust"] and kw["actions"] and "start" in kw
+
+
+def test_nan_rows_dropped_and_volume_none(yf):
+    yf.df = frame(4, Close=np.array([11, np.nan, 31, 41.0]), Volume=np.array([1, 2, np.nan, 4.0]))
+    bars = stock.ohlc("AAPL", "1d", "6M")["bars"]
+    assert [b["t"] for b in bars] == [T0, T0 + 2 * 86400, T0 + 3 * 86400]
+    assert bars[1]["v"] == 0
+
+
+def test_minor_units_divided(yf):
+    yf.currency = "GBp"
+    yf.df = frame(2, **{"Dividends": np.array([0, 5.0]), "Stock Splits": np.array([0, 2.0])})
+    r = stock.ohlc("VOD.L", "1d", "1M")
+    assert r["currency"] == "GBP"
+    assert r["bars"][0]["o"] == pytest.approx(0.10) and r["bars"][0]["v"] == 0 and r["bars"][1]["v"] == 100
+    assert r["events"]["dividends"][0]["amount"] == pytest.approx(0.05)
+    assert r["events"]["splits"][0]["ratio"] == "2:1"
+
+
+def test_intraday_range_clamped(yf):
+    yf.df = frame(3, step=60)
+    before = time.time()
+    r = stock.ohlc("AAPL", "1m", "1Y")
+    assert r["clamped"] and r["days"] == 7
+    start = yf.calls[0]["start"].timestamp()
+    assert before - 7 * 86400 <= start <= time.time() - 6 * 86400
+    r = stock.ohlc("AAPL", "1h", "MAX")
+    assert r["clamped"] and r["days"] == 730
+    assert not stock.ohlc("AAPL", "5m", "1M")["clamped"]
+
+
+def test_max_uses_period_and_bar_cap(yf, monkeypatch):
+    monkeypatch.setattr(stock, "OHLC_MAX_BARS", 3)
+    yf.df = frame(6, step=30 * 86400)
+    r = stock.ohlc("AAPL", "1mo", "MAX")
+    assert yf.calls[0]["period"] == "max" and r["days"] is None and not r["clamped"]
+    assert [b["t"] for b in r["bars"]] == [T0 + i * 30 * 86400 for i in (3, 4, 5)]
+
+
+def test_one_day_prev_close(yf):
+    yf.df = frame(3, step=300)
+    r = stock.ohlc("AAPL", "5m", "1D")
+    assert yf.calls[0]["period"] == "1d" and r["prev_close"] == 9.0
+
+
+def test_bad_values():
+    with pytest.raises(ValueError):
+        stock.ohlc("AAPL", "2m", "1Y")
+    with pytest.raises(ValueError):
+        stock.ohlc("AAPL", "1d", "forever")
+
+
+def test_fallback_to_yahoo_direct(yf, monkeypatch):
+    seen = {}
+    ts = [T0 + 120, T0, T0 + 60, T0 + 60, T0 + 180]     # unsorted, one duplicate
+
+    def chart(ticker, rng="1d", interval="5m", prepost=False, period1=None, period2=None):
+        seen.update(ticker=ticker, interval=interval, period1=period1, period2=period2)
+        return {"meta": {"currency": "ILA", "exchangeTimezoneName": "Asia/Jerusalem", "gmtoffset": 7200},
+                "timestamp": ts,
+                "indicators": {"quote": [{"open": [3, 1, 2, 2, None], "high": [3, 1, 2, 2, 4],
+                                          "low": [3, 1, 2, 2, 4], "close": [3, 1, 2, 2, 4],
+                                          "volume": [30, 10, None, None, 40]}]},
+                "events": {"dividends": {str(T0): {"amount": 50, "date": T0}}}}
+    monkeypatch.setattr(yahoo_direct, "chart", chart)
+    r = stock.ohlc("TEVA.TA", "1h", "1M")
+    assert seen["interval"] == "60m" and seen["period1"] < seen["period2"]
+    assert r["currency"] == "ILS" and r["tz"] == "Asia/Jerusalem" and r["gmtoffset"] == 7200
+    assert [b["t"] for b in r["bars"]] == [T0, T0 + 60, T0 + 120]          # sorted, unique, None open dropped
+    assert r["bars"][0] == {"t": T0, "o": 0.01, "h": 0.01, "l": 0.01, "c": 0.01, "v": 10}
+    assert r["bars"][1]["v"] == 0
+    assert r["events"]["dividends"] == [{"t": T0, "amount": 0.5}]
+
+
+def test_fallback_empty_is_key_error(yf, monkeypatch):
+    monkeypatch.setattr(yahoo_direct, "chart", lambda *a, **k: {"meta": {}, "timestamp": [], "indicators": {"quote": [{}]}})
+    with pytest.raises(KeyError):
+        stock.ohlc("NOPE", "1d", "1Y")
+
+
+def test_endpoint(db, provider, yf):
+    yf.df = frame(2)
+    c = TestClient(create_app(db, provider, serve_web=False, background=False))
+    r = c.get("/api/stock/aapl/ohlc?interval=1d&range=1y")
+    assert r.status_code == 200
+    j = r.json()
+    assert j["ticker"] == "AAPL" and j["range"] == "1Y" and len(j["bars"]) == 2 and j["gmtoffset"] == -4 * 3600
+    assert c.get("/api/stock/AAPL/ohlc?interval=2m").status_code == 400
+    assert c.get("/api/stock/AAPL/ohlc?range=forever").status_code == 400

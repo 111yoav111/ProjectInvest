@@ -144,6 +144,12 @@ export type FeedStatus = { source: string; state: "idle" | "loading" | "ready" |
 /** One day's buys or sells of a stock by officials or by the company's insiders, for the price chart. */
 export type ChartMark = { group: "officials" | "insiders"; side: "buy" | "sell"; date: string; n: number; who: string[];
   min: number; max: number; open_ended: boolean; reported: string | null; source: string | null };
+/** Bars for the full chart page (PC): split-adjusted OHLCV in the listing's currency. */
+export type Ohlc = {
+  ticker: string; currency: string; interval: string; range: string; days: number | null; clamped: boolean;
+  tz: string | null; gmtoffset: number; bars: { t: number; o: number; h: number; l: number; c: number; v: number }[];
+  events: { dividends: { t: number; amount: number }[]; splits: { t: number; ratio: string }[] }; prev_close: number | null; fetched_at: number;
+};
 export type ChartMarks = { ticker: string; marks: ChartMark[]; partial: boolean; officials_years: number[]; insider_source: string | null; gaps: string[] };
 type SideCounts = { buys: number; sells: number; buyers: number; sellers: number; buy_amount: number; sell_amount: number };
 export type StockInsiders = {
@@ -339,6 +345,8 @@ export class ServerBackend implements Backend {
   insidersUk = (company?: string) => this.req<UkAnswer>("GET", `/api/insiders/uk${company ? `?company=${encodeURIComponent(company)}` : ""}`);
   insidersSummary = (t: string) => this.req<StockInsiders>("GET", `/api/insiders/summary/${encodeURIComponent(t)}`);
   insidersAiRead = (url: string) => this.req<{ state: string }>("POST", "/api/insiders/ai-read", { url });
+  ohlc = (t: string, interval: string, range: string) =>
+    this.req<Ohlc>("GET", `/api/stock/${encodeURIComponent(t)}/ohlc?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}`);
   insidersMarks = (t: string) => this.req<ChartMarks>("GET", `/api/insiders/marks/${encodeURIComponent(t)}`);
   insidersExecutive = (name?: string) => this.req<InsidersExecutive>("GET", `/api/insiders/executive${name ? `?name=${encodeURIComponent(name)}` : ""}`);
   insidersEu = (name?: string) => this.req<InsidersEu>("GET", `/api/insiders/eu${name ? `?name=${encodeURIComponent(name)}` : ""}`);

@@ -129,8 +129,15 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
 
       {/* ---------- chart ---------- */}
       <div className="card">
-        <div style={{ marginBottom: 10 }}>
+        <div className="chart-top">
           <RangePicker ranges={STOCK_RANGES} value={range} onChange={setRange} />
+          {canMark && (
+            <button className="btn sm full-chart-btn" onClick={() => { window.location.hash = `#/chart/${encodeURIComponent(ticker)}`; }}
+                    title="Open the full chart: candles, indicators, drawings, compare">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden><path d="M4 19V5M4 19h16M7 15l4-5 3 3 5-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              Full chart
+            </button>
+          )}
         </div>
         {serr ? <div className="err">{serr}</div> : <PriceChart s={series} range={range} marks={shown} />}
         {canMark && (

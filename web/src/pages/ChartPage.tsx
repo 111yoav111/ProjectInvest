@@ -1,0 +1,658 @@
+// Full chart page (PC): candles and other chart types, intervals, indicators in their own panes,
+// comparison with other symbols, log / percent scales, drawings (lines, Fibonacci levels, measure),
+// your own trades and insider / official trades as marks. Opened from the chart on a stock page.
+//
+// Drawn with TradingView Lightweight Charts™ (Apache-2.0); its attribution logo stays on the chart and
+// the notice is shown under it, as its license asks. The indicator math is this app's own (chart/indicators.ts).
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AreaSeries, BarSeries, BaselineSeries, CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle,
+  PriceScaleMode, createChart, createSeriesMarkers,
+  type IChartApi, type ISeriesApi, type MouseEventParams, type SeriesMarker, type SeriesType, type Time, type UTCTimestamp,
+} from "lightweight-charts";
+import { api, getBackend, ServerBackend, type ChartMark, type Holding, type Ohlc, type Trade } from "../api";
+import { Modal } from "../components/Modals";
+import { RangePicker } from "../components/RangePicker";
+import { num, pct, price, spanDays } from "../format";
+import { heikinAshi, type Bar } from "../chart/indicators";
+import { DEFS, clampParam, defOf, defaults, label, type Def, type Instance, type Out } from "../chart/registry";
+import { type Drawing, type Pt, type Prefs, loadDrawings, loadPrefs, saveDrawings, savePrefs, FIB_LEVELS } from "../chart/layout";
+
+const RANGES = ["1D", "5D", "1M", "3M", "6M", "YTD", "1Y", "2Y", "5Y", "10Y", "MAX"] as const;
+const INTERVALS = [["auto", "Auto"], ["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["30m", "30m"], ["1h", "1h"], ["1d", "1D"], ["1wk", "1W"], ["1mo", "1M"]] as const;
+const TYPES = [["candles", "Candles"], ["hollow", "Hollow candles"], ["heikin", "Heikin-Ashi"], ["bars", "OHLC bars"], ["line", "Line"], ["area", "Area"], ["baseline", "Baseline"]] as const;
+const SCALES = [["normal", "Price"], ["log", "Log"], ["pct", "%"], ["index", "Index 100"]] as const;
+const TOOLS = [["cursor", "Cursor", "Esc"], ["hline", "Horizontal line", "Alt+H"], ["trend", "Trend line", "Alt+T"], ["fib", "Fibonacci retracement", "Alt+F"], ["measure", "Measure", "Alt+M"]] as const;
+type Tool = (typeof TOOLS)[number][0];
+const UP = "#0ca30c", DOWN = "#e66767", ACCENT = "#3987e5";
+const COMPARE_COLORS = ["#c98500", "#d55181", "#199e70", "#9085e9", "#d95926"];
+const MAX_INDICATORS = 12;
+
+/** The bar size a range gets when the interval is "Auto". */
+export function autoInterval(range: string): string {
+  const fixed: Record<string, string> = { "1D": "5m", "5D": "15m", "1M": "1h", "3M": "1d", "6M": "1d", YTD: "1d", "1Y": "1d", "2Y": "1d", "5Y": "1wk", "10Y": "1wk", MAX: "1mo" };
+  if (fixed[range]) return fixed[range];
+  const d = spanDays(range) ?? 365;
+  return d <= 2 ? "5m" : d <= 7 ? "15m" : d <= 60 ? "1h" : d <= 1100 ? "1d" : d <= 4000 ? "1wk" : "1mo";
+}
+const intraday = (iv: string) => /m$|h$/.test(iv) && iv !== "1mo";
+const BARS_PER_YEAR: Record<string, number> = { "1d": 252, "1wk": 52, "1mo": 12 };
+
+type Shown = { bars: Bar[]; times: number[] };           // times: the chart's clock (exchange time, as UTC)
+type Stats = { first: number; last: number; hi: number; hiT: number; lo: number; loT: number; avgV: number; vol: number | null; dd: number; n: number };
+
+function rangeStats(bars: Bar[], times: number[], a: number, b: number, iv: string): Stats | null {
+  a = Math.max(0, Math.floor(a)); b = Math.min(bars.length - 1, Math.ceil(b));
+  if (b - a < 1) return null;
+  let hi = -Infinity, lo = Infinity, hiT = 0, loT = 0, v = 0, peak = -Infinity, dd = 0;
+  const rets: number[] = [];
+  for (let i = a; i <= b; i++) {
+    const x = bars[i];
+    if (x.h > hi) { hi = x.h; hiT = times[i]; }
+    if (x.l < lo) { lo = x.l; loT = times[i]; }
+    v += x.v;
+    peak = Math.max(peak, x.c);
+    dd = Math.min(dd, x.c / peak - 1);
+    if (i > a && bars[i - 1].c > 0) rets.push(Math.log(x.c / bars[i - 1].c));
+  }
+  const per = BARS_PER_YEAR[iv];
+  let vol: number | null = null;
+  if (per && rets.length > 5) {
+    const m = rets.reduce((s, r) => s + r, 0) / rets.length;
+    vol = Math.sqrt(rets.reduce((s, r) => s + (r - m) ** 2, 0) / (rets.length - 1) * per);
+  }
+  return { first: bars[a].o, last: bars[b].c, hi, hiT, lo, loT, avgV: v / (b - a + 1), vol, dd, n: b - a + 1 };
+}
+
+const fmtTime = (t: number, withTime: boolean) => {
+  const d = new Date(t * 1000);                       // chart times are exchange clock times stored as UTC
+  const s = d.toLocaleDateString(undefined, { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" });
+  return withTime ? `${s} ${d.toLocaleTimeString(undefined, { timeZone: "UTC", hour: "2-digit", minute: "2-digit" })}` : s;
+};
+const vol = (v: number) => (v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : String(Math.round(v)));
+const uid = () => Math.random().toString(36).slice(2, 9);
+/** The index of the bar at or nearest to time t (times sorted). */
+function nearest(times: number[], t: number): number {
+  let lo = 0, hi = times.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (times[m] < t) lo = m + 1; else hi = m; }
+  return lo > 0 && Math.abs(times[lo - 1] - t) <= Math.abs(times[lo] - t) ? lo - 1 : lo;
+}
+/** The first bar on or after a calendar date (YYYY-MM-DD), or -1. */
+function barOnOrAfter(times: number[], date: string): number {
+  const t = Date.parse(`${date}T00:00:00Z`) / 1000;
+  if (!Number.isFinite(t) || !times.length || t > times[times.length - 1] || t < times[0] - 86400) return -1;   // outside the bars on screen
+  const i = nearest(times, t);
+  return times[i] >= t ? i : Math.min(i + 1, times.length - 1);
+}
+
+export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding: Holding | null; onBack: () => void }) {
+  const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
+  const set = useCallback((p: Partial<Prefs>) => setPrefs((v) => { const n = { ...v, ...p }; savePrefs(n); return n; }), []);
+  const iv = prefs.interval === "auto" ? autoInterval(prefs.range) : prefs.interval;
+  const [data, setData] = useState<Ohlc | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [compares, setCompares] = useState<{ t: string; d: Ohlc | null; err?: string }[]>([]);
+  const [cmpText, setCmpText] = useState("");
+  const [symText, setSymText] = useState(ticker);
+  const [picker, setPicker] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [tool, setTool] = useState<Tool>("cursor");
+  const [pending, setPending] = useState<Pt | null>(null);
+  const [measure, setMeasure] = useState<{ a: Pt; b: Pt } | null>(null);
+  const [draw, setDraw] = useState<{ list: Drawing[]; undo: Drawing[][]; redo: Drawing[][] }>(() => ({ list: loadDrawings(ticker), undo: [], redo: [] }));
+  const [hover, setHover] = useState<number | null>(null);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [trades, setTrades] = useState<Trade[]>([]);
+  const [marks, setMarks] = useState<ChartMark[]>([]);
+  const [panel, setPanel] = useState(true);
+  const server = getBackend() instanceof ServerBackend ? (getBackend() as ServerBackend) : null;
+
+  const box = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const chart = useRef<IChartApi | null>(null);
+  const main = useRef<ISeriesApi<SeriesType> | null>(null);
+  const series = useRef<ISeriesApi<SeriesType>[]>([]);
+  const shownRef = useRef<Shown>({ bars: [], times: [] });
+  const click = useRef<(x: number, y: number) => void>(() => undefined);
+  const dataKey = useRef("");
+
+  // ---------- data
+  useEffect(() => {
+    if (!server) return;
+    let alive = true;
+    setLoading(true); setErr(null);
+    server.ohlc(ticker, iv, prefs.range).then((d) => { if (alive) { setData(d); setLoading(false); } })
+      .catch((e) => { if (alive) { setErr((e as Error).message); setLoading(false); } });
+    return () => { alive = false; };
+  }, [ticker, iv, prefs.range, server]);
+  const cmpKey = compares.map((c) => c.t).join(",");
+  useEffect(() => {
+    if (!server) return;
+    let alive = true;
+    for (const c of compares) {
+      server.ohlc(c.t, iv, prefs.range)
+        .then((d) => alive && setCompares((v) => v.map((x) => (x.t === c.t ? { ...x, d, err: undefined } : x))))
+        .catch((e) => alive && setCompares((v) => v.map((x) => (x.t === c.t ? { ...x, err: (e as Error).message } : x))));
+    }
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cmpKey, iv, prefs.range, server]);
+  useEffect(() => {
+    let alive = true;
+    if (holding) api.trades(ticker).then((t) => alive && setTrades(t)).catch(() => undefined);
+    return () => { alive = false; };
+  }, [ticker, holding]);
+  const wantMarks = !!server && (prefs.officials || prefs.insiders);
+  useEffect(() => {
+    if (!wantMarks || !server) { setMarks([]); return; }
+    let alive = true, timer = 0;
+    const tick = () => server.insidersMarks(ticker).then((r) => {
+      if (!alive) return;
+      setMarks(r.marks);
+      if (r.partial) timer = window.setTimeout(tick, 4000);
+    }).catch(() => undefined);
+    tick();
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [ticker, wantMarks, server]);
+  useEffect(() => { saveDrawings(ticker, draw.list); }, [ticker, draw.list]);
+
+  const shown: Shown = useMemo(() => {
+    const off = data?.gmtoffset ?? 0;
+    const bars = (data?.bars ?? []) as Bar[];
+    return { bars, times: bars.map((b) => b.t + off) };
+  }, [data]);
+  shownRef.current = shown;
+  const inds = useMemo(() => prefs.indicators.map((x) => ({ x, def: defOf(x.id) })).filter((r): r is { x: Instance; def: Def } => !!r.def), [prefs.indicators]);
+  const computed = useMemo(() => inds.map(({ x, def }) => ({ x, def, outs: x.hidden ? [] : def.calc(shown.bars, { ...defaults(def), ...x.params }) })), [inds, shown]);
+
+  // ---------- drawings
+  const commit = useCallback((list: Drawing[]) => setDraw((d) => ({ list, undo: [...d.undo.slice(-50), d.list], redo: [] })), []);
+  const undo = useCallback(() => setDraw((d) => (d.undo.length ? { list: d.undo[d.undo.length - 1], undo: d.undo.slice(0, -1), redo: [...d.redo, d.list] } : d)), []);
+  const redo = useCallback(() => setDraw((d) => (d.redo.length ? { list: d.redo[d.redo.length - 1], undo: [...d.undo, d.list], redo: d.redo.slice(0, -1) } : d)), []);
+  click.current = (x, y) => {
+    const c = chart.current, times = shownRef.current.times;
+    if (tool === "cursor" || !c || !main.current || !times.length || y > c.panes()[0].getHeight()) return;   // drawings go on the price pane
+    const raw = main.current.coordinateToPrice(y), lg = c.timeScale().coordinateToLogical(x);
+    if (raw == null || lg == null) return;
+    let v = raw as number;
+    const t = times[Math.max(0, Math.min(times.length - 1, Math.round(lg)))];
+    if (prefs.magnet) {                       // snap to the nearest of the bar's open, high, low, close
+      const b = shownRef.current.bars[nearest(shownRef.current.times, t)];
+      if (b) v = [b.o, b.h, b.l, b.c].reduce((a, x) => (Math.abs(x - v) < Math.abs(a - v) ? x : a), b.c);
+    }
+    const pt = { t, p: v };
+    if (tool === "hline") { commit([...draw.list, { id: uid(), kind: "hline", a: pt }]); return; }
+    if (tool === "measure") {
+      if (!pending || measure) { setMeasure(null); setPending(pt); return; }
+      setMeasure({ a: pending, b: pt }); setPending(null); return;
+    }
+    if (!pending) { setPending(pt); return; }
+    commit([...draw.list, { id: uid(), kind: tool, a: pending, b: pt }]);
+    setPending(null);
+  };
+  const pickTool = useCallback((t: Tool) => { setTool(t); setPending(null); if (t !== "measure") setMeasure(null); }, []);
+
+  // ---------- keyboard
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA")) return;
+      if (document.querySelector(".overlay")) return;            // a dialog is open
+      const key = e.key.toLowerCase();
+      if (e.key === "Escape") pickTool("cursor");
+      else if ((e.ctrlKey || e.metaKey) && key === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+      else if ((e.ctrlKey || e.metaKey) && key === "y") { e.preventDefault(); redo(); }
+      else if (e.altKey && key === "h") { e.preventDefault(); pickTool("hline"); }
+      else if (e.altKey && key === "t") { e.preventDefault(); pickTool("trend"); }
+      else if (e.altKey && key === "f") { e.preventDefault(); pickTool("fib"); }
+      else if (e.altKey && key === "m") { e.preventDefault(); pickTool("measure"); }
+      else if (e.altKey && key === "r") { e.preventDefault(); chart.current?.timeScale().fitContent(); }
+      else if (e.altKey && key === "i") { e.preventDefault(); setPicker(true); }
+      else if (e.key === "Delete" && draw.list.length) commit(draw.list.slice(0, -1));
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [pickTool, undo, redo, commit, draw.list]);
+
+  // ---------- the chart object (once)
+  useEffect(() => {
+    if (!box.current) return;
+    const c = createChart(box.current, {
+      autoSize: true,
+      layout: { background: { type: ColorType.Solid, color: "#121211" }, textColor: "#c3c2b7", fontFamily: "system-ui, -apple-system, Segoe UI, sans-serif",
+                attributionLogo: true, panes: { separatorColor: "#383835", separatorHoverColor: "#4a4a46", enableResize: true } },
+      grid: { vertLines: { color: "#1f1f1d" }, horzLines: { color: "#232321" } },
+      rightPriceScale: { borderColor: "#383835" },
+      timeScale: { borderColor: "#383835", rightOffset: 6 },
+      crosshair: { mode: CrosshairMode.Normal },
+    });
+    chart.current = c;
+    const move = (p: MouseEventParams<Time>) => setHover(p.time == null ? null : nearest(shownRef.current.times, p.time as number));
+    // Clicks for the drawing tools are read from the page (a quick second click would otherwise count as a double
+    // click); a press that moved is a pan, not a click.
+    const el = box.current;
+    let down: { x: number; y: number } | null = null;
+    const pd = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY }; };
+    const pu = (e: PointerEvent) => {
+      if (!down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
+      const r = el.getBoundingClientRect();
+      click.current(e.clientX - r.left, e.clientY - r.top);
+    };
+    el.addEventListener("pointerdown", pd);
+    el.addEventListener("pointerup", pu);
+    c.subscribeCrosshairMove(move);
+    let raf = 0;
+    const visible = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const r = c.timeScale().getVisibleLogicalRange();
+        const s = shownRef.current;
+        setStats(r ? rangeStats(s.bars, s.times, r.from, r.to, ivRef.current) : null);
+      });
+    };
+    c.timeScale().subscribeVisibleLogicalRangeChange(visible);
+    return () => { el.removeEventListener("pointerdown", pd); el.removeEventListener("pointerup", pu); cancelAnimationFrame(raf); c.remove(); chart.current = null; main.current = null; series.current = []; };
+  }, []);
+  const ivRef = useRef(iv);
+  ivRef.current = iv;
+  useEffect(() => { chart.current?.applyOptions({ crosshair: { mode: prefs.magnet ? CrosshairMode.Magnet : CrosshairMode.Normal } }); }, [prefs.magnet]);
+  useEffect(() => { chart.current?.applyOptions({ timeScale: { timeVisible: intraday(iv), secondsVisible: false } }); }, [iv]);
+
+  // ---------- series: rebuilt whenever what is shown changes (the visible span is kept when the bars are the same)
+  useEffect(() => {
+    const c = chart.current;
+    if (!c) return;
+    const key = `${ticker}|${iv}|${prefs.range}|${data?.fetched_at ?? 0}`;
+    const keep = key === dataKey.current ? c.timeScale().getVisibleLogicalRange() : null;
+    for (const s of series.current) c.removeSeries(s);
+    series.current = [];
+    main.current = null;
+    for (let i = c.panes().length - 1; i > 0; i--) c.removePane(i);
+    const { bars, times } = shown;
+    if (!bars.length) return;
+    const T = (i: number) => times[i] as UTCTimestamp;
+    const small = Math.abs(bars[bars.length - 1].c) < 1;
+    const priceFormat = { type: "price" as const, precision: small ? 4 : 2, minMove: small ? 0.0001 : 0.01 };
+    const add = <S extends SeriesType>(s: ISeriesApi<S>) => { series.current.push(s as unknown as ISeriesApi<SeriesType>); return s; };
+
+    // main series
+    let m: ISeriesApi<SeriesType>;
+    const ohlcData = (src: Bar[]) => src.map((b, i) => ({ time: T(i), open: b.o, high: b.h, low: b.l, close: b.c }));
+    const candle = { upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, priceFormat };
+    if (prefs.type === "candles" || prefs.type === "hollow" || prefs.type === "heikin") {
+      const s = add(c.addSeries(CandlestickSeries, prefs.type === "hollow" ? { ...candle, upColor: "rgba(0,0,0,0)" } : candle));
+      s.setData(ohlcData(prefs.type === "heikin" ? heikinAshi(bars) : bars));
+      m = s as unknown as ISeriesApi<SeriesType>;
+    } else if (prefs.type === "bars") {
+      const s = add(c.addSeries(BarSeries, { upColor: UP, downColor: DOWN, priceFormat }));
+      s.setData(ohlcData(bars));
+      m = s as unknown as ISeriesApi<SeriesType>;
+    } else {
+      const line = bars.map((b, i) => ({ time: T(i), value: b.c }));
+      const s = prefs.type === "area"
+        ? add(c.addSeries(AreaSeries, { lineColor: ACCENT, topColor: "rgba(57,135,229,0.35)", bottomColor: "rgba(57,135,229,0.02)", lineWidth: 2, priceFormat }))
+        : prefs.type === "baseline"
+          ? add(c.addSeries(BaselineSeries, { baseValue: { type: "price", price: bars[0].c }, topLineColor: UP, bottomLineColor: DOWN,
+                                              topFillColor1: "rgba(12,163,12,0.25)", topFillColor2: "rgba(12,163,12,0.02)",
+                                              bottomFillColor1: "rgba(230,103,103,0.02)", bottomFillColor2: "rgba(230,103,103,0.25)", priceFormat }))
+          : add(c.addSeries(LineSeries, { color: ACCENT, lineWidth: 2, priceFormat }));
+      s.setData(line);
+      m = s as unknown as ISeriesApi<SeriesType>;
+    }
+    main.current = m;
+    const mode = compares.length && prefs.scale === "normal" ? "pct" : prefs.scale;
+    c.priceScale("right", 0).applyOptions({ mode: { normal: PriceScaleMode.Normal, log: PriceScaleMode.Logarithmic, pct: PriceScaleMode.Percentage, index: PriceScaleMode.IndexedTo100 }[mode],
+                                  scaleMargins: { top: 0.08, bottom: prefs.volume ? 0.24 : 0.08 } });
+
+    // volume, at the bottom of the main pane
+    if (prefs.volume && bars.some((b) => b.v > 0)) {
+      const v = add(c.addSeries(HistogramSeries, { priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false }));
+      v.priceScale().applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+      v.setData(bars.map((b, i) => ({ time: T(i), value: b.v, color: b.c >= b.o ? "rgba(12,163,12,0.45)" : "rgba(230,103,103,0.45)" })));
+    }
+
+    // compared symbols: % change from the first visible bar (the price scale switches to percent)
+    compares.forEach((cmp, k) => {
+      if (!cmp.d?.bars.length) return;
+      const off = cmp.d.gmtoffset ?? 0;
+      const s = add(c.addSeries(LineSeries, { color: COMPARE_COLORS[k % COMPARE_COLORS.length], lineWidth: 2, title: cmp.t, priceLineVisible: false }));
+      const seen = new Set<number>();
+      s.setData(cmp.d.bars.map((b) => ({ time: (b.t + off) as UTCTimestamp, value: b.c })).filter((p) => !seen.has(p.time) && !!seen.add(p.time)));
+    });
+
+    // indicators: overlays on the price pane, the others one pane each
+    const step = times.length > 1 ? times[times.length - 1] - times[times.length - 2] : 86400;
+    const timeAt = (i: number) => (i < times.length ? times[i] : times[times.length - 1] + (i - times.length + 1) * step) as UTCTimestamp;
+    let pane = 0;
+    for (const { def, outs } of computed) {
+      if (!outs.length) continue;
+      const at = def.overlay ? 0 : ++pane;
+      let first: ISeriesApi<SeriesType> | null = null;
+      for (const o of outs as Out[]) {
+        const pts = o.data.map((v, i) => (v == null ? null : { time: timeAt(i), value: v, ...(o.colors?.[i] ? { color: o.colors[i] as string } : {}) }))
+          .filter((x): x is { time: UTCTimestamp; value: number; color?: string } => !!x);
+        if (!pts.length) continue;
+        const s = o.kind === "hist"
+          ? add(c.addSeries(HistogramSeries, { color: o.color, priceLineVisible: false, lastValueVisible: false }, at))
+          : add(c.addSeries(LineSeries, { color: o.color, lineWidth: o.kind === "dots" ? 1 : 1, priceLineVisible: false, lastValueVisible: !def.overlay,
+                                          crosshairMarkerVisible: false, lineStyle: o.dashed ? LineStyle.Dashed : LineStyle.Solid,
+                                          lineVisible: o.kind !== "dots", pointMarkersVisible: o.kind === "dots", pointMarkersRadius: 1.5 }, at));
+        s.setData(pts);
+        first ??= s as unknown as ISeriesApi<SeriesType>;
+      }
+      if (first && def.levels) for (const lv of def.levels)
+        first.createPriceLine({ price: lv, color: "#5f5e5a", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: "" });
+    }
+    // Price pane 3 parts, each indicator pane 1; indicator panes always use a plain price scale.
+    c.panes().forEach((p, i) => {
+      p.setStretchFactor(i ? 1 : Math.max(3, c.panes().length));
+      if (i) c.priceScale("right", i).applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: { top: 0.1, bottom: 0.1 } });
+    });
+
+    // your average cost, drawings
+    if (prefs.mine && holding?.avg_cost && prefs.scale === "normal" && !compares.length)
+      m.createPriceLine({ price: holding.avg_cost, color: "#c98500", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "Your avg cost" });
+    const snap = (t: number) => T(nearest(times, t));
+    for (const d of draw.list) {
+      if (d.kind === "hline") m.createPriceLine({ price: d.a.p, color: ACCENT, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: "" });
+      else if (d.kind === "fib" && d.b) {
+        for (const lv of FIB_LEVELS) m.createPriceLine({ price: d.b.p - (d.b.p - d.a.p) * lv, color: lv === 0.5 ? "#c98500" : "#9085e9", lineWidth: 1,
+                                                         lineStyle: lv === 0 || lv === 1 ? LineStyle.Solid : LineStyle.Dashed, axisLabelVisible: true, title: `${(lv * 100).toFixed(1)}%` });
+      } else if (d.kind === "trend" && d.b) {
+        const [p, q] = [{ time: snap(d.a.t), value: d.a.p }, { time: snap(d.b.t), value: d.b.p }].sort((x, y) => x.time - y.time);
+        if (p.time === q.time) continue;
+        const s = add(c.addSeries(LineSeries, { color: "#d95926", lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }));
+        s.setData([p, q]);
+      }
+    }
+    if (measure) {
+      const [p, q] = [{ time: snap(measure.a.t), value: measure.a.p }, { time: snap(measure.b.t), value: measure.b.p }].sort((x, y) => x.time - y.time);
+      if (p.time !== q.time) {
+        const s = add(c.addSeries(LineSeries, { color: measure.b.p >= measure.a.p ? UP : DOWN, lineWidth: 1, lineStyle: LineStyle.Dashed,
+                                                priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }));
+        s.setData([p, q]);
+      }
+    }
+
+    // marks: your trades, dividends and splits, insider / official trades (one marker set, sorted by time)
+    const mk: SeriesMarker<Time>[] = [];
+    const daily = !intraday(iv);
+    if (prefs.mine) for (const t of trades) {
+      const i = barOnOrAfter(times, t.date);
+      if (i < 0 || (daily && times[i] - Date.parse(`${t.date}T00:00:00Z`) / 1000 > 40 * 86400)) continue;
+      const f = t.split_factor ?? 1;
+      mk.push({ time: T(i), position: t.side === "buy" ? "belowBar" : "aboveBar", shape: t.side === "buy" ? "arrowUp" : "arrowDown",
+                color: t.side === "buy" ? "#3987e5" : "#d95926", text: `${t.side === "buy" ? "B" : "S"} ${num(t.shares * f)}` });
+    }
+    if (prefs.events && data) {
+      const off = data.gmtoffset ?? 0;
+      for (const d of data.events.dividends) mk.push({ time: T(nearest(times, d.t + off)), position: "belowBar", shape: "circle", color: "#199e70", text: "D" });
+      for (const s of data.events.splits) mk.push({ time: T(nearest(times, s.t + off)), position: "aboveBar", shape: "square", color: "#c98500", text: `Split ${s.ratio}` });
+    }
+    if (daily) for (const x of marks) {
+      if ((x.group === "officials" && !prefs.officials) || (x.group === "insiders" && !prefs.insiders)) continue;
+      const i = barOnOrAfter(times, x.date);
+      if (i < 0 || times[i] - Date.parse(`${x.date}T00:00:00Z`) / 1000 > 40 * 86400) continue;
+      mk.push({ time: T(i), position: x.side === "buy" ? "belowBar" : "aboveBar", shape: "circle", color: x.side === "buy" ? UP : DOWN,
+                text: x.group === "officials" ? "O" : "I" });
+    }
+    if (mk.length) createSeriesMarkers(m, mk.sort((a, b) => (a.time as number) - (b.time as number)));
+
+    if (keep) c.timeScale().setVisibleLogicalRange(keep);
+    else c.timeScale().fitContent();
+    dataKey.current = key;
+    const r = c.timeScale().getVisibleLogicalRange();
+    setStats(r ? rangeStats(bars, times, r.from, r.to, iv) : rangeStats(bars, times, 0, bars.length - 1, iv));
+  }, [shown, computed, prefs.type, prefs.scale, prefs.volume, prefs.mine, prefs.events, prefs.officials, prefs.insiders, compares, draw.list, measure, trades, marks, holding, ticker, iv, prefs.range, data]);
+
+  // ---------- helpers for the UI
+  const addIndicator = (d: Def) => {
+    if (prefs.indicators.length >= MAX_INDICATORS) return;
+    set({ indicators: [...prefs.indicators, { uid: uid(), id: d.id, params: defaults(d) }] });
+    setPicker(false);
+  };
+  const patchInd = (u: string, p: Partial<Instance>) => set({ indicators: prefs.indicators.map((x) => (x.uid === u ? { ...x, ...p } : x)) });
+  const addCompare = (e: React.FormEvent) => {
+    e.preventDefault();
+    const t = cmpText.trim().toUpperCase();
+    if (!t || t === ticker || compares.some((c) => c.t === t) || compares.length >= COMPARE_COLORS.length || !/^[A-Z0-9.^=\-]{1,15}$/.test(t)) return;
+    setCompares([...compares, { t, d: null }]);
+    setCmpText("");
+  };
+  const shot = () => {
+    const cv = chart.current?.takeScreenshot();
+    if (!cv) return;
+    cv.toBlob((b) => {
+      if (!b) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(b);
+      a.download = `${ticker}-${iv}-${prefs.range}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+  };
+  const full = () => (document.fullscreenElement ? document.exitFullscreen() : page.current?.requestFullscreen())?.catch(() => undefined);
+
+  const { bars, times } = shown;
+  const hi = hover ?? bars.length - 1;
+  const b = bars[hi];
+  const prev = hi > 0 ? bars[hi - 1].c : data?.prev_close ?? null;
+  const cur = data?.currency ?? holding?.currency ?? "USD";
+  const marksHere = b && !intraday(iv) ? marks.filter((x) => ((x.group === "officials" && prefs.officials) || (x.group === "insiders" && prefs.insiders)) && barOnOrAfter(times, x.date) === hi) : [];
+  const fmtV = (v: number | null | undefined) => (v == null ? "–" : Math.abs(v) >= 1e6 ? vol(v) : num(v, Math.abs(v) < 10 ? 3 : 2));
+  const valAt = (o: Out, i: number) => o.data[i] ?? null;
+
+  if (!server) return (
+    <div className="card empty"><h2>Full chart</h2><p>The full chart page works with the PC app.</p><button className="btn" onClick={onBack}>← Back</button></div>
+  );
+
+  return (
+    <div className="pro" ref={page}>
+      <div className="pro-bar">
+        <button className="btn sm" onClick={onBack} aria-label="Back">←</button>
+        <form onSubmit={(e) => { e.preventDefault(); const t = symText.trim().toUpperCase(); if (t && t !== ticker) window.location.hash = `#/chart/${encodeURIComponent(t)}`; }}>
+          <input className="pro-sym" value={symText} onChange={(e) => setSymText(e.target.value)} aria-label="Symbol" title="Type a symbol and press Enter" />
+        </form>
+        <select value={prefs.interval} onChange={(e) => set({ interval: e.target.value })} aria-label="Bar size" title="Bar size">
+          {INTERVALS.map(([v, l]) => <option key={v} value={v}>{v === "auto" ? `Auto (${INTERVALS.find((x) => x[0] === autoInterval(prefs.range))?.[1]})` : l}</option>)}
+        </select>
+        <RangePicker ranges={RANGES} value={prefs.range} onChange={(r) => set({ range: r })} />
+        <select value={prefs.type} onChange={(e) => set({ type: e.target.value as Prefs["type"] })} aria-label="Chart type">
+          {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <div className="seg" role="group" aria-label="Price scale">
+          {SCALES.map(([v, l]) => <button key={v} className={prefs.scale === v ? "on" : ""} onClick={() => set({ scale: v })}>{l}</button>)}
+        </div>
+        <button className="btn sm" onClick={() => setPicker(true)} title="Add an indicator (Alt+I)">ƒx Indicators</button>
+        <div className="spacer" />
+        <button className="btn sm ghost" onClick={() => chart.current?.timeScale().fitContent()} title="Show all bars (Alt+R)">Fit</button>
+        <button className="btn sm ghost" onClick={shot} title="Save the chart as a PNG image">Snapshot</button>
+        <button className="btn sm ghost" onClick={full} title="Full screen">⛶</button>
+        <button className={`btn sm ghost ${panel ? "on" : ""}`} onClick={() => setPanel(!panel)} aria-pressed={panel} title="Side panel">☰</button>
+      </div>
+
+      <div className={`pro-body ${panel ? "" : "no-panel"}`}>
+        <div className="pro-tools" role="toolbar" aria-label="Drawing tools">
+          {TOOLS.map(([t, l, k]) => (
+            <button key={t} className={tool === t ? "on" : ""} onClick={() => pickTool(t)} title={`${l} (${k})`} aria-pressed={tool === t}>
+              <ToolIcon t={t} />
+            </button>
+          ))}
+          <hr />
+          <button className={prefs.magnet ? "on" : ""} onClick={() => set({ magnet: !prefs.magnet })} title="Magnet: snap to open/high/low/close" aria-pressed={prefs.magnet}><ToolIcon t="magnet" /></button>
+          <button onClick={undo} disabled={!draw.undo.length} title="Undo (Ctrl+Z)"><ToolIcon t="undo" /></button>
+          <button onClick={redo} disabled={!draw.redo.length} title="Redo (Ctrl+Y)"><ToolIcon t="redo" /></button>
+          <button onClick={() => draw.list.length && commit([])} disabled={!draw.list.length} title="Remove all drawings"><ToolIcon t="trash" /></button>
+        </div>
+
+        <div className="pro-chart">
+          <div className="pro-legend">
+            <div><b>{ticker}</b> <span className="muted">{INTERVALS.find((x) => x[0] === iv)?.[1] ?? iv} · {cur}{data?.tz ? ` · ${data.tz}` : ""}</span>
+              {b && <span className="ohlc">
+                {" "}O <i>{fmtV(b.o)}</i> H <i>{fmtV(b.h)}</i> L <i>{fmtV(b.l)}</i> C <i className={prev != null && b.c >= prev ? "up" : "down"}>{fmtV(b.c)}</i>
+                {prev ? <i className={b.c >= prev ? "up" : "down"}> {b.c - prev >= 0 ? "+" : ""}{fmtV(b.c - prev)} ({pct((b.c - prev) / prev)})</i> : null}
+                {b.v > 0 && <> Vol <i>{vol(b.v)}</i></>}
+                <span className="muted"> · {fmtTime(times[hi], intraday(iv))}</span></span>}
+            </div>
+            {compares.map((c, k) => {
+              const cb = c.d?.bars, j = cb?.length && b ? nearest(cb.map((x) => x.t + (c.d?.gmtoffset ?? 0)), times[hi]) : -1;
+              return <div key={c.t}><span style={{ color: COMPARE_COLORS[k % COMPARE_COLORS.length] }}>{c.t}</span>{" "}
+                {c.err ? <span className="muted">{c.err}</span> : cb && j >= 0 ? <i>{price(cb[j].c, c.d?.currency)}</i> : <span className="muted">loading…</span>}</div>;
+            })}
+            {computed.map(({ x, def, outs }) => (
+              <div key={x.uid} className={x.hidden ? "muted" : ""}>
+                <span className="ind-name" onClick={() => setEditing(x.uid)}>{label(def, { ...defaults(def), ...x.params })}</span>
+                {outs.map((o) => <i key={o.name} style={{ color: o.color }}> {fmtV(valAt(o, hi))}</i>)}
+              </div>
+            ))}
+            {marksHere.map((x, k) => <div key={k} className={x.side === "buy" ? "up" : "down"}>{x.group === "officials" ? "Official" : "Insider"} {x.side}: {x.who.slice(0, 3).join(", ")}{x.n > 3 ? ` +${x.n - 3}` : ""}</div>)}
+          </div>
+          {(pending || measure || tool !== "cursor") && (
+            <div className="pro-hint">
+              {measure ? <Measured a={measure.a} b={measure.b} times={times} iv={iv} cur={cur} />
+                : pending ? "Click the second point (Esc to cancel)"
+                : tool === "hline" ? "Click a price to draw a line" : "Click the first point"}
+            </div>
+          )}
+          {loading && <div className="pro-loading"><span className="spinner" /></div>}
+          {err && <div className="pro-err">{err}</div>}
+          {data?.clamped && <div className="pro-note">{iv} bars only go back {data.days} days (Yahoo's limit): pick a larger bar size for a longer view.</div>}
+          <div ref={box} className={`pro-canvas ${tool !== "cursor" ? "drawing" : ""}`} />
+        </div>
+
+        {panel && (
+          <aside className="pro-side">
+            <section>
+              <h4>Visible range</h4>
+              {stats ? (
+                <dl className="pro-stats">
+                  <dt>Change</dt><dd className={stats.last >= stats.first ? "up" : "down"}>{pct(stats.last / stats.first - 1)}</dd>
+                  <dt>High</dt><dd>{price(stats.hi, cur)} <small>{fmtTime(stats.hiT, false)}</small></dd>
+                  <dt>Low</dt><dd>{price(stats.lo, cur)} <small>{fmtTime(stats.loT, false)}</small></dd>
+                  <dt>Off the high</dt><dd>{pct(stats.last / stats.hi - 1)}</dd>
+                  <dt>Biggest drop</dt><dd className="down">{pct(stats.dd)}</dd>
+                  {stats.vol != null && <><dt>Volatility (yr)</dt><dd>{pct(stats.vol, false, 1)}</dd></>}
+                  {stats.avgV > 0 && <><dt>Avg volume</dt><dd>{vol(stats.avgV)}</dd></>}
+                  <dt>Bars</dt><dd>{stats.n}</dd>
+                </dl>
+              ) : <p className="muted small">No bars.</p>}
+            </section>
+            <section>
+              <h4>Indicators <button className="link" onClick={() => setPicker(true)}>+ Add</button></h4>
+              {!inds.length && <p className="muted small">None yet. Moving averages, RSI, MACD and more.</p>}
+              {inds.map(({ x, def }) => (
+                <div key={x.uid} className="pro-item">
+                  <button className="link" onClick={() => setEditing(editing === x.uid ? null : x.uid)} title="Settings">{label(def, { ...defaults(def), ...x.params })}</button>
+                  <span className="spacer" />
+                  <button className="icon" onClick={() => patchInd(x.uid, { hidden: !x.hidden })} title={x.hidden ? "Show" : "Hide"}>{x.hidden ? "◌" : "●"}</button>
+                  <button className="icon" onClick={() => set({ indicators: prefs.indicators.filter((y) => y.uid !== x.uid) })} title="Remove">×</button>
+                  {editing === x.uid && (
+                    <div className="pro-params">
+                      {def.params.length ? def.params.map((p) => (
+                        <label key={p.key}>{p.label}
+                          <input type="number" min={p.min} max={p.max} step={p.step ?? 1} defaultValue={x.params[p.key] ?? p.def}
+                                 onBlur={(e) => patchInd(x.uid, { params: { ...x.params, [p.key]: clampParam(p, Number(e.target.value)) } })}
+                                 onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
+                        </label>
+                      )) : <span className="muted small">No settings.</span>}
+                      <p className="muted small">{def.about}</p>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </section>
+            <section>
+              <h4>Compare</h4>
+              <form onSubmit={addCompare} className="pro-cmp">
+                <input value={cmpText} onChange={(e) => setCmpText(e.target.value)} placeholder="SPY, QQQ, MSFT…" aria-label="Symbol to compare" />
+                <button className="btn sm" type="submit">Add</button>
+              </form>
+              {compares.map((c, k) => (
+                <div key={c.t} className="pro-item"><span style={{ color: COMPARE_COLORS[k % COMPARE_COLORS.length] }}>● {c.t}</span>
+                  <span className="spacer" /><button className="icon" onClick={() => setCompares(compares.filter((y) => y.t !== c.t))} title="Remove">×</button></div>
+              ))}
+              {!!compares.length && <p className="muted small">Shown as % change from the first bar on screen.</p>}
+            </section>
+            <section>
+              <h4>On the chart</h4>
+              <label className="pro-check"><input type="checkbox" checked={prefs.volume} onChange={() => set({ volume: !prefs.volume })} /> Volume</label>
+              <label className="pro-check"><input type="checkbox" checked={prefs.mine} onChange={() => set({ mine: !prefs.mine })} /> Your trades and average cost</label>
+              <label className="pro-check"><input type="checkbox" checked={prefs.events} onChange={() => set({ events: !prefs.events })} /> Dividends and splits</label>
+              <label className="pro-check"><input type="checkbox" checked={prefs.officials} onChange={() => set({ officials: !prefs.officials })} /> Officials' trades (O)</label>
+              <label className="pro-check"><input type="checkbox" checked={prefs.insiders} onChange={() => set({ insiders: !prefs.insiders })} /> Company insiders' trades (I)</label>
+              {(prefs.officials || prefs.insiders) && intraday(iv) && <p className="muted small">Trade marks show on daily or longer bars.</p>}
+            </section>
+            <section>
+              <h4>Drawings</h4>
+              {!draw.list.length && <p className="muted small">Pick a tool on the left, then click the chart.</p>}
+              {draw.list.map((d) => (
+                <div key={d.id} className="pro-item">
+                  <span>{d.kind === "hline" ? `Line at ${price(d.a.p, cur)}` : d.kind === "fib" ? "Fibonacci levels" : "Trend line"}</span>
+                  <span className="spacer" /><button className="icon" onClick={() => commit(draw.list.filter((y) => y.id !== d.id))} title="Remove">×</button>
+                </div>
+              ))}
+            </section>
+            <p className="muted small pro-legal">
+              Indicators are calculations on past prices, not advice. Prices are adjusted for splits (older prices may also be adjusted for dividends).
+              Charts: TradingView Lightweight Charts™, Copyright (c) 2026 TradingView, Inc., Apache License 2.0,{" "}
+              <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">tradingview.com</a>. This app is not made or endorsed by TradingView.
+            </p>
+          </aside>
+        )}
+      </div>
+
+      {picker && <IndicatorPicker onPick={addIndicator} onClose={() => setPicker(false)} full={prefs.indicators.length >= MAX_INDICATORS} />}
+    </div>
+  );
+}
+
+function Measured({ a, b, times, iv, cur }: { a: Pt; b: Pt; times: number[]; iv: string; cur: string }) {
+  const n = Math.abs(nearest(times, b.t) - nearest(times, a.t));
+  const days = Math.round(Math.abs(b.t - a.t) / 86400);
+  const d = b.p - a.p;
+  return <span className={d >= 0 ? "up" : "down"}>{d >= 0 ? "+" : ""}{price(d, cur)} ({pct(a.p ? d / a.p : 0)}) · {n} bars{!intraday(iv) || days ? ` · ${days} days` : ""}</span>;
+}
+
+function IndicatorPicker({ onPick, onClose, full }: { onPick: (d: Def) => void; onClose: () => void; full: boolean }) {
+  const [q, setQ] = useState("");
+  const ql = q.trim().toLowerCase();
+  const byName = DEFS.filter((d) => !ql || `${d.name} ${d.id}`.toLowerCase().includes(ql));
+  const list = byName.length ? byName : DEFS.filter((d) => d.about.toLowerCase().includes(ql));
+  const groups = [...new Set(list.map((d) => d.group))];
+  return (
+    <Modal title="Indicators" onClose={onClose} wide>
+      <input autoFocus className="pro-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: RSI, moving average, volume…" aria-label="Search indicators" />
+      {full && <p className="note">Up to {MAX_INDICATORS} indicators at once: remove one first.</p>}
+      <div className="pro-picker">
+        {groups.map((g) => (
+          <div key={g}>
+            <h4>{g}</h4>
+            {list.filter((d) => d.group === g).map((d) => (
+              <button key={d.id} className="pro-pick" disabled={full} onClick={() => onPick(d)}>
+                <b>{d.name}</b> <small className="muted">{d.overlay ? "on price" : "own pane"}</small>
+                <span className="muted small">{d.about}</span>
+              </button>
+            ))}
+          </div>
+        ))}
+        {!list.length && <p className="muted">Nothing matches “{q}”.</p>}
+      </div>
+    </Modal>
+  );
+}
+
+const ICONS: Record<string, string> = {
+  cursor: "M5 3l14 8-6 1.5L10 19z",
+  hline: "M3 12h18M6 9v6M18 9v6",
+  trend: "M4 19L20 5M4 19a1.5 1.5 0 1 0 0 .01M20 5a1.5 1.5 0 1 0 0 .01",
+  fib: "M3 5h18M3 9.5h18M3 13h18M3 16h18M3 20h18",
+  measure: "M4 20L20 4M4 20v-5M4 20h5M20 4v5M20 4h-5",
+  magnet: "M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z",
+  undo: "M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-3",
+  redo: "M15 7l5 5-5 5M20 12H9a5 5 0 0 0 0 10h3",
+  trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
+};
+function ToolIcon({ t }: { t: string }) {
+  return <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><path d={ICONS[t]} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}

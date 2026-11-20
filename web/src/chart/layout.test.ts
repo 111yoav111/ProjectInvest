@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_PREFS, parseDrawings, parsePrefs } from "./layout";
+import { DEFS, clampParam, defaults, label } from "./registry";
+import { autoInterval } from "../pages/ChartPage";
+
+describe("chart page settings", () => {
+  it("falls back to defaults for missing or broken settings", () => {
+    expect(parsePrefs(null)).toEqual(DEFAULT_PREFS);
+    expect(parsePrefs("{not json")).toEqual(DEFAULT_PREFS);
+    const p = parsePrefs(JSON.stringify({ type: "nope", scale: "log", volume: false, indicators: [{ uid: "a", id: "rsi", params: { n: 9 } }, { id: "x" }] }));
+    expect(p.type).toBe("candles");
+    expect(p.scale).toBe("log");
+    expect(p.volume).toBe(false);
+    expect(p.indicators).toEqual([{ uid: "a", id: "rsi", params: { n: 9 } }]);
+  });
+  it("keeps only well-formed drawings", () => {
+    const ok = { id: "1", kind: "trend", a: { t: 1, p: 2 }, b: { t: 3, p: 4 } };
+    const list = parseDrawings(JSON.stringify([ok, { id: "2", kind: "trend", a: { t: 1, p: 2 } }, { id: "3", kind: "hline", a: { t: 1, p: 5 } }, { id: "4", kind: "circle", a: { t: 1, p: 1 } }]));
+    expect(list.map((d) => d.id)).toEqual(["1", "3"]);
+    expect(parseDrawings("oops")).toEqual([]);
+  });
+  it("picks a bar size that Yahoo serves for the range", () => {
+    expect(autoInterval("1D")).toBe("5m");
+    expect(autoInterval("1Y")).toBe("1d");
+    expect(autoInterval("MAX")).toBe("1mo");
+    expect(autoInterval("45D")).toBe("1h");
+    expect(autoInterval("3Y")).toBe("1d");
+    expect(autoInterval("4Y")).toBe("1wk");
+  });
+});
+
+describe("indicator registry", () => {
+  const bars = Array.from({ length: 300 }, (_, i) => {
+    const c = 100 + 10 * Math.sin(i / 9) + i * 0.1;
+    return { t: 1_600_000_000 + i * 86400, o: c - 0.5, h: c + 1, l: c - 1, c, v: 1000 + (i % 7) * 100 };
+  });
+  it("every indicator gives lines as long as the bars (or longer, for ones drawn ahead)", () => {
+    for (const d of DEFS) {
+      const outs = d.calc(bars, defaults(d));
+      expect(outs.length, d.id).toBeGreaterThan(0);
+      for (const o of outs) {
+        expect(o.data.length, `${d.id} ${o.name}`).toBeGreaterThanOrEqual(bars.length);
+        expect(o.data.some((v) => v != null && Number.isFinite(v)), `${d.id} ${o.name}`).toBe(true);
+      }
+    }
+  });
+  it("ids are unique and labels show the parameters", () => {
+    expect(new Set(DEFS.map((d) => d.id)).size).toBe(DEFS.length);
+    const rsi = DEFS.find((d) => d.id === "rsi")!;
+    expect(label(rsi, { n: 9 })).toBe("RSI 9");
+  });
+  it("clamps typed parameters", () => {
+    const p = { key: "n", label: "Length", def: 14, min: 1, max: 500, step: 1 };
+    expect(clampParam(p, 0)).toBe(1);
+    expect(clampParam(p, 9.6)).toBe(10);
+    expect(clampParam(p, NaN)).toBe(14);
+    expect(clampParam({ ...p, step: 0.1, min: 0.5, max: 5 }, 2.25)).toBe(2.25);
+  });
+});

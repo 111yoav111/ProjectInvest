@@ -16,6 +16,7 @@ const SectorPage = lazy(() => import("./pages/SectorPage").then((m) => ({ defaul
 const TimingPage = lazy(() => import("./pages/TimingPage").then((m) => ({ default: m.TimingPage })));
 const StockPage = lazy(() => import("./pages/StockPage").then((m) => ({ default: m.StockPage })));
 const InsidersPage = lazy(() => import("./pages/InsidersPage").then((m) => ({ default: m.InsidersPage })));
+const ChartPage = lazy(() => import("./pages/ChartPage").then((m) => ({ default: m.ChartPage })));
 const Watchlist = lazy(() => import("./pages/Watchlist").then((m) => ({ default: m.Watchlist })));
 
 type Tab = "portfolio" | "watchlist" | "timing" | "insiders" | "advisor" | "settings";
@@ -36,7 +37,7 @@ const SEARCH_ICON = "M10.5 4a6.5 6.5 0 1 0 4.1 11.6l4.4 4.4 1.4-1.4-4.4-4.4A6.5 
 const PULL_TRIGGER = 72;
 const RELOCK_AFTER_MS = 60_000;
 
-type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null; insiders?: string };
+type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null; insiders?: string; chart?: string | null };
 /** decodeURIComponent that never throws: a stray "%" in a typed or pasted address keeps the raw text. */
 function decode(s: string): string {
   try { return decodeURIComponent(s); } catch { return s; }
@@ -48,6 +49,7 @@ function parseHash(tabs: [Tab, string][]): Route {
   const [path, query] = h.split("?");
   const params = new URLSearchParams(query || "");
   const q = params.get("q");
+  if (path.startsWith("chart/") && !phoneUi()) return { tab: "portfolio", stock: null, sector: null, q: null, chart: decode(path.slice(6)).toUpperCase() || null };
   if (path.startsWith("stock/")) return { tab: "portfolio", stock: decode(path.slice(6)).toUpperCase() || null, sector: null, q: null };
   if ((path === "insiders" || path.startsWith("insiders/")) && tabs.some(([t]) => t === "insiders"))
     return { tab: "insiders", stock: null, sector: null, q: null, insiders: path.slice("insiders".length) };
@@ -215,7 +217,7 @@ export default function App() {
   const ask = (question: string) => { inApp.current = true; window.location.hash = `#/advisor?q=${encodeURIComponent(question)}`; };
   const openReport = (id: number) => { inApp.current = true; window.location.hash = `#/advisor?report=${id}`; };
   // Quick-ask panel: PC only, everywhere except the Advisor tab (the same chat is already there).
-  const dock = !phone && !!settings?.agent.web_chat && !!snap && !(tab === "advisor" && !route.stock && !route.sector && !route.search);
+  const dock = !phone && !!settings?.agent.web_chat && !!snap && !route.chart && !(tab === "advisor" && !route.stock && !route.sector && !route.search);
 
   if (!ready) return <div className="app"><p className="muted" style={{ paddingTop: 40 }}>Loading…</p></div>;
   if (locked) {
@@ -286,6 +288,8 @@ export default function App() {
       ) : route.sector ? (
         <SectorPage key={route.sector} name={route.sector} holdings={snap.holdings} total={snap.total_value} base={snap.base_currency}
                     onBack={back} onOpenStock={openStock} onAsk={phone ? undefined : ask} />
+      ) : route.chart ? (
+        <ChartPage key={route.chart} ticker={route.chart} holding={snap.holdings.find((h) => h.ticker === route.chart) ?? null} onBack={back} />
       ) : route.stock ? (
         <StockPage key={route.stock} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
                    base={snap.base_currency} onBack={back} onChanged={reload} onAsk={phone ? undefined : ask} onTiming={openTiming} />
@@ -308,7 +312,7 @@ export default function App() {
 
       </Suspense>
       </main>
-      {dock && <QuickAsk wide={wide} open={dockOpen} onToggle={setDockOpen} ticker={route.stock ?? route.timing ?? null} sector={route.sector} onOpenAdvisor={() => go("advisor")} onOpenReport={openReport} />}
+      {dock && <QuickAsk wide={wide} open={dockOpen} onToggle={setDockOpen} ticker={route.stock ?? route.chart ?? route.timing ?? null} sector={route.sector} onOpenAdvisor={() => go("advisor")} onOpenReport={openReport} />}
       </div>
       {phone && (
         <nav className="bottom-nav" aria-label="Sections">
