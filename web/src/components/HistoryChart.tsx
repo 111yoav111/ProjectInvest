@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type History } from "../api";
-import { money, pct, tone } from "../format";
+import { axisDate, money, pct, spanDays, tipDate, tone } from "../format";
+import { RangePicker } from "./RangePicker";
 
 const RANGES = ["1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "MAX"];
 
@@ -33,13 +34,13 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
   const last = pts[pts.length - 1]?.value;
   const chg = first ? last / first - 1 : null;
   // Labels follow the dates actually shown: a chart that starts at a recent first buy covers days, not years.
-  const spanDays = pts.length > 1 ? (Date.parse(pts[pts.length - 1].date) - Date.parse(pts[0].date)) / 864e5 : 0;
-  const short = spanDays <= 120, sparse = pts.length <= 12;
+  const shown = pts.length > 1 ? (Date.parse(pts[pts.length - 1].date) - Date.parse(pts[0].date)) / 864e5 : 0;
+  const sparse = pts.length <= 12;
   // "Oct 2025", not "Oct 25" (which reads as a day). Dates are read as calendar days, not shifted by time zone.
   const day = (d: string) => new Date(`${d}T12:00:00`);
-  const tick = (d: string) => day(d).toLocaleDateString("en-US", short ? { month: "short", day: "numeric" } : { month: "short", year: "numeric" });
+  const tick = (d: string) => axisDate(d, Math.max(shown, 9));
   const wanted: Record<string, number> = { "1M": 30, "3M": 91, "6M": 182, "1Y": 365, "3Y": 1095, "5Y": 1826, MAX: 3650 };
-  const cut = pts.length > 1 && (wanted[range] ?? 0) > spanDays * 1.5 + 10;
+  const cut = pts.length > 1 && (wanted[range] ?? spanDays(range) ?? 0) > shown + 21;        // three weeks short or more: say why
   const by = h?.started_by ?? [];
 
   return (
@@ -56,11 +57,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
           </p>
         </div>
         <div className="row" style={{ flex: "0 1 auto", gap: 8, minWidth: 0 }}>
-          <div className="seg">
-            {RANGES.map((r) => (
-              <button key={r} className={range === r ? "on" : ""} onClick={() => onChange(r, mode)}>{r}</button>
-            ))}
-          </div>
+          <RangePicker ranges={RANGES} value={range} onChange={(r) => onChange(r, mode)} />
         </div>
       </div>
       {err && <div className="err">{err}</div>}
@@ -83,7 +80,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
               <Tooltip cursor={{ stroke: "var(--axis)" }} content={({ active, payload }) =>
                 active && payload?.length ? (
                   <div className="chart-tip">
-                    <div className="t">{day(payload[0].payload.date).toLocaleDateString("en-US", { dateStyle: "medium" })}</div>
+                    <div className="t">{tipDate(payload[0].payload.date)}</div>
                     <div className="v">{money(payload[0].value as number, cur)}</div>
                   </div>
                 ) : null} />

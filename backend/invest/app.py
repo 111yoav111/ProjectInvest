@@ -181,11 +181,11 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
 
     @app.get("/api/history")
     async def history(range: str = "1Y", mode: Literal["actual", "current"] = "actual"):
-        r = range.upper()
-        if r not in RANGES:
-            bad(ValueError(f"range must be one of {list(RANGES)}"))
-        today = dt.date.today()
-        start = dt.date(today.year, 1, 1) if r == "YTD" else today - dt.timedelta(days=RANGES[r])
+        from . import ranges
+        try:
+            start = ranges.start_date(range, RANGES)
+        except ValueError as e:
+            bad(e)
         return await run(pf.history, start.isoformat(), mode)
 
     @app.post("/api/holdings")
@@ -243,7 +243,8 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     @app.get("/api/stock/{ticker}/series")
     async def stock_series(ticker: str, range: str = "1D"):
         from . import stock
-        return await run(stock.series, _ticker(ticker), range.upper())
+        from . import ranges
+        return await run(stock.series, _ticker(ticker), ranges.normalize(range))
 
     @app.get("/api/timing/{ticker}")
     async def timing_ep(ticker: str, view: str = "30m", force: bool = False):

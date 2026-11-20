@@ -83,6 +83,25 @@ def prev_close(fi) -> Optional[float]:
     return None
 
 
+def _direct_closes(t: str, start: str) -> Optional[pd.Series]:
+    """Daily closes since `start` for one ticker through the plain chart route (raw units: the caller
+    converts minor units the same way as for the bulk download)."""
+    from . import ranges, yahoo_direct
+    import datetime as dt
+    days = (dt.date.today() - dt.date.fromisoformat(start[:10])).days + 1
+    period, _ = ranges.fetch_for(max(days, 31))
+    try:
+        res = yahoo_direct.chart(t, period, "1d")
+    except Exception:
+        return None
+    closes = ((res.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
+    ts = res.get("timestamp") or []
+    off = (res.get("meta") or {}).get("gmtoffset") or 0
+    s = pd.Series(closes, index=pd.to_datetime([x + off for x in ts], unit="s").normalize(), dtype="float64").dropna()
+    s = s[~s.index.duplicated(keep="last")]
+    return s[s.index >= pd.Timestamp(start)]
+
+
 class YFinanceProvider:
     name = "yfinance"
 
@@ -140,10 +159,24 @@ class YFinanceProvider:
         import yfinance as yf
         if not tickers:
             return pd.DataFrame()
-        df = yf.download(tickers, start=start, auto_adjust=False, progress=False, threads=True)["Close"]
-        if isinstance(df, pd.Series):
-            df = df.to_frame(tickers[0])
-        df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
+        try:
+            df = yf.download(tickers, start=start, auto_adjust=False, progress=False, threads=True)["Close"]
+            if isinstance(df, pd.Series):
+                df = df.to_frame(tickers[0])
+            df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
+        except Exception as e:
+            log.info("history download failed (%s): trying the direct route", e)
+            df = pd.DataFrame()
+        # Second route for the tickers the bulk download left empty (it fails as a whole when Yahoo
+        # refuses that endpoint): one plain chart request each, side by side.
+        empty = [t for t in tickers if t not in df.columns or not df[t].notna().any()]
+        if empty:
+            with ThreadPoolExecutor(min(self.workers, len(empty))) as ex:
+                got = dict(zip(empty, ex.map(lambda t: _direct_closes(t, start), empty)))
+            got = {t: v for t, v in got.items() if v is not None and len(v)}
+            if got:
+                extra = pd.DataFrame(got)
+                df = extra if df.empty else df.drop(columns=[c for c in got if c in df.columns]).join(extra, how="outer")
         # Minor-unit tickers (e.g. .TA in agorot) need the same normalization as quotes.
         missing = [t for t in df.columns if t not in self._cur_cache]
         if missing:                                   # look up unknown currencies side by side, not one by one

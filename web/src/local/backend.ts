@@ -6,6 +6,7 @@ import { store } from "./storage";
 import { asOf, historySeries, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
 import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as yahoo from "./yahoo";
+import { spanDays } from "../format";
 
 const KEY = "pi.data.v1";
 
@@ -176,9 +177,10 @@ export class LocalBackend implements Backend {
     const d = await this.load();
     const base = (await this.settings()).base_currency;
     const r = range.toUpperCase();
-    if (!(r in RANGES)) throw new Error(`range must be one of ${Object.keys(RANGES).join(", ")}`);
+    const days = r in RANGES ? RANGES[r] : spanDays(r);
+    if (r !== "YTD" && days == null) throw new Error(`range must be one of ${Object.keys(RANGES).join(", ")} or a span like 90D, 6W, 18M, 2Y`);
     const now = new Date();
-    const start = r === "YTD" ? `${now.getFullYear()}-01-01` : new Date(now.getTime() - RANGES[r]! * 86400000).toISOString().slice(0, 10);
+    const start = r === "YTD" ? `${now.getFullYear()}-01-01` : new Date(now.getTime() - days! * 86400000).toISOString().slice(0, 10);
     const m = mode === "current" ? "current" : "actual";
     const txs = await this.adjusted(d.txs);
     const tickers = m === "actual" ? [...new Set(txs.map((t) => t.ticker))] : [...openPositions(txs).keys()];
