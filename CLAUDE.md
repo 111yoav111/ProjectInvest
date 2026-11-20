@@ -23,6 +23,13 @@ Two parts:
 - Phone-only changes go only to the Phone branch. Changes both apps need (shared screens, backend, fixes) are
   committed on one and cherry-picked to the other. Never fast-forward one branch to the other.
 
+## Windows
+- The PC app runs on Windows too: `start.ps1` / `start.bat` do what `start.sh` does, and CI has a Windows job.
+- Read and write text files with `encoding="utf-8"` (Windows' default is a legacy code page), give `subprocess`
+  output an explicit encoding, build paths with `pathlib` (never "/"-joined strings), and start Claude Code
+  through `chat.claude_argv()` (on Windows npm installs a `.cmd` shim that mangles arguments).
+- Tests never rely on `/bin/sh` scripts or POSIX-only tools: a fake `claude` is a `.py` file (`CLAUDE_BIN`).
+
 ## Rules for working on the code
 - Private data lives in `data/` (or `$INVEST_DATA_DIR`) and is git-ignored. Never commit it,
   `.env`, API keys, or real portfolio numbers. Tests use the fake provider in `tests/conftest.py`.

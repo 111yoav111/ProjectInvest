@@ -56,10 +56,8 @@ FAKE_CLAUDE = textwrap.dedent("""
 @pytest.fixture
 def fake_claude(tmp_path, monkeypatch):
     script = tmp_path / "fake_claude.py"
-    script.write_text(FAKE_CLAUDE)
-    wrapper = tmp_path / "claude"
-    wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {script} \"$@\"\n")
-    wrapper.chmod(0o755)
+    script.write_text(FAKE_CLAUDE, encoding="utf-8")
+    wrapper = script                                  # a .py path runs with this Python on every system (see claude_argv)
     monkeypatch.setenv("CLAUDE_BIN", str(wrapper))
     monkeypatch.setenv("INVEST_DATA_DIR", str(tmp_path / "data"))
     return wrapper
@@ -170,3 +168,20 @@ def test_advisor_file_reading_is_limited_to_the_project():
     reads = [t for t in READ_TOOLS if t.startswith("Read(")]
     assert reads and all(t.startswith("Read(./") for t in reads)          # only paths inside the project
     assert not any("data" in t or ".env" in t for t in reads)             # never the private data folder or keys
+
+
+def test_claude_is_started_the_right_way_on_each_system(tmp_path, monkeypatch):
+    """On Windows npm installs `claude.cmd`; arguments through a .cmd file get re-read by cmd.exe, so the CLI's
+    JavaScript is run with node when it is there. A .py path (tests) runs with this Python."""
+    monkeypatch.setenv("CLAUDE_BIN", str(tmp_path / "fake.py"))
+    assert chat.claude_argv() == [sys.executable, str(tmp_path / "fake.py")]
+    shim = tmp_path / "claude.cmd"
+    js = tmp_path / "node_modules" / "@anthropic-ai" / "claude-code" / "cli.js"
+    js.parent.mkdir(parents=True)
+    js.write_text("", encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_BIN", str(shim))
+    monkeypatch.setattr(chat, "_windows", lambda: True)
+    monkeypatch.setattr(chat.shutil, "which", lambda n: "C:/node/node.exe" if n == "node" else None)
+    assert chat.claude_argv() == ["C:/node/node.exe", str(js)]
+    js.unlink()                                                    # no cli.js next to the shim: the .cmd itself
+    assert chat.claude_argv() == [str(shim)]

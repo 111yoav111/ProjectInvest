@@ -70,6 +70,26 @@ def claude_bin() -> Optional[str]:
     return os.environ.get("CLAUDE_BIN") or shutil.which("claude")
 
 
+def _windows() -> bool:
+    return os.name == "nt"
+
+
+def claude_argv() -> list[str]:
+    """How to start Claude Code. On Windows npm installs it as `claude.cmd`, and arguments passed through a
+    .cmd file are re-read by cmd.exe (quotes, %, ^ and & in a question or a JSON schema get mangled), so the
+    CLI's own JavaScript is run with node instead when it is there. A `.py` path (tests) runs with Python."""
+    b = claude_bin() or "claude"
+    low = b.lower()
+    if low.endswith(".py"):
+        return [sys.executable, b]
+    if _windows() and low.endswith((".cmd", ".bat")):
+        js = Path(b).parent / "node_modules" / "@anthropic-ai" / "claude-code" / "cli.js"
+        node = shutil.which("node")
+        if js.is_file() and node:
+            return [node, str(js)]
+    return [b]
+
+
 def status() -> dict:
     b = claude_bin()
     if not b:
@@ -110,7 +130,7 @@ def build_cmd(message: str, session_id: Optional[str], edit_policy: str, mode: s
     # A leading space makes it the prompt (checked against `claude`: "--output-format=x" after -p is
     # parsed as an option, " --output-format=x" as the prompt); the model reads the same question.
     prompt = " " + message if message.startswith("-") else message
-    cmd = [claude_bin() or "claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
+    cmd = [*claude_argv(), "-p", prompt, "--output-format", "stream-json", "--verbose",
            "--append-system-prompt", system_prompt(edit_policy, mode, context),
            "--allowedTools", *allowed]
     if edit_policy != "on_request":
@@ -301,6 +321,7 @@ class ChatRunner:
         env["INVEST_DATA_DIR"] = str(config.data_dir())
         # Make `python` resolve to this server's interpreter (the venv with our packages).
         env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
+        env["PYTHONUTF8"] = "1"            # the tools print UTF-8 on every system (Windows' console default is not)
         return env
 
     def _max_report(self) -> int:

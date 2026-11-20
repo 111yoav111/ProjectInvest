@@ -21,6 +21,6 @@ do, dc, dd = daily(n=420, night_drift=0.0012, seed=4)
 night_in = {"open": np.round(do, 4).tolist(), "close": np.round(dc, 4).tolist(), "dates": dd}
 night = overnight(night_in["open"], night_in["close"], dd)
 Path(__file__).with_name("fixture.json").write_text(json.dumps(
-    {"input": inp, "expected": res, "overnight_input": night_in, "overnight_expected": night}, separators=(",", ":")))
+    {"input": inp, "expected": res, "overnight_input": night_in, "overnight_expected": night}, separators=(",", ":")), encoding="utf-8")
 print(night["level"], night["night_pct"], night["p"])
 print(res["verdict"], res["headline"])

@@ -110,11 +110,12 @@ def _run(url: str, meta: dict) -> None:
         r = httpx.get(url, headers={"User-Agent": UA}, timeout=60, follow_redirects=True)
         r.raise_for_status()
         (tmp / "report.pdf").write_bytes(r.content)
-        cmd = [claude_bin() or "claude", "-p", PROMPT, "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
+        from ..chat import claude_argv
+        cmd = [*claude_argv(), "-p", PROMPT, "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
                "--tools", "Read", "--allowedTools", "Read(./report.pdf)", "--no-session-persistence", "--strict-mcp-config"]
         if os.environ.get("INVEST_AI_MODEL"):               # optional: a model for this job (default: Claude Code's own)
             cmd += ["--model", os.environ["INVEST_AI_MODEL"]]
-        p = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+        p = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT, stdin=subprocess.DEVNULL)
         try:
             res = json.loads(p.stdout)
         except ValueError:

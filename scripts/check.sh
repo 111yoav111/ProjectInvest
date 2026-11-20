@@ -5,7 +5,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [ -z "${CI:-}" ] && [ -x .venv/bin/python ]; then PY="$PWD/.venv/bin/python"; else PY="${PYTHON:-python3}"; fi
+# The project's .venv (Linux/macOS: bin/, Windows: Scripts/), else $PYTHON, else python3 / python.
+if [ -z "${CI:-}" ] && [ -x .venv/bin/python ]; then PY="$PWD/.venv/bin/python"
+elif [ -z "${CI:-}" ] && [ -x .venv/Scripts/python.exe ]; then PY="$PWD/.venv/Scripts/python.exe"
+elif [ -n "${PYTHON:-}" ]; then PY="$PYTHON"
+elif command -v python3 >/dev/null 2>&1; then PY=python3
+else PY=python; fi
+export PYTHONUTF8=1
 step() { printf '\n== %s\n' "$*"; }
 
 # No test may depend on the date: the suites also run as if today were each day of one week, a year

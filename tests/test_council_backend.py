@@ -175,11 +175,8 @@ NOISY_CLAUDE = textwrap.dedent("""
 
 def _wrapper(tmp_path, monkeypatch, body):
     script = tmp_path / "fake_claude.py"
-    script.write_text(body)
-    w = tmp_path / "claude"
-    w.write_text(f"#!/bin/sh\nexec {sys.executable} {script} \"$@\"\n")
-    w.chmod(0o755)
-    monkeypatch.setenv("CLAUDE_BIN", str(w))
+    script.write_text(body, encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_BIN", str(script))          # a .py path runs with this Python on every system
 
 
 def test_big_stderr_does_not_deadlock(db, tmp_path, monkeypatch):

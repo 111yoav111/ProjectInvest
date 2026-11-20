@@ -45,9 +45,9 @@ def load(name: str, refresh: bool = False) -> list[dict]:
         return _watchlist()
     f = _dir() / f"{name}.json"
     if f.exists() and not refresh and time.time() - f.stat().st_mtime < WEEK:
-        return json.loads(f.read_text())
+        return json.loads(f.read_text(encoding="utf-8"))
     rows = {"sp500": _sp500, "nasdaq100": _ndx, "us_all": _us_all}[name]()
-    f.write_text(json.dumps(rows))
+    f.write_text(json.dumps(rows), encoding="utf-8")
     return rows
 
 

@@ -14,6 +14,7 @@
 <br><br>
 
 <a href="#quick-start"><img src="docs/readme/btn-linux.png" alt="Run ./start.sh" height="52"></a>
+<a href="#on-windows"><img src="docs/readme/btn-windows.png" alt="Run start.bat (Windows)" height="52"></a>
 <a href="../../tree/ProjectInvest-Phone"><img src="docs/readme/btn-phone.png" alt="The Android app (ProjectInvest-Phone branch)" height="52"></a>
 
 <br>
@@ -65,6 +66,23 @@ On Arch: `sudo pacman -S python nodejs npm`.
 
 For the advisor, open Claude Code in this folder and type `/invest`. Or use the **Advisor** tab in the
 web app, which needs the `claude` CLI logged in.
+
+### On Windows
+
+Double-click **`start.bat`** (or run `.\start.ps1` in PowerShell). It does the same as `start.sh`: creates
+`.venv`, installs everything, builds the web app and opens **http://127.0.0.1:8765**.
+
+You need:
+- **Python 3.10+** from [python.org](https://www.python.org/downloads/) (tick *Add python.exe to PATH*).
+- **Node.js 20+** from [nodejs.org](https://nodejs.org/) (the LTS installer).
+- **Git** from [git-scm.com](https://git-scm.com/download/win), to clone the project. It also brings Git Bash,
+  which Claude Code uses on Windows for the advisor's tools.
+- For the advisor: [Claude Code](https://code.claude.com/docs), logged in.
+
+`.\start.ps1 -Dev` adds the Vite dev server with hot reload, like `./start.sh --dev`. If PowerShell refuses to
+run scripts, use `start.bat`: it starts the script for this run only, without changing your settings.
+Everything else works as on Linux: the data folder is `data\` in the project (or `%INVEST_DATA_DIR%`), and the
+Insiders tab uses the `curl` that ships with Windows 10 and 11.
 
 <br>
 
@@ -311,7 +329,8 @@ web/                      React + Vite + Recharts dashboard (web/src/local: the 
 packages/pattern_engine/  historical pattern search (advisor scan #1, and the Timing page)
 packages/intraday_timing/ time-of-day statistics for the Timing page (ported to the phone in web/src/local/timing.ts)
 tests/                    offline tests (fake price provider)
-start.sh                  one-command start
+start.sh                  one-command start (Linux, macOS)
+start.ps1, start.bat      one-command start (Windows)
 ```
 
 ## Development
@@ -331,7 +350,10 @@ Before pushing, run everything CI runs with one command:
 scripts/check.sh      # privacy check, all tests (also as if today were every weekday, a year end and a leap day), web build
 ```
 
-CI runs this same script in one light Ubuntu job on every push, so a green run here means a green CI.
+On Windows, run it from Git Bash: `bash scripts/check.sh` (it finds `.venv\Scripts\python.exe`).
+
+CI runs this same script on every push, on Ubuntu and on Windows, so a green run here means a green CI.
+The Windows job also checks that `start.ps1` parses and that the server starts and answers.
 
 <br>
 

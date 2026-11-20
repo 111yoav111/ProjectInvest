@@ -36,6 +36,11 @@ from concurrent.futures import ThreadPoolExecutor
 from ._util import clean, safe
 
 
+for _stream in (sys.stdout, sys.stderr):          # Windows consoles default to a legacy code page: print UTF-8
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
 _REAL_STDOUT = sys.stdout
 
 
@@ -187,7 +192,7 @@ def cmd_report(a) -> dict:
     if a.action == "list":
         from ..reports import Reports
         return {"reports": [{k: x[k] for k in ("id", "created_at", "title", "kind", "tickers")} for x in Reports(_db()).list(20)]}
-    body = json.loads(Path(a.file).read_text() if a.file != "-" else sys.stdin.read())
+    body = json.loads(Path(a.file).read_text(encoding="utf-8") if a.file != "-" else sys.stdin.read())
     title = a.title or body.get("title") or "Advisor report"
     from ..reports import Reports, validate_body
     from . import fresh
