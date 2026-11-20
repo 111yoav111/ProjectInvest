@@ -150,3 +150,41 @@ def test_endpoint(db, provider, yf):
     assert j["ticker"] == "AAPL" and j["range"] == "1Y" and len(j["bars"]) == 2 and j["gmtoffset"] == -4 * 3600
     assert c.get("/api/stock/AAPL/ohlc?interval=2m").status_code == 400
     assert c.get("/api/stock/AAPL/ohlc?range=forever").status_code == 400
+
+
+class EarnTicker:
+    def __init__(self, sym):
+        self.sym = sym
+
+    def get_earnings_dates(self, limit=24):
+        idx = pd.to_datetime(["2020-01-28 16:30", "2020-04-30 16:30", "2020-07-30 16:30"]).tz_localize("America/New_York")
+        return pd.DataFrame({"EPS Estimate": [1.0, 1.1, 1.2]}, index=idx)
+
+    @property
+    def calendar(self):
+        return {"Earnings Date": [pd.Timestamp("2020-07-30").date()]}
+
+
+def test_earnings_dates_and_next(monkeypatch):
+    import datetime as dt
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=EarnTicker))
+    stock._earn_cache.clear()
+    r = stock.earnings("AAPL", today=dt.date(2020, 5, 1))         # the day is given: nothing depends on today
+    assert r["dates"] == ["2020-01-28", "2020-04-30", "2020-07-30"]
+    assert r["next"] == "2020-07-30" and r["in_days"] == 90
+
+
+def test_earnings_missing_is_empty(monkeypatch):
+    import datetime as dt
+
+    class NoEarn:
+        def __init__(self, sym):
+            pass
+
+        def get_earnings_dates(self, limit=24):
+            raise KeyError("no earnings for an ETF")
+        calendar = {}
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=NoEarn))
+    stock._earn_cache.clear()
+    r = stock.earnings("SPY", today=dt.date(2020, 5, 1))
+    assert r["dates"] == [] and r["next"] is None and r["in_days"] is None

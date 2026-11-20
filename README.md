@@ -161,6 +161,21 @@ the chart drop small markers on the trade days: officials' trades and company in
   average volume, for the bars on screen.
 - **Snapshot** saves the chart as an image.
 
+**Only in ProjectInvest** (the side panel's *ProjectInvest layers*, built on this app's own engines and data):
+
+- **What followed look-alikes:** the last 3 months are matched against past periods of many stocks
+  (`packages/pattern_engine`), and the spread of what followed is drawn ahead of the last bar. Each horizon is shown
+  next to what *any* period did; the lines stay grey when the look-alikes did no better or worse than random periods.
+- **Usual time of the day's low** (`packages/intraday_timing`): shaded on intraday bars only when it beats chance
+  (lightly for a weak hint), always with the chance baseline.
+- **What the chart shows:** the chart in plain words (averages, 52-week range, RSI, MACD, volume, streaks), facts only.
+- **Your position on the chart:** your trades, average cost, and your P/L at the price and date under the cursor
+  (from your own trades), plus your P/L change over the bars on screen.
+- **Your advisor reports** on the day they were written, with how the price moved since; **earnings** days;
+  **news** on the bar it came out in; officials' and company insiders' trades.
+- **Month by month:** each calendar month's average move and share of up years, next to the share of all months.
+- **Ask the advisor:** sends what is on screen (range, indicators, facts, layers, your position) to the advisor.
+
 Settings and drawings stay in your browser; prices are read live and never saved.
 
 <br>
@@ -384,9 +399,10 @@ The Windows job also checks that `start.ps1` parses and that the server starts a
 
 ## Third-party notices
 
-The full chart page uses **TradingView Lightweight Charts™** (Apache License 2.0):
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The full chart page uses **TradingView Lightweight Charts™** (Apache License 2.0):
 Copyright (c) 2026 TradingView, Inc., https://www.tradingview.com/. The library's attribution logo stays on
-the chart. ProjectInvest is not made or endorsed by TradingView. Bollinger Bands® is a registered trademark of
+the chart. ProjectInvest is not made or endorsed by TradingView. TradingView® is a registered trademark of TradingView, Inc.
+Bollinger Bands® is a registered trademark of
 John Bollinger. The indicator math is written for this project from the published formulas (`web/src/chart/indicators.ts`).
 
 <div align="center">

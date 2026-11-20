@@ -345,6 +345,7 @@ export class ServerBackend implements Backend {
   insidersUk = (company?: string) => this.req<UkAnswer>("GET", `/api/insiders/uk${company ? `?company=${encodeURIComponent(company)}` : ""}`);
   insidersSummary = (t: string) => this.req<StockInsiders>("GET", `/api/insiders/summary/${encodeURIComponent(t)}`);
   insidersAiRead = (url: string) => this.req<{ state: string }>("POST", "/api/insiders/ai-read", { url });
+  earnings = (t: string) => this.req<{ ticker: string; dates: string[]; next: string | null; in_days: number | null }>("GET", `/api/stock/${encodeURIComponent(t)}/earnings`);
   ohlc = (t: string, interval: string, range: string) =>
     this.req<Ohlc>("GET", `/api/stock/${encodeURIComponent(t)}/ohlc?interval=${encodeURIComponent(interval)}&range=${encodeURIComponent(range)}`);
   insidersMarks = (t: string) => this.req<ChartMarks>("GET", `/api/insiders/marks/${encodeURIComponent(t)}`);

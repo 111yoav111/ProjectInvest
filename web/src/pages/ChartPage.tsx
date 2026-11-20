@@ -13,14 +13,14 @@ import {
   PriceScaleMode, createChart, createSeriesMarkers,
   type IChartApi, type ISeriesApi, type MouseEventParams, type SeriesMarker, type SeriesType, type Time, type UTCTimestamp,
 } from "lightweight-charts";
-import { api, getBackend, ServerBackend, type ChartMark, type Holding, type Ohlc, type PatternPage, type Timing, type Trade } from "../api";
+import { api, getBackend, ServerBackend, type ChartMark, type Holding, type Ohlc, type PatternPage, type ReportMeta, type Timing, type Trade } from "../api";
 import { Modal } from "../components/Modals";
 import { RangePicker } from "../components/RangePicker";
 import { num, pct, price, signedMoney, spanDays } from "../format";
 import { heikinAshi, type Bar } from "../chart/indicators";
 import { DEFS, clampParam, defOf, defaults, label, type Def, type Instance, type Out } from "../chart/registry";
 import { type Drawing, type Pt, type Prefs, loadDrawings, loadPrefs, saveDrawings, savePrefs, FIB_LEVELS } from "../chart/layout";
-import { VERDICT, coneLines, horizonText, inWindow, lowWindow, newsOnBars, timingView, type NewsItem } from "../chart/layers";
+import { VERDICT, nextWeekdays, offsetIn, coneLines, horizonText, inWindow, lookalikesEdge, lowWindow, mergeMarks, newsOnBars, positionAt, timingView, type Mark, type NewsItem } from "../chart/layers";
 import { crossEvents, monthNote, readChart, seasonality } from "../chart/reading";
 
 const RANGES = ["1D", "5D", "1M", "3M", "6M", "YTD", "1Y", "2Y", "5Y", "10Y", "MAX"] as const;
@@ -46,7 +46,7 @@ const intraday = (iv: string) => /m$|h$/.test(iv) && iv !== "1mo";
 const BARS_PER_YEAR: Record<string, number> = { "1d": 252, "1wk": 52, "1mo": 12 };
 
 type Shown = { bars: Bar[]; times: number[] };           // times: the chart's clock (exchange time, as UTC)
-type Stats = { first: number; last: number; hi: number; hiT: number; lo: number; loT: number; avgV: number; vol: number | null; dd: number; n: number };
+type Stats = { first: number; last: number; hi: number; hiT: number; lo: number; loT: number; avgV: number; vol: number | null; dd: number; n: number; a: number; b: number };
 
 function rangeStats(bars: Bar[], times: number[], a: number, b: number, iv: string): Stats | null {
   a = Math.max(0, Math.floor(a)); b = Math.min(bars.length - 1, Math.ceil(b));
@@ -68,7 +68,7 @@ function rangeStats(bars: Bar[], times: number[], a: number, b: number, iv: stri
     const m = rets.reduce((s, r) => s + r, 0) / rets.length;
     vol = Math.sqrt(rets.reduce((s, r) => s + (r - m) ** 2, 0) / (rets.length - 1) * per);
   }
-  return { first: bars[a].o, last: bars[b].c, hi, hiT, lo, loT, avgV: v / (b - a + 1), vol, dd, n: b - a + 1 };
+  return { first: bars[a].o, last: bars[b].c, hi, hiT, lo, loT, avgV: v / (b - a + 1), vol, dd, n: b - a + 1, a, b };
 }
 
 const fmtTime = (t: number, withTime: boolean) => {
@@ -119,6 +119,8 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
   const [timing, setTiming] = useState<{ t: Timing | null; err: string | null; busy: boolean }>({ t: null, err: null, busy: false });
   const [news, setNews] = useState<NewsItem[]>([]);
   const [monthly, setMonthly] = useState<Ohlc | null>(null);
+  const [earn, setEarn] = useState<{ dates: string[]; next: string | null; in_days: number | null } | null>(null);
+  const [reports, setReports] = useState<ReportMeta[]>([]);
   const server = getBackend() instanceof ServerBackend ? (getBackend() as ServerBackend) : null;
 
   const box = useRef<HTMLDivElement>(null);
@@ -201,23 +203,46 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     let alive = true;
     setMonthly(null);
     server.ohlc(ticker, "1mo", "MAX").then((d) => alive && setMonthly(d)).catch(() => undefined);
+    setEarn(null);
+    server.earnings(ticker).then((e) => alive && setEarn(e)).catch(() => undefined);
+    // the advisor's saved reports about this stock: what it said, and what the price did after
+    api.reports().then((r) => alive && setReports(r.filter((x) => x.tickers.some((t) => t.toUpperCase() === ticker)))).catch(() => undefined);
     return () => { alive = false; };
   }, [ticker, server]);
 
+  // Bars on the exchange's own clock (each with its own UTC offset, so daylight saving changes are right).
+  // Indicators, facts and marks all read these times: VWAP's day, dates and months are the exchange's.
+  const offOf = useMemo(() => offsetIn(data?.tz, data?.gmtoffset ?? 0), [data]);
   const shown: Shown = useMemo(() => {
-    const off = data?.gmtoffset ?? 0;
-    const bars = (data?.bars ?? []) as Bar[];
-    return { bars, times: bars.map((b) => b.t + off) };
-  }, [data]);
+    const bars = ((data?.bars ?? []) as Bar[]).map((b) => ({ ...b, t: b.t + offOf(b.t) }));
+    return { bars, times: bars.map((b) => b.t) };
+  }, [data, offOf]);
   shownRef.current = shown;
   const inds = useMemo(() => prefs.indicators.map((x) => ({ x, def: defOf(x.id) })).filter((r): r is { x: Instance; def: Def } => !!r.def), [prefs.indicators]);
-  const computed = useMemo(() => inds.map(({ x, def }) => ({ x, def, outs: x.hidden ? [] : def.calc(shown.bars, { ...defaults(def), ...x.params }) })), [inds, shown]);
+  // saved settings are clamped before use (a broken value in storage must not crash the page)
+  const computed = useMemo(() => inds.map(({ x, def }) => {
+    const p = Object.fromEntries(def.params.map((q) => [q.key, clampParam(q, Number(x.params?.[q.key] ?? q.def))]));
+    return { x, def, outs: x.hidden ? [] : def.calc(shown.bars, p) };
+  }), [inds, shown]);
   const daily = !intraday(iv);
-  const newsAt = useMemo(() => newsOnBars(news, shown.times, data?.gmtoffset ?? 0, daily), [news, shown, data, daily]);
+  const newsAt = useMemo(() => newsOnBars(news, shown.times, offOf, daily), [news, shown, offOf, daily]);
   const facts = useMemo(() => readChart(shown.bars, { daily: iv === "1d" }), [shown, iv]);
   const crosses = useMemo(() => (iv === "1d" ? crossEvents(shown.bars).filter((e) => e.kind === "golden" || e.kind === "death") : []), [shown, iv]);
-  const season = useMemo(() => (monthly?.bars.length ? seasonality(monthly.bars as Bar[], Date.now() / 1000) : null), [monthly]);
+  const season = useMemo(() => {
+    if (!monthly?.bars.length) return null;
+    const off = offsetIn(monthly.tz, monthly.gmtoffset ?? 0);           // months by the exchange's calendar
+    const now = Date.now() / 1000;
+    return seasonality(monthly.bars.map((b) => ({ ...b, t: b.t + off(b.t) })) as Bar[], now + off(now));
+  }, [monthly]);
   const lowWin = wantTiming ? lowWindow(timing.t) : null;
+  const edge = lookalikesEdge(look.p);
+  const dayOf = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
+  const earnAt = useMemo(() => new Set((earn?.dates ?? []).map((d) => barOnOrAfter(shown.times, d)).filter((i) => i >= 0 && (!daily || true))), [earn, shown, daily]);
+  const reportAt = useMemo(() => {
+    const m = new Map<number, ReportMeta[]>();
+    for (const r of reports) { const i = barOnOrAfter(shown.times, r.created_at.slice(0, 10)); if (i >= 0) m.set(i, [...(m.get(i) ?? []), r]); }
+    return m;
+  }, [reports, shown]);
 
   // ---------- drawings
   const commit = useCallback((list: Drawing[]) => setDraw((d) => ({ list, undo: [...d.undo.slice(-50), d.list], redo: [] })), []);
@@ -256,12 +281,12 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
       if (e.key === "Escape") pickTool("cursor");
       else if ((e.ctrlKey || e.metaKey) && key === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
       else if ((e.ctrlKey || e.metaKey) && key === "y") { e.preventDefault(); redo(); }
-      else if (e.altKey && key === "h") { e.preventDefault(); pickTool("hline"); }
-      else if (e.altKey && key === "t") { e.preventDefault(); pickTool("trend"); }
-      else if (e.altKey && key === "f") { e.preventDefault(); pickTool("fib"); }
-      else if (e.altKey && key === "m") { e.preventDefault(); pickTool("measure"); }
-      else if (e.altKey && key === "r") { e.preventDefault(); chart.current?.timeScale().fitContent(); }
-      else if (e.altKey && key === "i") { e.preventDefault(); setPicker(true); }
+      else if (e.altKey && e.code === "KeyH") { e.preventDefault(); pickTool("hline"); }
+      else if (e.altKey && e.code === "KeyT") { e.preventDefault(); pickTool("trend"); }
+      else if (e.altKey && e.code === "KeyF") { e.preventDefault(); pickTool("fib"); }
+      else if (e.altKey && e.code === "KeyM") { e.preventDefault(); pickTool("measure"); }
+      else if (e.altKey && e.code === "KeyR") { e.preventDefault(); chart.current?.timeScale().fitContent(); }
+      else if (e.altKey && e.code === "KeyI") { e.preventDefault(); setPicker(true); }
       else if (e.key === "Delete" && draw.list.length) commit(draw.list.slice(0, -1));
     };
     window.addEventListener("keydown", k);
@@ -379,15 +404,21 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     // compared symbols: % change from the first visible bar (the price scale switches to percent)
     compares.forEach((cmp, k) => {
       if (!cmp.d?.bars.length) return;
-      const off = cmp.d.gmtoffset ?? 0;
+      // Each point goes on the main symbol's bar for the same day / time (other markets' extra days are left out),
+      // so the chart's bars stay the main symbol's own and drawings and stats keep pointing at the right bar.
+      const off = offsetIn(cmp.d.tz, cmp.d.gmtoffset ?? 0);
       const s = add(c.addSeries(LineSeries, { color: COMPARE_COLORS[k % COMPARE_COLORS.length], lineWidth: 2, title: cmp.t, priceLineVisible: false }));
-      const seen = new Set<number>();
-      s.setData(cmp.d.bars.map((b) => ({ time: (b.t + off) as UTCTimestamp, value: b.c })).filter((p) => !seen.has(p.time) && !!seen.add(p.time)));
+      const key = (t: number) => (daily ? Math.floor(t / 86400) : t);
+      const at = new Map(times.map((t, i) => [key(t), i]));
+      const pts = new Map<number, number>();
+      for (const b of cmp.d.bars) { const i = at.get(key(b.t + off(b.t))); if (i !== undefined) pts.set(i, b.c); }
+      s.setData([...pts].sort((a, b) => a[0] - b[0]).map(([i, v]) => ({ time: T(i), value: v })));
     });
 
     // indicators: overlays on the price pane, the others one pane each
     const step = times.length > 1 ? times[times.length - 1] - times[times.length - 2] : 86400;
-    const timeAt = (i: number) => (i < times.length ? times[i] : times[times.length - 1] + (i - times.length + 1) * step) as UTCTimestamp;
+    const ahead = iv === "1d" ? nextWeekdays(times[times.length - 1], 120) : [];            // daily: the same weekday calendar as the cone
+    const timeAt = (i: number) => (i < times.length ? times[i] : ahead[i - times.length] ?? times[times.length - 1] + (i - times.length + 1) * step) as UTCTimestamp;
     let pane = 0;
     for (const { def, outs } of computed) {
       if (!outs.length) continue;
@@ -418,8 +449,9 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     if (wantLook && look.p && iv === "1d" && !compares.length) {
       for (const l of coneLines(look.p, times[times.length - 1], bars[bars.length - 1].c)) {
         if (l.points.length < 2) continue;
-        const s = add(c.addSeries(LineSeries, { color: CONE[l.key], lineWidth: l.key === "p50" ? 2 : 1, priceLineVisible: false, crosshairMarkerVisible: false,
-                                                lastValueVisible: l.key === "p50", title: l.key === "p50" ? "look-alikes median" : "",
+        // Colored only when the look-alikes did differ from random periods; otherwise faint grey. Never a price tag.
+        const s = add(c.addSeries(LineSeries, { color: edge ? CONE[l.key] : "rgba(168,167,159,0.45)", lineWidth: l.key === "p50" && edge ? 2 : 1,
+                                                priceLineVisible: false, crosshairMarkerVisible: false, lastValueVisible: false, title: "",
                                                 lineStyle: l.key === "p50" ? LineStyle.Solid : l.key === "p25" || l.key === "p75" ? LineStyle.Dashed : LineStyle.Dotted }));
         s.setData(l.points.map((x) => ({ time: x.time as UTCTimestamp, value: x.value })));
       }
@@ -451,30 +483,31 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     }
 
     // marks: your trades, dividends and splits, insider / official trades (one marker set, sorted by time)
-    const mk: SeriesMarker<Time>[] = [];
+    const mk: Mark[] = [];
     if (prefs.mine) for (const t of trades) {
       const i = barOnOrAfter(times, t.date);
       if (i < 0 || (daily && times[i] - Date.parse(`${t.date}T00:00:00Z`) / 1000 > 40 * 86400)) continue;
       const f = t.split_factor ?? 1;
-      mk.push({ time: T(i), position: t.side === "buy" ? "belowBar" : "aboveBar", shape: t.side === "buy" ? "arrowUp" : "arrowDown",
+      mk.push({ time: times[i], position: t.side === "buy" ? "belowBar" : "aboveBar", shape: t.side === "buy" ? "arrowUp" : "arrowDown",
                 color: t.side === "buy" ? "#3987e5" : "#d95926", text: `${t.side === "buy" ? "B" : "S"} ${num(t.shares * f)}` });
     }
     if (prefs.events && data) {
-      const off = data.gmtoffset ?? 0;
-      for (const d of data.events.dividends) mk.push({ time: T(nearest(times, d.t + off)), position: "belowBar", shape: "circle", color: "#199e70", text: "D" });
-      for (const s of data.events.splits) mk.push({ time: T(nearest(times, s.t + off)), position: "aboveBar", shape: "square", color: "#c98500", text: `Split ${s.ratio}` });
+      for (const d of data.events.dividends) mk.push({ time: times[nearest(times, d.t + offOf(d.t))], position: "belowBar", shape: "circle", color: "#199e70", text: "D" });
+      for (const s of data.events.splits) mk.push({ time: times[nearest(times, s.t + offOf(s.t))], position: "aboveBar", shape: "square", color: "#c98500", text: `Split ${s.ratio}` });
     }
     if (daily) for (const x of marks) {
       if ((x.group === "officials" && !prefs.officials) || (x.group === "insiders" && !prefs.insiders)) continue;
       const i = barOnOrAfter(times, x.date);
       if (i < 0 || times[i] - Date.parse(`${x.date}T00:00:00Z`) / 1000 > 40 * 86400) continue;
-      mk.push({ time: T(i), position: x.side === "buy" ? "belowBar" : "aboveBar", shape: "circle", color: x.side === "buy" ? UP : DOWN,
+      mk.push({ time: times[i], position: x.side === "buy" ? "belowBar" : "aboveBar", shape: "circle", color: x.side === "buy" ? UP : DOWN,
                 text: x.group === "officials" ? "O" : "I" });
     }
-    if (prefs.news) for (const [i, items] of newsAt) mk.push({ time: T(i), position: "aboveBar", shape: "square", color: "#a8a79f", text: items.length > 1 ? `N${items.length}` : "N" });
-    if (prefs.crosses) for (const e of crosses) mk.push({ time: T(e.i), position: e.kind === "golden" ? "belowBar" : "aboveBar", shape: "circle",
+    if (prefs.news) for (const [i, items] of newsAt) mk.push({ time: times[i], position: "aboveBar", shape: "square", color: "#a8a79f", text: items.length > 1 ? `N${items.length}` : "N" });
+    if (prefs.crosses) for (const e of crosses) mk.push({ time: times[e.i], position: e.kind === "golden" ? "belowBar" : "aboveBar", shape: "circle",
                                                           color: e.kind === "golden" ? "#199e70" : "#d95926", text: e.kind === "golden" ? "50↑200" : "50↓200" });
-    if (mk.length) createSeriesMarkers(m, mk.sort((a, b) => (a.time as number) - (b.time as number)));
+    if (prefs.events) for (const i of earnAt) mk.push({ time: times[i], position: "belowBar", shape: "square", color: "#c98500", text: "E" });
+    if (prefs.reports) for (const [i, rs] of reportAt) mk.push({ time: times[i], position: "aboveBar", shape: "circle", color: "#3987e5", text: rs.length > 1 ? `R${rs.length}` : "R" });
+    if (mk.length) createSeriesMarkers(m, mergeMarks(mk).map((x) => ({ ...x, time: x.time as UTCTimestamp })) as SeriesMarker<Time>[]);
 
     if (keep) c.timeScale().setVisibleLogicalRange(keep);
     else {
@@ -486,7 +519,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     const r = c.timeScale().getVisibleLogicalRange();
     setStats(r ? rangeStats(bars, times, r.from, r.to, iv) : rangeStats(bars, times, 0, bars.length - 1, iv));
   }, [shown, computed, prefs.type, prefs.scale, prefs.volume, prefs.mine, prefs.events, prefs.officials, prefs.insiders, prefs.news, prefs.crosses, compares, draw.list,
-      measure, trades, marks, holding, ticker, iv, prefs.range, data, daily, newsAt, crosses, lowWin, wantLook, look.p]);
+      measure, trades, marks, holding, ticker, iv, prefs.range, data, daily, newsAt, crosses, lowWin, wantLook, look.p, edge, earnAt, reportAt, prefs.reports, offOf]);
 
   // ---------- helpers for the UI
   const addIndicator = (d: Def) => {
@@ -505,6 +538,18 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
   const shot = () => {
     const cv = chart.current?.takeScreenshot();
     if (!cv) return;
+    // The app's own stamp (the library's logo stays as drawn): what it is, and that it is data, not advice.
+    const g = cv.getContext("2d");
+    if (g) {
+      const k = cv.width / Math.max(1, box.current?.clientWidth ?? cv.width);
+      const text = `ProjectInvest · ${ticker} · ${INTERVALS.find((x) => x[0] === iv)?.[1] ?? iv} · ${new Date().toISOString().slice(0, 10)} · data, not advice`;
+      g.font = `${Math.round(12 * k)}px system-ui, sans-serif`;
+      const w = g.measureText(text).width;
+      g.fillStyle = "rgba(18,18,17,0.8)";
+      g.fillRect(cv.width - w - 22 * k, 6 * k, w + 16 * k, 20 * k);
+      g.fillStyle = "#c3c2b7";
+      g.fillText(text, cv.width - w - 14 * k, 20 * k);
+    }
     cv.toBlob((b) => {
       if (!b) return;
       const a = document.createElement("a");
@@ -517,7 +562,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
   const full = () => (document.fullscreenElement ? document.exitFullscreen() : page.current?.requestFullscreen())?.catch(() => undefined);
 
   const { bars, times } = shown;
-  const hi = hover ?? bars.length - 1;
+  const hi = Math.min(hover ?? bars.length - 1, bars.length - 1);          // a hover from the previous bars must not point past these
   const b = bars[hi];
   const prev = hi > 0 ? bars[hi - 1].c : data?.prev_close ?? null;
   const cur = data?.currency ?? holding?.currency ?? "USD";
@@ -526,7 +571,20 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
   const valAt = (o: Out, i: number) => o.data[i] ?? null;
   const newsHere = b ? newsAt.get(hi) ?? [] : [];
   // your position at the price under the cursor (the holding's split-adjusted shares and average cost)
-  const pos = b && holding && holding.shares > 0 && holding.avg_cost ? { pl: holding.shares * (b.c - holding.avg_cost), pct: b.c / holding.avg_cost - 1 } : null;
+  // From your trades as of that bar's day; a typed holding without trades counts from the day it was typed.
+  const held = !b || !holding ? null : trades.length ? positionAt(trades, dayOf(times[hi]))
+    : holding.shares > 0 && holding.avg_cost && (!holding.first_date || dayOf(times[hi]) >= holding.first_date) ? { shares: holding.shares, avg: holding.avg_cost } : null;
+  const pos = b && held ? { shares: held.shares, pl: held.shares * (b.c - held.avg), pct: b.c / held.avg - 1 } : null;
+  const reportsHere = b ? reportAt.get(hi) ?? [] : [];
+  const heldOn = (i: number) => (!holding || !bars[i] ? null : trades.length ? positionAt(trades, dayOf(times[i]))
+    : holding.shares > 0 && holding.avg_cost && (!holding.first_date || dayOf(times[i]) >= holding.first_date) ? { shares: holding.shares, avg: holding.avg_cost } : null);
+  const held0 = heldOn(bars.length - 1);
+  // your position over the bars on screen: P/L at the first and at the last of them
+  const strip = stats && held0 ? (() => {
+    const s0 = heldOn(stats.a), s1 = heldOn(stats.b);
+    const pl = (h: { shares: number; avg: number } | null, i: number) => (h ? h.shares * (bars[i].c - h.avg) : 0);
+    return s1 ? { shares: s1.shares, avg: s1.avg, now: pl(s1, stats.b), change: pl(s1, stats.b) - pl(s0, stats.a) } : null;
+  })() : null;
   /** A question for the advisor with what is on screen, so it starts from the same picture. */
   const askAdvisor = () => {
     if (!onAsk) return;
@@ -535,6 +593,12 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
       stats ? `On screen: ${pct(stats.last / stats.first - 1)} change, ${pct(stats.last / stats.hi - 1)} from the high, biggest drop ${pct(stats.dd)}${stats.vol != null ? `, yearly volatility ${pct(stats.vol, false, 1)}` : ""}.` : "",
       inds.length ? `Indicators: ${computed.filter((c) => c.outs.length).map((c) => `${label(c.def, { ...defaults(c.def), ...c.x.params })} = ${c.outs.map((o) => fmtV(o.data[bars.length - 1] ?? null)).join("/")}`).join("; ")}.` : "",
       facts.length ? `What the chart shows: ${facts.slice(0, 5).map((f) => f.text).join(" ")}` : "",
+      hover != null && times[hi] ? `I'm pointing at ${fmtTime(times[hi], intraday(iv))} (close ${fmtV(bars[hi]?.c)}).` : "",
+      earn?.next ? `Next earnings: ${earn.next} (in ${earn.in_days} days).` : "",
+      wantLook && look.p ? `Past look-alikes of the last 3 months: ${edge ? "differed from random periods at some horizon" : "no different from random periods"}.` : "",
+      wantTiming && timing.t ? `Time-of-day statistics: ${timing.t.verdict.level} (window ${timing.t.headline.start}-${timing.t.headline.end}, ${Math.round(timing.t.headline.share * 100)}% of days vs ${Math.round(timing.t.headline.chance * 100)}% by chance).` : "",
+      reports.length ? `You have ${reports.length} saved advisor report(s) on ${ticker}, the latest from ${reports[0].created_at.slice(0, 10)}.` : "",
+      held0 ? `I hold ${num(held0.shares)} shares at an average cost of ${price(held0.avg, cur)}.` : "",
       "What stands out on this chart, what does it not tell me, and what should I check (news, earnings, insiders) before deciding anything?",
     ];
     onAsk(lines.filter(Boolean).join("\n"));
@@ -568,7 +632,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
         <div className="seg" role="group" aria-label="Price scale">
           {SCALES.map(([v, l]) => <button key={v} className={prefs.scale === v ? "on" : ""} onClick={() => set({ scale: v })}>{l}</button>)}
         </div>
-        <button className="btn sm" onClick={() => setPicker(true)} title="Add an indicator (Alt+I)">ƒx Indicators</button>
+        <button className="btn sm" onClick={() => setPicker(true)} title="Add an indicator (Alt+I)">+ Indicator</button>
         {onAsk && <button className="btn sm ask-chart" onClick={askAdvisor} title="Send what is on this chart to the advisor (Claude Code on this PC) and ask what stands out">✦ Ask the advisor</button>}
         <div className="spacer" />
         <button className="btn sm ghost" onClick={() => chart.current?.timeScale().fitContent()} title="Show all bars (Alt+R)">Fit</button>
@@ -601,7 +665,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
                 <span className="muted"> · {fmtTime(times[hi], intraday(iv))}</span></span>}
             </div>
             {compares.map((c, k) => {
-              const cb = c.d?.bars, j = cb?.length && b ? nearest(cb.map((x) => x.t + (c.d?.gmtoffset ?? 0)), times[hi]) : -1;
+              const cb = c.d?.bars, j = cb?.length && b ? nearest(cb.map((x) => x.t + (c.d?.gmtoffset ?? 0)), times[hi]) : -1;   // nearest point for the legend
               return <div key={c.t}><span style={{ color: COMPARE_COLORS[k % COMPARE_COLORS.length] }}>{c.t}</span>{" "}
                 {c.err ? <span className="muted">{c.err}</span> : cb && j >= 0 ? <i>{price(cb[j].c, c.d?.currency)}</i> : <span className="muted">loading…</span>}</div>;
             })}
@@ -611,8 +675,12 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
                 {outs.map((o) => <i key={o.name} style={{ color: o.color }}> {fmtV(valAt(o, hi))}</i>)}
               </div>
             ))}
-            {pos && prefs.mine && <div>Your {num(holding?.shares ?? 0)} shares at this price: <i className={pos.pl >= 0 ? "up" : "down"}>{signedMoney(pos.pl, holding?.currency ?? cur)} ({pct(pos.pct)})</i></div>}
+            {wantLook && look.p?.query_dates && <div className="pro-news">Shaded: the recent shape ({look.p.query_dates[0]} to {look.p.query_dates[1]}) matched against past periods</div>}
+            {lowWin && <div className="pro-news">Shaded: {lowWin.start}-{lowWin.end}, when the day's low usually came{lowWin.weak ? " (weak hint)" : ""}</div>}
+            {pos && prefs.mine && <div>Your {num(pos.shares)} shares then, at this price: <i className={pos.pl >= 0 ? "up" : "down"}>{signedMoney(pos.pl, holding?.currency ?? cur)} ({pct(pos.pct)})</i></div>}
             {prefs.news && newsHere.slice(0, 2).map((n, k) => <div key={`n${k}`} className="pro-news">N · {n.title}{n.publisher ? <span className="muted"> ({n.publisher})</span> : null}</div>)}
+            {prefs.reports && reportsHere.map((r) => <div key={`r${r.id}`} className="pro-news">R · Advisor report: {r.title}</div>)}
+            {prefs.events && earnAt.has(hi) && <div className="pro-news">E · Earnings report around this day</div>}
             {marksHere.map((x, k) => <div key={k} className={x.side === "buy" ? "up" : "down"}>{x.group === "officials" ? "Official" : "Insider"} {x.side}: {x.who.slice(0, 3).join(", ")}{x.n > 3 ? ` +${x.n - 3}` : ""}</div>)}
           </div>
           {(pending || measure || tool !== "cursor") && (
@@ -649,7 +717,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
                 : look.err ? <p className="err small">{look.err}</p>
                 : look.p ? (
                   <div className="pro-look">
-                    <p className="small">The shaded part is the recent shape. The lines ahead show what followed {look.p.matches.length ? "the closest" : ""} past periods shaped like it: median, middle half and 8 in 10.</p>
+                    <p className="small">The shaded part is the recent shape. The lines ahead show what followed past periods shaped like it (median, middle half, 8 in 10){edge ? "." : ": grey, because they did no better or worse than random periods."} Not a forecast.</p>
                     {look.p.outcomes_by_horizon.map((h) => (
                       <p key={h.horizon_days} className="small">{horizonText(h)} <span className="muted">Verdict: {VERDICT[h.verdict]}.</span></p>
                     ))}
@@ -664,7 +732,16 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
                 : timing.err ? <p className="err small">{timing.err}</p>
                 : timing.t ? <TimingNote t={timing.t} /> : null)}
               <label className="pro-check"><input type="checkbox" checked={prefs.news} onChange={() => set({ news: !prefs.news })} /> News on the bars (N)</label>
-              <label className="pro-check" title={iv === "1d" ? "" : "Needs daily bars"}><input type="checkbox" checked={prefs.crosses} onChange={() => set({ crosses: !prefs.crosses })} /> 50/200-day average crosses</label>
+              <label className="pro-check"><input type="checkbox" checked={prefs.reports} onChange={() => set({ reports: !prefs.reports })} /> Your advisor reports (R)</label>
+              {prefs.reports && reports.length > 0 && (
+                <ul className="pro-reports">
+                  {reports.slice(0, 6).map((r) => <li key={r.id}><a href={`#/advisor?report=${r.id}`}>{r.created_at.slice(0, 10)} · {r.title}</a>{(() => {
+                    const i = barOnOrAfter(times, r.created_at.slice(0, 10));
+                    return i >= 0 && bars.length ? <small className={bars[bars.length - 1].c >= bars[i].c ? "up" : "down"}> since then {pct(bars[bars.length - 1].c / bars[i].c - 1)}</small> : null;
+                  })()}</li>)}
+                </ul>
+              )}
+              <label className="pro-check" title={iv === "1d" ? "" : "Needs daily bars"}><input type="checkbox" checked={prefs.crosses} disabled={iv !== "1d"} onChange={() => set({ crosses: !prefs.crosses })} /> 50/200-day average crosses</label>
               {prefs.crosses && iv === "1d" && !crosses.length && <p className="muted small">No crosses in the bars shown.</p>}
             </section>
             <section>
@@ -679,6 +756,11 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
                   {stats.vol != null && <><dt>Volatility (yr)</dt><dd>{pct(stats.vol, false, 1)}</dd></>}
                   {stats.avgV > 0 && <><dt>Avg volume</dt><dd>{vol(stats.avgV)}</dd></>}
                   <dt>Bars</dt><dd>{stats.n}</dd>
+                  {strip && prefs.mine && <>
+                    <dt className="pro-you">Your position</dt><dd className="pro-you">{num(strip.shares)} at {price(strip.avg, holding?.currency ?? cur)}</dd>
+                    <dt>Your P/L at the end</dt><dd className={strip.now >= 0 ? "up" : "down"}>{signedMoney(strip.now, holding?.currency ?? cur)}</dd>
+                    <dt>Change on screen</dt><dd className={strip.change >= 0 ? "up" : "down"}>{signedMoney(strip.change, holding?.currency ?? cur)}</dd>
+                  </>}
                 </dl>
               ) : <p className="muted small">No bars.</p>}
             </section>
@@ -732,7 +814,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
                 <h4>Month by month</h4>
                 <div className="pro-season">
                   {season.months.map((m) => (
-                    <div key={m.month} className={m.avg == null ? "" : m.avg >= 0 ? "up" : "down"} title={monthNote(m, season.baselineUp)}>
+                    <div key={m.month} className={m.avg == null || season.baselineUp == null ? "" : m.avg >= 0 ? "up" : "down"} title={monthNote(m, season.baselineUp)}>
                       <b>{MONTHS[m.month]}</b><span>{m.avg == null ? "–" : `${m.avg >= 0 ? "+" : ""}${m.avg.toFixed(1)}%`}</span>
                       <small>{m.upShare == null ? "" : `${Math.round(m.upShare * 100)}% up`}</small>
                     </div>
@@ -754,7 +836,8 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
             <p className="muted small pro-legal">
               Indicators are calculations on past prices, not advice. Prices are adjusted for splits (older prices may also be adjusted for dividends).
               Charts: TradingView Lightweight Charts™, Copyright (c) 2026 TradingView, Inc., Apache License 2.0,{" "}
-              <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">tradingview.com</a>. This app is not made or endorsed by TradingView.
+              <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">tradingview.com</a> (<a href="/third-party-licenses.txt" target="_blank" rel="noreferrer">licenses</a>).
+              This app is not made or endorsed by TradingView. TradingView® is a registered trademark of TradingView, Inc.
             </p>
           </aside>
         )}

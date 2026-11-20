@@ -375,6 +375,39 @@ def ohlc(ticker: str, interval: str = "1d", rng: str = "1Y") -> dict:
            "prev_close": prev, "fetched_at": time.time()}
 
 
+_earn_cache: dict[str, tuple[float, dict]] = {}
+
+
+def earnings(ticker: str, today: Optional[dt.date] = None) -> dict:
+    """Past and next earnings dates for the chart page: {"dates": ["YYYY-MM-DD", ...] (oldest first), "next": date or
+    None, "in_days": int or None}. From Yahoo through yfinance; kept in memory for 6 hours (never on disk)."""
+    hit = _earn_cache.get(ticker)
+    if hit and time.time() - hit[0] < 6 * 3600:
+        return hit[1]
+    import yfinance as yf
+    today = today or dt.date.today()
+    t = yf.Ticker(ticker)
+    days: set[dt.date] = set()
+    try:
+        df = t.get_earnings_dates(limit=24)
+        for ts in (df.index if df is not None else []):
+            days.add(pd.Timestamp(ts).date())
+    except Exception as e:                      # not every listing has earnings (ETFs, crypto)
+        log.info("earnings dates for %s: %s", ticker, e)
+    try:
+        cal = t.calendar
+        for d in ((cal or {}).get("Earnings Date") or []) if isinstance(cal, dict) else []:
+            days.add(pd.Timestamp(d).date())
+    except Exception as e:
+        log.info("earnings calendar for %s: %s", ticker, e)
+    dates = sorted(days)
+    nxt = next((d for d in dates if d >= today), None)
+    out = {"ticker": ticker, "dates": [d.isoformat() for d in dates], "next": nxt.isoformat() if nxt else None,
+           "in_days": (nxt - today).days if nxt else None}
+    _earn_cache[ticker] = (time.time(), out)
+    return out
+
+
 def _big(x) -> Optional[str]:
     x = _f(x)
     if x is None:
