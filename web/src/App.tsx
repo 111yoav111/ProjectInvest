@@ -289,7 +289,7 @@ export default function App() {
         <SectorPage key={route.sector} name={route.sector} holdings={snap.holdings} total={snap.total_value} base={snap.base_currency}
                     onBack={back} onOpenStock={openStock} onAsk={phone ? undefined : ask} />
       ) : route.chart ? (
-        <ChartPage key={route.chart} ticker={route.chart} holding={snap.holdings.find((h) => h.ticker === route.chart) ?? null} onBack={back} />
+        <ChartPage key={route.chart} ticker={route.chart} holding={snap.holdings.find((h) => h.ticker === route.chart) ?? null} holdings={snap.holdings} onBack={back} onAsk={phone ? undefined : ask} />
       ) : route.stock ? (
         <StockPage key={route.stock} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
                    base={snap.base_currency} onBack={back} onChanged={reload} onAsk={phone ? undefined : ask} onTiming={openTiming} />

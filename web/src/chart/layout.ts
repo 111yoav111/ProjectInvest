@@ -9,6 +9,9 @@ export type Prefs = {
   type: "candles" | "hollow" | "heikin" | "bars" | "line" | "area" | "baseline";
   scale: "normal" | "log" | "pct" | "index";
   volume: boolean; mine: boolean; events: boolean; officials: boolean; insiders: boolean; magnet: boolean;
+  // ProjectInvest's own layers: past look-alikes (pattern_engine), the usual time of the day's low (intraday_timing),
+  // news, average crosses.
+  lookalikes: boolean; usualLow: boolean; news: boolean; crosses: boolean;
   indicators: Instance[];
 };
 export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
@@ -17,7 +20,7 @@ const PREFS = "pi_pro_chart";
 const DRAW = "pi_pro_draw_";
 export const DEFAULT_PREFS: Prefs = {
   interval: "auto", range: "1Y", type: "candles", scale: "normal", volume: true, mine: true, events: true,
-  officials: false, insiders: false, magnet: false,
+  officials: false, insiders: false, magnet: false, lookalikes: false, usualLow: false, news: true, crosses: false,
   indicators: [{ uid: "d1", id: "sma", params: { n: 50 } }, { uid: "d2", id: "sma", params: { n: 200 } }],
 };
 const TYPES = new Set(["candles", "hollow", "heikin", "bars", "line", "area", "baseline"]);
@@ -38,6 +41,7 @@ export function parsePrefs(raw: string | null): Prefs {
     type: TYPES.has(v.type as string) ? (v.type as Prefs["type"]) : d.type,
     scale: SCALES.has(v.scale as string) ? (v.scale as Prefs["scale"]) : d.scale,
     volume: bool("volume"), mine: bool("mine"), events: bool("events"), officials: bool("officials"), insiders: bool("insiders"), magnet: bool("magnet"),
+    lookalikes: bool("lookalikes"), usualLow: bool("usualLow"), news: bool("news"), crosses: bool("crosses"),
     indicators: Array.isArray(v.indicators)
       ? v.indicators.filter((x) => x && typeof x.uid === "string" && typeof x.id === "string" && x.params && typeof x.params === "object").slice(0, 12)
       : d.indicators,

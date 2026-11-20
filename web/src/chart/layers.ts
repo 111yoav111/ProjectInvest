@@ -1,0 +1,92 @@
+// ProjectInvest's own chart layers, as pure functions (ChartPage draws them):
+// - what followed past look-alikes of the recent shape (packages/pattern_engine), drawn ahead of the last bar;
+// - the time of day that most often held the day's low (packages/intraday_timing), shaded on intraday bars;
+// - news headlines placed on the bar they came out in.
+// Chart times are the exchange's clock stored as UTC seconds (bar time + the exchange's UTC offset).
+import type { PatternPage, Timing } from "../api";
+
+const DAY = 86400;
+
+/** The next `n` weekdays after chart time `t` (same clock time), for drawing ahead of the last daily bar. */
+export function nextWeekdays(t: number, n: number): number[] {
+  const out: number[] = [];
+  let x = t;
+  while (out.length < n) {
+    x += DAY;
+    const wd = new Date(x * 1000).getUTCDay();
+    if (wd !== 0 && wd !== 6) out.push(x);
+  }
+  return out;
+}
+
+export type ConeLine = { key: "p10" | "p25" | "p50" | "p75" | "p90"; points: { time: number; value: number }[] };
+/**
+ * The spread of what followed past look-alikes, as prices from the last bar on.
+ * The engine gives % paths thinned to ~130 points over `cone_days` trading days: point j is trading day (j + 1) * step.
+ */
+export function coneLines(p: Pick<PatternPage, "cone" | "cone_days">, lastT: number, lastClose: number): ConeLine[] {
+  if (!p.cone || !p.cone_days || !(lastClose > 0)) return [];
+  const n = p.cone.p50.length;
+  if (!n) return [];
+  const step = Math.max(1, Math.floor(p.cone_days / n));
+  const days = nextWeekdays(lastT, n * step);
+  return (["p10", "p25", "p50", "p75", "p90"] as const).map((key) => ({
+    key,
+    points: [{ time: lastT, value: lastClose },
+      ...(p.cone?.[key] ?? []).flatMap((v, j) => (v == null ? [] : [{ time: days[(j + 1) * step - 1], value: lastClose * (1 + v / 100) }]))],
+  }));
+}
+
+/** A horizon of the look-alike search, in words. Always says what any period did (the baseline) next to it. */
+export function horizonText(h: PatternPage["outcomes_by_horizon"][number]): string {
+  const span = h.horizon_days >= 250 ? "1 year" : h.horizon_days >= 120 ? "6 months" : h.horizon_days >= 60 ? "3 months" : "1 month";
+  if (h.verdict === "insufficient_data" || h.share_up == null) return `After ${span}: too few past periods to say.`;
+  const base = h.baseline_share_up == null ? "" : ` vs ${Math.round(h.baseline_share_up * 100)}% of all periods`;
+  const med = h.median_return ? `, median ${h.median_return}` : "";
+  return `After ${span}: up in ${Math.round(h.share_up * 100)}% of ${h.independent_periods} past periods${base}${med}.`;
+}
+export const VERDICT: Record<PatternPage["outcomes_by_horizon"][number]["verdict"], string> = {
+  insufficient_data: "not enough data",
+  no_clear_edge: "no different from random periods",
+  above_baseline: "better than random periods (a tendency, not a promise)",
+  below_baseline: "worse than random periods (a tendency, not a promise)",
+};
+
+/** Minutes after midnight of "HH:MM" (null when not a time). */
+export function minutesOf(hhmm: string | undefined | null): number | null {
+  const m = /^(\d{1,2}):(\d{2})/.exec(hhmm ?? "");
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+/** Is the bar starting at chart time `t` inside [start, end) of the exchange's day? */
+export function inWindow(t: number, start: string, end: string): boolean {
+  const a = minutesOf(start), b = minutesOf(end);
+  if (a == null || b == null) return false;
+  const m = Math.floor((((t % DAY) + DAY) % DAY) / 60);
+  return a <= b ? m >= a && m < b : m >= a || m < b;
+}
+/** The window to shade from a Timing answer, or null when there is no time-of-day tendency to show. */
+export function lowWindow(t: Timing | null): { start: string; end: string; weak: boolean } | null {
+  const lv = t?.verdict?.level;
+  if (!t || (lv !== "tendency" && lv !== "weak")) return null;
+  return { start: t.headline.start, end: t.headline.end, weak: lv === "weak" };
+}
+/** The Timing page's bar size for a chart bar size. */
+export const timingView = (iv: string): "15m" | "30m" | "1h" => (iv === "1h" ? "1h" : iv === "15m" || iv === "5m" || iv === "1m" ? "15m" : "30m");
+
+export type NewsItem = { title: string; publisher: string | null; url: string; time: number | null };
+/** Each headline on the bar it came out in (index into `times`), when it falls inside the bars shown. */
+export function newsOnBars(news: NewsItem[], times: number[], gmtoffset: number, daily: boolean): Map<number, NewsItem[]> {
+  const out = new Map<number, NewsItem[]>();
+  if (!times.length) return out;
+  const step = times.length > 1 ? times[times.length - 1] - times[times.length - 2] : DAY;
+  for (const n of news) {
+    if (!n.time) continue;
+    let t = n.time + gmtoffset;                                  // the exchange's clock
+    if (daily) t = Math.floor(t / DAY) * DAY;                    // daily bars: by date
+    if (t < (daily ? Math.floor(times[0] / DAY) * DAY : times[0]) || t > times[times.length - 1] + step) continue;
+    let lo = 0, hi = times.length - 1;                           // the last bar starting at or before t
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if ((daily ? Math.floor(times[m] / DAY) * DAY : times[m]) <= t) lo = m; else hi = m - 1; }
+    out.set(lo, [...(out.get(lo) ?? []), n]);
+  }
+  return out;
+}

@@ -1,6 +1,9 @@
 // Full chart page (PC): candles and other chart types, intervals, indicators in their own panes,
 // comparison with other symbols, log / percent scales, drawings (lines, Fibonacci levels, measure),
 // your own trades and insider / official trades as marks. Opened from the chart on a stock page.
+// ProjectInvest's own layers (chart/layers.ts, chart/reading.ts): what followed past look-alikes of the recent
+// shape (pattern_engine), the time of day that usually holds the low (intraday_timing), news on the bars,
+// your position at any price, the chart in plain words, month-by-month history, and "Ask the advisor".
 //
 // Drawn with TradingView Lightweight Charts™ (Apache-2.0); its attribution logo stays on the chart and
 // the notice is shown under it, as its license asks. The indicator math is this app's own (chart/indicators.ts).
@@ -10,13 +13,15 @@ import {
   PriceScaleMode, createChart, createSeriesMarkers,
   type IChartApi, type ISeriesApi, type MouseEventParams, type SeriesMarker, type SeriesType, type Time, type UTCTimestamp,
 } from "lightweight-charts";
-import { api, getBackend, ServerBackend, type ChartMark, type Holding, type Ohlc, type Trade } from "../api";
+import { api, getBackend, ServerBackend, type ChartMark, type Holding, type Ohlc, type PatternPage, type Timing, type Trade } from "../api";
 import { Modal } from "../components/Modals";
 import { RangePicker } from "../components/RangePicker";
-import { num, pct, price, spanDays } from "../format";
+import { num, pct, price, signedMoney, spanDays } from "../format";
 import { heikinAshi, type Bar } from "../chart/indicators";
 import { DEFS, clampParam, defOf, defaults, label, type Def, type Instance, type Out } from "../chart/registry";
 import { type Drawing, type Pt, type Prefs, loadDrawings, loadPrefs, saveDrawings, savePrefs, FIB_LEVELS } from "../chart/layout";
+import { VERDICT, coneLines, horizonText, inWindow, lowWindow, newsOnBars, timingView, type NewsItem } from "../chart/layers";
+import { crossEvents, monthNote, readChart, seasonality } from "../chart/reading";
 
 const RANGES = ["1D", "5D", "1M", "3M", "6M", "YTD", "1Y", "2Y", "5Y", "10Y", "MAX"] as const;
 const INTERVALS = [["auto", "Auto"], ["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["30m", "30m"], ["1h", "1h"], ["1d", "1D"], ["1wk", "1W"], ["1mo", "1M"]] as const;
@@ -27,6 +32,8 @@ type Tool = (typeof TOOLS)[number][0];
 const UP = "#0ca30c", DOWN = "#e66767", ACCENT = "#3987e5";
 const COMPARE_COLORS = ["#c98500", "#d55181", "#199e70", "#9085e9", "#d95926"];
 const MAX_INDICATORS = 12;
+const CONE = { p10: "rgba(144,133,233,0.55)", p25: "rgba(144,133,233,0.8)", p50: "#9085e9", p75: "rgba(144,133,233,0.8)", p90: "rgba(144,133,233,0.55)" };
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** The bar size a range gets when the interval is "Auto". */
 export function autoInterval(range: string): string {
@@ -85,7 +92,9 @@ function barOnOrAfter(times: number[], date: string): number {
   return times[i] >= t ? i : Math.min(i + 1, times.length - 1);
 }
 
-export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding: Holding | null; onBack: () => void }) {
+export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
+  ticker: string; holding: Holding | null; holdings?: Holding[]; onBack: () => void; onAsk?: (question: string) => void;
+}) {
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const set = useCallback((p: Partial<Prefs>) => setPrefs((v) => { const n = { ...v, ...p }; savePrefs(n); return n; }), []);
   const iv = prefs.interval === "auto" ? autoInterval(prefs.range) : prefs.interval;
@@ -106,6 +115,10 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
   const [trades, setTrades] = useState<Trade[]>([]);
   const [marks, setMarks] = useState<ChartMark[]>([]);
   const [panel, setPanel] = useState(true);
+  const [look, setLook] = useState<{ p: PatternPage | null; err: string | null; busy: boolean }>({ p: null, err: null, busy: false });
+  const [timing, setTiming] = useState<{ t: Timing | null; err: string | null; busy: boolean }>({ t: null, err: null, busy: false });
+  const [news, setNews] = useState<NewsItem[]>([]);
+  const [monthly, setMonthly] = useState<Ohlc | null>(null);
   const server = getBackend() instanceof ServerBackend ? (getBackend() as ServerBackend) : null;
 
   const box = useRef<HTMLDivElement>(null);
@@ -116,6 +129,7 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
   const shownRef = useRef<Shown>({ bars: [], times: [] });
   const click = useRef<(x: number, y: number) => void>(() => undefined);
   const dataKey = useRef("");
+  const fitting = useRef(0);              // a "fit all bars" not drawn yet: a rebuild in that frame fits again instead of keeping a stale view
 
   // ---------- data
   useEffect(() => {
@@ -156,6 +170,39 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
     return () => { alive = false; window.clearTimeout(timer); };
   }, [ticker, wantMarks, server]);
   useEffect(() => { saveDrawings(ticker, draw.list); }, [ticker, draw.list]);
+  // ProjectInvest layers: each is read only when switched on (look-alikes take a while the first time)
+  const wantLook = !!server && prefs.lookalikes && iv === "1d";
+  useEffect(() => {
+    if (!wantLook || !server) return;
+    let alive = true;
+    setLook({ p: null, err: null, busy: true });
+    server.patterns(ticker, "3m").then((p) => alive && setLook({ p, err: null, busy: false }))
+      .catch((e) => alive && setLook({ p: null, err: (e as Error).message, busy: false }));
+    return () => { alive = false; };
+  }, [ticker, wantLook, server]);
+  const tView = timingView(iv);
+  const wantTiming = !!server && prefs.usualLow && intraday(iv);
+  useEffect(() => {
+    if (!wantTiming || !server) return;
+    let alive = true;
+    setTiming({ t: null, err: null, busy: true });
+    server.timing(ticker, tView).then((t) => alive && setTiming({ t, err: null, busy: false }))
+      .catch((e) => alive && setTiming({ t: null, err: (e as Error).message, busy: false }));
+    return () => { alive = false; };
+  }, [ticker, wantTiming, tView, server]);
+  useEffect(() => {
+    let alive = true;
+    setNews([]);
+    api.stock(ticker).then((d) => alive && setNews(d.news ?? [])).catch(() => undefined);
+    return () => { alive = false; };
+  }, [ticker]);
+  useEffect(() => {
+    if (!server) return;
+    let alive = true;
+    setMonthly(null);
+    server.ohlc(ticker, "1mo", "MAX").then((d) => alive && setMonthly(d)).catch(() => undefined);
+    return () => { alive = false; };
+  }, [ticker, server]);
 
   const shown: Shown = useMemo(() => {
     const off = data?.gmtoffset ?? 0;
@@ -165,6 +212,12 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
   shownRef.current = shown;
   const inds = useMemo(() => prefs.indicators.map((x) => ({ x, def: defOf(x.id) })).filter((r): r is { x: Instance; def: Def } => !!r.def), [prefs.indicators]);
   const computed = useMemo(() => inds.map(({ x, def }) => ({ x, def, outs: x.hidden ? [] : def.calc(shown.bars, { ...defaults(def), ...x.params }) })), [inds, shown]);
+  const daily = !intraday(iv);
+  const newsAt = useMemo(() => newsOnBars(news, shown.times, data?.gmtoffset ?? 0, daily), [news, shown, data, daily]);
+  const facts = useMemo(() => readChart(shown.bars, { daily: iv === "1d" }), [shown, iv]);
+  const crosses = useMemo(() => (iv === "1d" ? crossEvents(shown.bars).filter((e) => e.kind === "golden" || e.kind === "death") : []), [shown, iv]);
+  const season = useMemo(() => (monthly?.bars.length ? seasonality(monthly.bars as Bar[], Date.now() / 1000) : null), [monthly]);
+  const lowWin = wantTiming ? lowWindow(timing.t) : null;
 
   // ---------- drawings
   const commit = useCallback((list: Drawing[]) => setDraw((d) => ({ list, undo: [...d.undo.slice(-50), d.list], redo: [] })), []);
@@ -264,7 +317,7 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
     const c = chart.current;
     if (!c) return;
     const key = `${ticker}|${iv}|${prefs.range}|${data?.fetched_at ?? 0}`;
-    const keep = key === dataKey.current ? c.timeScale().getVisibleLogicalRange() : null;
+    const keep = key === dataKey.current && !fitting.current ? c.timeScale().getVisibleLogicalRange() : null;
     for (const s of series.current) c.removeSeries(s);
     series.current = [];
     main.current = null;
@@ -275,6 +328,17 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
     const small = Math.abs(bars[bars.length - 1].c) < 1;
     const priceFormat = { type: "price" as const, precision: small ? 4 : 2, minMove: small ? 0.0001 : 0.01 };
     const add = <S extends SeriesType>(s: ISeriesApi<S>) => { series.current.push(s as unknown as ISeriesApi<SeriesType>); return s; };
+
+    // shading behind the bars: the usual time of the day's low (intraday), or the recent shape being matched (daily)
+    const qd = wantLook ? look.p?.query_dates : undefined;
+    if (lowWin || qd) {
+      const color = lowWin ? (lowWin.weak ? "rgba(201,133,0,0.07)" : "rgba(201,133,0,0.14)") : "rgba(144,133,233,0.08)";
+      const from = qd ? Date.parse(`${qd[0]}T00:00:00Z`) / 1000 : 0, to = qd ? Date.parse(`${qd[1]}T23:59:59Z`) / 1000 : 0;
+      const sh = add(c.addSeries(HistogramSeries, { priceScaleId: "shade", lastValueVisible: false, priceLineVisible: false, base: 0 }));
+      sh.priceScale().applyOptions({ scaleMargins: { top: 0, bottom: 0 }, visible: false });
+      sh.setData(times.map((t, i) => ((lowWin ? inWindow(t, lowWin.start, lowWin.end) : t >= from && t <= to)
+        ? { time: T(i), value: 1, color } : { time: T(i), value: 0, color: "rgba(0,0,0,0)" })));
+    }
 
     // main series
     let m: ISeriesApi<SeriesType>;
@@ -350,6 +414,17 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
       if (i) c.priceScale("right", i).applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: { top: 0.1, bottom: 0.1 } });
     });
 
+    // what followed past look-alikes, drawn ahead of the last bar (median, middle half, 8 in 10)
+    if (wantLook && look.p && iv === "1d" && !compares.length) {
+      for (const l of coneLines(look.p, times[times.length - 1], bars[bars.length - 1].c)) {
+        if (l.points.length < 2) continue;
+        const s = add(c.addSeries(LineSeries, { color: CONE[l.key], lineWidth: l.key === "p50" ? 2 : 1, priceLineVisible: false, crosshairMarkerVisible: false,
+                                                lastValueVisible: l.key === "p50", title: l.key === "p50" ? "look-alikes median" : "",
+                                                lineStyle: l.key === "p50" ? LineStyle.Solid : l.key === "p25" || l.key === "p75" ? LineStyle.Dashed : LineStyle.Dotted }));
+        s.setData(l.points.map((x) => ({ time: x.time as UTCTimestamp, value: x.value })));
+      }
+    }
+
     // your average cost, drawings
     if (prefs.mine && holding?.avg_cost && prefs.scale === "normal" && !compares.length)
       m.createPriceLine({ price: holding.avg_cost, color: "#c98500", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "Your avg cost" });
@@ -377,7 +452,6 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
 
     // marks: your trades, dividends and splits, insider / official trades (one marker set, sorted by time)
     const mk: SeriesMarker<Time>[] = [];
-    const daily = !intraday(iv);
     if (prefs.mine) for (const t of trades) {
       const i = barOnOrAfter(times, t.date);
       if (i < 0 || (daily && times[i] - Date.parse(`${t.date}T00:00:00Z`) / 1000 > 40 * 86400)) continue;
@@ -397,14 +471,22 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
       mk.push({ time: T(i), position: x.side === "buy" ? "belowBar" : "aboveBar", shape: "circle", color: x.side === "buy" ? UP : DOWN,
                 text: x.group === "officials" ? "O" : "I" });
     }
+    if (prefs.news) for (const [i, items] of newsAt) mk.push({ time: T(i), position: "aboveBar", shape: "square", color: "#a8a79f", text: items.length > 1 ? `N${items.length}` : "N" });
+    if (prefs.crosses) for (const e of crosses) mk.push({ time: T(e.i), position: e.kind === "golden" ? "belowBar" : "aboveBar", shape: "circle",
+                                                          color: e.kind === "golden" ? "#199e70" : "#d95926", text: e.kind === "golden" ? "50↑200" : "50↓200" });
     if (mk.length) createSeriesMarkers(m, mk.sort((a, b) => (a.time as number) - (b.time as number)));
 
     if (keep) c.timeScale().setVisibleLogicalRange(keep);
-    else c.timeScale().fitContent();
+    else {
+      c.timeScale().fitContent();
+      cancelAnimationFrame(fitting.current);
+      fitting.current = requestAnimationFrame(() => requestAnimationFrame(() => { fitting.current = 0; }));
+    }
     dataKey.current = key;
     const r = c.timeScale().getVisibleLogicalRange();
     setStats(r ? rangeStats(bars, times, r.from, r.to, iv) : rangeStats(bars, times, 0, bars.length - 1, iv));
-  }, [shown, computed, prefs.type, prefs.scale, prefs.volume, prefs.mine, prefs.events, prefs.officials, prefs.insiders, compares, draw.list, measure, trades, marks, holding, ticker, iv, prefs.range, data]);
+  }, [shown, computed, prefs.type, prefs.scale, prefs.volume, prefs.mine, prefs.events, prefs.officials, prefs.insiders, prefs.news, prefs.crosses, compares, draw.list,
+      measure, trades, marks, holding, ticker, iv, prefs.range, data, daily, newsAt, crosses, lowWin, wantLook, look.p]);
 
   // ---------- helpers for the UI
   const addIndicator = (d: Def) => {
@@ -442,6 +524,21 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
   const marksHere = b && !intraday(iv) ? marks.filter((x) => ((x.group === "officials" && prefs.officials) || (x.group === "insiders" && prefs.insiders)) && barOnOrAfter(times, x.date) === hi) : [];
   const fmtV = (v: number | null | undefined) => (v == null ? "–" : Math.abs(v) >= 1e6 ? vol(v) : num(v, Math.abs(v) < 10 ? 3 : 2));
   const valAt = (o: Out, i: number) => o.data[i] ?? null;
+  const newsHere = b ? newsAt.get(hi) ?? [] : [];
+  // your position at the price under the cursor (the holding's split-adjusted shares and average cost)
+  const pos = b && holding && holding.shares > 0 && holding.avg_cost ? { pl: holding.shares * (b.c - holding.avg_cost), pct: b.c / holding.avg_cost - 1 } : null;
+  /** A question for the advisor with what is on screen, so it starts from the same picture. */
+  const askAdvisor = () => {
+    if (!onAsk) return;
+    const lines = [
+      `I'm looking at ${ticker} on the full chart: ${INTERVALS.find((x) => x[0] === iv)?.[1] ?? iv} bars, range ${prefs.range}.`,
+      stats ? `On screen: ${pct(stats.last / stats.first - 1)} change, ${pct(stats.last / stats.hi - 1)} from the high, biggest drop ${pct(stats.dd)}${stats.vol != null ? `, yearly volatility ${pct(stats.vol, false, 1)}` : ""}.` : "",
+      inds.length ? `Indicators: ${computed.filter((c) => c.outs.length).map((c) => `${label(c.def, { ...defaults(c.def), ...c.x.params })} = ${c.outs.map((o) => fmtV(o.data[bars.length - 1] ?? null)).join("/")}`).join("; ")}.` : "",
+      facts.length ? `What the chart shows: ${facts.slice(0, 5).map((f) => f.text).join(" ")}` : "",
+      "What stands out on this chart, what does it not tell me, and what should I check (news, earnings, insiders) before deciding anything?",
+    ];
+    onAsk(lines.filter(Boolean).join("\n"));
+  };
 
   if (!server) return (
     <div className="card empty"><h2>Full chart</h2><p>The full chart page works with the PC app.</p><button className="btn" onClick={onBack}>← Back</button></div>
@@ -454,6 +551,13 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
         <form onSubmit={(e) => { e.preventDefault(); const t = symText.trim().toUpperCase(); if (t && t !== ticker) window.location.hash = `#/chart/${encodeURIComponent(t)}`; }}>
           <input className="pro-sym" value={symText} onChange={(e) => setSymText(e.target.value)} aria-label="Symbol" title="Type a symbol and press Enter" />
         </form>
+        {holdings.length > 1 && (
+          <select value={holdings.some((h) => h.ticker === ticker) ? ticker : ""} aria-label="Your holdings" title="Switch to one of your holdings"
+                  onChange={(e) => { if (e.target.value) window.location.hash = `#/chart/${encodeURIComponent(e.target.value)}`; }}>
+            <option value="">Your holdings…</option>
+            {holdings.map((h) => <option key={h.ticker} value={h.ticker}>{h.ticker}</option>)}
+          </select>
+        )}
         <select value={prefs.interval} onChange={(e) => set({ interval: e.target.value })} aria-label="Bar size" title="Bar size">
           {INTERVALS.map(([v, l]) => <option key={v} value={v}>{v === "auto" ? `Auto (${INTERVALS.find((x) => x[0] === autoInterval(prefs.range))?.[1]})` : l}</option>)}
         </select>
@@ -465,6 +569,7 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
           {SCALES.map(([v, l]) => <button key={v} className={prefs.scale === v ? "on" : ""} onClick={() => set({ scale: v })}>{l}</button>)}
         </div>
         <button className="btn sm" onClick={() => setPicker(true)} title="Add an indicator (Alt+I)">ƒx Indicators</button>
+        {onAsk && <button className="btn sm ask-chart" onClick={askAdvisor} title="Send what is on this chart to the advisor (Claude Code on this PC) and ask what stands out">✦ Ask the advisor</button>}
         <div className="spacer" />
         <button className="btn sm ghost" onClick={() => chart.current?.timeScale().fitContent()} title="Show all bars (Alt+R)">Fit</button>
         <button className="btn sm ghost" onClick={shot} title="Save the chart as a PNG image">Snapshot</button>
@@ -506,6 +611,8 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
                 {outs.map((o) => <i key={o.name} style={{ color: o.color }}> {fmtV(valAt(o, hi))}</i>)}
               </div>
             ))}
+            {pos && prefs.mine && <div>Your {num(holding?.shares ?? 0)} shares at this price: <i className={pos.pl >= 0 ? "up" : "down"}>{signedMoney(pos.pl, holding?.currency ?? cur)} ({pct(pos.pct)})</i></div>}
+            {prefs.news && newsHere.slice(0, 2).map((n, k) => <div key={`n${k}`} className="pro-news">N · {n.title}{n.publisher ? <span className="muted"> ({n.publisher})</span> : null}</div>)}
             {marksHere.map((x, k) => <div key={k} className={x.side === "buy" ? "up" : "down"}>{x.group === "officials" ? "Official" : "Insider"} {x.side}: {x.who.slice(0, 3).join(", ")}{x.n > 3 ? ` +${x.n - 3}` : ""}</div>)}
           </div>
           {(pending || measure || tool !== "cursor") && (
@@ -523,6 +630,43 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
 
         {panel && (
           <aside className="pro-side">
+            {facts.length > 0 && (
+              <section>
+                <h4>What the chart shows</h4>
+                <ul className="pro-facts">
+                  {facts.map((f) => <li key={f.id} className={f.tone}><span>{f.text}</span>{f.detail && <small className="muted"> {f.detail}</small>}</li>)}
+                </ul>
+                <p className="muted small">Facts from the bars, not advice or a forecast.</p>
+              </section>
+            )}
+            <section>
+              <h4>ProjectInvest layers</h4>
+              <label className="pro-check" title={daily ? "" : "Needs daily bars (1D)"}>
+                <input type="checkbox" checked={prefs.lookalikes} onChange={() => set({ lookalikes: !prefs.lookalikes })} /> What followed look-alikes
+              </label>
+              {prefs.lookalikes && (iv !== "1d" ? <p className="muted small">Shown on daily bars (pick 1D).</p>
+                : look.busy ? <p className="muted small"><span className="spinner" /> Searching past periods shaped like the last 3 months (the first search takes a while)…</p>
+                : look.err ? <p className="err small">{look.err}</p>
+                : look.p ? (
+                  <div className="pro-look">
+                    <p className="small">The shaded part is the recent shape. The lines ahead show what followed {look.p.matches.length ? "the closest" : ""} past periods shaped like it: median, middle half and 8 in 10.</p>
+                    {look.p.outcomes_by_horizon.map((h) => (
+                      <p key={h.horizon_days} className="small">{horizonText(h)} <span className="muted">Verdict: {VERDICT[h.verdict]}.</span></p>
+                    ))}
+                    <p className="muted small">{look.p.interpretation}</p>
+                  </div>
+                ) : null)}
+              <label className="pro-check" title={intraday(iv) ? "" : "Needs intraday bars"}>
+                <input type="checkbox" checked={prefs.usualLow} onChange={() => set({ usualLow: !prefs.usualLow })} /> Usual time of the day's low
+              </label>
+              {prefs.usualLow && (!intraday(iv) ? <p className="muted small">Shown on intraday bars (pick 1D or 5D).</p>
+                : timing.busy ? <p className="muted small"><span className="spinner" /> Reading the time-of-day statistics…</p>
+                : timing.err ? <p className="err small">{timing.err}</p>
+                : timing.t ? <TimingNote t={timing.t} /> : null)}
+              <label className="pro-check"><input type="checkbox" checked={prefs.news} onChange={() => set({ news: !prefs.news })} /> News on the bars (N)</label>
+              <label className="pro-check" title={iv === "1d" ? "" : "Needs daily bars"}><input type="checkbox" checked={prefs.crosses} onChange={() => set({ crosses: !prefs.crosses })} /> 50/200-day average crosses</label>
+              {prefs.crosses && iv === "1d" && !crosses.length && <p className="muted small">No crosses in the bars shown.</p>}
+            </section>
             <section>
               <h4>Visible range</h4>
               {stats ? (
@@ -583,6 +727,20 @@ export function ChartPage({ ticker, holding, onBack }: { ticker: string; holding
               <label className="pro-check"><input type="checkbox" checked={prefs.insiders} onChange={() => set({ insiders: !prefs.insiders })} /> Company insiders' trades (I)</label>
               {(prefs.officials || prefs.insiders) && intraday(iv) && <p className="muted small">Trade marks show on daily or longer bars.</p>}
             </section>
+            {season && season.years >= 3 && (
+              <section>
+                <h4>Month by month</h4>
+                <div className="pro-season">
+                  {season.months.map((m) => (
+                    <div key={m.month} className={m.avg == null ? "" : m.avg >= 0 ? "up" : "down"} title={monthNote(m, season.baselineUp)}>
+                      <b>{MONTHS[m.month]}</b><span>{m.avg == null ? "–" : `${m.avg >= 0 ? "+" : ""}${m.avg.toFixed(1)}%`}</span>
+                      <small>{m.upShare == null ? "" : `${Math.round(m.upShare * 100)}% up`}</small>
+                    </div>
+                  ))}
+                </div>
+                <p className="muted small">Average move of each calendar month over {season.years} years{season.baselineUp != null ? `; ${Math.round(season.baselineUp * 100)}% of all months were up, the baseline to compare with` : ""}. History, not a forecast: hover a month for its count.</p>
+              </section>
+            )}
             <section>
               <h4>Drawings</h4>
               {!draw.list.length && <p className="muted small">Pick a tool on the left, then click the chart.</p>}
@@ -612,6 +770,20 @@ function Measured({ a, b, times, iv, cur }: { a: Pt; b: Pt; times: number[]; iv:
   const days = Math.round(Math.abs(b.t - a.t) / 86400);
   const d = b.p - a.p;
   return <span className={d >= 0 ? "up" : "down"}>{d >= 0 ? "+" : ""}{price(d, cur)} ({pct(a.p ? d / a.p : 0)}) · {n} bars{!intraday(iv) || days ? ` · ${days} days` : ""}</span>;
+}
+
+/** The time-of-day result in words: always with the chance baseline, and never called a pattern below "tendency". */
+function TimingNote({ t }: { t: Timing }) {
+  const lv = t.verdict.level, h = t.headline, pc = (x: number) => `${Math.round(x * 100)}%`;
+  if (lv === "insufficient") return <p className="muted small">Not enough intraday history: {t.verdict.reason}</p>;
+  return (
+    <div className="pro-look">
+      {lv === "tendency" ? <p className="small">Shaded: {h.start}-{h.end}, where the day's low fell on {pc(h.share)} of {t.days} days vs {pc(h.chance)} by chance. A real tendency that held on the newest days.</p>
+        : lv === "weak" ? <p className="small">Lightly shaded: {h.start}-{h.end} held the low on {pc(h.share)} of days vs {pc(h.chance)} by chance. A weak hint only, not something to rely on.</p>
+        : <p className="small">No reliable time of day: the best window ({h.start}-{h.end}, {pc(h.share)} vs {pc(h.chance)} by chance) is what chance gives, so nothing is shaded.</p>}
+      <p className="muted small">{t.days} trading days, {t.slot_minutes}-minute slots, exchange time. More on the Timing tab.</p>
+    </div>
+  );
 }
 
 function IndicatorPicker({ onPick, onClose, full }: { onPick: (d: Def) => void; onClose: () => void; full: boolean }) {
