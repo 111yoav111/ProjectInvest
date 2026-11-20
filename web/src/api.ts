@@ -24,7 +24,8 @@ export type Snapshot = {
   price_errors?: Record<string, string>;
 };
 export type History = { base_currency: string; mode: string; points: { date: string; value: number }[];
-  started_by?: string[] };            // holdings with no earlier prices, which made the chart start later than the range asked
+  started_by?: string[];             // ("actual" mode) holdings with no earlier prices, which made the chart start later
+  joined?: { ticker: string; from: string }[] };   // ("current" mode) holdings with prices only from a later day
 /** Everything the stock page shows (phone: from Yahoo; PC server: from yfinance, with fundamentals). */
 export type StockDetail = {
   gaps?: string[];                      // parts that did not load this time (the page shows the rest)

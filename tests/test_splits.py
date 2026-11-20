@@ -55,11 +55,12 @@ def test_no_lookup_for_new_rows_and_failed_lookups_do_not_break(db, provider):
     assert pf.positions()["NVDA"].shares == 2 and calls.count("NVDA") == 1          # failed lookup: as entered, asked once
 
 
-def test_history_says_which_holding_made_it_start_late(db, provider):
+def test_history_goes_back_past_a_recent_ipo(db, provider):
+    """A holding listed later neither cuts the chart nor adds a jump: before it existed, the line follows
+    the other holdings' daily changes, chained back from today's value."""
     import numpy as np
     import pandas as pd
     base = provider.history
-
     seen = {}
 
     def history(tickers, start):                   # NVDA "listed" 20 days into the range
@@ -74,9 +75,19 @@ def test_history_says_which_holding_made_it_start_late(db, provider):
     pf.set_shares("AAPL", 2, avg_cost=100.0)
     pf.set_shares("NVDA", 3, avg_cost=100.0)
     h = pf.history((pd.Timestamp.today() - pd.Timedelta(days=60)).strftime("%Y-%m-%d"), mode="current")
-    # The fake has no stock prices on weekends, so the first NVDA price can land a day or two after day 20
-    # depending on today's weekday: take the expected start from the data, never from a fixed count.
-    df = seen["df"]
-    first = df["NVDA"].first_valid_index()
-    assert h["started_by"] == ["NVDA"]
-    assert h["points"][0]["date"] == first.strftime("%Y-%m-%d") and len(h["points"]) == len(df.loc[first:])
+    # Expected values from the test's own data (the fake has no stock prices on weekends, so dates depend on today).
+    df = seen["df"].sort_index().ffill()
+    first_any = df[["AAPL", "NVDA"]].notna().any(axis=1).idxmax()
+    listed = df["NVDA"].first_valid_index()
+    pts = {p["date"]: p["value"] for p in h["points"]}
+    assert h["points"][0]["date"] == first_any.strftime("%Y-%m-%d")              # not cut at NVDA's listing
+    assert h["joined"] == [{"ticker": "NVDA", "from": listed.strftime("%Y-%m-%d")}]
+    last = df.index[-1]
+    assert abs(pts[last.strftime("%Y-%m-%d")] - (2 * df["AAPL"][last] + 3 * df["NVDA"][last])) < 1e-6   # today's real value
+    before = [d for d in df.index if first_any <= d < listed]
+    a, b = before[-2], before[-1]                                                   # two days before NVDA existed
+    assert abs(pts[a.strftime("%Y-%m-%d")] / pts[b.strftime("%Y-%m-%d")] - df["AAPL"][a] / df["AAPL"][b]) < 1e-9
+    after = [d for d in df.index if d > listed]
+    c, d_ = after[0], after[1]                                                      # both held: the whole portfolio's change
+    whole = (2 * df["AAPL"][d_] + 3 * df["NVDA"][d_]) / (2 * df["AAPL"][c] + 3 * df["NVDA"][c])
+    assert abs(pts[d_.strftime("%Y-%m-%d")] / pts[c.strftime("%Y-%m-%d")] - whole) < 1e-9

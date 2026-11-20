@@ -86,12 +86,9 @@ def prev_close(fi) -> Optional[float]:
 def _direct_closes(t: str, start: str) -> Optional[pd.Series]:
     """Daily closes since `start` for one ticker through the plain chart route (raw units: the caller
     converts minor units the same way as for the bulk download)."""
-    from . import ranges, yahoo_direct
-    import datetime as dt
-    days = (dt.date.today() - dt.date.fromisoformat(start[:10])).days + 1
-    period, _ = ranges.fetch_for(max(days, 31))
-    try:
-        res = yahoo_direct.chart(t, period, "1d")
+    from . import yahoo_direct
+    try:                                    # daily bars for exactly these dates (a long "range" would give monthly ones)
+        res = yahoo_direct.chart(t, interval="1d", period1=int(pd.Timestamp(start).timestamp()), period2=int(time.time()) + 86400)
     except Exception:
         return None
     closes = ((res.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []

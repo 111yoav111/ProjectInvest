@@ -42,6 +42,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
   const wanted: Record<string, number> = { "1M": 30, "3M": 91, "6M": 182, "1Y": 365, "3Y": 1095, "5Y": 1826, MAX: 3650 };
   const cut = pts.length > 1 && (wanted[range] ?? spanDays(range) ?? 0) > shown + 21;        // three weeks short or more: say why
   const by = h?.started_by ?? [];
+  const joined = (h?.joined ?? []).filter((j) => pts.length && j.from > pts[0].date);
 
   return (
     <div className="card">
@@ -53,7 +54,9 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
             {chg != null && <> · <span className={tone(chg)} title={mode === "actual" ? "Change in the value held, so it includes what you bought and sold in this period" : undefined}>{pct(chg)}</span> {mode === "actual" ? "value change (incl. buys and sells)" : "this period"}</>}
             {cut && <> · starts {day(pts[0].date).toLocaleDateString("en-US", { month: "short", year: "numeric" })}{by.length
               ? `: ${by.slice(0, 3).join(", ")}${by.length > 3 ? ` and ${by.length - 3} more` : ""} ${by.length === 1 ? "has" : "have"} no prices before that`
-              : mode === "actual" ? ", at your first buy" : ""}</>}
+              : mode === "actual" ? ", at your first buy" : ", the oldest prices your holdings have"}</>}
+            {joined.length > 0 && <> · {joined.slice(0, 3).map((j) => `${j.ticker} from ${day(j.from).toLocaleDateString("en-US", { month: "short", year: "numeric" })}`).join(", ")}
+              {joined.length > 3 ? ` and ${joined.length - 3} more` : ""}: before that the line follows your other holdings</>}
           </p>
         </div>
         <div className="row" style={{ flex: "0 1 auto", gap: 8, minWidth: 0 }}>
