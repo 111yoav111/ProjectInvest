@@ -67,7 +67,7 @@ class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     session_id: Optional[str] = Field(None, max_length=100, pattern=r"^[A-Za-z0-9-]+$")    # legacy, unused
     chat_id: Optional[str] = Field(None, max_length=40, pattern=r"^[a-f0-9]+$")            # continue this saved chat
-    mode: Literal["quick", "full"] = "full"          # quick = side panel: short answer, no report
+    mode: Literal["quick", "full", "chart"] = "full"   # quick = side panel: short answer, no report; chart = chart session
     context: Optional[str] = Field(None, max_length=80)   # what the user is looking at, e.g. "the NVDA stock page"
 
 

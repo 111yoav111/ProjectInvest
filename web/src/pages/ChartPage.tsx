@@ -22,6 +22,8 @@ import { DEFS, clampParam, defOf, defaults, label, type Def, type Instance, type
 import { type Drawing, type Pt, type Prefs, loadDrawings, loadPrefs, saveDrawings, savePrefs, FIB_LEVELS } from "../chart/layout";
 import { VERDICT, nextWeekdays, offsetIn, coneLines, horizonText, inWindow, lookalikesEdge, lowWindow, mergeMarks, newsOnBars, positionAt, timingView, type Mark, type NewsItem } from "../chart/layers";
 import { crossEvents, monthNote, readChart, seasonality } from "../chart/reading";
+import { ChartSession } from "../chart/ChartSession";
+import { applyAnswer, chartContext, emptyLayer, parseAnswer, visibleDraws, type AiCmd, type AiPt, type Layer } from "../chart/session";
 
 const RANGES = ["1D", "5D", "1M", "3M", "6M", "YTD", "1Y", "2Y", "5Y", "10Y", "MAX"] as const;
 const INTERVALS = [["auto", "Auto"], ["1m", "1m"], ["5m", "5m"], ["15m", "15m"], ["30m", "30m"], ["1h", "1h"], ["1d", "1D"], ["1wk", "1W"], ["1mo", "1M"]] as const;
@@ -32,6 +34,7 @@ type Tool = (typeof TOOLS)[number][0];
 const UP = "#0ca30c", DOWN = "#e66767", ACCENT = "#3987e5";
 const COMPARE_COLORS = ["#c98500", "#d55181", "#199e70", "#9085e9", "#d95926"];
 const MAX_INDICATORS = 12;
+const ADVISOR = "#d55181";              // the advisor's drawings (chart sessions): one color for that entity
 const CONE = { p10: "rgba(144,133,233,0.55)", p25: "rgba(144,133,233,0.8)", p50: "#9085e9", p75: "rgba(144,133,233,0.8)", p90: "rgba(144,133,233,0.55)" };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -115,6 +118,17 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
   const [trades, setTrades] = useState<Trade[]>([]);
   const [marks, setMarks] = useState<ChartMark[]>([]);
   const [panel, setPanel] = useState(true);
+  // chart session: the advisor's layer, its pending chart actions, the bar the user points at, the panel tab
+  const [ai, setAi] = useState<Layer>(emptyLayer);
+  const aiRef = useRef<Layer>(ai);
+  aiRef.current = ai;
+  const [aiQueue, setAiQueue] = useState<{ id: number; c: AiCmd; step: number }[]>([]);
+  const aiDone = useRef(new Set<number>());
+  const aiSeq = useRef(0);
+  const [pointer, setPointer] = useState<AiPt | null>(null);
+  const [pointing, setPointing] = useState(false);
+  const [tab, setTab] = useState<"info" | "advisor">("info");
+  const focusRef = useRef<{ from: number; to: number } | null>(null);
   const [look, setLook] = useState<{ p: PatternPage | null; err: string | null; busy: boolean }>({ p: null, err: null, busy: false });
   const [timing, setTiming] = useState<{ t: Timing | null; err: string | null; busy: boolean }>({ t: null, err: null, busy: false });
   const [news, setNews] = useState<NewsItem[]>([]);
@@ -250,6 +264,11 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
   const redo = useCallback(() => setDraw((d) => (d.redo.length ? { list: d.redo[d.redo.length - 1], undo: [...d.undo, d.list], redo: d.redo.slice(0, -1) } : d)), []);
   click.current = (x, y) => {
     const c = chart.current, times = shownRef.current.times;
+    if (pointing && c && main.current && times.length) {              // the user points at a bar for the advisor
+      const raw = main.current.coordinateToPrice(y), lg = c.timeScale().coordinateToLogical(x);
+      if (raw != null && lg != null) { setPointer({ t: times[Math.max(0, Math.min(times.length - 1, Math.round(lg)))], p: raw as number }); setPointing(false); }
+      return;
+    }
     if (tool === "cursor" || !c || !main.current || !times.length || y > c.panes()[0].getHeight()) return;   // drawings go on the price pane
     const raw = main.current.coordinateToPrice(y), lg = c.timeScale().coordinateToLogical(x);
     if (raw == null || lg == null) return;
@@ -363,6 +382,17 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
       sh.priceScale().applyOptions({ scaleMargins: { top: 0, bottom: 0 }, visible: false });
       sh.setData(times.map((t, i) => ((lowWin ? inWindow(t, lowWin.start, lowWin.end) : t >= from && t <= to)
         ? { time: T(i), value: 1, color } : { time: T(i), value: 0, color: "rgba(0,0,0,0)" })));
+    }
+
+    // the advisor's zones, behind the bars
+    const aiShown = visibleDraws(ai);
+    const zones = aiShown.filter((x) => x.d.k === "zone");
+    if (zones.length) {
+      const span = (z: (typeof zones)[number]["d"]) => z.k === "zone" ? [z.from, daily ? z.to + 86399 : z.to] : [0, -1];
+      const sh = add(c.addSeries(HistogramSeries, { priceScaleId: "aizone", lastValueVisible: false, priceLineVisible: false, base: 0 }));
+      sh.priceScale().applyOptions({ scaleMargins: { top: 0, bottom: 0 }, visible: false });
+      sh.setData(times.map((t, i) => (zones.some((z) => { const [a, b2] = span(z.d); return t >= a && t <= b2; })
+        ? { time: T(i), value: 1, color: "rgba(213,81,129,0.10)" } : { time: T(i), value: 0, color: "rgba(0,0,0,0)" })));
     }
 
     // main series
@@ -482,8 +512,28 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
       }
     }
 
+    // the advisor's drawings (numbered, in its color) and the bar the user points at
+    const aiMarks: Mark[] = [];
+    for (const { d, n } of aiShown) {
+      if (d.k === "hline") m.createPriceLine({ price: d.p, color: ADVISOR, lineWidth: 2, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `${n}` });
+      else if (d.k === "line" || (d.k === "zone" && d.lo != null && d.hi != null)) {
+        const segs = d.k === "line" ? [[d.a, d.b]] : [[{ t: d.from, p: d.lo! }, { t: d.to, p: d.lo! }], [{ t: d.from, p: d.hi! }, { t: d.to, p: d.hi! }]];
+        for (const [a, b2] of segs) {
+          const [p1, p2] = [{ time: snap(a.t), value: a.p }, { time: snap(b2.t), value: b2.p }].sort((x, y) => x.time - y.time);
+          if (p1.time === p2.time) continue;
+          const s = add(c.addSeries(LineSeries, { color: ADVISOR, lineWidth: 2, lineStyle: d.k === "zone" ? LineStyle.Dashed : LineStyle.Solid,
+                                                  priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }));
+          s.setData([p1, p2]);
+        }
+        if (d.k === "line") aiMarks.push({ time: snap(d.b.t), position: d.b.p >= d.a.p ? "aboveBar" : "belowBar", shape: "circle", color: ADVISOR, text: `${n}` });
+        else aiMarks.push({ time: snap(d.from), position: "aboveBar", shape: "square", color: ADVISOR, text: `${n}` });
+      } else if (d.k === "zone") aiMarks.push({ time: snap(d.from), position: "aboveBar", shape: "square", color: ADVISOR, text: `${n}` });
+      else if (d.k === "mark") aiMarks.push({ time: snap(d.t), position: d.pos === "above" ? "aboveBar" : "belowBar", shape: d.pos === "above" ? "arrowDown" : "arrowUp", color: ADVISOR, text: `${n}` });
+    }
+    if (pointer) aiMarks.push({ time: snap(pointer.t), position: "belowBar", shape: "arrowUp", color: "#f0efec", text: "◎" });
+
     // marks: your trades, dividends and splits, insider / official trades (one marker set, sorted by time)
-    const mk: Mark[] = [];
+    const mk: Mark[] = [...aiMarks];
     if (prefs.mine) for (const t of trades) {
       const i = barOnOrAfter(times, t.date);
       if (i < 0 || (daily && times[i] - Date.parse(`${t.date}T00:00:00Z`) / 1000 > 40 * 86400)) continue;
@@ -516,10 +566,67 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
       fitting.current = requestAnimationFrame(() => requestAnimationFrame(() => { fitting.current = 0; }));
     }
     dataKey.current = key;
+    // a span the advisor asked to show (once the bars cover it)
+    const f = focusRef.current;
+    if (f && times[0] <= f.to) {
+      focusRef.current = null;
+      c.timeScale().setVisibleRange({ from: Math.max(f.from, times[0]) as UTCTimestamp, to: Math.min(f.to, times[times.length - 1]) as UTCTimestamp });
+      cancelAnimationFrame(fitting.current);
+      fitting.current = 0;
+    }
     const r = c.timeScale().getVisibleLogicalRange();
     setStats(r ? rangeStats(bars, times, r.from, r.to, iv) : rangeStats(bars, times, 0, bars.length - 1, iv));
   }, [shown, computed, prefs.type, prefs.scale, prefs.volume, prefs.mine, prefs.events, prefs.officials, prefs.insiders, prefs.news, prefs.crosses, compares, draw.list,
-      measure, trades, marks, holding, ticker, iv, prefs.range, data, daily, newsAt, crosses, lowWin, wantLook, look.p, edge, earnAt, reportAt, prefs.reports, offOf]);
+      measure, trades, marks, holding, ticker, iv, prefs.range, data, daily, newsAt, crosses, lowWin, wantLook, look.p, edge, earnAt, reportAt, prefs.reports, offOf, ai, pointer]);
+
+  // ---------- chart session: answers draw on the advisor's layer; chart actions run when their step is shown
+  const onAnswer = useCallback((answer: string, replay: boolean) => {
+    const r = applyAnswer(aiRef.current, parseAnswer(answer).cmds, replay);
+    aiRef.current = r.layer;
+    setAi(r.layer);
+    // a replayed (saved) session redraws its drawings but does not change your chart's view or indicators again
+    // after a `clear`, actions of the old steps that were never shown are dropped
+    const fresh = r.actions.map((a) => ({ id: ++aiSeq.current, ...a }));
+    if (!replay && (fresh.length || r.cleared)) setAiQueue((q) => [...(r.cleared ? [] : q), ...fresh]);
+  }, []);
+  useEffect(() => {
+    const due = aiQueue.filter((a) => a.step <= ai.step && !aiDone.current.has(a.id));
+    if (!due.length) return;
+    let next = prefs;
+    for (const { id, c } of due) {
+      aiDone.current.add(id);
+      if (c.k === "ind") {
+        const def = defOf(c.id);
+        if (!def || next.indicators.length >= MAX_INDICATORS) continue;
+        const params = Object.fromEntries(def.params.map((q, i) => [q.key, clampParam(q, c.params[i] ?? q.def)]));
+        if (next.indicators.some((x) => x.id === c.id && def.params.every((q) => x.params[q.key] === params[q.key]))) continue;
+        next = { ...next, indicators: [...next.indicators, { uid: uid(), id: c.id, params }] };
+      } else if (c.k === "noind") next = { ...next, indicators: next.indicators.filter((x) => x.id !== c.id) };
+      else if (c.k === "view") next = { ...next, range: c.range, interval: c.interval ?? "auto" };
+      else if (c.k === "compare") {
+        if (c.ticker !== ticker) setCompares((v) => (v.some((x) => x.t === c.ticker) || v.length >= COMPARE_COLORS.length ? v : [...v, { t: c.ticker, d: null }]));
+      } else if (c.k === "focus") {
+        focusRef.current = { from: c.from, to: c.to };
+        const t0 = shownRef.current.times[0];
+        if (t0 != null && c.from < t0) {                       // further back than the bars loaded: load enough
+          const months = Math.ceil((Date.now() / 1000 - c.from) / (30.4 * 86400)) + 1;
+          next = { ...next, range: months > 600 ? "MAX" : `${months}M`, interval: intraday(iv) && months > 2 ? "auto" : next.interval };
+        } else if (chart.current && t0 != null) {
+          const tl = shownRef.current.times;
+          focusRef.current = null;
+          chart.current.timeScale().setVisibleRange({ from: Math.max(c.from, t0) as UTCTimestamp, to: Math.min(c.to, tl[tl.length - 1]) as UTCTimestamp });
+        }
+      }
+    }
+    if (next !== prefs) { savePrefs(next); setPrefs(next); }
+  }, [aiQueue, ai.step, prefs, ticker, iv]);
+  const setAiStep = useCallback((step: number) => setAi((l) => ({ ...l, step: Math.max(1, Math.min(l.steps.length, step)) })), []);
+  const keepAi = (n: number) => {
+    const x = ai.draws.find((d) => d.n === n);
+    if (!x) return;
+    if (x.d.k === "hline") commit([...draw.list, { id: uid(), kind: "hline", a: { t: shown.times[shown.times.length - 1] ?? 0, p: x.d.p } }]);
+    else if (x.d.k === "line") commit([...draw.list, { id: uid(), kind: "trend", a: x.d.a, b: x.d.b }]);
+  };
 
   // ---------- helpers for the UI
   const addIndicator = (d: Def) => {
@@ -585,24 +692,31 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     const pl = (h: { shares: number; avg: number } | null, i: number) => (h ? h.shares * (bars[i].c - h.avg) : 0);
     return s1 ? { shares: s1.shares, avg: s1.avg, now: pl(s1, stats.b), change: pl(s1, stats.b) - pl(s0, stats.a) } : null;
   })() : null;
-  /** A question for the advisor with what is on screen, so it starts from the same picture. */
-  const askAdvisor = () => {
-    if (!onAsk) return;
-    const lines = [
-      `I'm looking at ${ticker} on the full chart: ${INTERVALS.find((x) => x[0] === iv)?.[1] ?? iv} bars, range ${prefs.range}.`,
-      stats ? `On screen: ${pct(stats.last / stats.first - 1)} change, ${pct(stats.last / stats.hi - 1)} from the high, biggest drop ${pct(stats.dd)}${stats.vol != null ? `, yearly volatility ${pct(stats.vol, false, 1)}` : ""}.` : "",
-      inds.length ? `Indicators: ${computed.filter((c) => c.outs.length).map((c) => `${label(c.def, { ...defaults(c.def), ...c.x.params })} = ${c.outs.map((o) => fmtV(o.data[bars.length - 1] ?? null)).join("/")}`).join("; ")}.` : "",
-      facts.length ? `What the chart shows: ${facts.slice(0, 5).map((f) => f.text).join(" ")}` : "",
-      hover != null && times[hi] ? `I'm pointing at ${fmtTime(times[hi], intraday(iv))} (close ${fmtV(bars[hi]?.c)}).` : "",
-      earn?.next ? `Next earnings: ${earn.next} (in ${earn.in_days} days).` : "",
-      wantLook && look.p ? `Past look-alikes of the last 3 months: ${edge ? "differed from random periods at some horizon" : "no different from random periods"}.` : "",
-      wantTiming && timing.t ? `Time-of-day statistics: ${timing.t.verdict.level} (window ${timing.t.headline.start}-${timing.t.headline.end}, ${Math.round(timing.t.headline.share * 100)}% of days vs ${Math.round(timing.t.headline.chance * 100)}% by chance).` : "",
-      reports.length ? `You have ${reports.length} saved advisor report(s) on ${ticker}, the latest from ${reports[0].created_at.slice(0, 10)}.` : "",
-      held0 ? `I hold ${num(held0.shares)} shares at an average cost of ${price(held0.avg, cur)}.` : "",
-      "What stands out on this chart, what does it not tell me, and what should I check (news, earnings, insiders) before deciding anything?",
-    ];
-    onAsk(lines.filter(Boolean).join("\n"));
+  /** The chart's state for the advisor (chart/session.ts sends the price summary only when it changed). */
+  const sessionContext = (last: string | null) => {
+    const r = chart.current?.timeScale().getVisibleLogicalRange();
+    const a = r ? Math.max(0, Math.floor(r.from)) : 0, z = r ? Math.min(bars.length - 1, Math.ceil(r.to)) : bars.length - 1;
+    const lastI = Math.min(z, bars.length - 1);
+    const pc = (x: number) => `${Math.round(x * 100)}%`;
+    const layers = [
+      wantLook && look.p ? `look-alikes of the last 3 months: ${edge ? "differ from random periods at some horizon" : "no different from random periods"}${look.p.outcomes_by_horizon.map((h) => ` | ${horizonText(h)}`).join("")}` : "",
+      wantTiming && timing.t ? `time of day's low: ${timing.t.verdict.level}, ${timing.t.headline.start}-${timing.t.headline.end} on ${pc(timing.t.headline.share)} of ${timing.t.days} days vs ${pc(timing.t.headline.chance)} by chance` : "",
+      earn?.next ? `next earnings ${earn.next} (in ${earn.in_days} days)` : "",
+      prefs.news && newsAt.size ? `news on ${newsAt.size} bars: ${[...newsAt.entries()].slice(-3).map(([i, n]) => `${dayOf(times[i])} "${n[0].title.slice(0, 70)}"`).join("; ")}` : "",
+      reports.length ? `saved advisor reports on ${ticker}: ${reports.slice(0, 3).map((x) => `${x.created_at.slice(0, 10)} "${x.title.slice(0, 50)}"`).join("; ")}` : "",
+      season && season.years >= 5 && season.baselineUp != null ? `month by month: ${season.years} years, ${pc(season.baselineUp)} of all months up` : "",
+    ].filter(Boolean);
+    const userDraws = draw.list.map((d) => d.kind === "hline" ? `level ${fmtV(d.a.p)}` : d.kind === "trend" && d.b ? `trend line ${dayOf(d.a.t)} ${fmtV(d.a.p)} -> ${dayOf(d.b.t)} ${fmtV(d.b.p)}`
+      : d.b ? `Fibonacci ${dayOf(d.a.t)} ${fmtV(d.a.p)} -> ${dayOf(d.b.t)} ${fmtV(d.b.p)}` : "");
+    const aiDraws = visibleDraws(ai).map(({ d, n }) => `${n} ${d.k}${d.k === "hline" ? ` ${fmtV(d.p)}` : ""} "${d.label}"`);
+    return chartContext({
+      ticker, interval: iv, range: prefs.range, currency: cur, tz: data?.tz ?? null, bars: bars.slice(a, z + 1),
+      indicators: computed.filter((c) => c.outs.length).map((c) => ({ label: label(c.def, { ...defaults(c.def), ...c.x.params }), values: c.outs.map((o) => o.data[lastI] ?? null) })),
+      layers, userDraws: userDraws.filter(Boolean), pointer, aiDraws,
+      position: held0 ? `${num(held0.shares)} shares at average cost ${fmtV(held0.avg)}` : null,
+    }, last);
   };
+  const openSession = () => { setPanel(true); setTab("advisor"); };
 
   if (!server) return (
     <div className="card empty"><h2>Full chart</h2><p>The full chart page works with the PC app.</p><button className="btn" onClick={onBack}>← Back</button></div>
@@ -633,7 +747,8 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
           {SCALES.map(([v, l]) => <button key={v} className={prefs.scale === v ? "on" : ""} onClick={() => set({ scale: v })}>{l}</button>)}
         </div>
         <button className="btn sm" onClick={() => setPicker(true)} title="Add an indicator (Alt+I)">+ Indicator</button>
-        {onAsk && <button className="btn sm ask-chart" onClick={askAdvisor} title="Send what is on this chart to the advisor (Claude Code on this PC) and ask what stands out">✦ Ask the advisor</button>}
+        {onAsk && <button className={`btn sm ask-chart ${panel && tab === "advisor" ? "on" : ""}`} onClick={openSession}
+                          title="Talk with the advisor about this chart: it explains, draws and teaches here (Claude Code on this PC)">✦ Advisor on the chart</button>}
         <div className="spacer" />
         <button className="btn sm ghost" onClick={() => chart.current?.timeScale().fitContent()} title="Show all bars (Alt+R)">Fit</button>
         <button className="btn sm ghost" onClick={shot} title="Save the chart as a PNG image">Snapshot</button>
@@ -641,7 +756,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
         <button className={`btn sm ghost ${panel ? "on" : ""}`} onClick={() => setPanel(!panel)} aria-pressed={panel} title="Side panel">☰</button>
       </div>
 
-      <div className={`pro-body ${panel ? "" : "no-panel"}`}>
+      <div className={`pro-body ${panel ? "" : "no-panel"} ${panel && tab === "advisor" ? "wide-panel" : ""}`}>
         <div className="pro-tools" role="toolbar" aria-label="Drawing tools">
           {TOOLS.map(([t, l, k]) => (
             <button key={t} className={tool === t ? "on" : ""} onClick={() => pickTool(t)} title={`${l} (${k})`} aria-pressed={tool === t}>
@@ -696,8 +811,25 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
           <div ref={box} className={`pro-canvas ${tool !== "cursor" ? "drawing" : ""}`} />
         </div>
 
-        {panel && (
-          <aside className="pro-side">
+        {panel && (<div className="pro-right">
+        {onAsk && (
+          <div className="pro-tabs" role="tablist">
+            <button role="tab" aria-selected={tab === "info"} className={tab === "info" ? "on" : ""} onClick={() => setTab("info")}>Chart</button>
+            <button role="tab" aria-selected={tab === "advisor"} className={tab === "advisor" ? "on" : ""} onClick={() => setTab("advisor")}>
+              ✦ Advisor{ai.draws.length ? ` · ${ai.draws.length}` : ""}</button>
+          </div>
+        )}
+        {onAsk && (
+          // kept mounted while the Chart tab is shown, so an answer in progress keeps arriving
+          <aside className="pro-side pro-side-advisor" hidden={tab !== "advisor"}>
+            <ChartSession ticker={ticker} context={sessionContext} onAnswer={onAnswer} layer={ai} onStep={setAiStep}
+                          onReset={() => { setAi(emptyLayer()); aiRef.current = emptyLayer(); setAiQueue([]); setPointer(null); }}
+                          pointing={pointing} onPoint={() => setPointing((v) => !v)} hasPointer={!!pointer}
+                          hasUserDraws={draw.list.length > 0} onKeep={keepAi} />
+          </aside>
+        )}
+        {(
+          <aside className="pro-side" hidden={!!onAsk && tab !== "info"}>
             {facts.length > 0 && (
               <section>
                 <h4>What the chart shows</h4>
@@ -841,6 +973,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
             </p>
           </aside>
         )}
+        </div>)}
       </div>
 
       {picker && <IndicatorPicker onPick={addIndicator} onClose={() => setPicker(false)} full={prefs.indicators.length >= MAX_INDICATORS} />}

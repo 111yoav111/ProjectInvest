@@ -6,6 +6,8 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools portfolio                  holdings, weights, P/L + profile + watchlist
   python -m invest.tools brief NVDA                 all structured scan areas at once + live quote + freshness checks
   python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov NVDA
+  python -m invest.tools bars NVDA [--interval 1d] [--range 1Y] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--max 150]
+                                                    compact OHLCV rows (exchange time), merged into at most --max rows
   python -m invest.tools patterns NVDA [--window 3m] [--end YYYY-MM-DD]
   python -m invest.tools officials overview|person NAME|ticker NVDA|uk [COMPANY]|executive [NAME]|eu NAME [--years 2026,2025]
                                                     officials' (US House/Senate, executive branch, UK MPs, EU MEPs) and insiders' trades
@@ -215,6 +217,8 @@ def main(argv=None) -> int:
     for c in ("company", "ratings", "insiders", "financials", "news", "price", "peers", "gov"):
         p = sub.add_parser(c); p.add_argument("ticker")
     p = sub.add_parser("patterns"); p.add_argument("ticker"); p.add_argument("--window", default="3m"); p.add_argument("--end")
+    p = sub.add_parser("bars"); p.add_argument("ticker"); p.add_argument("--interval", default="1d"); p.add_argument("--range", default="1Y")
+    p.add_argument("--from", dest="start"); p.add_argument("--to", dest="end"); p.add_argument("--max", type=int, default=150)
     p = sub.add_parser("officials"); p.add_argument("action", choices=["overview", "person", "ticker", "uk", "executive", "eu"]); p.add_argument("name", nargs="?")
     p.add_argument("--years"); p.add_argument("--limit", type=int, default=40)
     p = sub.add_parser("timing"); p.add_argument("ticker"); p.add_argument("--view", default="1h", choices=["15m", "30m", "1h"])
@@ -252,6 +256,9 @@ def main(argv=None) -> int:
             out(getattr(yahoo, a.cmd)(t))
         elif a.cmd == "price":
             out(yahoo.price_stats(t))
+        elif a.cmd == "bars":
+            from .bars import bars
+            out(bars(t, a.interval, a.range, a.start, a.end, a.max))
         elif a.cmd == "peers":
             out(peers.compare(t))
         elif a.cmd == "gov":
