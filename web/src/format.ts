@@ -102,3 +102,44 @@ export function seriesColor(i: number): string {
   return mix(base, to, amt);
 }
 export const CASH = "#a8a79f";
+
+// ---------------------------------------------------------------- chart time ranges and date labels
+// Same rules as backend/invest/ranges.py: the fixed buttons, or any span the user types ("90D", "6W", "18M", "2Y").
+const UNIT_DAYS: Record<string, number> = { D: 1, W: 7, M: 30.44, Y: 365.25 };
+
+/** Days in a typed range ("18M" -> 548), or null when it is not one. Up to 50 years. */
+export function spanDays(r: string): number | null {
+  const m = /^\s*(\d{1,3})\s*([DWMY])\s*$/i.exec(r ?? "");
+  if (!m || Number(m[1]) <= 0) return null;
+  const days = Math.round(Number(m[1]) * UNIT_DAYS[m[2].toUpperCase()]);
+  return days <= 50 * 366 ? days : null;
+}
+
+/** "18m", "18 M" -> "18M"; "1 year" / "2 years" / "6 months" / "3 weeks" / "45 days" too. null when it can't be read. */
+export function normalizeRange(input: string): string | null {
+  const s = (input ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (s === "ytd") return "YTD";
+  if (s === "max" || s === "all") return "MAX";
+  const m = /^(\d{1,3}) ?(d|day|days|w|wk|week|weeks|m|mo|mon|month|months|y|yr|year|years)$/.exec(s);
+  if (!m) return null;
+  const unit = m[2][0] === "m" ? "M" : m[2][0].toUpperCase();
+  const r = `${Number(m[1])}${unit}`;
+  return spanDays(r) ? r : null;
+}
+
+const day = (t: number | string) => (typeof t === "number" ? new Date(t) : new Date(`${t}T12:00:00`));
+
+/** An axis label that says what it means: times for a day, weekday and time for a week, "Nov 5" for a few
+ *  months, "Nov 2025" beyond that (never "Nov 25", which reads like a day). `t` is ms or "YYYY-MM-DD". */
+export function axisDate(t: number | string, span: number): string {
+  const d = day(t);
+  if (span <= 1.5) return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (span <= 8) return d.toLocaleString("en-US", { weekday: "short", hour: "numeric" });
+  if (span <= 150) return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+}
+
+/** The full date (and time when the bars are intraday) for a chart tooltip. */
+export function tipDate(t: number | string, intraday = false): string {
+  return day(t).toLocaleString("en-US", { dateStyle: "medium", ...(intraday ? { timeStyle: "short" } : {}) });
+}

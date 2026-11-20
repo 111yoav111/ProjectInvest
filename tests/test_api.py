@@ -24,7 +24,8 @@ def test_validation_errors_are_400(client):
     assert r.status_code == 400 and "No price" in r.json()["detail"]
     assert client.post("/api/holdings", json={"mode": "shares", "ticker": "AAPL"}).status_code == 400
     assert client.post("/api/transactions", json={"ticker": "AAPL", "side": "sell", "shares": 1, "price": 1}).status_code == 400
-    assert client.get("/api/history?range=7Y").status_code == 400
+    assert client.get("/api/history?range=forever").status_code == 400
+    assert client.get("/api/history?range=7Y").status_code == 200          # a typed span
 
 
 def test_trades_endpoints(client):
@@ -98,7 +99,7 @@ def test_stock_page_endpoints(client, monkeypatch):
     assert client.get("/api/stock/AAPL/series?range=1y").json()["range"] == "1Y"
     assert client.get("/api/stock/AA PL").status_code == 400
     monkeypatch.setattr(stock, "series", lambda t, r: (_ for _ in ()).throw(ValueError("range must be one of")))
-    assert client.get("/api/stock/AAPL/series?range=9Y").status_code == 400
+    assert client.get("/api/stock/AAPL/series?range=forever").status_code == 400
 
 
 def test_ext_from_info():

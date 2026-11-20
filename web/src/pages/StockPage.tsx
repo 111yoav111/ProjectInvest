@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type ChartMarks, type Holding, type StockDetail, type StockInsiders, type StockSeries } from "../api";
 import { HoldingModal, Modal, TradesModal } from "../components/Modals";
-import { money, pct, price, shares, signedMoney, signedPrice, tone } from "../format";
+import { axisDate, money, pct, price, shares, signedMoney, signedPrice, tipDate, tone } from "../format";
+import { RangePicker } from "../components/RangePicker";
 
 const SESSION = { pre: "Pre-market", post: "After hours" } as const;
 const STATE = { open: "Market open", pre: "Pre-market", post: "After hours", closed: "Market closed", "24h": "Trades 24/7" } as const;
@@ -128,8 +129,8 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
 
       {/* ---------- chart ---------- */}
       <div className="card">
-        <div className="seg" style={{ marginBottom: 10 }}>
-          {STOCK_RANGES.map((r) => <button key={r} className={range === r ? "on" : ""} onClick={() => setRange(r)}>{r}</button>)}
+        <div style={{ marginBottom: 10 }}>
+          <RangePicker ranges={STOCK_RANGES} value={range} onChange={setRange} />
         </div>
         {serr ? <div className="err">{serr}</div> : <PriceChart s={series} range={range} marks={shown} />}
         {canMark && (
@@ -430,10 +431,10 @@ export function PriceChart({ s, range, marks = [] }: { s: StockSeries | null; ra
   const first = s.prev_close ?? data[0].p;
   const last = data[data.length - 1].p;
   const color = last >= first ? "#0ca30c" : "#e66767";
-  const intraday = range === "1D" || range === "5D";
-  const fmt = (t: number) => new Date(t * 1000).toLocaleString(undefined, intraday
-    ? { hour: "numeric", minute: "2-digit", ...(range === "5D" ? { weekday: "short" } : {}) }
-    : { month: "short", year: "2-digit", ...(range === "1M" ? { day: "numeric", year: undefined } : {}) });
+  // Labels follow the time actually shown ("Nov 2025", never "Nov 25"); bars closer than a day are intraday.
+  const span = data.length > 1 ? (data[data.length - 1].t - data[0].t) / 86400 : 0;
+  const intraday = data.length > 1 && (data[1].t - data[0].t) < 86400 / 2;
+  const fmt = (t: number) => axisDate(t * 1000, span);
   return (
     <>
     <div style={{ height: 220 }}>
@@ -454,7 +455,7 @@ export function PriceChart({ s, range, marks = [] }: { s: StockSeries | null; ra
             const row = payload[0].payload as Row;
             return (
               <div className="chart-tip">
-                <div className="t">{new Date(row.t * 1000).toLocaleString(undefined, { dateStyle: "medium", ...(intraday ? { timeStyle: "short" } : {}) })}
+                <div className="t">{tipDate(row.t * 1000, intraday)}{!intraday && data.length > 1 && data[1].t - data[0].t > 5 * 86400 ? <span className="muted"> (week)</span> : null}
                   {row.reg == null && range === "1D" ? " · extended hours" : ""}</div>
                 <div className="v">{price(row.p, s.currency)}</div>
                 {row.marks?.slice(0, 6).map((m, i) => (

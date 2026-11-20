@@ -266,7 +266,7 @@ describe("stock page data (phone)", () => {
     expect(sr.prev_close).toBe(196);
     expect(sr.points.filter((p) => p.ext).map((p) => p.p)).toEqual([202]);
     expect(sr.points[0].ext).toBeUndefined();
-    await expect(series("AAPL", "7Y")).rejects.toThrow(/range must be/);
+    await expect(series("AAPL", "forever")).rejects.toThrow(/range must be/);
   });
   it("detail: sector, ranges, returns, safe news links", async () => {
     const b = new LocalBackend();

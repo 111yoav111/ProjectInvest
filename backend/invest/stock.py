@@ -3,6 +3,7 @@ returns, fundamentals, analysts and news, from yfinance. Same shape as the
 phone app's StockDetail / StockSeries (web/src/api.ts)."""
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import math
 import time
@@ -179,9 +180,16 @@ def analyst_mix(ticker: str) -> dict:
 
 def series(ticker: str, rng: str) -> dict:
     import yfinance as yf
-    if rng not in SERIES:
-        raise ValueError(f"range must be one of {list(SERIES)}")
-    period, interval, prepost = SERIES[rng]
+    from . import ranges
+    cut: Optional[float] = None                     # a typed span: keep only its days
+    if rng in SERIES:
+        period, interval, prepost = SERIES[rng]
+    elif rng == "YTD" or ranges.parse(rng):
+        start = ranges.start_date(rng, {})
+        period, interval = ranges.fetch_for((dt.date.today() - start).days)
+        prepost, cut = False, dt.datetime.combine(start, dt.time()).timestamp()
+    else:
+        raise ValueError(f"range must be one of {list(SERIES)} or a span like 90D, 6W, 18M, 2Y")
     t = yf.Ticker(ticker)
     try:
         df = t.history(period=period, interval=interval, prepost=prepost, auto_adjust=True)
@@ -219,6 +227,8 @@ def series(ticker: str, rng: str) -> dict:
         if c is None:
             continue
         t_ = int(ts.timestamp())
+        if cut is not None and t_ < cut:
+            continue
         p = {"t": t_, "p": c / div}
         if reg_start is not None and (t_ < reg_start or t_ >= reg_end):
             p["ext"] = True

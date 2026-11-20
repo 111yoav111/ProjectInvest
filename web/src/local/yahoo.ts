@@ -5,6 +5,7 @@ import type { SectorDetail, SectorMember, StockDetail, StockSeries, TimingView }
 import type { RawBars } from "./timing";
 import SECTORS from "../sectors.json";
 import { getJson, HttpError, pool } from "./http";
+import { spanDays } from "../format";
 
 export type MarketState = "open" | "pre" | "post" | "closed" | "24h";
 /** Extended-hours trade (pre-market or after-hours), compared with the regular close. */
@@ -303,9 +304,21 @@ export async function dailyOpenClose(ticker: string): Promise<{ dates: string[];
   return { dates: clock.date, open: ts.map((_, i) => q?.open?.[i] ?? null), close: ts.map((_, i) => q?.close?.[i] ?? null) };
 }
 
+// A typed span: Yahoo serves fixed periods, so fetch the smallest one that covers it (same table as
+// backend/invest/ranges.py) and cut it to the span.
+const FETCH: [number, string, string][] = [[5, "5d", "30m"], [31, "1mo", "1d"], [92, "3mo", "1d"], [183, "6mo", "1d"], [366, "1y", "1d"],
+  [731, "2y", "1d"], [1827, "5y", "1wk"], [3653, "10y", "1wk"], [50 * 366, "max", "1mo"]];
+
 export async function series(ticker: string, range: string): Promise<StockSeries> {
-  const params = SERIES[range];
-  if (!params) throw new Error(`range must be one of ${Object.keys(SERIES).join(", ")}`);
+  let params = SERIES[range], cut: number | null = null;
+  if (!params) {
+    const now = new Date();
+    const days = range === "YTD" ? Math.ceil((now.getTime() - new Date(now.getFullYear(), 0, 1).getTime()) / 864e5) : spanDays(range);
+    if (!days) throw new Error(`range must be one of ${Object.keys(SERIES).join(", ")} or a span like 90D, 6W, 18M, 2Y`);
+    const [, period, interval] = FETCH.find(([limit]) => days <= limit) ?? FETCH[FETCH.length - 1];
+    params = `range=${period}&interval=${interval}`;
+    cut = now.getTime() / 1000 - days * 86400;
+  }
   const res = await chart(ticker, params);
   const m = res.meta;
   const closes = res.indicators?.quote?.[0]?.close ?? [];
@@ -313,7 +326,7 @@ export async function series(ticker: string, range: string): Promise<StockSeries
   const points: StockSeries["points"] = [];
   (res.timestamp ?? []).forEach((t, i) => {
     const c = closes[i];
-    if (c == null) return;
+    if (c == null || (cut != null && t < cut)) return;
     const [, v] = normCurrency(m.currency, c);
     points.push(reg && (t < reg.start || t >= reg.end) ? { t, p: v!, ext: true } : { t, p: v! });
   });
