@@ -24,6 +24,7 @@ EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
 _lock = threading.Lock()
 _cache: dict[str, tuple[float, Any]] = {}
+_f4: dict[str, list[dict]] = {}          # parsed Form 4s by accession number (filings never change), this run only
 _last = [0.0]
 TTL = 3600
 
@@ -146,8 +147,18 @@ def insider_trades(ticker: str, settings: dict, limit: int = 80) -> dict:
         acc, doc, _ = d
         raw = doc.split("/")[-1]                # "xslF345X06/form4.xml" is the styled copy; the raw XML has the same name
         url = f"https://www.sec.gov/Archives/edgar/data/{c}/{acc.replace('-', '')}/{raw}"
+        with _lock:                             # a filed Form 4 never changes: read each one once per run
+            hit = _f4.get(acc)
+        if hit is not None:
+            return hit
         try:
-            return _cached(f"f4:{acc}", lambda: parse_form4(_get(url, ua, "text"), f"https://www.sec.gov/Archives/edgar/data/{c}/{acc.replace('-', '')}/{acc}-index.htm"))
+            rows = parse_form4(_get(url, ua, "text"), f"https://www.sec.gov/Archives/edgar/data/{c}/{acc.replace('-', '')}/{acc}-index.htm")
+            with _lock:
+                _f4[acc] = rows
+                if len(_f4) > 20000:              # bounded: drop the oldest-read half
+                    for k in list(_f4)[:10000]:
+                        _f4.pop(k, None)
+            return rows
         except NeedsContact:
             raise
         except Exception:

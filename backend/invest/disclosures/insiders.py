@@ -2,11 +2,15 @@
 
 Insider trades are the SEC Form 4 filings as listed by Yahoo Finance (about the last
 year); holders are the latest 13F (institutions) and N-PORT (funds) positions.
-Read live; nothing is stored.
+Read live and kept in memory for this run only (never on disk): one fetch per stock even when several
+pages ask at once, reused for an hour.
 """
 from __future__ import annotations
 
+import copy
 import math
+import threading
+import time
 from typing import Any, Optional
 
 import pandas as pd
@@ -34,7 +38,48 @@ def kind_of(text: str, transaction: str = "") -> str:
     return "other"
 
 
+CO_TTL = 3600                 # a stock's insiders are reused this long (Form 4s are filed a few times a month)
+CO_TTL_PARTIAL = 300          # ... and only this long when a source failed (try again soon)
+_co: dict[tuple, tuple[float, dict]] = {}
+_flight: dict[tuple, threading.Event] = {}
+_co_lock = threading.Lock()
+
+
 def company(ticker: str, settings: Optional[dict] = None) -> dict:
+    """A stock's company insiders and holders, from memory when read in the last hour. Requests for a stock that
+    is being read meanwhile (the stock page asks for its box and its chart marks at once) wait for that read
+    instead of starting their own."""
+    src = ((settings or {}).get("sources") or {}) if settings is not None else None
+    key = (ticker, None if src is None else (src.get("sec_contact_name") or "", src.get("sec_contact_email") or ""))
+    for _ in range(2):
+        with _co_lock:
+            hit = _co.get(key)
+            if hit and time.time() - hit[0] < (CO_TTL_PARTIAL if hit[1].get("gaps") else CO_TTL):
+                return copy.deepcopy(hit[1])
+            ev = _flight.get(key)
+            mine = ev is None
+            if mine:
+                ev = _flight[key] = threading.Event()
+        if mine:
+            break
+        ev.wait(180)              # someone else is reading it: use their answer (or read it ourselves if it failed)
+    try:
+        out = _company(ticker, settings)
+        if out.get("insider_trades") or out.get("institutions") or out.get("funds"):
+            with _co_lock:
+                _co[key] = (time.time(), copy.deepcopy(out))
+                if len(_co) > 400:                            # a long session: keep the newest 400 stocks
+                    for k in sorted(_co, key=lambda k: _co[k][0])[:100]:
+                        _co.pop(k, None)
+        return out
+    finally:
+        if mine:
+            with _co_lock:
+                _flight.pop(key, None)
+            ev.set()
+
+
+def _company(ticker: str, settings: Optional[dict] = None) -> dict:
     """SEC Form 4 when the user set an SEC contact (full history, 10b5-1 plans); Yahoo's list otherwise."""
     out = _yahoo(ticker)
     if settings is None:
@@ -63,14 +108,12 @@ def _summary(rows: list[dict]) -> dict:
             "planned_sells": sum(1 for r in sells if r.get("planned_10b5_1"))}
 
 
-_hits: dict[str, tuple[float, dict]] = {}       # in memory, 10 minutes: the company page refreshes while reports load
+_hits: dict[str, tuple[float, dict]] = {}       # Yahoo's part, in memory for an hour
 
 
 def _yahoo(ticker: str) -> dict:
-    import copy
-    import time
     hit = _hits.get(ticker)
-    if hit and time.time() - hit[0] < 600:
+    if hit and time.time() - hit[0] < CO_TTL:
         return copy.deepcopy(hit[1])
     out = _yahoo_fetch(ticker)
     if out.get("insider_trades") or out.get("institutions"):

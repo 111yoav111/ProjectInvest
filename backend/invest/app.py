@@ -310,12 +310,22 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         service.use_settings(get_settings(db))
         return await run(service.company, _ticker(ticker), year, get_settings(db), quick)
 
+    def warm_insiders() -> None:
+        """Once insiders are used, read the holdings' and watchlist's company insiders in the background."""
+        from .disclosures import service
+        try:
+            watched = [r["ticker"] for r in db.all("SELECT ticker FROM watchlist")]
+            service.warm([*pf.tickers(), *watched], get_settings(db))
+        except Exception as e:                 # a warm-up never breaks the page that started it
+            log.info("insiders warm-up did not start: %s", e)
+
     @app.get("/api/insiders/marks/{ticker}")
     async def insiders_marks(ticker: str):
         """Officials' and insiders' buys and sells for the stock page's price chart."""
         from .disclosures import service
         service.use_settings(get_settings(db))
         service.ensure_exec()
+        warm_insiders()
         return await run(service.marks, _ticker(ticker), get_settings(db))
 
     @app.get("/api/insiders/summary/{ticker}")
@@ -324,6 +334,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         from .disclosures import service
         service.use_settings(get_settings(db))
         service.ensure_exec()
+        warm_insiders()
         return await run(service.stock_summary, _ticker(ticker), get_settings(db))
 
     @app.post("/api/insiders/ai-read")
