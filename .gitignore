@@ -44,3 +44,7 @@ packages/pattern_engine/rust_kernel/target/
 
 # The Android project lives on the ProjectInvest-Phone branch; local build leftovers never belong here.
 web/android/
+
+# start files made by start.py for each computer (only that system's own)
+/start.sh
+/start.bat

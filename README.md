@@ -13,8 +13,8 @@
 
 <br><br>
 
-<a href="#quick-start"><img src="docs/readme/btn-linux.png" alt="Run ./start.sh" height="52"></a>
-<a href="#on-windows"><img src="docs/readme/btn-windows.png" alt="Run start.bat (Windows)" height="52"></a>
+<a href="#quick-start"><img src="docs/readme/btn-linux.png" alt="Linux and macOS: python3 start.py" height="52"></a>
+<a href="#on-windows"><img src="docs/readme/btn-windows.png" alt="Windows: py start.py" height="52"></a>
 <a href="../../tree/ProjectInvest-Phone"><img src="docs/readme/btn-phone.png" alt="The Android app (ProjectInvest-Phone branch)" height="52"></a>
 
 <br>
@@ -57,20 +57,24 @@ The two share every screen and every formula; your portfolio moves between them 
 ## Quick start
 
 ```bash
-./start.sh
+python3 start.py
 ```
 
-That's it. It creates `.venv`, installs everything, builds the web app and opens
-**http://127.0.0.1:8765**. You need Python 3.10+ and Node.js 20+.
+That's it, on Linux, macOS and Windows (there: `py start.py`). It creates `.venv`, installs everything,
+builds the web app and opens **http://127.0.0.1:8765**. You need Python 3.10+ and Node.js 20+.
 On Arch: `sudo pacman -S python nodejs npm`.
+
+The first run also makes a start file for your system only: **`./start.sh`** on Linux and macOS,
+**`start.bat`** on Windows (double-click it). Use it from then on; it only reinstalls or rebuilds what changed.
+`--dev` adds the Vite dev server with hot reload; `--port 8800` and `--no-browser` do what they say.
 
 For the advisor, open Claude Code in this folder and type `/invest`. Or use the **Advisor** tab in the
 web app, which needs the `claude` CLI logged in.
 
 ### On Windows
 
-Double-click **`start.bat`** (or run `.\start.ps1` in PowerShell). It does the same as `start.sh`: creates
-`.venv`, installs everything, builds the web app and opens **http://127.0.0.1:8765**.
+In the project folder, run **`py start.py`** (or `python start.py`). It creates `.venv`, installs everything,
+builds the web app, opens **http://127.0.0.1:8765**, and makes **`start.bat`**: double-click that from then on.
 
 You need:
 - **Python 3.10+** from [python.org](https://www.python.org/downloads/) (tick *Add python.exe to PATH*).
@@ -79,9 +83,8 @@ You need:
   which Claude Code uses on Windows for the advisor's tools.
 - For the advisor: [Claude Code](https://code.claude.com/docs), logged in.
 
-`.\start.ps1 -Dev` adds the Vite dev server with hot reload, like `./start.sh --dev`. If PowerShell refuses to
-run scripts, use `start.bat`: it starts the script for this run only, without changing your settings.
-Everything else works as on Linux: the data folder is `data\` in the project (or `%INVEST_DATA_DIR%`), and the
+`start.bat --dev` adds the Vite dev server with hot reload. No PowerShell scripts are involved, so no execution
+policy gets in the way. Everything else works as on Linux: the data folder is `data\` in the project (or `%INVEST_DATA_DIR%`), and the
 Insiders tab uses the `curl` that ships with Windows 10 and 11.
 
 <br>
@@ -376,8 +379,7 @@ web/                      React + Vite + Recharts dashboard (web/src/chart: the 
 packages/pattern_engine/  historical pattern search (advisor scan #1, and the Timing page)
 packages/intraday_timing/ time-of-day statistics for the Timing page (ported to the phone in web/src/local/timing.ts)
 tests/                    offline tests (fake price provider)
-start.sh                  one-command start (Linux, macOS)
-start.ps1, start.bat      one-command start (Windows)
+start.py                  one-command start on every system; its first run makes ./start.sh or start.bat
 ```
 
 ## Development
@@ -388,7 +390,7 @@ pytest -q tests                            # backend, offline
 (cd packages/pattern_engine && pytest -q)  # pattern engine
 (cd packages/intraday_timing && pytest -q) # time-of-day statistics
 (cd web && npm test && npm run build)      # web: tests and a strict TypeScript build
-./start.sh --dev                           # Vite hot reload on :5173, API on :8765
+python3 start.py --dev                     # Vite hot reload on :5173, API on :8765
 ```
 
 Before pushing, run everything CI runs with one command:
@@ -400,7 +402,7 @@ scripts/check.sh      # privacy check, all tests (also as if today were every we
 On Windows, run it from Git Bash: `bash scripts/check.sh` (it finds `.venv\Scripts\python.exe`).
 
 CI runs this same script on every push, on Ubuntu and on Windows, so a green run here means a green CI.
-The Windows job also checks that `start.ps1` parses and that the server starts and answers.
+Both jobs also run `start.py` and check that the server answers and that it made only that system's start file.
 
 <br>
 
