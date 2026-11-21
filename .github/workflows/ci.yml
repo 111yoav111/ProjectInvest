@@ -40,9 +40,19 @@ jobs:
         working-directory: web
       - name: all checks (scripts/check.sh, the same script to run before a push)
         run: bash scripts/check.sh
+      - name: start.py starts the app and makes only this system's start file (start.sh)
+        run: |
+          export INVEST_NO_VENV=1 INVEST_DATA_DIR="$RUNNER_TEMP/pi-data"
+          python start.py --no-browser --port 8766 > "$RUNNER_TEMP/start.log" 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -sf http://127.0.0.1:8766/api/health; then echo; ok=1; break; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/start.log"
+          [ "${ok:-}" = 1 ] && [ -x start.sh ] && [ ! -e start.bat ]
 
   windows:
-    # The same checks on Windows: the PC app runs there too (start.ps1 / start.bat).
+    # The same checks on Windows: the PC app runs there too (start.py, which makes start.bat).
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -72,21 +82,15 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
         working-directory: web
-      - name: the start script parses (PowerShell)
-        shell: pwsh
-        run: |
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/start.ps1", [ref]$null, [ref]$errors) | Out-Null
-          if ($errors) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
       - name: all checks (scripts/check.sh)
         run: bash scripts/check.sh
-      - name: the app starts on Windows (server answers /api/health)
+      - name: start.py starts the app on Windows and makes only start.bat
         run: |
-          export INVEST_DATA_DIR="$RUNNER_TEMP/pi-data"
-          python -m invest serve --port 8766 > "$RUNNER_TEMP/serve.log" 2>&1 &
-          for i in $(seq 1 60); do
+          export INVEST_NO_VENV=1 INVEST_DATA_DIR="$RUNNER_TEMP/pi-data"
+          python start.py --no-browser --port 8766 > "$RUNNER_TEMP/start.log" 2>&1 &
+          for i in $(seq 1 120); do
             if curl -sf http://127.0.0.1:8766/api/health; then echo; ok=1; break; fi
             sleep 1
           done
-          cat "$RUNNER_TEMP/serve.log"
-          [ "${ok:-}" = 1 ]
+          cat "$RUNNER_TEMP/start.log"
+          [ "${ok:-}" = 1 ] && [ -f start.bat ] && [ ! -e start.sh ] && grep -q "start.py" start.bat

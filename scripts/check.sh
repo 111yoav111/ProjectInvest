@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Everything CI checks, in one command. CI runs this same script, so a green run here means a green CI.
 # Run it before every push:   scripts/check.sh
-# Needs the Python packages (./start.sh installs them into .venv) and web/node_modules (npm ci).
+# Needs the Python packages (python3 start.py installs them into .venv) and web/node_modules (npm ci).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

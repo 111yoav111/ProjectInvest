@@ -2,7 +2,8 @@
 
 Two parts:
 - **Portfolio web app** (no AI): `backend/invest` (FastAPI, SQLite) + `web/` (React/Vite/Recharts).
-  Start with `./start.sh` → http://127.0.0.1:8765.
+  Start with `python3 start.py` (Windows: `py start.py`) → http://127.0.0.1:8765. Its first run writes this
+  system's own start file (`./start.sh` or `start.bat`, git-ignored): the repo ships no OS-specific start files.
 - **Advisor** (this is you): the `/invest` skill in `.claude/skills/invest/SKILL.md`. It uses the
   data tools in `backend/invest/tools` (`python -m invest.tools --help`) plus web search.
   For any stock, portfolio or market question, follow that skill.
@@ -24,7 +25,7 @@ Two parts:
   committed on one and cherry-picked to the other. Never fast-forward one branch to the other.
 
 ## Windows
-- The PC app runs on Windows too: `start.ps1` / `start.bat` do what `start.sh` does, and CI has a Windows job.
+- The PC app runs on Windows too (`start.py` makes `start.bat` there), and CI has a Windows job.
 - Read and write text files with `encoding="utf-8"` (Windows' default is a legacy code page), give `subprocess`
   output an explicit encoding, build paths with `pathlib` (never "/"-joined strings), and start Claude Code
   through `chat.claude_argv()` (on Windows npm installs a `.cmd` shim that mangles arguments).

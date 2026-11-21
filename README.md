@@ -190,14 +190,14 @@ Android shows "update", not a new install. Step by step: [docs/PHONE.md](docs/PH
 This branch also runs the full PC app, since the code is shared:
 
 ```bash
-./start.sh        # creates .venv, installs, builds the web app, opens http://127.0.0.1:8765
+python3 start.py  # Windows: py start.py. Creates .venv, installs, builds the web app, opens http://127.0.0.1:8765
 ```
 
-On Windows, double-click **`start.bat`** (or run `.\start.ps1` in PowerShell; `-Dev` for hot reload): it
-does the same as `start.sh`. You need Python 3.10+ from [python.org](https://www.python.org/downloads/)
-(tick *Add python.exe to PATH*), Node.js 20+ from [nodejs.org](https://nodejs.org/) and
-[Git](https://git-scm.com/download/win), whose Git Bash Claude Code uses on Windows for the advisor's tools.
-If PowerShell refuses to run scripts, `start.bat` starts the script for that run only.
+The first run also makes a start file for your system only: `./start.sh` on Linux and macOS, `start.bat` on
+Windows (double-click it); `--dev` adds hot reload. On Windows you need Python 3.10+ from
+[python.org](https://www.python.org/downloads/) (tick *Add python.exe to PATH*), Node.js 20+ from
+[nodejs.org](https://nodejs.org/) and [Git](https://git-scm.com/download/win), whose Git Bash Claude Code uses on
+Windows for the advisor's tools.
 
 On the PC you also get the **advisor**: a Claude Code skill (`/invest analyze NVDA`) that scans a stock
 from eight angles (pattern history, company, ratings, insiders and funds, government, reported data,
@@ -223,8 +223,7 @@ backend/invest/           the PC server: FastAPI app, portfolio math, price prov
 packages/pattern_engine/  historical pattern search (PC)
 packages/intraday_timing/ time-of-day statistics (ported to web/src/local/timing.ts)
 tests/                    offline tests (fake price provider)
-start.sh                  one-command start (Linux, macOS)
-start.ps1, start.bat      one-command start (Windows)
+start.py                  one-command start on every system; its first run makes ./start.sh or start.bat
 ```
 
 ## Development
@@ -248,7 +247,7 @@ scripts/check.sh      # privacy check, all tests (also as if today were every we
 On Windows, run it from Git Bash: `bash scripts/check.sh` (it finds `.venv\Scripts\python.exe`).
 
 CI runs this same script on every push, on Ubuntu and on Windows, so a green run here means a green CI.
-The Windows job also checks that `start.ps1` parses and that the server starts and answers.
+Both jobs also run `start.py` and check that the server answers and that it made only that system's start file.
 
 <br>
 

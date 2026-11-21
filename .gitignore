@@ -41,3 +41,7 @@ packages/pattern_engine/rust_kernel/target/
 *.swp
 .claude/settings.local.json
 *.tsbuildinfo
+
+# start files made by start.py for each computer (only that system's own)
+/start.sh
+/start.bat
