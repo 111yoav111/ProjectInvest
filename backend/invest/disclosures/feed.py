@@ -23,6 +23,7 @@ class Feed:
         self.loaded_at = 0.0
         self._pending: Optional[list[dict]] = None
         self._thread: Optional[threading.Thread] = None
+        self.version = 0                        # bumps whenever the rows shown change (callers cache on it)
 
     # ---- used by readers
     def expect(self, total: int) -> None:
@@ -33,6 +34,8 @@ class Feed:
         with self.lock:
             (self._pending if self._pending is not None else self.rows).extend(rows)
             self.done += step
+            if self._pending is None and rows:
+                self.version += 1
 
     def note(self, **info: Any) -> None:
         with self.lock:
@@ -48,6 +51,7 @@ class Feed:
             self._pending = [] if refresh else None      # refresh: keep showing the old rows meanwhile
             if not refresh:
                 self.rows = []
+                self.version += 1
             self.done = self.total = 0
             self.state, self.error = "loading", None
             self._thread = threading.Thread(target=self._run, args=(reader,), daemon=True)
@@ -60,6 +64,7 @@ class Feed:
                 if self._pending is not None:
                     self.rows = self._pending
                 self.state, self.loaded_at = "ready", time.time()
+                self.version += 1
         except Exception as e:
             with self.lock:
                 self.state = "error" if not self.rows else "ready"
@@ -73,11 +78,17 @@ class Feed:
         with self.lock:
             if self._thread is None:
                 self.rows, self.state, self.error, self.info = [], "off", why, {}
+                self.version += 1
 
     def wait(self) -> None:
         t = self._thread
         if t is not None:
             t.join()
+
+    def key(self) -> tuple:
+        """Changes whenever the rows shown change (also when a test or reader swaps the list itself)."""
+        with self.lock:
+            return (self.version, id(self.rows), len(self.rows))
 
     def snapshot(self) -> tuple[list[dict], dict]:
         with self.lock:

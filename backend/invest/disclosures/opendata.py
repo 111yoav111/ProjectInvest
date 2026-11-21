@@ -80,13 +80,26 @@ def _load() -> None:
             _cache["busy"] = False
 
 
+def _refresh_if_stale() -> None:
+    """Starts a background re-read when the copy in memory is old (call with _lock held)."""
+    stale = time.time() - _cache["at"] > (TTL if _cache["rows"] is not None else 300)
+    if stale and not _cache["busy"]:
+        _cache["busy"] = True
+        threading.Thread(target=_load, daemon=True).start()
+
+
+def version() -> tuple:
+    """Changes when the dataset is (re)loaded, so callers can cache what they build from it. Like rows(), it
+    starts a background re-read when the copy is old."""
+    with _lock:
+        _refresh_if_stale()
+        return (_cache["at"], id(_cache["rows"]))
+
+
 def rows() -> list[dict]:
     """The dataset rows read so far (an empty list while the first read runs); refreshes in the background."""
     with _lock:
-        stale = time.time() - _cache["at"] > (TTL if _cache["rows"] is not None else 300)
-        if stale and not _cache["busy"]:
-            _cache["busy"] = True
-            threading.Thread(target=_load, daemon=True).start()
+        _refresh_if_stale()
         return list(_cache["rows"] or [])
 
 

@@ -59,6 +59,12 @@ def state(url: str) -> Optional[dict]:
         return dict(j) if j else None
 
 
+def version() -> tuple:
+    """Changes when a report finishes being read (callers cache on it)."""
+    with _lock:
+        return tuple(sorted((u, len(j["rows"])) for u, j in _jobs.items() if j["state"] == "done"))
+
+
 def all_rows() -> dict[str, list[dict]]:
     with _lock:
         return {u: list(j["rows"]) for u, j in _jobs.items() if j["state"] == "done"}

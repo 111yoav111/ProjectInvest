@@ -23,6 +23,9 @@ STOCKLIKE = ("stock", "option", "ETF")
 _lock = threading.Lock()
 _feeds: dict[tuple[str, int], Feed] = {}
 _settings: dict = {}            # the user's Data sources choices (Senate terms), set by the app
+# Merged and de-duplicated trades, rebuilt only when a source changed (a feed's rows, the open dataset, a report
+# the AI read). Per stock, the trades are then a dictionary lookup instead of a pass over every trade of the year.
+_memo: dict[Any, tuple[tuple, Any]] = {}
 
 
 def use_settings(s: Optional[dict]) -> None:
@@ -109,6 +112,30 @@ def warm_uk() -> bool:
     return True
 
 
+_warm = {"at": 0.0, "busy": False}
+WARM_EVERY = 3600
+
+
+def warm(tickers: list[str], settings: Optional[dict]) -> bool:
+    """Reads the company insiders of these stocks (the user's holdings and watchlist) in the background, one at a
+    time, so their stock pages open with the box filled. At most once an hour; returns True if it started."""
+    from . import insiders
+    with _lock:
+        if _warm["busy"] or time.time() - _warm["at"] < WARM_EVERY or not tickers:
+            return False
+        _warm.update(busy=True, at=time.time())
+
+    def job():
+        try:
+            for t in dict.fromkeys(x.upper() for x in tickers):     # in order, once each
+                _safe(lambda: insiders.company(t, settings))
+        finally:
+            with _lock:
+                _warm["busy"] = False
+    threading.Thread(target=job, daemon=True).start()
+    return True
+
+
 def _progress(feeds: list[Feed]) -> tuple[list[dict], bool]:
     st = [f.status() for f in feeds]
     return st, any(x["state"] == "loading" for x in st)
@@ -168,9 +195,12 @@ def _dedupe(rows: list[dict]) -> tuple[list[dict], int]:
     return out, len(rows) - len(out)
 
 
-def _congress(year: int) -> tuple[list[dict], dict, list[dict], bool, int]:
-    """(trades so far, merged info, progress, partial, duplicates removed) for House + Senate of a year."""
-    feeds = ensure(year)
+def _merged(year: int, feeds: list[Feed]) -> tuple[list[dict], dict, int, dict[str, list[dict]]]:
+    """(trades, info, duplicates removed, trades by ticker) for House + Senate of a year: cached until a source changes."""
+    key = (tuple(f.key() for f in feeds), opendata.version(), ai_read.version())
+    hit = _memo.get(("congress", year))
+    if hit and hit[0] == key:
+        return hit[1]
     rows: list[dict] = []
     info: dict[str, Any] = {"filings": 0, "scanned_paper": [], "failed": [], "newest": None}
     for f in feeds:
@@ -194,10 +224,24 @@ def _congress(year: int) -> tuple[list[dict], dict, list[dict], bool, int]:
     info["scanned_paper"] = [{**p, "filled": p["source"] in filled, "ai": ai_read.state(p["source"])} for p in info["scanned_paper"]]
     info["senate_via_dataset"] = not own_senate and any(t["chamber"] == "senate" for t in extra)
     rows, dup = _dedupe(rows + extra)
+    by: dict[str, list[dict]] = defaultdict(list)
+    for t in rows:
+        if t.get("ticker"):
+            by[t["ticker"]].append(t)
+    out = (rows, info, dup, dict(by))
+    _memo[("congress", year)] = (key, out)
+    return out
+
+
+def _congress(year: int) -> tuple[list[dict], dict, list[dict], bool, int]:
+    """(trades so far, merged info, progress, partial, duplicates removed) for House + Senate of a year."""
+    feeds = ensure(year)
+    rows, info, dup, _ = _merged(year, feeds)
+    info = {**info}
     st, partial = _progress(feeds)
     st.append(opendata.status())
     info["read"] = sum(x["done"] for x in st[:-1]) - len(info["failed"])
-    return rows, info, st, partial, dup
+    return list(rows), info, st, partial, dup
 
 
 def _signals(tr: list[dict], year: int) -> dict:
@@ -293,8 +337,25 @@ def _exec_extra(own: list[dict], info: dict) -> list[dict]:
 
 def _exec_rows() -> list[dict]:
     """Executive trades read so far, with the scanned reports filled in (never starts a download)."""
-    rows, info = feed("executive").snapshot()
-    return rows + _exec_extra(rows, info)
+    return list(_exec_indexed()[0])
+
+
+def _exec_indexed() -> tuple[list[dict], dict[str, list[dict]]]:
+    """Executive trades and the same by ticker: cached until a source changes."""
+    f = feed("executive")
+    key = (f.key(), opendata.version(), ai_read.version(), dt.date.today())     # the 400-day window moves daily
+    hit = _memo.get("executive")
+    if hit and hit[0] == key:
+        return hit[1]
+    rows, info = f.snapshot()
+    rows = rows + _exec_extra(rows, info)
+    by: dict[str, list[dict]] = defaultdict(list)
+    for t in rows:
+        if t.get("ticker"):
+            by[t["ticker"]].append(t)
+    out = (rows, dict(by))
+    _memo["executive"] = (key, out)
+    return out
 
 
 def person(name: str, year: int) -> dict:
@@ -323,11 +384,15 @@ def ticker(symbol: str, years: list[int]) -> dict:
     s = symbol.upper().strip()
     rows, loading = [], []
     for year in years:
-        tr, _, st, partial, _ = _congress(year)
+        feeds = ensure(year)
+        rows += _merged(year, feeds)[3].get(s, [])
+        st, partial = _progress(feeds)
         if partial:
             loading += [x for x in st if x["state"] == "loading"]
-        rows += [t for t in tr if t.get("ticker") == s]
-    rows += [t for t in _exec_rows() if t.get("ticker") == s and int(t["date"][:4]) in years]
+    od = opendata.status()
+    if od["state"] == "loading":
+        loading.append(od)
+    rows += [t for t in _exec_indexed()[1].get(s, []) if int(t["date"][:4]) in years]
     rows.sort(key=lambda t: min(t["date"], _reported(t)), reverse=True)
     who: dict[str, dict] = {}
     for t in rows:
