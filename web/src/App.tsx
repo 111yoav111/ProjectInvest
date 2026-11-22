@@ -32,6 +32,8 @@ const PHONE_TABS = ALL_TABS;
 const SEARCH_ICON = "M10.5 4a6.5 6.5 0 1 0 4.1 11.6l4.4 4.4 1.4-1.4-4.4-4.4A6.5 6.5 0 0 0 10.5 4zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z";
 const PULL_TRIGGER = 72;
 const RELOCK_AFTER_MS = 60_000;
+/** Stock alerts (phone): loaded after the app is up, so they never slow its start. */
+const alerts = () => import("./notify/client");
 
 type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null; insiders?: string };
 /** decodeURIComponent that never throws: a stray "%" in a typed or pasted address keeps the raw text. */
@@ -101,6 +103,7 @@ export default function App() {
     setReady(true);
     try { setSettings(await api.settings()); } catch (e) { setErr((e as Error).message); }
     load();
+    alerts().then((n) => n.onAppOpen());           // stock alerts: send the watch list, catch up if a run is overdue
   }, [load, passLock]);
 
   useEffect(() => { boot(); }, [boot]);
@@ -113,7 +116,9 @@ export default function App() {
     if (!isNative()) return;
     let hiddenAt = 0;
     const h = CapApp.addListener("appStateChange", async ({ isActive }) => {
-      if (!isActive) { hiddenAt = Date.now(); return; }
+      // leaving the app: the background runner gets the current stocks (one just added is watched from now on)
+      if (!isActive) { hiddenAt = Date.now(); alerts().then((n) => n.configure()).catch(() => undefined); return; }
+      alerts().then((n) => n.onAppOpen());
       const dev = await getDevice();
       if (dev.lock && hiddenAt && Date.now() - hiddenAt > RELOCK_AFTER_MS) {
         setLocked(true);
@@ -122,6 +127,14 @@ export default function App() {
     });
     return () => { h.then((x) => x.remove()); };
   }, [passLock]);
+
+  // A tapped alert opens the list of recent alerts (Settings > Notifications).
+  useEffect(() => {
+    if (!isNative()) return;
+    const h = import("@capacitor/background-runner").then(({ BackgroundRunner }) =>
+      BackgroundRunner.addListener("backgroundRunnerNotificationReceived", () => { window.location.hash = "#/settings?alerts=1"; }));
+    return () => { h.then((x) => x.remove()).catch(() => undefined); };
+  }, []);
 
   useEffect(() => {
     const f = () => { setRoute(parseHash(TABS)); window.scrollTo(0, 0); };

@@ -584,3 +584,5 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 .range-custom input { width: 84px; padding: 5px 9px; font-size: 12px; border-radius: 999px; }
 .range-custom.on input { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.16); }
 .range-custom.bad input { border-color: var(--down, #e5534b); }
+.alert-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.alert-list li { border-left: 2px solid var(--accent); padding-left: 8px; }

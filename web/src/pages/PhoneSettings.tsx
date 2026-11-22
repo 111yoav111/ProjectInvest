@@ -5,6 +5,7 @@ import { Clipboard } from "@capacitor/clipboard";
 import { ServerBackend } from "../api";
 import { getDevice, initBackend, isNative, localBackend, patchDevice, secrets, type Device } from "../device";
 import { latestPhoneRelease } from "../local/updates";
+import { NotificationsCard } from "../notify/NotificationsCard";
 import { Browser } from "@capacitor/browser";
 import { probe, userAgentInUse } from "../local/http";
 import { setHideAmounts } from "../format";
@@ -110,6 +111,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
 
   return (
     <>
+      {isNative() && <NotificationsCard />}
       <div className="card">
         <h2>Privacy & backup</h2>
         <label className="check"><input type="checkbox" checked={d.lock} onChange={(e) => toggleLock(e.target.checked)} /> Lock the app with fingerprint / phone PIN</label>
