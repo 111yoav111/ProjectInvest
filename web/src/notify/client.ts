@@ -9,7 +9,6 @@ import { isNative } from "../device";
 import { companyInsiders } from "../local/insiders/company";
 import { store } from "../local/storage";
 import { DEFAULT_MARKET, US, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
-import { contactOf } from "../secContact";
 import { REFRESH_MS, buildTase, buildUs } from "./universe";
 import type { Alert, CheckResult, Config, Status } from "./watch";
 
@@ -83,8 +82,13 @@ export function effective(p: MarketPrefs): Omit<MarketConfig, "tz" | "sec" | "si
   const { preset, ...own } = p;
   return preset === "calm" ? { ...DEFAULT_MARKET, on: p.on, markets: p.markets } : own;
 }
+/** The user's own SEC contact from Settings > Data sources ("name email"), as on the PC; "" when not set. */
 async function secContact(): Promise<string> {
-  try { return contactOf((await api.settings()).sources); } catch { return contactOf(null); }
+  try {
+    const s = (await api.settings()).sources;
+    const name = s?.sec_contact_name?.trim() ?? "", mail = s?.sec_contact_email?.trim() ?? "";
+    return name && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail) ? `${name} ${mail}` : "";
+  } catch { return ""; }
 }
 /** The phone's next daylight-saving change (the background has no time zone data): found by the hour, a year ahead. */
 export function nextZoneChange(now: number): { at: number; tz: number } | undefined {
@@ -125,7 +129,7 @@ export async function refreshUniverse(force = false): Promise<UniverseInfo> {
   const us = m.markets.filter((x) => US.includes(x)), usKey = `${us.slice().sort().join(",")}|${f.minCap}`;
   if (us.length && (force || !info.us || info.us.key !== usKey || now - info.us.at > REFRESH_MS)) {
     const contact = await secContact();
-    if (!contact) info.err.us = "The SEC asks apps to name a contact: add your name and email in Settings > Data sources (Insiders) for US insiders, company events, headlines and the size filter.";
+    if (!contact) info.err.us = "The SEC asks apps to name a contact: add your name and email in Settings > Data sources (Insiders tab), then press Reload the lists, for US insiders, company events, headlines and the size filter.";
     else try {
       const list = (await buildUs(contact, us, now)).filter(keep);
       await send("universe", { part: "us", list });

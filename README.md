@@ -174,7 +174,7 @@ Sources: officials from the same open dataset (no extra download); company insid
 (8-K: bankruptcy, default, delisting notices, restatements, auditor changes, cyber incidents, takeovers) from the
 SEC's filing index, read day by day in full; U.S. Justice Department press releases; Yahoo headlines for the
 largest companies in turn (best effort). The SEC sources and the US size filter need a contact, which the SEC asks
-every app to name: yours in Settings → Data sources, or the project's own once it has one (`web/src/secContact.json`).
+every app to name: your name and email in Settings → Data sources (as on the PC), then "Reload the lists".
 Tel Aviv: headlines only (the exchange's own reports refuse apps); its list comes from Yahoo, or from Wikidata's open
 data when Yahoo starts no session (sizes there can be a few years old; most Tel Aviv companies are under $10B, so pick
 "over $2B" in "My own choice" to cover them).
@@ -224,10 +224,10 @@ reports are kept in memory while the app is open.
 
 APKs are built on GitHub **only when you ask**, so normal CI stays cheap. Any of these works:
 
-- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.8.1`,
+- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.8.2`,
   target branch `ProjectInvest-Phone` > **Publish**. The APK is attached to that release a few minutes
   later.
-- **From the PC**: `git tag phone-v0.8.1 && git push origin phone-v0.8.1`
+- **From the PC**: `git tag phone-v0.8.2 && git push origin phone-v0.8.2`
 - **Or** put `[apk]` in a commit message on this branch (handy when Claude makes the change). The release
   is created automatically.
 

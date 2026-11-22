@@ -3,7 +3,6 @@ import { DEFAULT_MARKET, DOJ, EFTS, F4_PER_RUN, YNEWS, amountLow, checkMarket, d
   marketOfficials, named, namers, parseForm4, parseRss, rfcDate, saveMarketConfig, saveUniverse, scopeOf, subject, summaryAt, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
 import { exchangeOf, floatQuarters, taseList, usList, wikidataTase } from "./universe";
 import { setCookieOf } from "../local/insiders/company";
-import { PROJECT_CONTACT, contactOf, hasProjectContact } from "../secContact";
 import { DATASET_VERSION, check, datasetAt, saveConfig, type Env, type Note } from "./watch";
 
 const DAY = 86400000, HOUR = 3600000, MIN = 60000;
@@ -500,13 +499,6 @@ describe("the markets' lists", () => {
     expect(setCookieOf({ "set-cookie": "A3=d=AQAB; Expires=Sat, 22 Nov 2027 10:00:00 GMT; Path=/; Domain=.yahoo.com, B=x; Path=/" })).toBe("A3=d=AQAB; B=x");
     expect(setCookieOf({ "Set-Cookie": ["A1=1; Path=/", "A3=3; Secure"] } as unknown as Record<string, string>)).toBe("A1=1; A3=3");
     expect(setCookieOf({ "content-type": "text/html" })).toBe("");
-  });
-  it("the SEC contact: the user's own, else the project's (only once it has a real mailbox)", () => {
-    expect(contactOf({ sec_contact_name: "Dana", sec_contact_email: "dana@example.org" })).toBe("Dana dana@example.org");
-    const fallback = hasProjectContact() ? `${PROJECT_CONTACT.name} ${PROJECT_CONTACT.email}` : "";
-    expect(contactOf({ sec_contact_name: "Dana", sec_contact_email: "not an email" })).toBe(fallback);
-    expect(contactOf(null)).toBe(fallback);
-    expect(PROJECT_CONTACT.name).toBe("ProjectInvest");
   });
   it("Tel Aviv list: market values in dollars", () => {
     expect(taseList([{ symbol: "LUMI.TA", longName: "Bank Leumi", marketCap: 74e9 }, { symbol: "AAPL", marketCap: 1 }], 3.7)).toEqual([["LUMI.TA", "Bank Leumi", "tase", 2e10]]);

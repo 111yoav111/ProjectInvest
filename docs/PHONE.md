@@ -104,7 +104,7 @@ Sources: officials from the same open dataset (no extra download); company insid
 (8-K: bankruptcy, default, delisting notices, restatements, auditor changes, cyber incidents, takeovers) from the
 SEC's filing index, read day by day in full; U.S. Justice Department press releases; Yahoo headlines for the
 largest companies in turn (best effort). The SEC sources and the US size filter need a contact, which the SEC asks
-every app to name: yours in Settings → Data sources, or the project's own once it has one (`web/src/secContact.json`).
+every app to name: your name and email in Settings → Data sources (as on the PC), then "Reload the lists".
 Tel Aviv: headlines only (the exchange's own reports refuse apps); its list comes from Yahoo, or from Wikidata's open
 data when Yahoo starts no session (sizes there can be a few years old; most Tel Aviv companies are under $10B, so pick
 "over $2B" in "My own choice" to cover them).

@@ -58,8 +58,8 @@ project (`web/android`, Capacitor), the APK workflow (`.github/workflows/android
   changed total restarts the day), Form 4s wait in a saved queue, the issuer is a Form 4's last CIK, items are dated
   after `since` (saved settings), and `deliver` decides loudness (tiers, cap, quiet hours, summary, 7-day repeats).
   Market lists come from `universe.ts` (SEC list + XBRL public float; Yahoo screener for Tel Aviv, Wikidata's open list
-  when Yahoo starts no session). SEC contact: the user's own (Settings), else the project's in `web/src/secContact.json`
-  (shared with the PC; only a real mailbox the project owns, never a made-up or personal address). The plugin is patched with
+  when Yahoo starts no session). SEC contact: the user's own from Settings > Data sources, as on the PC (never a made-up one).
+  The plugin is patched with
   patch-package (`web/patches/`): keep the patch when upgrading it, or check the upstream fix.
 - Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity. Every holding is its own
   pie slice (no "Other"): past 8, `seriesColor()` uses lighter/darker steps.
