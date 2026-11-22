@@ -15,15 +15,27 @@ export function cookieHeader(setCookie: string | string[] | undefined): string {
   return parts.filter((c) => /^[A-Za-z0-9_.-]+=.+/.test(c)).join("; ");
 }
 
-async function open(): Promise<{ cookie: string; crumb: string }> {
+/** The cookie (name=value pairs) from an answer's Set-Cookie header, whatever its case or shape. */
+export function setCookieOf(headers: Record<string, string | string[]>): string {
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === "set-cookie");
+  return cookieHeader(key ? headers[key] : undefined);
+}
+/**
+ * Yahoo's visitor session (also used for a market's list of stocks, notify/universe.ts). The visitor cookie comes
+ * from fc.yahoo.com (read without following a redirect, which would drop it); if the phone's network stack keeps
+ * cookies itself and shows none, the token is asked for without one, and works when that stack sends it.
+ */
+export async function open(): Promise<{ cookie: string; crumb: string }> {
   if (session && Date.now() - session.at < 30 * 60 * 1000) return session;
-  const first = await getRaw("https://fc.yahoo.com/");                  // answers 404, and sets the visitor cookie
-  const key = Object.keys(first.headers).find((k) => k.toLowerCase() === "set-cookie");
-  const cookie = cookieHeader(key ? first.headers[key] : undefined);
-  if (!cookie) throw new Error("Yahoo did not start a session");
-  const c = await getRaw(`${Q}/v1/test/getcrumb`, { Cookie: cookie });
+  let cookie = "";
+  for (const url of ["https://fc.yahoo.com/", "https://finance.yahoo.com/"]) {
+    try { cookie = setCookieOf((await getRaw(url, undefined, { noRedirect: true })).headers); } catch { /* the next one */ }
+    if (cookie) break;
+  }
+  const c = await getRaw(`${Q}/v1/test/getcrumb`, cookie ? { Cookie: cookie } : undefined);
   const crumb = typeof c.data === "string" ? c.data.trim() : "";
-  if (c.status !== 200 || !crumb || crumb.length > 40 || crumb.includes("<")) throw new Error(`Yahoo did not start a session (HTTP ${c.status})`);
+  if (c.status !== 200 || !crumb || crumb.length > 40 || crumb.includes("<") || crumb.includes("{"))
+    throw new Error(`Yahoo did not start a session (${cookie ? `token: HTTP ${c.status}` : "no visitor cookie"})`);
   session = { cookie, crumb, at: Date.now() };
   return session;
 }
@@ -68,7 +80,7 @@ export async function companyInsiders(ticker: string): Promise<CompanyPart> {
   for (let attempt = 0; ; attempt++) {
     const s = await open();
     const r = await getRaw(`${Q}/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=insiderTransactions,institutionOwnership,fundOwnership,majorHoldersBreakdown&crumb=${encodeURIComponent(s.crumb)}`,
-                           { Cookie: s.cookie });
+                           s.cookie ? { Cookie: s.cookie } : undefined);
     if ((r.status === 401 || r.status === 403) && attempt === 0) { session = null; continue; }      // the session expired: open a new one once
     const res = (r.data as { quoteSummary?: { result?: Summary[] } } | undefined)?.quoteSummary?.result?.[0];
     if (r.status !== 200 || !res) throw new Error(r.status === 404 ? "Yahoo has no insider data for this symbol" : `Yahoo answered HTTP ${r.status}`);

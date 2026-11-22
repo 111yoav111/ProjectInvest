@@ -20,8 +20,13 @@ SEC_UA_DEFAULT = "ProjectInvest/0.1 (personal research tool)"
 
 
 def sec_user_agent() -> str:
+    """SEC_USER_AGENT from the environment, else the project's contact (web/src/secContact.json), else a plain name."""
     config.load_dotenv()
-    return os.environ.get("SEC_USER_AGENT") or SEC_UA_DEFAULT
+    if os.environ.get("SEC_USER_AGENT"):
+        return os.environ["SEC_USER_AGENT"]
+    from ..disclosures.sec import project_contact
+    c = project_contact()
+    return f"{c[0]} {c[1]}" if c else SEC_UA_DEFAULT
 
 
 def r(x: Any, nd: int = 2) -> Any:

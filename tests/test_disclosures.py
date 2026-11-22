@@ -207,9 +207,23 @@ def test_sec_form4_parser_and_contact_rule():
     assert r["name"] == "Doe Jane" and r["role"] == "Chief Executive Officer" and r["value"] == 12500
     assert r["planned_10b5_1"] and r["direct"] and r["owned_after"] == 9000
     assert rows[1]["direct"] is False
-    with pytest.raises(sec.NeedsContact):          # nothing is sent to the SEC without the user's own contact
-        sec.user_agent({"sources": {"sec_contact_name": "", "sec_contact_email": ""}})
+    with pytest.raises(sec.NeedsContact):          # nothing is sent to the SEC without a real contact (the user's, or the project's)
+        sec.user_agent({"sources": {"sec_contact_name": "", "sec_contact_email": ""}}, None)
     assert sec.user_agent({"sources": {"sec_contact_name": "App", "sec_contact_email": "a@example.org"}}) == "App a@example.org"
+
+
+def test_sec_contact_falls_back_to_the_projects_own(tmp_path):
+    from invest.disclosures import sec
+    empty = {"sources": {"sec_contact_name": "", "sec_contact_email": ""}}
+    assert sec.user_agent(empty, ("ProjectInvest", "team@example.org")) == "ProjectInvest team@example.org"
+    assert sec.user_agent({"sources": {"sec_contact_name": "App", "sec_contact_email": "a@example.org"}}, ("P", "p@example.org")) == "App a@example.org"
+    f = tmp_path / "secContact.json"
+    f.write_text('{ "name": "ProjectInvest", "email": "" }', encoding="utf-8")
+    assert sec.project_contact(f) is None                     # no mailbox yet: the user's contact is needed
+    f.write_text('{ "name": "ProjectInvest", "email": "team@example.org" }', encoding="utf-8")
+    assert sec.project_contact(f) == ("ProjectInvest", "team@example.org")
+    assert sec.project_contact(tmp_path / "missing.json") is None
+    assert sec.PROJECT_CONTACT_FILE.exists()                  # the shared file the phone app also reads
 
 
 SENATE_PTR = """<html><body><table class="table"><thead><tr><th>#</th><th>Transaction Date</th></tr></thead><tbody>
