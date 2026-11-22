@@ -1,7 +1,8 @@
 // Settings > Notifications (phone): alerts when an official or a company insider buys or sells one of your stocks,
-// or when major news breaks about it. The checks run in the background (notify/runner.ts), about every 30 minutes.
+// or when major news breaks about it. Officials and news are checked in the background (notify/runner.ts), about
+// every 30 minutes; company insiders when the app opens (notify/client.ts).
 import { useEffect, useRef, useState } from "react";
-import { allow, checkNow, configure, getPrefs, setPrefs, status, testNote, type NotifyPrefs } from "./client";
+import { allow, checkNow, configure, getPrefs, onAppOpen, setPrefs, status, testNote, type NotifyPrefs } from "./client";
 import type { Alert, Status } from "./watch";
 
 const when = (ms: number | undefined) => (!ms ? "never" : new Date(ms).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }));
@@ -28,19 +29,23 @@ export function NotificationsCard() {
     try {
       await configure(n);
       if (x.enabled) { setBusy(true); await checkNow(); }     // the first look: what is there now is taken in silently
+      if (n.enabled && n.insiders && (x.enabled || x.insiders)) onAppOpen();                  // and the insiders' first look
     } catch (e) { setMsg((e as Error).message); }
     finally { setBusy(false); refresh(); }
   }
   async function run() {
     setBusy(true); setMsg(null);
-    try { const r = await checkNow(); setMsg(r.alerts ? `${r.alerts} new alert${r.alerts > 1 ? "s" : ""}.` : "Checked: nothing new."); }
+    try {
+      const r = await checkNow();
+      setMsg(r.busy ? "A check is running in the background right now; its alerts arrive on their own." :
+        r.alerts ? `${r.alerts} new alert${r.alerts > 1 ? "s" : ""}.` : "Checked: nothing new.");
+    }
     catch (e) { setMsg((e as Error).message); }
     finally { setBusy(false); refresh(); }
   }
   const s = st?.status;
   const line = (k: "officials" | "insiders" | "news", label: string, on: boolean) => on && (
-    <div className="muted small">{label}: {s?.err[k] ? <span className="down">{s.err[k]}</span> : `checked ${when(s?.ok[k])}`}
-      {k === "insiders" && s?.insidersInApp && " (read when you open the app)"}</div>);
+    <div className="muted small">{label}: {s?.err[k] ? <span className="down">{s.err[k]}</span> : `last read ${when(s?.ok[k])}`}</div>);
 
   return (
     <div className="card" ref={ref}>
@@ -56,14 +61,15 @@ export function NotificationsCard() {
         <label className="check"><input type="checkbox" checked={p.insiders} onChange={(e) => change({ insiders: e.target.checked })} /> A company insider buys or sells on the market (Form 4)</label>
         <label className="check"><input type="checkbox" checked={p.news} onChange={(e) => change({ news: e.target.checked })} /> Major news: an investigation, a lawsuit, a deal, a change at the top, a cut forecast…</label>
         <p className="muted small">
-          Android checks about every 30 minutes, only when the phone is online, together with other apps, and holds checks
-          back in deep sleep; each check takes a second or two. Every report is remembered, so a late check still catches
-          what came in meanwhile, and nothing alerts twice. Only reports from after you turned this on alert.
+          Android checks officials and news about every 30 minutes, only when the phone is online, together with other
+          apps, and holds checks back in deep sleep; each check takes a second or two. Company insiders: checked when you
+          open the app (Yahoo shows them only to the app itself). Every report is remembered, so a late check still
+          catches what came in meanwhile, and nothing alerts twice. Only reports from after you turned this on alert.
         </p>
-        <div className="muted small">Last check: {when(s?.at)}</div>
-        {line("officials", "Officials", p.officials)}
-        {line("insiders", "Insiders", p.insiders)}
-        {line("news", "News", p.news)}
+        <div className="muted small">Last background check: {when(s?.at)}</div>
+        {line("officials", "Officials (background)", p.officials)}
+        {line("insiders", "Company insiders (checked when you open the app)", p.insiders)}
+        {line("news", "News (background)", p.news)}
         <div className="row" style={{ gap: 8, marginTop: 8 }}>
           <button className="btn sm" disabled={busy} onClick={run}>{busy ? "Checking…" : "Check now"}</button>
           <button className="btn sm ghost" onClick={() => testNote().then(() => setMsg("Sent a test notification.")).catch((e) => setMsg((e as Error).message))}>Test notification</button>

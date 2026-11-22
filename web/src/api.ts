@@ -357,6 +357,9 @@ export function setBackend(b: Backend) {
 export const getBackend = () => active;
 export function onBackendChange(f: () => void) { listeners.add(f); return () => { listeners.delete(f); }; }
 
+/** Tells the page the watchlist changed ("pi:watchlist"; the phone's stock alerts follow it). */
+function watchlistChanged() { if (typeof window !== "undefined") window.dispatchEvent(new Event("pi:watchlist")); }
+
 /** The UI calls `api.x()`; it is forwarded to the active backend. */
 export const api: Omit<Backend, "kind"> = {
   portfolio: (force) => active.portfolio(force),
@@ -369,8 +372,8 @@ export const api: Omit<Backend, "kind"> = {
   setCash: (c, a) => active.setCash(c, a),
   lookup: (q) => active.lookup(q),
   watchlist: () => active.watchlist(),
-  watch: (t) => active.watch(t),
-  unwatch: (t) => active.unwatch(t),
+  watch: (t) => active.watch(t).finally(watchlistChanged),
+  unwatch: (t) => active.unwatch(t).finally(watchlistChanged),
   settings: () => active.settings(),
   patchSettings: (p) => active.patchSettings(p),
   reports: () => active.reports(),

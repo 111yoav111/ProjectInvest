@@ -1,23 +1,30 @@
-// Alerts for the user's stocks, checked in the background (chart: Android runs it about every 30 minutes, only
-// with a network, batched with other apps) and when the app opens. Plain TypeScript with no app imports: the same
-// module is unit-tested here and bundled into the background runner (notify/runner.ts), which has no web page.
+// Alerts for the user's stocks, checked in the background (Android runs it about every 30 minutes, only with a
+// network, batched with other apps). Plain TypeScript with no app imports: the same module is unit-tested here and
+// bundled into the background runner (notify/runner.ts), which has no web page.
 //
-// Nothing slips: every report or headline seen is remembered by id (60 days). A stock's existing items are taken
-// in silently the first time it is checked, so only what is new after that alerts. A source that fails is retried
-// on the next run; nothing is marked as seen unless it was read. Only recent items alert (reports filed in the last
-// 30 days, insider trades from the last 21 days, headlines from the last 3 days).
+// Nothing slips, nothing twice: every item that can still alert is remembered by id. A stock's items are taken in
+// silently the first time a source looks at it, except those dated after the day the stock joined the watch. A
+// source that fails is retried on the next run; nothing is marked as seen unless it was read. Only recent items
+// alert (reports filed in the last 30 days, insider trades from the last 21 days, headlines from the last 3 days), and
+// an item already outside its window is never stored (it can never alert).
+// Two writers share the memory: a background check and the app handing over insiders it read (`ingest`). A check
+// holds a short lease (one check at a time), and every save re-reads the memory and merges into it, so neither loses
+// the other's work, and an item another writer already took in is not notified again. The memory is saved before
+// the notifications are shown, so a run cut short never shows an item twice.
 //
-// Battery: the officials' dataset is one small "has it changed?" request per run (it changes about once a day);
-// insiders and news are read for a few stocks per run, in turn; a run stops early when its time budget is used.
+// Battery: the officials' dataset costs one small "which version?" request per run (it changes about once a day)
+// and is downloaded only when it changed; news is one request per stock for 8 stocks per run, in turn; a run starts
+// no new stock once its time budget is used. Company insiders need Yahoo's session (cookies), which the background
+// engine cannot see, so the app reads them when it opens.
 
-export type Fetched = { status: number; text: string; header(name: string): string | null };
+export type Fetched = { status: number; text: string };            // status -1: the engine's answer for HTTP >= 400
 export type Env = {
   get(url: string, headers?: Record<string, string>): Promise<Fetched>;
   kv: { get(key: string): string | null; set(key: string, value: string): void };
   notify(notes: Note[]): void;
   now(): number;                                   // ms
 };
-export type Note = { id: number; title: string; body: string; group?: string };
+export type Note = { id: number; title: string; body: string };
 export type Kind = "official" | "insider" | "news";
 export type Alert = { id: string; at: number; ticker: string; kind: Kind; title: string; body: string; url?: string };
 export type Config = {
@@ -26,49 +33,105 @@ export type Config = {
   names: Record<string, string>;                   // ticker -> company name (for headlines that name the company)
   officials: boolean; insiders: boolean; news: boolean;
 };
+export type Source = "officials" | "insiders" | "news";
 export type Status = {
-  at: number;                                      // last run (ms), 0 = never
-  ok: Partial<Record<"officials" | "insiders" | "news", number>>;    // last success per source (ms)
-  err: Partial<Record<"officials" | "insiders" | "news", string>>;   // last error per source (cleared on success)
-  insidersInApp: boolean;                          // the background could not open Yahoo's session: insiders are read when the app opens
-  inAppAt?: number;                                // since when (the background tries again a day later)
+  at: number;                                      // last background check (ms), 0 = never
+  ok: Partial<Record<Source, number>>;             // last time each source actually read something (ms)
+  err: Partial<Record<Source, string>>;            // last error per source (cleared when it reads again)
 };
-type State = {
-  v: 1;
+export type State = {
+  v: 2;
   seen: Record<string, number>;                    // item id -> when first seen (ms)
-  base: Record<string, number>;                    // "source:TICKER" -> when that stock's existing items were taken in
-  etag?: string; sha?: string;                     // the officials' dataset version
-  cursor: number;                                  // where the next run continues in the list of stocks
-  session?: { cookie: string; crumb: string; at: number };
+  joined: Record<string, number>;                  // TICKER -> when it joined the watch
+  base: Record<string, number>;                    // "source:TICKER" -> when that source first looked at it
+  sha?: string;                                    // the officials' dataset version last read
+  dlAt?: number;                                   // the last dataset download (ms)
+  newsCursor: number;                              // where the next run continues in the list of stocks (news)
   status: Status;
   alerts: Alert[];                                 // newest first, for the app's list
 };
+export type CheckResult = Status & { alerts: number; busy?: boolean };
 
-export const DATASET = "https://raw.githubusercontent.com/kadoa-org/congress-trading-monitor/main/public/data/trades.json";
-export const DATASET_VERSION = "https://api.github.com/repos/kadoa-org/congress-trading-monitor/commits?path=public/data/trades.json&per_page=1";
+const REPO = "kadoa-org/congress-trading-monitor", FILE = "public/data/trades.json";
+export const DATASET = `https://raw.githubusercontent.com/${REPO}/main/${FILE}`;
+export const datasetAt = (sha: string) => `https://raw.githubusercontent.com/${REPO}/${sha}/${FILE}`;
+export const DATASET_VERSION = `https://api.github.com/repos/${REPO}/commits?path=${FILE}&per_page=1`;
 const Q = "https://query2.finance.yahoo.com";
 const UA = { "User-Agent": "ProjectInvest-phone/1.0 (open-source portfolio app)", Accept: "application/json" };
-const DAY = 86400000;
+const DAY = 86400000, HOUR = 3600000;
 export const KEEP_SEEN = 60 * DAY, OFFICIAL_RECENT = 30 * DAY, INSIDER_RECENT = 21 * DAY, NEWS_RECENT = 3 * DAY;
-export const PER_RUN = 6;                          // stocks whose insiders and news one run reads
+export const OFFICIAL_GRACE = 4 * DAY;             // the dataset lists a report about 3 days after it was filed
+export const NEWS_PER_RUN = 8;                     // stocks whose news one run reads (one small request each)
 export const BUDGET_MS = 20000;                    // a run starts no new stock after this
-const SESSION_TTL = 12 * 3600000;
+export const LEASE_MS = 2 * 60000;                 // a check younger than this is still running: another one skips
+export const MAIN_EVERY = 12 * HOUR;               // without GitHub's version answer, the dataset is downloaded this often
 const MAX_ALERTS = 60, MAX_NOTES = 3;
 
 // ---------------------------------------------------------------- state
-const emptyState = (): State => ({ v: 1, seen: {}, base: {}, cursor: 0, status: { at: 0, ok: {}, err: {}, insidersInApp: false }, alerts: [] });
+const emptyState = (): State => ({ v: 2, seen: {}, joined: {}, base: {}, newsCursor: 0, status: { at: 0, ok: {}, err: {} }, alerts: [] });
 export function loadState(env: Env): State {
   try {
     const s = JSON.parse(env.kv.get("state") ?? "null") as State | null;
-    return s && s.v === 1 ? { ...emptyState(), ...s, status: { ...emptyState().status, ...s.status } } : emptyState();
+    if (!s || s.v !== 2) return emptyState();
+    return { ...emptyState(), ...s, status: { at: s.status?.at ?? 0, ok: { ...s.status?.ok }, err: { ...s.status?.err } } };
   } catch { return emptyState(); }
 }
-const save = (env: Env, s: State) => env.kv.set("state", JSON.stringify(s));
 export function loadConfig(env: Env): Config | null {
   try { return JSON.parse(env.kv.get("config") ?? "null") as Config | null; } catch { return null; }
 }
+const up = (t: string) => t.trim().toUpperCase();
+/** Saves what to watch. Stocks no longer watched are forgotten; turned off, the next look is a fresh silent one. */
 export function saveConfig(env: Env, c: Config): void {
-  env.kv.set("config", JSON.stringify({ ...c, tickers: [...new Set(c.tickers.map((t) => t.toUpperCase()))].slice(0, 200) }));
+  const names: Record<string, string> = {};
+  for (const [k, v] of Object.entries(c.names ?? {})) names[up(k)] = v;
+  const cfg: Config = { ...c, names, tickers: [...new Set((c.tickers ?? []).map(up).filter(Boolean))].slice(0, 200) };
+  env.kv.set("config", JSON.stringify(cfg));
+  const s = loadState(env);
+  tidy(s, cfg, env.now());
+  env.kv.set("state", JSON.stringify(s));
+}
+/** The memory for this config: when each stock joined, no first looks kept for stocks not watched (or when off). */
+function tidy(s: State, cfg: Config | null, now: number): void {
+  if (!cfg?.enabled) { s.joined = {}; s.base = {}; return; }
+  const on = new Set(cfg.tickers);
+  for (const t of Object.keys(s.joined)) if (!on.has(t)) delete s.joined[t];
+  for (const k of Object.keys(s.base)) if (!on.has(k.slice(k.indexOf(":") + 1))) delete s.base[k];
+  for (const t of cfg.tickers) s.joined[t] ??= now;
+  for (const k of Object.keys(s.seen)) if (s.seen[k] < now - KEEP_SEEN) delete s.seen[k];
+}
+const minMerge = (a: Record<string, number>, b: Record<string, number>) => {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b)) out[k] = out[k] == null ? v : Math.min(out[k], v);
+  return out;
+};
+const OWNS: Record<"check" | "ingest", Source[]> = { check: ["officials", "news"], ingest: ["insiders"] };
+/** The memory as saved now (`fresh`) with this writer's work merged in: see the top of this file. */
+export function merge(fresh: State, mine: State, who: "check" | "ingest"): State {
+  const byId = new Map<string, Alert>();
+  for (const a of [...mine.alerts, ...fresh.alerts]) if (!byId.has(a.id)) byId.set(a.id, a);
+  const out: State = { ...fresh, seen: minMerge(fresh.seen, mine.seen), joined: minMerge(fresh.joined, mine.joined), base: minMerge(fresh.base, mine.base),
+    alerts: [...byId.values()].sort((a, b) => b.at - a.at).slice(0, MAX_ALERTS),
+    status: { at: fresh.status.at, ok: { ...fresh.status.ok }, err: { ...fresh.status.err } } };
+  for (const src of OWNS[who]) {
+    if (mine.status.ok[src] != null) out.status.ok[src] = mine.status.ok[src]; else delete out.status.ok[src];
+    if (mine.status.err[src] != null) out.status.err[src] = mine.status.err[src]; else delete out.status.err[src];
+  }
+  if (who === "check") { out.sha = mine.sha; out.dlAt = mine.dlAt; out.newsCursor = mine.newsCursor; out.status.at = mine.status.at; }
+  return out;
+}
+/**
+ * Saves this writer's work merged into the memory, then shows the notifications for `found`, minus any item another
+ * writer took in meanwhile (and none when alerts were turned off meanwhile). Returns what was notified.
+ */
+function commit(env: Env, s: State, found: Alert[], who: "check" | "ingest"): Alert[] {
+  const fresh = loadState(env), cfg = loadConfig(env), now = env.now();
+  const keep = cfg?.enabled ? found.filter((a) => fresh.seen[a.id] == null && cfg.tickers.includes(a.ticker)) : [];
+  const merged = merge(fresh, { ...s, alerts: [...keep, ...s.alerts] }, who);
+  tidy(merged, cfg, now);
+  env.kv.set("state", JSON.stringify(merged));
+  Object.assign(s, merged);                        // this writer goes on from the merged memory
+  if (keep.length) env.notify(notesFor(keep));     // saved first: shown at most once
+  return keep;
 }
 
 /** A 31-bit notification id from an item id (Android notification ids are 32-bit ints). */
@@ -80,92 +143,101 @@ export function noteId(id: string): number {
 /** 1234567 -> "1,234,567" (the runner's engine has no Intl). */
 export const thousands = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const dayStart = (ms: number) => Math.floor(ms / DAY) * DAY;
 const money = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${Math.round(n / 1e3)}K` : `$${Math.round(n)}`);
+const httpErr = (what: string, status: number) => new Error(`${what}: ${status < 0 ? "the server refused (HTTP 4xx/5xx)" : `HTTP ${status}`}`);
+const msg = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 120);
 
+type Item = { id: string; when: number; item: Alert };
 /**
- * The stocks whose items are new to the watch are taken in silently (their base time is set); others alert.
- * `items` are this source's current items for one stock; returns the ones to alert on and marks all as seen.
+ * One source's current items for one stock -> the ones to alert on (each item still in its window is marked seen).
+ * The first look takes items in silently, except those dated after the stock joined the watch (`exact`: after the
+ * moment; otherwise after that day). Later looks alert on every new item; with `grace` (officials) only on reports
+ * filed at most that long before the first look (or after the stock joined).
  */
-function diff<T>(s: State, source: string, ticker: string, items: { id: string; when: number; item: T }[], recent: number, now: number): T[] {
+function diff(s: State, source: string, ticker: string, items: Item[], recent: number, now: number, exact = false, grace?: number): Alert[] {
   const key = `${source}:${ticker}`, first = s.base[key] == null;
   if (first) s.base[key] = now;
-  const out: T[] = [];
+  const joined = s.joined[ticker] ?? now, after = exact ? joined : dayStart(joined) + DAY;
+  const since = first ? after : grace == null ? -Infinity : Math.min(after, s.base[key] - grace);
+  const out: Alert[] = [];
   for (const x of items) {
-    if (s.seen[x.id] != null) continue;
+    if (x.when < now - recent || s.seen[x.id] != null) continue;       // out of its window: never stored, never alerts
     s.seen[x.id] = now;
-    if (!first && x.when >= now - recent) out.push(x.item);
+    if (x.when >= since) out.push({ ...x.item, at: now });
   }
   return out;
 }
 
 // ---------------------------------------------------------------- officials (Congress and executive branch)
 type Raw = { id?: string; source_id?: string; transaction_date?: string; filing_date?: string; owner?: string | null; ticker?: string | null;
-  asset_name?: string; asset_type?: string | null; transaction_type?: string; amount_range_label?: string; filer_name?: string; office?: string | null; doc_url?: string };
+  asset_name?: string | null; asset_type?: string | null; transaction_type?: string; amount_range_label?: string; filer_name?: string; office?: string | null; doc_url?: string };
 const STOCKLIKE = new Set(["st", "stock", "op", "stock option", "ef", "etf"]);
-const OWNER: Record<string, string> = { sp: "spouse", spouse: "spouse", jt: "joint", joint: "joint", dc: "dependent child", child: "dependent child" };
-const who = (r: Raw) => (r.source_id === "senate_efd" ? "Sen." : r.source_id === "oge_executive" ? "" : "Rep.") + " " + (r.filer_name ?? "").replace(/\s+/g, " ").trim();
+const NOT_STOCK = /\b(linked to|note|notes|bond|bonds|perpetual|hybrid|treasury)\b/i;
+const OWNER: Record<string, string> = { sp: "spouse's account", spouse: "spouse's account", jt: "joint account", joint: "joint account",
+  dc: "dependent child's account", child: "dependent child's account" };
+/** "BRK.B", "BRK/B" and "BRK-B" are one stock. */
+export const normTicker = (t: string) => t.trim().toUpperCase().replace(/[./]/g, "-");
+function who(r: Raw): string {
+  const name = (r.filer_name ?? "").replace(/\s+/g, " ").trim();
+  if (r.source_id === "senate_efd") return `Sen. ${name}`;
+  if (r.source_id === "house_clerk") return `Rep. ${name}`;
+  const office = (r.office ?? "").replace(/\s+/g, " ").trim();
+  return office ? `${name} (${office})` : name;
+}
+/** A stock (or option, ETF) trade? Rows without a type count unless the asset reads like a note or a bond. */
+export function stockLike(r: Raw): boolean {
+  const t = (r.asset_type ?? "").trim().toLowerCase();
+  return t ? STOCKLIKE.has(t) : !NOT_STOCK.test(r.asset_name ?? "");
+}
 
-/** Officials' trades in the dataset for the watched stocks: id, the day the report was filed, and the alert. */
-export function officialItems(rows: Raw[], tickers: Set<string>, now: number): Map<string, { id: string; when: number; item: Alert }[]> {
-  const out = new Map<string, { id: string; when: number; item: Alert }[]>();
+/** Officials' trades in the dataset for the watched stocks (matched by normalized ticker): id, filing day, alert. */
+export function officialItems(rows: Raw[], watched: string[], now: number): Map<string, Item[]> {
+  const of = new Map(watched.map((t) => [normTicker(t), t]));
+  const out = new Map<string, Item[]>();
   for (const r of rows) {
-    const t = (r.ticker ?? "").trim().toUpperCase();
-    if (!tickers.has(t)) continue;
+    const t = of.get(normTicker(r.ticker ?? ""));
+    if (!t) continue;
     const tx = (r.transaction_type ?? "").toLowerCase();
     const side = tx.startsWith("purchase") ? "bought" : tx.startsWith("sale") ? "sold" : null;
     const filed = Date.parse(`${(r.filing_date ?? "").slice(0, 10)}T00:00:00Z`);
-    if (!side || !Number.isFinite(filed) || !STOCKLIKE.has((r.asset_type ?? "").trim().toLowerCase())) continue;
-    const id = `o:${r.id ?? `${r.doc_url}|${t}|${r.transaction_date}|${tx}|${r.amount_range_label}|${r.owner}`}`;
+    if (!side || !Number.isFinite(filed) || !stockLike(r)) continue;
+    const id = `o:${r.id ?? `${r.doc_url}|${normTicker(r.ticker ?? "")}|${r.transaction_date}|${tx}|${r.amount_range_label}|${r.owner}`}`;
     const owner = OWNER[(r.owner ?? "").trim().toLowerCase()];
-    const item: Alert = { id, at: now, ticker: t, kind: "official", title: `${t}: ${who(r).trim()} ${side}${tx.includes("partial") ? " (part)" : ""}`,
-      body: `${r.amount_range_label || "amount not given"} · traded ${(r.transaction_date ?? "").slice(0, 10)}, reported ${iso(filed)}${owner ? ` · ${owner}'s account` : ""}`,
+    const item: Alert = { id, at: now, ticker: t, kind: "official", title: `${t}: ${who(r)} ${side}${tx.includes("partial") ? " (part)" : ""}`,
+      body: `${r.amount_range_label || "amount not given"} · traded ${(r.transaction_date ?? "").slice(0, 10)}, reported ${iso(filed)}${owner ? ` · ${owner}` : ""}`,
       url: r.doc_url };
     (out.get(t) ?? out.set(t, []).get(t)!).push({ id, when: filed, item });
   }
   return out;
 }
 
+/** The dataset's version from GitHub's API (a few KB), or null when it did not answer. */
+async function version(env: Env): Promise<string | null> {
+  try {
+    const v = await env.get(DATASET_VERSION, UA);
+    if (v.status !== 200) return null;
+    const sha = (JSON.parse(v.text) as { sha?: string }[])[0]?.sha;
+    return typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+  } catch { return null; }
+}
 async function officials(env: Env, s: State, cfg: Config, now: number): Promise<Alert[]> {
-  // Is there a new version? An ETag answer costs nothing; without one, GitHub's API names the file's last commit.
-  let r: Fetched;
-  if (s.etag) {
-    r = await env.get(DATASET, { ...UA, "If-None-Match": s.etag });
-    if (r.status === 304) return [];
-  } else {
-    if (s.sha) {
-      const v = await env.get(DATASET_VERSION, UA);
-      const sha = v.status === 200 ? (JSON.parse(v.text) as { sha?: string }[])[0]?.sha : undefined;
-      if (sha && sha === s.sha) return [];
-    }
-    r = await env.get(DATASET, UA);
-  }
-  if (r.status !== 200) throw new Error(`dataset: HTTP ${r.status}`);
+  const sha = await version(env);
+  if (sha && sha === s.sha) return [];                                 // unchanged: nothing to download
+  if (!sha && s.dlAt && now - s.dlAt < MAIN_EVERY) throw new Error("GitHub did not say if the dataset changed; it is read again within 12 hours");
+  const r = await env.get(sha ? datasetAt(sha) : DATASET, UA);           // by commit: exactly the version just named
+  if (r.status !== 200) throw httpErr("dataset", r.status);
   const rows = JSON.parse(r.text) as Raw[];
-  const etag = r.header("etag");
-  if (etag) s.etag = etag;
-  else {
-    const v = await env.get(DATASET_VERSION, UA).catch(() => null);
-    const sha = v && v.status === 200 ? (JSON.parse(v.text) as { sha?: string }[])[0]?.sha : undefined;
-    if (sha) s.sha = sha;
-  }
-  const by = officialItems(Array.isArray(rows) ? rows : [], new Set(cfg.tickers), now);
-  const out: Alert[] = [];
-  // Officials are one dataset: a stock's base is the time it joined the watch, so a report filed after that alerts
-  // even when the stock had no report the first time (time-based, not set-based like the per-stock sources).
-  for (const t of cfg.tickers) {
-    const key = `official:${t}`;
-    const since = s.base[key] ?? (s.base[key] = now);
-    for (const x of by.get(t) ?? []) {
-      if (s.seen[x.id] != null) continue;
-      s.seen[x.id] = now;
-      if (x.when >= since - 2 * DAY && x.when >= now - OFFICIAL_RECENT) out.push(x.item);
-    }
-  }
-  return out;
+  if (!Array.isArray(rows)) throw new Error("dataset: not a list");
+  s.dlAt = now;
+  if (sha) s.sha = sha;                                                 // only once it was read
+  const by = officialItems(rows, cfg.tickers, now);
+  return cfg.tickers.flatMap((t) => diff(s, "official", t, by.get(t) ?? [], OFFICIAL_RECENT, now, false, OFFICIAL_GRACE));
 }
 
-// ---------------------------------------------------------------- company insiders (Form 4, via Yahoo's list)
-type YTx = { shares?: { raw?: number }; value?: { raw?: number }; transactionText?: string; filerName?: string; filerRelation?: string; startDate?: { raw?: number; fmt?: string } };
+// ---------------------------------------------------------------- company insiders (Form 4, read by the app)
+export type YTx = { shares?: { raw?: number }; value?: { raw?: number }; transactionText?: string; filerName?: string; filerRelation?: string;
+  startDate?: { raw?: number; fmt?: string } };
 const titleCase = (x: string) => x.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 /** Open-market buys and sells only (awards, option exercises, gifts and tax withholding are pay or paperwork). */
 export function sideOf(text: string): "bought" | "sold" | null {
@@ -174,49 +246,35 @@ export function sideOf(text: string): "bought" | "sold" | null {
   if (/\bpurchase\b|\bbought\b|\bbuy\b/.test(t)) return "bought";
   return null;
 }
-export function insiderItems(ticker: string, txs: YTx[]): { id: string; when: number; item: Alert }[] {
-  const out: { id: string; when: number; item: Alert }[] = [];
+const role = (r: string) => (/beneficial owner|10%/i.test(r) ? "10% owner" : titleCase(r));
+export function insiderItems(ticker: string, txs: YTx[]): Item[] {
+  const out: Item[] = [];
   for (const x of txs) {
     const side = sideOf(x.transactionText ?? "");
     const date = x.startDate?.fmt ?? (x.startDate?.raw ? iso(x.startDate.raw * 1000) : "");
     const when = Date.parse(`${date}T00:00:00Z`);
-    if (!Number.isFinite(when)) continue;
+    if (!side || !Number.isFinite(when)) continue;                      // pay or paperwork never alerts: not stored
     const name = titleCase(x.filerName ?? "?"), sh = x.shares?.raw ?? 0, v = x.value?.raw ?? 0;
-    // one id whichever path read it (the app title-cases names, Yahoo sends them in capitals)
+    // one id whichever way the name was written (the app title-cases names, Yahoo sends capitals)
     const id = `i:${ticker}|${(x.filerName ?? "").toUpperCase()}|${date}|${sh}|${(x.transactionText ?? "").slice(0, 60)}`;
-    if (!side) { out.push({ id, when: -Infinity, item: null as unknown as Alert }); continue; }     // remembered, never alerts
     out.push({ id, when, item: { id, at: 0, ticker, kind: "insider",
-      title: `${ticker}: ${x.filerRelation ? `${titleCase(x.filerRelation)} ` : ""}${name} ${side}${sh ? ` ${thousands(sh)} shares` : ""}`,
-      body: `${v ? `${money(v)} · ` : ""}${date} · Form 4`, url: `https://finance.yahoo.com/quote/${ticker}/insider-transactions` } });
+      title: `${ticker}: ${x.filerRelation ? `${role(x.filerRelation)} ` : ""}${name} ${side}${sh ? ` ${thousands(sh)} shares` : ""}`,
+      body: `${v ? `${money(v)} · ` : ""}${date} · Form 4`,
+      url: `https://finance.yahoo.com/quote/${ticker}/insider-transactions` } });
   }
   return out;
 }
-/** Yahoo serves insiders inside a session: a cookie from fc.yahoo.com and a crumb. Kept 12 hours. */
-async function session(env: Env, s: State, now: number): Promise<{ cookie: string; crumb: string } | null> {
-  if (s.session && now - s.session.at < SESSION_TTL) return s.session;
-  const first = await env.get("https://fc.yahoo.com/", UA);
-  const raw = first.header("set-cookie");
-  const cookie = (raw ?? "").split(/,(?=\s*[A-Za-z0-9_]+=)/).map((c) => c.split(";")[0].trim()).filter((c) => c.includes("=")).join("; ");
-  if (!cookie) return null;                         // this engine does not show cookies: insiders are read in the app
-  const c = await env.get(`${Q}/v1/test/getcrumb`, { ...UA, Cookie: cookie });
-  const crumb = c.text.trim();
-  if (c.status !== 200 || !crumb || crumb.length > 40 || crumb.includes("<")) throw new Error(`insiders: Yahoo session HTTP ${c.status}`);
-  s.session = { cookie, crumb, at: now };
-  return s.session;
-}
-async function insidersOf(env: Env, s: State, ticker: string, now: number): Promise<Alert[] | null> {
-  const ss = await session(env, s, now);
-  if (!ss) return null;
-  const r = await env.get(`${Q}/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=insiderTransactions&crumb=${encodeURIComponent(ss.crumb)}`,
-                          { ...UA, Cookie: ss.cookie });
-  if (r.status === 401 || r.status === 403) { s.session = undefined; throw new Error(`insiders: Yahoo HTTP ${r.status}`); }
-  if (r.status === 404) return [];
-  if (r.status !== 200) throw new Error(`insiders: Yahoo HTTP ${r.status}`);
-  const j = JSON.parse(r.text) as { quoteSummary?: { result?: { insiderTransactions?: { transactions?: YTx[] } }[] } };
-  return ingestInsidersInto(s, ticker, j.quoteSummary?.result?.[0]?.insiderTransactions?.transactions ?? [], now);
-}
-function ingestInsidersInto(s: State, ticker: string, txs: YTx[], now: number): Alert[] {
-  return diff(s, "insider", ticker, insiderItems(ticker, txs), INSIDER_RECENT, now).filter(Boolean).map((a) => ({ ...a, at: now }));
+
+/** Insiders read by the app (the background engine cannot open Yahoo's session): same rules, same memory. */
+export function ingestInsiders(env: Env, ticker: string, txs: YTx[]): number {
+  const cfg = loadConfig(env), t = up(ticker);
+  if (!cfg?.enabled || !cfg.insiders || !cfg.tickers.includes(t)) return 0;
+  const s = loadState(env), now = env.now();
+  tidy(s, cfg, now);
+  const found = diff(s, "insider", t, insiderItems(t, txs), INSIDER_RECENT, now);
+  s.status.ok.insiders = now;
+  delete s.status.err.insiders;
+  return commit(env, s, found, "ingest").length;
 }
 
 // ---------------------------------------------------------------- major news
@@ -226,123 +284,111 @@ type YNews = { uuid?: string; title?: string; publisher?: string; link?: string;
 const MAJOR: [RegExp, string][] = [
   [/\b(investigat\w*|probes?|probed|subpoena\w*|indict\w*|criminal|fraud|raid(ed)?|wiretap)\b/i, "investigation"],
   [/\b(sec|doj|ftc|fda|department of justice|justice department|european commission|eu regulators?|antitrust|regulators?)\b.{0,40}\b(charg\w*|sues?|sued|fine[sd]?|penalt\w*|block\w*|ban\w*|reject\w*|halt\w*|warn\w*|order\w*|approv\w*)\b/i, "regulator"],
-  [/\b(lawsuit|sued|sues|class action|settle\w*)\b/i, "lawsuit"],
+  [/\b(fined|fines|faces? (a )?(record |big |huge )?fines?|antitrust (case|suit|lawsuit|trial)|loses? (\w+ ){0,3}(case|lawsuit|suit|appeal|trial)|verdict)\b/i, "legal"],
+  [/\b(class[- ]action|sued by (the )?(sec|doj|ftc|justice department|department of justice|states?|\w+ attorneys? general)|(states?|attorneys? general)\b.{0,20}\bsue[sd]?)\b|\$\s?\d[\d.,]*\s?(million|billion|bn|[mb])\b.{0,30}\bsettle\w*|\bsettle\w*\b.{0,30}\$\s?\d[\d.,]*\s?(million|billion|bn|[mb])\b/i, "lawsuit"],
   [/\b(bankrupt\w*|chapter 11|insolven\w*|delist\w*|going concern|default(s|ed)? on)\b/i, "solvency"],
   [/\b(trading halt\w*|halts? trading|recall\w*|data breach|cyber ?attack|hack(ed|ers)?|outage)\b/i, "incident"],
-  [/\b(restat\w*|accounting (irregular\w*|probe|issue\w*)|auditor resign\w*|short[- ]seller|short report)\b/i, "accounting"],
-  [/\b(ceo|cfo|chief executive|chief financial officer|chair(man|woman)?|founder)\b.{0,40}\b(resign\w*|steps? down|stepping down|ousted|fired|depart\w*|to leave|retir\w*|dies|died|arrested)\b/i, "leadership"],
-  [/\b(to acquire|acquisition of|agrees? to buy|merger|takeover|buyout|tender offer|hostile bid|to be acquired|bid for)\b/i, "deal"],
-  [/\b(cuts?|lowers?|slash\w*|withdraws?|suspends?)\b.{0,20}\b(guidance|forecast|outlook|dividend)\b|\bprofit warning\b/i, "outlook"],
+  [/\b(restat\w*|accounting (irregular\w*|probe|issue\w*)|auditor (resign\w*|quits?)|short[- ]seller|short report)\b/i, "accounting"],
+  [/\b(ceo|cfo|chief executive|chief financial officer|chair(man|woman)?|founder)\b.{0,40}\b(resign\w*|steps? down|stepping down|ousted|fired|depart\w*|to leave|retir\w*|dies|died|arrested)\b|\b(names?|named|appoints?|picks?|taps?)\b.{0,30}\bnew (ceo|chief executive|cfo)\b/i, "leadership"],
+  [/\b(to acquire|acquisition of|agrees? to buy|merger (with|agreement)|merge with|to merge|takeover|buyout|tender offer|hostile bid|to be acquired|bid for)\b/i, "deal"],
+  [/\b(cuts?|lowers?|slash\w*|withdraws?|suspends?)\b.{0,20}\b(guidance|forecast|outlook|dividend)\b|\bprofit warning\b|\bwarns?\b.{0,30}\b(sales|revenue|profits?|earnings)\b.{0,20}\b(declin\w*|drop\w*|fall\w*|slump\w*|plunge\w*)|\bwarns?\b.{0,30}\b(declin\w*|falling|lower|weak\w*)\b.{0,15}\b(sales|revenue|profits?|earnings)\b/i, "outlook"],
   [/\b(export (ban|curb|restriction|control)s?|sanction\w*|tariff\w*)\b/i, "trade rules"],
 ];
-const CHATTER = /\b(should you|is it time|top \d+|\d+ (stocks|reasons)|buy now|better buy|price target|analyst|rating|upgrade|downgrade|stocks? to (buy|watch)|motley|zacks|earnings preview|what to expect|here'?s why|watch list)\b/i;
+const CHATTER = /\b(should you|is it time|top \d+|\d+ (stocks|reasons)|buy now|better buy|price targets?|analysts?|ratings?|upgrades?|downgrades?|stocks? to (buy|watch)|motley|zacks|earnings preview|what to expect|here'?s why|watch list)\b/i;
 const GENERIC = new Set(["the", "inc", "corp", "corporation", "company", "co", "ltd", "limited", "plc", "group", "holdings", "holding", "class", "common", "stock",
   "shares", "trust", "fund", "etf", "international", "global", "industries", "technologies", "technology"]);
+const AMBIGUOUS = new Set(["american", "general", "united", "first", "national", "new"]);
+const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Why a headline about this stock matters ("investigation", "deal", ...), or null when it is ordinary news. */
 export function majorWhy(title: string): string | null {
   if (!title || CHATTER.test(title)) return null;
   return MAJOR.find(([re]) => re.test(title))?.[1] ?? null;
 }
-/** Is the headline about this stock: tagged by Yahoo with it among a few tickers, or naming the company or ticker. */
+/** The words a headline names the company by ("nvidia", "general motors"), or null. */
+export function nameWords(name: string): string | null {
+  const ws = name.toLowerCase().replace(/[^a-z0-9&' ]+/g, " ").split(/\s+/).filter(Boolean);
+  const i = ws.findIndex((w) => w.length >= 3 && !GENERIC.has(w));
+  if (i < 0) return null;
+  if (!AMBIGUOUS.has(ws[i])) return ws[i];
+  return i + 1 < ws.length && !GENERIC.has(ws[i + 1]) ? `${ws[i]} ${ws[i + 1]}` : null;
+}
+/** Is the headline about this stock: naming the company or its ticker, or tagged by Yahoo with it among a few. */
 export function about(n: YNews, ticker: string, name: string): boolean {
   const tags = (n.relatedTickers ?? []).map((t) => t.toUpperCase());
-  const title = (n.title ?? "").toLowerCase();
-  const base = ticker.split(/[.\-=]/)[0].toLowerCase();
-  const word = name.toLowerCase().replace(/[^a-z0-9& ]+/g, " ").split(/\s+/).find((w) => w.length >= 3 && !GENERIC.has(w));
-  const named = (!!word && new RegExp(`\\b${word.replace(/[^a-z0-9]/g, "")}\\b`).test(title)) || (base.length >= 3 && new RegExp(`\\b${base}\\b`).test(title));
+  const title = n.title ?? "";
+  const words = nameWords(name), base = ticker.split(/[.\-=]/)[0].toUpperCase();
+  const named = (!!words && new RegExp(`(?<![a-z0-9])${words.split(" ").map(esc).join("\\s+")}(?![a-z0-9])`).test(title.toLowerCase()))
+    || (base.length >= 3 && new RegExp(`(?<![A-Za-z0-9])${esc(base)}(?![A-Za-z0-9])`).test(title));   // the ticker as written: "NOW", not "now"
   return named || (tags.includes(ticker.toUpperCase()) && tags.length <= 3);
 }
-export function newsItems(ticker: string, name: string, news: YNews[]): { id: string; when: number; item: Alert }[] {
-  return news.filter((n) => n.title && n.link).map((n) => {
+/** Major headlines about this stock (the others can never alert and are not stored). */
+export function newsItems(ticker: string, name: string, news: YNews[]): Item[] {
+  const out: Item[] = [];
+  for (const n of news) {
+    if (!n.title || !n.link || !about(n, ticker, name)) continue;
+    const why = majorWhy(n.title);
+    if (!why) continue;
     const id = `n:${n.uuid ?? n.link}`;
-    const why = about(n, ticker, name) ? majorWhy(n.title!) : null;
-    return { id, when: why ? (n.providerPublishTime ?? 0) * 1000 : -Infinity,
-      item: why ? { id, at: 0, ticker, kind: "news" as const, title: `${ticker}: ${n.title!.slice(0, 120)}`, body: `${n.publisher ?? "News"} · ${why}`, url: n.link } : null as unknown as Alert };
-  });
+    out.push({ id, when: (n.providerPublishTime ?? 0) * 1000,
+      item: { id, at: 0, ticker, kind: "news", title: `${ticker}: ${n.title.slice(0, 120)}`, body: `${n.publisher ?? "News"} · ${why}`, url: n.link } });
+  }
+  return out;
 }
 async function newsOf(env: Env, s: State, ticker: string, name: string, now: number): Promise<Alert[]> {
-  const q = encodeURIComponent(ticker);
-  const r = await env.get(`${Q}/v1/finance/search?q=${q}&quotesCount=0&newsCount=10&listsCount=0`, UA);
-  if (r.status !== 200) throw new Error(`news: Yahoo HTTP ${r.status}`);
+  const r = await env.get(`${Q}/v1/finance/search?q=${encodeURIComponent(ticker)}&quotesCount=0&newsCount=10&listsCount=0`, UA);
+  if (r.status !== 200) throw httpErr("news: Yahoo", r.status);
   const j = JSON.parse(r.text) as { news?: YNews[] };
-  return diff(s, "news", ticker, newsItems(ticker, name, j.news ?? []), NEWS_RECENT, now).filter(Boolean).map((a) => ({ ...a, at: now }));
+  return diff(s, "news", ticker, newsItems(ticker, name, j.news ?? []), NEWS_RECENT, now, true);
 }
 
 // ---------------------------------------------------------------- one run
 /** Notifications for new alerts: each on its own when there are a few, one summary when there are many. */
 export function notesFor(alerts: Alert[]): Note[] {
-  if (alerts.length <= MAX_NOTES) return alerts.map((a) => ({ id: noteId(a.id), title: a.title, body: a.body, group: a.ticker }));
+  if (alerts.length <= MAX_NOTES) return alerts.map((a) => ({ id: noteId(a.id), title: a.title, body: a.body }));
   const by = new Map<string, number>();
   for (const a of alerts) by.set(a.ticker, (by.get(a.ticker) ?? 0) + 1);
   const what = [...by].map(([t, n]) => `${t} ${n}`).join(", ");
   return [{ id: noteId(`summary:${alerts.map((a) => a.id).join("|")}`), title: `${alerts.length} new alerts for your stocks`, body: `${what}. Open ProjectInvest to see them.` }];
 }
-function record(env: Env, s: State, alerts: Alert[]): void {
-  if (!alerts.length) return;
-  s.alerts = [...alerts, ...s.alerts].slice(0, MAX_ALERTS);
-  env.notify(notesFor(alerts));
-}
-function prune(s: State, now: number): void {
-  for (const k of Object.keys(s.seen)) if (s.seen[k] < now - KEEP_SEEN) delete s.seen[k];
-}
 
 /**
- * One check. Each source is independent: one failing does not stop the others, and the state is saved after each
- * source, so a run cut short by the system keeps what it did.
+ * One check: the officials (downloaded only if the dataset changed) and the news of a few stocks in turn. One source
+ * failing does not stop the other; the memory is saved after each step, so a run cut short keeps what it did.
  */
-export async function check(env: Env, opts: { budgetMs?: number; perRun?: number } = {}): Promise<Status & { alerts: number }> {
-  const cfg = loadConfig(env), s = loadState(env), start = env.now();
-  let count = 0;
-  if (!cfg || !cfg.enabled || !cfg.tickers.length) return { ...s.status, alerts: 0 };
-  const done = (src: "officials" | "insiders" | "news", e?: unknown) => {
-    if (e === undefined) { s.status.ok[src] = env.now(); delete s.status.err[src]; }
-    else s.status.err[src] = String((e as Error)?.message ?? e).slice(0, 120);
-  };
-  if (cfg.officials) {
-    try { const a = await officials(env, s, cfg, env.now()); record(env, s, a); count += a.length; done("officials"); }
-    catch (e) { done("officials", e); }
-    save(env, s);
-  }
-  if (cfg.insiders || cfg.news) {
-    const n = cfg.tickers.length, per = Math.min(n, opts.perRun ?? PER_RUN);
-    let insidersOk = true, newsOk = true;
-    for (let k = 0; k < per; k++) {
-      if (env.now() - start > (opts.budgetMs ?? BUDGET_MS)) break;     // the next run continues from here
-      const t = cfg.tickers[s.cursor % n];             // the cursor moves one stock per step
-      const retry = s.status.insidersInApp && env.now() - (s.status.inAppAt ?? 0) > DAY;
-      if (cfg.insiders && (!s.status.insidersInApp || retry)) {
-        try {
-          const a = await insidersOf(env, s, t, env.now());
-          if (a === null) { if (!s.status.insidersInApp || retry) s.status.inAppAt = env.now(); s.status.insidersInApp = true; }
-          else { s.status.insidersInApp = false; record(env, s, a); count += a.length; }
-        } catch (e) { insidersOk = false; done("insiders", e); }
-      }
-      if (cfg.news) {
-        try { const a = await newsOf(env, s, t, cfg.names[t] ?? t, env.now()); record(env, s, a); count += a.length; }
-        catch (e) { newsOk = false; done("news", e); }
-      }
-      s.cursor = (s.cursor + 1) % n;
-      save(env, s);
-    }
-    if (cfg.insiders && insidersOk && !s.status.insidersInApp) done("insiders");
-    if (cfg.news && newsOk) done("news");
-  }
-  prune(s, env.now());
-  s.status.at = env.now();
-  save(env, s);
-  return { ...s.status, alerts: count };
-}
-
-/** Insiders read by the app itself (when the background cannot open Yahoo's session): same rules, same memory. */
-export function ingestInsiders(env: Env, ticker: string, txs: YTx[]): number {
+export async function check(env: Env, opts: { budgetMs?: number; perRun?: number } = {}): Promise<CheckResult> {
   const cfg = loadConfig(env);
-  if (!cfg?.enabled || !cfg.insiders || !cfg.tickers.includes(ticker.toUpperCase())) return 0;
-  const s = loadState(env), now = env.now();
-  const a = ingestInsidersInto(s, ticker.toUpperCase(), txs, now);
-  record(env, s, a);
-  s.status.ok.insiders = now;
-  delete s.status.err.insiders;
-  save(env, s);
-  return a.length;
+  if (!cfg || !cfg.enabled || !cfg.tickers.length || !(cfg.officials || cfg.news)) return { ...loadState(env).status, alerts: 0 };
+  const start = env.now(), lease = Number(env.kv.get("lease") ?? 0);
+  if (lease > 0 && start >= lease && start - lease < LEASE_MS) return { ...loadState(env).status, alerts: 0, busy: true };
+  env.kv.set("lease", String(start));
+  try {
+    const s = loadState(env);
+    tidy(s, cfg, start);
+    let count = 0;
+    if (cfg.officials) {
+      let found: Alert[] = [];
+      try { found = await officials(env, s, cfg, env.now()); s.status.ok.officials = env.now(); delete s.status.err.officials; }
+      catch (e) { s.status.err.officials = msg(e); }
+      count += commit(env, s, found, "check").length;
+    }
+    if (cfg.news) {
+      const n = cfg.tickers.length, per = Math.min(n, opts.perRun ?? NEWS_PER_RUN);
+      let read = 0, failed: string | undefined;
+      for (let k = 0; k < per; k++) {
+        if (env.now() - start > (opts.budgetMs ?? BUDGET_MS)) break;    // the next run continues from here
+        const t = cfg.tickers[s.newsCursor % n];
+        let found: Alert[] = [];
+        try { found = await newsOf(env, s, t, cfg.names[t] ?? t, env.now()); read++; }
+        catch (e) { failed = msg(e); }
+        s.newsCursor = (s.newsCursor + 1) % n;
+        count += commit(env, s, found, "check").length;
+      }
+      if (read) s.status.ok.news = env.now();
+      if (failed) s.status.err.news = failed; else if (read) delete s.status.err.news;
+    }
+    s.status.at = env.now();
+    commit(env, s, [], "check");
+    return { ...s.status, alerts: count };
+  } finally { env.kv.set("lease", "0"); }
 }
 export const alertsOf = (env: Env) => loadState(env).alerts;

@@ -103,7 +103,7 @@ export default function App() {
     setReady(true);
     try { setSettings(await api.settings()); } catch (e) { setErr((e as Error).message); }
     load();
-    alerts().then((n) => n.onAppOpen());           // stock alerts: send the watch list, catch up if a run is overdue
+    alerts().then((n) => n.onAppOpen());           // stock alerts: a few seconds later, send the stocks and read due insiders
   }, [load, passLock]);
 
   useEffect(() => { boot(); }, [boot]);
@@ -116,8 +116,7 @@ export default function App() {
     if (!isNative()) return;
     let hiddenAt = 0;
     const h = CapApp.addListener("appStateChange", async ({ isActive }) => {
-      // leaving the app: the background runner gets the current stocks (one just added is watched from now on)
-      if (!isActive) { hiddenAt = Date.now(); alerts().then((n) => n.configure()).catch(() => undefined); return; }
+      if (!isActive) { hiddenAt = Date.now(); return; }
       alerts().then((n) => n.onAppOpen());
       const dev = await getDevice();
       if (dev.lock && hiddenAt && Date.now() - hiddenAt > RELOCK_AFTER_MS) {
@@ -127,6 +126,19 @@ export default function App() {
     });
     return () => { h.then((x) => x.remove()); };
   }, [passLock]);
+
+  // Stock alerts watch the holdings and the watchlist: tell the background runner when either changes.
+  const heldKey = snap ? snap.holdings.map((h) => `${h.ticker}\t${h.name ?? ""}`).sort().join("\n") : null;
+  useEffect(() => {
+    if (!isNative() || heldKey == null || !snap) return;
+    alerts().then((n) => n.stocksChanged(snap.holdings.map((h) => ({ ticker: h.ticker, name: h.name }))));
+  }, [heldKey]);                                 // the list, not the snapshot object (it changes on every price refresh)
+  useEffect(() => {
+    if (!isNative()) return;
+    const f = () => { alerts().then((n) => n.stocksChanged()); };
+    window.addEventListener("pi:watchlist", f);
+    return () => window.removeEventListener("pi:watchlist", f);
+  }, []);
 
   // A tapped alert opens the list of recent alerts (Settings > Notifications).
   useEffect(() => {
