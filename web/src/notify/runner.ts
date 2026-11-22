@@ -5,8 +5,10 @@
 //   configure  the app sends what to watch (Settings > Notifications, and when the holdings or watchlist change)
 //   status     the app asks for the last run and the recent alerts
 //   ingest     the app hands over company insiders it read (this engine cannot open Yahoo's session)
+//   mconfigure the whole-market settings (market.ts); universe: a market's list of stocks, built by the app
 //   test       a test notification
 // The engine's fetch shows no response headers and answers HTTP >= 400 with status -1.
+import { loadMarket, loadMarketConfig, loadUniverse, saveMarketConfig, saveUniverse, scopeOf, type Listed, type MarketConfig } from "./market";
 import { alertsOf, check, ingestInsiders, loadConfig, loadState, saveConfig, type Config, type Env, type YTx } from "./watch";
 
 declare const CapacitorKV: { get(k: string): { value: string } | null; set(k: string, v: string): void };
@@ -14,7 +16,7 @@ declare const CapacitorNotifications: { schedule(n: { id: number; title: string;
 declare function addEventListener(event: string, fn: (resolve: (v?: unknown) => void, reject: (e?: unknown) => void, args: Record<string, unknown>) => void): void;
 
 const TIMEOUT_MS = 15000;                          // one request never holds a run longer than this
-const MANUAL = { budgetMs: 8000, perRun: 4 };      // "Check now" waits on the app's plugin thread: keep it short
+const MANUAL = { budgetMs: 8000, perRun: 4, market: false };   // "Check now" waits on the app's plugin thread: keep it short
 
 const env: Env = {
   async get(url, headers) {
@@ -49,6 +51,12 @@ const handle = (fn: (args: Record<string, unknown>) => Promise<unknown> | unknow
 
 addEventListener("check", handle((a) => check(env, a.manual ? MANUAL : {})));
 addEventListener("configure", handle((a) => { saveConfig(env, a as unknown as Config); return { ok: true }; }));
-addEventListener("status", handle(() => ({ status: loadState(env).status, alerts: alertsOf(env), config: loadConfig(env) })));
+addEventListener("mconfigure", handle((a) => { saveMarketConfig(env, a as unknown as MarketConfig); return { ok: true }; }));
+addEventListener("universe", handle((a) => { saveUniverse(env, a.part === "tase" ? "tase" : "us", (a.list as Listed[]) ?? []); return { ok: true }; }));
+addEventListener("status", handle(() => {
+  const m = loadMarket(env), mc = loadMarketConfig(env);
+  return { status: loadState(env).status, alerts: alertsOf(env), config: loadConfig(env),
+    market: { status: m.status, alerts: m.alerts, queue: m.queue.length, dropped: m.dropped, stocks: mc ? scopeOf(mc, loadUniverse(env)).byTicker.size : 0 } };
+}));
 addEventListener("ingest", handle((a) => ({ alerts: ingestInsiders(env, String(a.ticker ?? ""), (a.transactions as YTx[]) ?? []) })));
 addEventListener("test", handle(() => { env.notify([{ id: 1, title: "ProjectInvest", body: "Notifications work. You will get alerts for your stocks here." }]); return { ok: true }; }));

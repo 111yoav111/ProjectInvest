@@ -3,6 +3,8 @@
 // every 30 minutes; company insiders when the app opens (notify/client.ts).
 import { useEffect, useRef, useState } from "react";
 import { allow, checkNow, configure, getPrefs, onAppOpen, setPrefs, status, testNote, type NotifyPrefs } from "./client";
+import { MarketCard } from "./MarketCard";
+import type { MarketStatus } from "./client";
 import type { Alert, Status } from "./watch";
 
 const when = (ms: number | undefined) => (!ms ? "never" : new Date(ms).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }));
@@ -10,7 +12,7 @@ const KIND = { official: "Official", insider: "Insider", news: "News" } as const
 
 export function NotificationsCard() {
   const [p, setP] = useState<NotifyPrefs | null>(null);
-  const [st, setSt] = useState<{ status: Status; alerts: Alert[] } | null>(null);
+  const [st, setSt] = useState<{ status: Status; alerts: Alert[]; market?: MarketStatus } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -70,6 +72,8 @@ export function NotificationsCard() {
         {line("officials", "Officials (background)", p.officials)}
         {line("insiders", "Company insiders (checked when you open the app)", p.insiders)}
         {line("news", "News (background)", p.news)}
+        {!!p.follow?.length && <div className="muted small">Followed from the market list: {p.follow.map((t) => (
+          <button key={t} className="link" style={{ marginRight: 8 }} onClick={() => change({ follow: p.follow.filter((x) => x !== t) })}>{t} ✕</button>))}</div>}
         <div className="row" style={{ gap: 8, marginTop: 8 }}>
           <button className="btn sm" disabled={busy} onClick={run}>{busy ? "Checking…" : "Check now"}</button>
           <button className="btn sm ghost" onClick={() => testNote().then(() => setMsg("Sent a test notification.")).catch((e) => setMsg((e as Error).message))}>Test notification</button>
@@ -89,6 +93,7 @@ export function NotificationsCard() {
           </ul>
         </div>
       )}
+      <MarketCard market={st?.market} onChange={() => { getPrefs().then(setP); refresh(); }} />
     </div>
   );
 }

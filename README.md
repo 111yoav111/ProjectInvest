@@ -137,7 +137,7 @@ statistics (`web/src/local/timing.ts`) are TypeScript ports of the PC's Python, 
 - **Major news**: an investigation, a lawsuit by a regulator, a deal, a change at the top, a cut forecast. Ordinary
   market chatter (price moves, ratings, "should you buy") does not alert.
 
-How it stays light: Android runs a 13 KB script about every 30 minutes, only when the phone is online, batched
+How it stays light: Android runs a 37 KB script about every 30 minutes, only when the phone is online, batched
 with other apps, and holds it back in deep sleep. The officials' dataset is a small "has it changed?" request
 (it changes about once a day); news is read for up to 8 stocks per run, in turn. Turned off, a run reads one
 setting and stops.
@@ -146,6 +146,40 @@ How nothing slips: every report and headline is remembered (60 days), so nothing
 skipped run still finds what came in meanwhile. A stock's older items are taken in silently the first time it is
 watched; only new ones alert. A failed check is retried on the next run. Many alerts at once become one summary
 notification, and the last 60 are listed in Settings (tap one to open the stock).
+
+
+### The whole market (optional)
+
+**Settings → Notifications → Also alert me about the whole market**: every listed stock of the markets you pick
+(Nasdaq, NYSE, NYSE American, Tel Aviv), not only yours. You can **Follow** any stock from the market list: it then
+alerts like your own stocks.
+
+Built not to spam:
+
+- **"Only the big things" (the default).** Companies over $10B. Only urgent news notifies right away (bankruptcy, a
+  debt default, a restatement, a cyber attack, criminal charges), at most 3 a day, never from 10 pm to 7 am. The
+  notable rest (officials' trades over $50K, insider buys over $250K, 3 or more of a company's own people buying
+  it, probes, regulators, deals, CEO/CFO changes) comes in one summary at 6 pm. Everything is listed in Settings.
+- **"My own choice".** Pick the size, which news topics (lawsuits, investigations, regulators, bankruptcy,
+  delisting, restatements, cyber incidents, deals, leadership, outlook cuts, sanctions…), all officials or only
+  some by name, insider buys and/or sells and their amounts, what notifies right away, a daily cap, the summary
+  hour and quiet hours.
+- **Calm by design.** The same company with the same kind of news (or the same person trading it) within 7 days is
+  listed but not told again, unless it is more serious. An official's report with dozens of trades is one alert.
+  Law firms' "investor alert" ads are dropped. Planned (10b5-1) sales never alert. A headline only counts as news
+  about a company when it names it as the subject. Changing a filter starts from that moment, so a wider filter
+  never floods you.
+
+Sources: officials from the same open dataset (no extra download); company insiders (Form 4) and company events
+(8-K: bankruptcy, default, delisting notices, restatements, auditor changes, cyber incidents, takeovers) from the
+SEC's filing index, read day by day in full; U.S. Justice Department press releases; Yahoo headlines for the
+largest companies in turn (best effort). The SEC sources and the US size filter need the SEC contact in
+Settings → Data sources. Tel Aviv: headlines only (the exchange's own reports refuse apps).
+
+Light: per run, a few small requests (the SEC index costs a few 10 KB pages once per finished day; Form 4s only for
+listed companies of the chosen size, at most 20 a run; the Justice Department and today's filings every 2 hours;
+3 headline requests). Nothing slips: a day is closed only once all its pages were read, a filing that failed is
+read again later, and each item is listed once.
 
 ## Insiders on the phone
 
@@ -187,10 +221,10 @@ reports are kept in memory while the app is open.
 
 APKs are built on GitHub **only when you ask**, so normal CI stays cheap. Any of these works:
 
-- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.7.1`,
+- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.8.0`,
   target branch `ProjectInvest-Phone` > **Publish**. The APK is attached to that release a few minutes
   later.
-- **From the PC**: `git tag phone-v0.7.1 && git push origin phone-v0.7.1`
+- **From the PC**: `git tag phone-v0.8.0 && git push origin phone-v0.8.0`
 - **Or** put `[apk]` in a commit message on this branch (handy when Claude makes the change). The release
   is created automatically.
 

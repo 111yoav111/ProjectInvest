@@ -51,6 +51,27 @@ const browserRaw: HttpRaw = async (url, headers) => {
   return { status: r.status, data, headers: Object.fromEntries(r.headers.entries()) };
 };
 let rawImpl: HttpRaw = Capacitor.isNativePlatform() ? nativeRaw : browserRaw;
+
+/** A JSON POST (Yahoo's screener for a market's list of stocks). */
+export type HttpPost = (url: string, body: unknown, headers?: Record<string, string>) => Promise<{ status: number; data: unknown }>;
+const nativePost: HttpPost = async (url, body, headers) => {
+  const h: Record<string, string> = { Accept: "application/json", "Content-Type": "application/json", ...headers };
+  if (webviewUA && !h["User-Agent"]) h["User-Agent"] = webviewUA;
+  const r = await CapacitorHttp.post({ url, headers: h, data: body, responseType: "json", connectTimeout: 15000, readTimeout: 20000 });
+  let data: unknown = r.data;
+  if (typeof data === "string") { try { data = JSON.parse(data); } catch { /* text */ } }
+  return { status: r.status, data };
+};
+const browserPost: HttpPost = async (url, body, headers) => {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+  const text = await r.text();
+  let data: unknown = text;
+  try { data = JSON.parse(text); } catch { /* text */ }
+  return { status: r.status, data };
+};
+let postImpl: HttpPost = Capacitor.isNativePlatform() ? nativePost : browserPost;
+export function setHttpPost(fn: HttpPost) { postImpl = fn; }
+export const postJson: HttpPost = (url, body, headers) => postImpl(url, body, headers);
 export function setHttpRaw(fn: HttpRaw) { rawImpl = fn; }
 export const getRaw: HttpRaw = (url, headers) => rawImpl(url, headers);
 

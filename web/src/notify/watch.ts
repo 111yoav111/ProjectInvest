@@ -17,6 +17,8 @@
 // no new stock once its time budget is used. Company insiders need Yahoo's session (cookies), which the background
 // engine cannot see, so the app reads them when it opens.
 
+import { checkMarket, loadMarket, loadMarketConfig, type Officials } from "./market";
+
 export type Fetched = { status: number; text: string };            // status -1: the engine's answer for HTTP >= 400
 export type Env = {
   get(url: string, headers?: Record<string, string>): Promise<Fetched>;
@@ -33,7 +35,7 @@ export type Config = {
   names: Record<string, string>;                   // ticker -> company name (for headlines that name the company)
   officials: boolean; insiders: boolean; news: boolean;
 };
-export type Source = "officials" | "insiders" | "news";
+export type Source = "officials" | "insiders" | "news" | "market";
 export type Status = {
   at: number;                                      // last background check (ms), 0 = never
   ok: Partial<Record<Source, number>>;             // last time each source actually read something (ms)
@@ -45,6 +47,7 @@ export type State = {
   joined: Record<string, number>;                  // TICKER -> when it joined the watch
   base: Record<string, number>;                    // "source:TICKER" -> when that source first looked at it
   sha?: string;                                    // the officials' dataset version last read
+  verAt?: number;                                  // when GitHub last said which version is current
   dlAt?: number;                                   // the last dataset download (ms)
   newsCursor: number;                              // where the next run continues in the list of stocks (news)
   status: Status;
@@ -58,11 +61,13 @@ export const datasetAt = (sha: string) => `https://raw.githubusercontent.com/${R
 export const DATASET_VERSION = `https://api.github.com/repos/${REPO}/commits?path=${FILE}&per_page=1`;
 const Q = "https://query2.finance.yahoo.com";
 const UA = { "User-Agent": "ProjectInvest-phone/1.0 (open-source portfolio app)", Accept: "application/json" };
-const DAY = 86400000, HOUR = 3600000;
+export const DAY = 86400000;
+const HOUR = 3600000;
 export const KEEP_SEEN = 60 * DAY, OFFICIAL_RECENT = 30 * DAY, INSIDER_RECENT = 21 * DAY, NEWS_RECENT = 3 * DAY;
 export const OFFICIAL_GRACE = 4 * DAY;             // the dataset lists a report about 3 days after it was filed
 export const NEWS_PER_RUN = 8;                     // stocks whose news one run reads (one small request each)
 export const BUDGET_MS = 20000;                    // a run starts no new stock after this
+export const RUN_MS = 28000;                       // the whole run (my stocks, then the market) starts nothing new after this
 export const LEASE_MS = 2 * 60000;                 // a check younger than this is still running: another one skips
 export const MAIN_EVERY = 12 * HOUR;               // without GitHub's version answer, the dataset is downloaded this often
 const MAX_ALERTS = 60, MAX_NOTES = 3;
@@ -104,7 +109,7 @@ const minMerge = (a: Record<string, number>, b: Record<string, number>) => {
   for (const [k, v] of Object.entries(b)) out[k] = out[k] == null ? v : Math.min(out[k], v);
   return out;
 };
-const OWNS: Record<"check" | "ingest", Source[]> = { check: ["officials", "news"], ingest: ["insiders"] };
+const OWNS: Record<"check" | "ingest", Source[]> = { check: ["officials", "news", "market"], ingest: ["insiders"] };
 /** The memory as saved now (`fresh`) with this writer's work merged in: see the top of this file. */
 export function merge(fresh: State, mine: State, who: "check" | "ingest"): State {
   const byId = new Map<string, Alert>();
@@ -116,7 +121,7 @@ export function merge(fresh: State, mine: State, who: "check" | "ingest"): State
     if (mine.status.ok[src] != null) out.status.ok[src] = mine.status.ok[src]; else delete out.status.ok[src];
     if (mine.status.err[src] != null) out.status.err[src] = mine.status.err[src]; else delete out.status.err[src];
   }
-  if (who === "check") { out.sha = mine.sha; out.dlAt = mine.dlAt; out.newsCursor = mine.newsCursor; out.status.at = mine.status.at; }
+  if (who === "check") { out.sha = mine.sha; out.verAt = mine.verAt; out.dlAt = mine.dlAt; out.newsCursor = mine.newsCursor; out.status.at = mine.status.at; }
   return out;
 }
 /**
@@ -142,9 +147,9 @@ export function noteId(id: string): number {
 }
 /** 1234567 -> "1,234,567" (the runner's engine has no Intl). */
 export const thousands = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-const dayStart = (ms: number) => Math.floor(ms / DAY) * DAY;
-const money = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${Math.round(n / 1e3)}K` : `$${Math.round(n)}`);
+export const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+export const dayStart = (ms: number) => Math.floor(ms / DAY) * DAY;
+export const money = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${Math.round(n / 1e3)}K` : `$${Math.round(n)}`);
 const httpErr = (what: string, status: number) => new Error(`${what}: ${status < 0 ? "the server refused (HTTP 4xx/5xx)" : `HTTP ${status}`}`);
 const msg = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 120);
 
@@ -170,15 +175,15 @@ function diff(s: State, source: string, ticker: string, items: Item[], recent: n
 }
 
 // ---------------------------------------------------------------- officials (Congress and executive branch)
-type Raw = { id?: string; source_id?: string; transaction_date?: string; filing_date?: string; owner?: string | null; ticker?: string | null;
+export type Raw = { id?: string; source_id?: string; transaction_date?: string; filing_date?: string; owner?: string | null; ticker?: string | null;
   asset_name?: string | null; asset_type?: string | null; transaction_type?: string; amount_range_label?: string; filer_name?: string; office?: string | null; doc_url?: string };
 const STOCKLIKE = new Set(["st", "stock", "op", "stock option", "ef", "etf"]);
 const NOT_STOCK = /\b(linked to|note|notes|bond|bonds|perpetual|hybrid|treasury)\b/i;
-const OWNER: Record<string, string> = { sp: "spouse's account", spouse: "spouse's account", jt: "joint account", joint: "joint account",
+export const OWNER: Record<string, string> = { sp: "spouse's account", spouse: "spouse's account", jt: "joint account", joint: "joint account",
   dc: "dependent child's account", child: "dependent child's account" };
 /** "BRK.B", "BRK/B" and "BRK-B" are one stock. */
 export const normTicker = (t: string) => t.trim().toUpperCase().replace(/[./]/g, "-");
-function who(r: Raw): string {
+export function who(r: Raw): string {
   const name = (r.filer_name ?? "").replace(/\s+/g, " ").trim();
   if (r.source_id === "senate_efd") return `Sen. ${name}`;
   if (r.source_id === "house_clerk") return `Rep. ${name}`;
@@ -221,14 +226,19 @@ async function version(env: Env): Promise<string | null> {
     return typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
   } catch { return null; }
 }
-async function officials(env: Env, s: State, cfg: Config, now: number): Promise<Alert[]> {
+export const VERSION_EVERY = 2 * HOUR;             // the dataset changes about once a day: asked at most this often
+async function officials(env: Env, s: State, cfg: Config, now: number, run: Officials, ask = false): Promise<Alert[]> {
+  if (!ask && s.sha && s.verAt && now - s.verAt < VERSION_EVERY) { run.sha = s.sha; return []; }
   const sha = await version(env);
+  run.sha = sha;
+  if (sha) s.verAt = now;
   if (sha && sha === s.sha) return [];                                 // unchanged: nothing to download
   if (!sha && s.dlAt && now - s.dlAt < MAIN_EVERY) throw new Error("GitHub did not say if the dataset changed; it is read again within 12 hours");
   const r = await env.get(sha ? datasetAt(sha) : DATASET, UA);           // by commit: exactly the version just named
   if (r.status !== 200) throw httpErr("dataset", r.status);
   const rows = JSON.parse(r.text) as Raw[];
   if (!Array.isArray(rows)) throw new Error("dataset: not a list");
+  run.rows = rows;                                                      // the whole-market part reads the same download
   s.dlAt = now;
   if (sha) s.sha = sha;                                                 // only once it was read
   const by = officialItems(rows, cfg.tickers, now);
@@ -238,7 +248,7 @@ async function officials(env: Env, s: State, cfg: Config, now: number): Promise<
 // ---------------------------------------------------------------- company insiders (Form 4, read by the app)
 export type YTx = { shares?: { raw?: number }; value?: { raw?: number }; transactionText?: string; filerName?: string; filerRelation?: string;
   startDate?: { raw?: number; fmt?: string } };
-const titleCase = (x: string) => x.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+export const titleCase = (x: string) => x.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 /** Open-market buys and sells only (awards, option exercises, gifts and tax withholding are pay or paperwork). */
 export function sideOf(text: string): "bought" | "sold" | null {
   const t = text.toLowerCase();
@@ -295,10 +305,10 @@ const MAJOR: [RegExp, string][] = [
   [/\b(export (ban|curb|restriction|control)s?|sanction\w*|tariff\w*)\b/i, "trade rules"],
 ];
 const CHATTER = /\b(should you|is it time|top \d+|\d+ (stocks|reasons)|buy now|better buy|price targets?|analysts?|ratings?|upgrades?|downgrades?|stocks? to (buy|watch)|motley|zacks|earnings preview|what to expect|here'?s why|watch list)\b/i;
-const GENERIC = new Set(["the", "inc", "corp", "corporation", "company", "co", "ltd", "limited", "plc", "group", "holdings", "holding", "class", "common", "stock",
+export const GENERIC = new Set(["the", "inc", "corp", "corporation", "company", "co", "ltd", "limited", "plc", "group", "holdings", "holding", "class", "common", "stock",
   "shares", "trust", "fund", "etf", "international", "global", "industries", "technologies", "technology"]);
 const AMBIGUOUS = new Set(["american", "general", "united", "first", "national", "new"]);
-const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Why a headline about this stock matters ("investigation", "deal", ...), or null when it is ordinary news. */
 export function majorWhy(title: string): string | null {
   if (!title || CHATTER.test(title)) return null;
@@ -352,43 +362,64 @@ export function notesFor(alerts: Alert[]): Note[] {
 }
 
 /**
- * One check: the officials (downloaded only if the dataset changed) and the news of a few stocks in turn. One source
- * failing does not stop the other; the memory is saved after each step, so a run cut short keeps what it did.
+ * One check: the officials (downloaded only if the dataset changed) and the news of a few stocks in turn, then the
+ * whole-market part (market.ts; not on "Check now", which must stay short). One source failing does not stop the
+ * others; the memory is saved after each step, so a run cut short keeps what it did.
  */
-export async function check(env: Env, opts: { budgetMs?: number; perRun?: number } = {}): Promise<CheckResult> {
-  const cfg = loadConfig(env);
-  if (!cfg || !cfg.enabled || !cfg.tickers.length || !(cfg.officials || cfg.news)) return { ...loadState(env).status, alerts: 0 };
+export async function check(env: Env, opts: { budgetMs?: number; perRun?: number; market?: boolean } = {}): Promise<CheckResult> {
+  const cfg = loadConfig(env), mcfg = loadMarketConfig(env);
+  const mine = !!cfg && cfg.enabled && cfg.tickers.length > 0 && (cfg.officials || cfg.news);
+  const market = opts.market !== false && !!mcfg?.on && mcfg.markets.length > 0;
+  if (!mine && !market) return { ...loadState(env).status, alerts: 0 };          // "Check now" with only the market on: nothing to do
   const start = env.now(), lease = Number(env.kv.get("lease") ?? 0);
   if (lease > 0 && start >= lease && start - lease < LEASE_MS) return { ...loadState(env).status, alerts: 0, busy: true };
   env.kv.set("lease", String(start));
   try {
-    const s = loadState(env);
-    tidy(s, cfg, start);
-    let count = 0;
-    if (cfg.officials) {
-      let found: Alert[] = [];
-      try { found = await officials(env, s, cfg, env.now()); s.status.ok.officials = env.now(); delete s.status.err.officials; }
-      catch (e) { s.status.err.officials = msg(e); }
-      count += commit(env, s, found, "check").length;
-    }
-    if (cfg.news) {
-      const n = cfg.tickers.length, per = Math.min(n, opts.perRun ?? NEWS_PER_RUN);
-      let read = 0, failed: string | undefined;
-      for (let k = 0; k < per; k++) {
-        if (env.now() - start > (opts.budgetMs ?? BUDGET_MS)) break;    // the next run continues from here
-        const t = cfg.tickers[s.newsCursor % n];
+    const s = loadState(env), run: Officials = { sha: null, rows: null };
+    let count = 0, asked = false;
+    if (mine) {
+      tidy(s, cfg, start);
+      if (cfg.officials) {
         let found: Alert[] = [];
-        try { found = await newsOf(env, s, t, cfg.names[t] ?? t, env.now()); read++; }
-        catch (e) { failed = msg(e); }
-        s.newsCursor = (s.newsCursor + 1) % n;
+        asked = true;
+        // "Check now" (market: false) always asks GitHub; scheduled runs at most every 2 hours
+        try { found = await officials(env, s, cfg, env.now(), run, opts.market === false); s.status.ok.officials = env.now(); delete s.status.err.officials; }
+        catch (e) { s.status.err.officials = msg(e); }
         count += commit(env, s, found, "check").length;
       }
-      if (read) s.status.ok.news = env.now();
-      if (failed) s.status.err.news = failed; else if (read) delete s.status.err.news;
+      if (cfg.news) {
+        const n = cfg.tickers.length, per = Math.min(n, opts.perRun ?? NEWS_PER_RUN);
+        let read = 0, failed: string | undefined;
+        for (let k = 0; k < per; k++) {
+          if (env.now() - start > (opts.budgetMs ?? BUDGET_MS)) break;    // the next run continues from here
+          const t = cfg.tickers[s.newsCursor % n];
+          let found: Alert[] = [];
+          try { found = await newsOf(env, s, t, cfg.names[t] ?? t, env.now()); read++; }
+          catch (e) { failed = msg(e); }
+          s.newsCursor = (s.newsCursor + 1) % n;
+          count += commit(env, s, found, "check").length;
+        }
+        if (read) s.status.ok.news = env.now();
+        if (failed) s.status.err.news = failed; else if (read) delete s.status.err.news;
+      }
+      s.status.at = env.now();
+      commit(env, s, [], "check");
     }
-    s.status.at = env.now();
-    commit(env, s, [], "check");
-    return { ...s.status, alerts: count };
+    if (mcfg?.on) {
+      // the market part: in full on a scheduled run; on "Check now" only the officials from a download made here (no requests)
+      const us = mcfg.markets.some((x) => x !== "tase");
+      if (market && !asked && mcfg.officials && us) {
+        const m = loadMarket(env);
+        run.sha = m.sha && m.verAt && start - m.verAt < VERSION_EVERY ? m.sha : await version(env);
+        if (run.sha) { m.verAt = start; env.kv.set("market", JSON.stringify(m)); }
+      }
+      try {
+        if (market) count += await checkMarket(env, run, { deadline: start + RUN_MS });
+        else if (run.rows) count += await checkMarket(env, run, { only: "officials" });
+        if (s.status.err.market) { delete s.status.err.market; commit(env, s, [], "check"); }
+      } catch (e) { s.status.err.market = msg(e); commit(env, s, [], "check"); }
+    }
+    return { ...loadState(env).status, alerts: count };
   } finally { env.kv.set("lease", "0"); }
 }
 export const alertsOf = (env: Env) => loadState(env).alerts;

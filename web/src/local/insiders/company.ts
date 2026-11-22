@@ -15,7 +15,8 @@ export function cookieHeader(setCookie: string | string[] | undefined): string {
   return parts.filter((c) => /^[A-Za-z0-9_.-]+=.+/.test(c)).join("; ");
 }
 
-async function open(): Promise<{ cookie: string; crumb: string }> {
+/** Yahoo's visitor session (also used for a market's list of stocks, notify/universe.ts). */
+export async function open(): Promise<{ cookie: string; crumb: string }> {
   if (session && Date.now() - session.at < 30 * 60 * 1000) return session;
   const first = await getRaw("https://fc.yahoo.com/");                  // answers 404, and sets the visitor cookie
   const key = Object.keys(first.headers).find((k) => k.toLowerCase() === "set-cookie");

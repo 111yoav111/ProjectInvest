@@ -8,11 +8,14 @@ import { api } from "../api";
 import { isNative } from "../device";
 import { companyInsiders } from "../local/insiders/company";
 import { store } from "../local/storage";
+import { DEFAULT_MARKET, US, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
+import { REFRESH_MS, buildTase, buildUs } from "./universe";
 import type { Alert, CheckResult, Config, Status } from "./watch";
 
 export const LABEL = "com.projectinvest.app.alerts";       // capacitor.config.ts BackgroundRunner.label
-export type NotifyPrefs = { enabled: boolean; holdings: boolean; watchlist: boolean; officials: boolean; insiders: boolean; news: boolean };
-export const DEFAULT_PREFS: NotifyPrefs = { enabled: false, holdings: true, watchlist: true, officials: true, insiders: true, news: true };
+export type NotifyPrefs = { enabled: boolean; holdings: boolean; watchlist: boolean; officials: boolean; insiders: boolean; news: boolean; follow: string[];
+  followNames?: Record<string, string> };
+export const DEFAULT_PREFS: NotifyPrefs = { enabled: false, holdings: true, watchlist: true, officials: true, insiders: true, news: true, follow: [] };
 const KEY = "pi.notify", INGESTED = "pi.notify.ingested";
 const INGEST_MS = 2 * 3600000;                               // the app reads a stock's insiders at most this often
 const INGEST_PER_OPEN = 25;                                  // and at most this many stocks each time it opens
@@ -44,6 +47,7 @@ async function watched(p: NotifyPrefs): Promise<{ tickers: string[]; names: Reco
   const names: Record<string, string> = {};
   if (p.holdings) for (const h of held ?? (await api.portfolio(false)).holdings) names[h.ticker.toUpperCase()] = h.name || h.ticker;
   if (p.watchlist) for (const w of await api.watchlist()) names[w.ticker.toUpperCase()] ??= w.name || w.ticker;
+  for (const t of p.follow ?? []) names[t.toUpperCase()] ??= p.followNames?.[t.toUpperCase()] ?? t;
   return { tickers: Object.keys(names), names };
 }
 
@@ -55,9 +59,101 @@ export async function configure(p?: NotifyPrefs): Promise<void> {
   const w = prefs.enabled ? await watched(prefs) : { tickers: [], names: {} };
   const cfg: Config = { enabled: prefs.enabled, ...w, officials: prefs.officials, insiders: prefs.insiders, news: prefs.news };
   const json = JSON.stringify(cfg);
-  if (json === sent) return;
-  await send("configure", cfg as unknown as Record<string, unknown>);
-  sent = json;
+  if (json !== sent) {
+    await send("configure", cfg as unknown as Record<string, unknown>);
+    sent = json;
+  }
+  await configureMarket(prefs, w.tickers);
+}
+
+// ---------------------------------------------------------------- whole market
+/** "calm": the recommended filters (market.ts DEFAULT_MARKET), only the markets are the user's; "custom": all theirs. */
+export type MarketPrefs = Omit<MarketConfig, "tz" | "sec" | "since" | "skip"> & { preset: "calm" | "custom" };
+export const DEFAULT_MARKET_PREFS: MarketPrefs = { ...DEFAULT_MARKET, preset: "calm" };
+const MKEY = "pi.notify.market", SINCE = "pi.notify.market.since", UNI = "pi.notify.universe";
+export async function getMarketPrefs(): Promise<MarketPrefs> { return { ...DEFAULT_MARKET_PREFS, ...(await store.getJson<Partial<MarketPrefs>>(MKEY, {})) }; }
+export async function setMarketPrefs(p: Partial<MarketPrefs>): Promise<MarketPrefs> {
+  const n = { ...(await getMarketPrefs()), ...p };
+  await store.setJson(MKEY, n);
+  return n;
+}
+/** The filters in force (the preset's or the user's own). */
+export function effective(p: MarketPrefs): Omit<MarketConfig, "tz" | "sec" | "since" | "skip"> {
+  const { preset, ...own } = p;
+  return preset === "calm" ? { ...DEFAULT_MARKET, on: p.on, markets: p.markets } : own;
+}
+async function secContact(): Promise<string> {
+  try {
+    const s = (await api.settings()).sources;
+    const name = s?.sec_contact_name?.trim() ?? "", mail = s?.sec_contact_email?.trim() ?? "";
+    return name && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail) ? `${name} ${mail}` : "";
+  } catch { return ""; }
+}
+/** The phone's next daylight-saving change (the background has no time zone data): found by the hour, a year ahead. */
+export function nextZoneChange(now: number): { at: number; tz: number } | undefined {
+  const off = (t: number) => -new Date(t).getTimezoneOffset(), H = 3600000, here = off(now);
+  for (let d = 1; d <= 366; d++) {
+    const t = now + d * 24 * H;
+    if (off(t) === here) continue;
+    let lo = t - 24 * H, hi = t;
+    while (hi - lo > H) { const mid = lo + Math.floor((hi - lo) / 2 / H) * H || lo + H; if (off(mid) === here) lo = mid; else hi = mid; }
+    return { at: hi, tz: off(t) };
+  }
+  return undefined;
+}
+let msent = "";
+async function configureMarket(prefs: NotifyPrefs, mine: string[]): Promise<void> {
+  const m = await getMarketPrefs(), f = effective(m);
+  // the baseline: changing what alerts (not how it is told) starts again from now, so a looser filter never floods
+  const key = JSON.stringify({ on: f.on, markets: f.markets, minCap: f.minCap, o: [f.officials, f.officialNames, f.officialMin, f.officialBuys, f.officialSells],
+    i: [f.insiders, f.insiderBuyMin, f.insiderSellMin, f.cluster], t: f.topics, h: f.headlines });
+  const was = await store.getJson<{ key: string; at: number } | null>(SINCE, null);
+  const since = was?.key === key ? was.at : Date.now();
+  if (was?.key !== key) await store.setJson(SINCE, { key, at: since });
+  const cfg: MarketConfig = { ...f, tz: -new Date().getTimezoneOffset(), tzNext: nextZoneChange(Date.now()), sec: await secContact(), since, skip: prefs.enabled ? mine : [] };
+  const json = JSON.stringify(cfg);
+  if (json === msent) return;
+  await send("mconfigure", cfg as unknown as Record<string, unknown>);
+  msent = json;
+}
+export type UniverseInfo = { us?: { at: number; key: string; n: number }; tase?: { at: number; n: number; key?: string }; err?: Partial<Record<"us" | "tase", string>> };
+export const universeInfo = () => store.getJson<UniverseInfo>(UNI, {});
+/** The markets' lists of stocks, rebuilt when 14 days old or when the markets changed (a failed part keeps its old list). */
+export async function refreshUniverse(force = false): Promise<UniverseInfo> {
+  const m = await getMarketPrefs(), info = await universeInfo(), now = Date.now();
+  info.err = {};
+  if (!m.on) return info;
+  // only the part in scope is handed to the background (a smaller memory to rewrite): the size floor is part of the key
+  const f = effective(m), keep = (x: Listed) => !x[3] || x[3] >= f.minCap;
+  const us = m.markets.filter((x) => US.includes(x)), usKey = `${us.slice().sort().join(",")}|${f.minCap}`;
+  if (us.length && (force || !info.us || info.us.key !== usKey || now - info.us.at > REFRESH_MS)) {
+    const contact = await secContact();
+    if (!contact) info.err.us = "Add an SEC contact in Settings > Data sources for US insiders, company events, headlines and the size filter.";
+    else try {
+      const list = (await buildUs(contact, us, now)).filter(keep);
+      await send("universe", { part: "us", list });
+      info.us = { at: now, key: usKey, n: list.length };
+    } catch (e) { info.err.us = (e as Error).message; }
+  }
+  if (m.markets.includes("tase") && (force || !info.tase || info.tase.key !== String(f.minCap) || now - info.tase.at > REFRESH_MS)) {
+    try {
+      const list = (await buildTase()).filter(keep);
+      await send("universe", { part: "tase", list });
+      info.tase = { at: now, n: list.length, key: String(f.minCap) };
+    } catch (e) { info.err.tase = (e as Error).message; }
+  }
+  await store.setJson(UNI, info);
+  return info;
+}
+/** Follow a stock from the market list: it joins "my stocks" alerts (turned on if they were off). */
+export async function follow(ticker: string, name?: string, on = true): Promise<NotifyPrefs> {
+  const p = await getPrefs(), t = ticker.toUpperCase();
+  const list = on ? [...new Set([...(p.follow ?? []), t])] : (p.follow ?? []).filter((x) => x !== t);
+  // turned on only for the followed stocks: holdings and the watchlist stay off unless the user had them on
+  const n = await setPrefs({ follow: list, ...(on && !p.enabled ? { enabled: true, holdings: false, watchlist: false } : {}),
+    followNames: { ...(p.followNames ?? {}), ...(name ? { [t]: name } : {}) } });
+  await configure(n);
+  return n;
 }
 
 let soon: ReturnType<typeof setTimeout> | undefined;
@@ -69,9 +165,10 @@ export function stocksChanged(holdings?: Held): void {
   soon = setTimeout(() => { configure().catch(() => undefined); }, 1500);
 }
 
-export async function status(): Promise<{ status: Status; alerts: Alert[] } | null> {
+export type MarketStatus = { status: MState["status"]; alerts: MAlert[]; queue: number; dropped: number; stocks: number };
+export async function status(): Promise<{ status: Status; alerts: Alert[]; market?: MarketStatus } | null> {
   if (!isNative()) return null;
-  try { return await send<{ status: Status; alerts: Alert[] }>("status"); } catch { return null; }
+  try { return await send<{ status: Status; alerts: Alert[]; market?: MarketStatus }>("status"); } catch { return null; }
 }
 /** A short check now (the user asked; a background check already running answers `busy`). */
 export const checkNow = () => send<CheckResult>("check", { manual: true });
@@ -89,6 +186,7 @@ export function onAppOpen(): void {
       const prefs = await getPrefs();
       await configure(prefs);
       if (prefs.enabled && prefs.insiders) await ingestHere(prefs);
+      await refreshUniverse();
     } catch { /* alerts never get in the way of the app */ }
     finally { busy = false; }
   }, OPEN_DELAY_MS);
