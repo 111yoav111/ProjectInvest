@@ -1,15 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { App as CapApp } from "@capacitor/app";
 import { api, type Settings, type Snapshot } from "./api";
 import { QuickAsk, useDockOpen, useWide } from "./components/QuickAsk";
-import { getDevice, initBackend, isNative, patchDevice, phoneUi } from "./device";
+import { initBackend, phoneUi } from "./device";
 import { ago, setHideAmounts } from "./format";
-import { lockUnusable, unlock } from "./lock";
 import { Dashboard } from "./pages/Dashboard";
 
 // Pages other than the dashboard load when first opened: a smaller app to start (phone and PC).
 const Advisor = lazy(() => import("./pages/Advisor").then((m) => ({ default: m.Advisor })));
-const PhoneSettings = lazy(() => import("./pages/PhoneSettings").then((m) => ({ default: m.PhoneSettings })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const SearchPage = lazy(() => import("./pages/SearchPage").then((m) => ({ default: m.SearchPage })));
 const SectorPage = lazy(() => import("./pages/SectorPage").then((m) => ({ default: m.SectorPage })));
@@ -35,7 +32,6 @@ const PHONE_TABS = ALL_TABS.filter(([t]) => t !== "advisor");     // the advisor
 // Phone bottom bar: the three sections plus Search (the app is for looking things up).
 const SEARCH_ICON = "M10.5 4a6.5 6.5 0 1 0 4.1 11.6l4.4 4.4 1.4-1.4-4.4-4.4A6.5 6.5 0 0 0 10.5 4zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z";
 const PULL_TRIGGER = 72;
-const RELOCK_AFTER_MS = 60_000;
 
 type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null; insiders?: string; chart?: string | null };
 /** decodeURIComponent that never throws: a stray "%" in a typed or pasted address keeps the raw text. */
@@ -62,7 +58,6 @@ function parseHash(tabs: [Tab, string][]): Route {
 
 export default function App() {
   const [ready, setReady] = useState(false);
-  const [locked, setLocked] = useState(false);
   const phone = phoneUi();
   const TABS = phone ? PHONE_TABS : ALL_TABS;
   const [route, setRoute] = useState<Route>(() => parseHash(TABS));
@@ -93,42 +88,18 @@ export default function App() {
   }, []);
 
   const [notice, setNotice] = useState<string | null>(null);
-  /** Unlock prompt; if the phone lost its screen lock, turn the app lock off and say so instead of locking out. */
-  const passLock = useCallback(async (): Promise<boolean> => {
-    const why = await lockUnusable();
-    if (why) { await patchDevice({ lock: false }); setNotice(why); return true; }
-    return unlock();
-  }, []);
-
   const boot = useCallback(async () => {
     const dev = await initBackend();
     setHideAmounts(!!dev?.hide_amounts);
-    if (dev?.lock && !(await passLock())) { setLocked(true); setReady(true); return; }
-    setLocked(false);
     setReady(true);
     try { setSettings(await api.settings()); } catch (e) { setErr((e as Error).message); }
     load();
-  }, [load, passLock]);
+  }, [load]);
 
   useEffect(() => { boot(); }, [boot]);
   useEffect(() => { document.documentElement.dataset.accent = settings?.layout.accent ?? "blue"; }, [settings]);
   // Phone styles also reach dialogs, which render at the end of <body> (outside .app).
   useEffect(() => { document.body.classList.toggle("phone-ui", phone); }, [phone]);
-
-  // Re-lock after the app has been in the background for a while.
-  useEffect(() => {
-    if (!isNative()) return;
-    let hiddenAt = 0;
-    const h = CapApp.addListener("appStateChange", async ({ isActive }) => {
-      if (!isActive) { hiddenAt = Date.now(); return; }
-      const dev = await getDevice();
-      if (dev.lock && hiddenAt && Date.now() - hiddenAt > RELOCK_AFTER_MS) {
-        setLocked(true);
-        if (await passLock()) setLocked(false);
-      }
-    });
-    return () => { h.then((x) => x.remove()); };
-  }, [passLock]);
 
   useEffect(() => {
     const f = () => { setRoute(parseHash(TABS)); window.scrollTo(0, 0); };
@@ -180,13 +151,13 @@ export default function App() {
   // Live updates: poll while visible. Quotes are cached for the same interval,
   // so the data source is never hit faster than allowed.
   useEffect(() => {
-    if (!settings || locked) return;
+    if (!settings) return;
     const id = window.setInterval(() => { if (!document.hidden) load(); forceRender((n) => n + 1); },
                                   Math.max(15, settings.refresh_seconds) * 1000);
     const vis = () => { if (!document.hidden) load(); };
     document.addEventListener("visibilitychange", vis);
     return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", vis); };
-  }, [settings, load, locked]);
+  }, [settings, load]);
 
   const patchSettings = useCallback(async (p: Record<string, unknown>) => {
     const s = await api.patchSettings(p);
@@ -196,14 +167,6 @@ export default function App() {
   }, [settings, load]);
 
   const reload = useCallback(() => { load(true); setTick((t) => t + 1); }, [load]);
-  const sourceChanged = useCallback(async () => {
-    setSnap(null);
-    const dev = await getDevice();
-    setHideAmounts(dev.hide_amounts);
-    try { setSettings(await api.settings()); } catch (e) { setErr((e as Error).message); }
-    await load(true);
-    setTick((t) => t + 1);
-  }, [load]);
   // Age of the prices on screen: the oldest price used (a saved one when the data source is unreachable),
   // not when the page was put together.
   const pricesAt = snap ? Math.min(snap.as_of, ...snap.holdings.map((h) => h.quote_time ?? snap.as_of)) : 0;
@@ -220,18 +183,7 @@ export default function App() {
   const dock = !phone && !!settings?.agent.web_chat && !!snap && !route.chart && !(tab === "advisor" && !route.stock && !route.sector && !route.search);
 
   if (!ready) return <div className="app"><p className="muted" style={{ paddingTop: 40 }}>Loading…</p></div>;
-  if (locked) {
-    return (
-      <div className="lock-screen">
-        <svg className="brand-mark big-mark" viewBox="0 0 32 32" aria-hidden>
-          <circle cx="16" cy="16" r="12" fill="none" stroke="#3987e5" strokeWidth="6" strokeDasharray="48 100" />
-          <circle cx="16" cy="16" r="12" fill="none" stroke="#199e70" strokeWidth="6" strokeDasharray="0 50 27 100" />
-        </svg>
-        <h2>ProjectInvest is locked</h2>
-        <button className="btn primary" onClick={boot}>Unlock</button>
-      </div>
-    );
-  }
+
 
   return (
     // One page width on every tab (it used to shrink on the Advisor tab and the logo and tabs jumped),
@@ -279,9 +231,7 @@ export default function App() {
       <div className="shell">
       <main key={window.location.hash} className="page-enter">
       <Suspense fallback={<div className="skeleton" style={{ height: 320 }} />}>
-      {phone && tab === "settings" && (!settings || !snap) ? (
-        <PhoneSettings onSourceChanged={sourceChanged} />    /* always reachable, e.g. to fix an unreachable PC */
-      ) : !settings || !snap ? (
+      {!settings || !snap ? (
         !err && <p className="muted">Loading…</p>
       ) : route.search ? (
         <SearchPage holdings={snap.holdings} onOpen={openStock} onBack={back} tab={phone} />
@@ -305,7 +255,6 @@ export default function App() {
         <Advisor settings={settings} initialQuestion={route.q ?? ""} openReport={route.report ?? null} />
       ) : (
         <div className="stack">
-          {phone && <PhoneSettings onSourceChanged={sourceChanged} />}
           <SettingsPage settings={settings} onSave={patchSettings} />
         </div>
       )}

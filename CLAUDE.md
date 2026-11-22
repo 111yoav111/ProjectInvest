@@ -17,12 +17,25 @@ Two parts:
 - No absolute local paths, tokens or keys in the repo. `python3 scripts/privacy_check.py` must pass
   (CI runs it on every push).
 
-## Branches
-- `ProjectInvest-PC`: the PC app only (no Android project, no phone build workflow, no phone docs).
-- `ProjectInvest-Phone`: the phone app (shared code + `web/android`, `android.yml`, `docs/PHONE.md`).
-  A phone build runs only for a commit with `[apk]` in its message on this branch.
-- Phone-only changes go only to the Phone branch. Changes both apps need (shared screens, backend, fixes) are
-  committed on one and cherry-picked to the other. Never fast-forward one branch to the other.
+## Branches: what goes where (strict)
+This branch, `ProjectInvest-PC`, is the **PC app only**. The Android app is on `ProjectInvest-Phone`.
+- **PC only → `ProjectInvest-PC` only**: the server (`backend/`), the Python packages (`packages/`), the Python
+  tests (`tests/`), `pyproject.toml`, `start.py`, the advisor (`.claude/`, and its screens: `pages/Advisor.tsx`,
+  `components/ChatBox.tsx`, `components/QuickAsk.tsx`, `components/ReportView.tsx`, `chatStore.ts`), the full chart
+  page and chart sessions (`pages/ChartPage.tsx`, `web/src/chart/`), the PC's CI (Linux + Windows jobs).
+- **Phone only → `ProjectInvest-Phone` only**: the Android project (`web/android`, `web/capacitor.config.ts`, the
+  native-only Capacitor packages), the APK workflow (`android.yml`), `docs/PHONE.md`, the phone's own screens and
+  code (`pages/PhoneSettings.tsx`, the fingerprint lock `lock.ts`, the update check `local/updates.ts`).
+- **Shared → both**: the screens both apps show (portfolio, stock, search, sector, watchlist, timing, insiders,
+  settings, import/export) and the code they use (`api.ts`, `format.ts`, `device.ts`, the shared parts of `App.tsx`,
+  and `web/src/local`: the PC uses its portfolio math and data model for import/export too; with it the small
+  Capacitor core/storage/clipboard packages it imports). Commit on one branch and cherry-pick to the other; never
+  fast-forward one branch to the other. A shared screen may hide a part at runtime (`phoneUi()`), but a whole file,
+  folder or dependency that only one app uses lives only on that app's branch.
+- Before adding anything, ask "does the other app run this?". If not, it goes on this app's branch only.
+- The timing algorithm's fixture: when `packages/intraday_timing/tests/fixture.json` is regenerated, copy it to the
+  Phone branch as `web/src/local/timing.fixture.json` (the phone's port is tested against it there).
+- A phone build runs only for a commit with `[apk]` in its message on the Phone branch.
 
 ## Windows
 - The PC app runs on Windows too (`start.py` makes `start.bat` there), and CI has a Windows job.
