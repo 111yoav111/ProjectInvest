@@ -1,0 +1,32 @@
+diff --git a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/BackgroundRunner.kt b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/BackgroundRunner.kt
+index 222c642..2e4ab28 100644
+--- a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/BackgroundRunner.kt
++++ b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/BackgroundRunner.kt
+@@ -37,7 +37,10 @@ class BackgroundRunner(context: android.content.Context) {
+     }
+ 
+     fun start() {
+-        this.runner = Runner()
++        // ProjectInvest patch: one runner, reused on every resume (a new one each time leaked the old engine)
++        if (this.runner == null) {
++            this.runner = Runner()
++        }
+     }
+ 
+     fun shutdown() {
+diff --git a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/BackgroundRunnerPlugin.kt b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/BackgroundRunnerPlugin.kt
+index 9c7b75b..746fbcf 100644
+--- a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/BackgroundRunnerPlugin.kt
++++ b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/BackgroundRunnerPlugin.kt
+@@ -54,9 +54,9 @@ class BackgroundRunnerPlugin: Plugin() {
+ 
+     override fun handleOnStop() {
+         super.handleOnStop()
+-        Log.d("Background Runner", "shutting down foreground runner")
+         appState.isActive = false
+-        impl?.shutdown()
++        // ProjectInvest patch: keep the runner. Shutting it down here destroyed it under an event still being
++        // dispatched (the app's last calls); the background worker uses a runner of its own.
+     }
+ 
+     override fun handleOnResume() {

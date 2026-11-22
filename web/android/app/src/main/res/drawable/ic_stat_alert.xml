@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon for stock alerts: one color (Android tints it), a rising line with an arrow. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,19h18v2H3zM4,16.6l5.2,-5.2 3.5,3.5L19.4,8.2 21,9.8l-8.3,8.3 -3.5,-3.5L5.6,18.2z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M15,4h6v6l-2.2,-2.2 -1.6,-1.6z" />
+</vector>
