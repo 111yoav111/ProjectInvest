@@ -66,8 +66,7 @@ This branch, `ProjectInvest-PC`, is the **PC app only**. The Android app is on `
   site refuses the network) come from kadoa's open dataset (`opendata.py` / `web/src/local/insiders/opendata.ts`),
   marked `via`; on the PC the AI can read a scan on request (`ai_read.py`: rows checked, unclear rows dropped). EU: `eu.py` (open-data
   MEP list + declaration holdings text as written). Senate (`senate.py`) runs only after the user ticks its terms in Settings; SEC Form 4 (`sec.py`) only with the
-  user's own contact in Settings, or else the project's own in `web/src/secContact.json` (shared with the phone; only a
-  real mailbox the project owns, never a made-up or personal address; while its email is empty the user's is needed). Never call a trade illegal; amounts are ranges; spouse/joint trades say whose account it was.
+  user's own contact in Settings (never a made-up one, never in the repo). Never call a trade illegal; amounts are ranges; spouse/joint trades say whose account it was.
 - Insiders on the phone: `web/src/local/insiders/` reads the same sources in the app (pdf.js text as table lines,
   so its parsers are simpler than the Python ones but must give the same rows; `insiders.test.ts`). It reads a
   window of months (4, "load more" adds 4), never a whole year at once, and keeps everything in memory.

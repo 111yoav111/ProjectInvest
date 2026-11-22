@@ -9,13 +9,11 @@ Read live, kept in memory for this run only.
 """
 from __future__ import annotations
 
-import json
 import re
 import threading
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from typing import Any, Optional
 
 # Form 4 transaction codes (SEC "General Instructions" 8): only P and S are open-market decisions.
@@ -35,30 +33,12 @@ class NeedsContact(RuntimeError):
     """The SEC requires a contact name and email: set them in Settings > Data sources."""
 
 
-# The project's own contact (shared with the phone app): used when the user has not set one. Only a real mailbox the
-# project owns goes there, never a made-up or personal address; while its email is empty, the user's is needed.
-PROJECT_CONTACT_FILE = Path(__file__).resolve().parents[3] / "web" / "src" / "secContact.json"
-
-
-def project_contact(path: Path = PROJECT_CONTACT_FILE) -> tuple[str, str] | None:
-    try:
-        c = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    name, email = str(c.get("name") or "").strip(), str(c.get("email") or "").strip()
-    return (name, email) if name and EMAIL.match(email) else None
-
-
-def user_agent(settings: dict, project: tuple[str, str] | None | bool = True) -> str:
-    """The SEC's required contact: the user's own from Settings, else the project's (secContact.json)."""
+def user_agent(settings: dict) -> str:
     src = (settings or {}).get("sources") or {}
     name, email = (src.get("sec_contact_name") or "").strip(), (src.get("sec_contact_email") or "").strip()
-    if name and EMAIL.match(email):
-        return f"{name} {email}"
-    fallback = project_contact() if project is True else (project or None)
-    if fallback:
-        return f"{fallback[0]} {fallback[1]}"
-    raise NeedsContact("Add a contact name and email in Settings > Data sources (the SEC requires it for automated requests).")
+    if not name or not EMAIL.match(email):
+        raise NeedsContact("Add a contact name and email in Settings > Data sources (the SEC requires it for automated requests).")
+    return f"{name} {email}"
 
 
 def _get(url: str, ua: str, kind: str = "json") -> Any:

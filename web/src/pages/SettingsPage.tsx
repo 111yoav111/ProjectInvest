@@ -2,7 +2,6 @@ import { useState } from "react";
 import type { Settings } from "../api";
 import { ExportModal } from "../components/ExportModal";
 import { phoneUi } from "../device";
-import { PROJECT_CONTACT, hasProjectContact } from "../secContact";
 
 const STYLES = [
   ["long_term", "Long-term hold"], ["buy_the_dip", "Buy the dip"], ["growth", "Growth"],
@@ -110,12 +109,11 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
         <p className="muted">Saved only in this app's local settings, never sent anywhere except to the SEC as the request's contact.</p>
         <div className="row">
           <div className="field"><label>SEC contact name</label>
-            <input value={src.sec_contact_name} placeholder={hasProjectContact() ? PROJECT_CONTACT.name : "e.g. your name"} onChange={(e) => setSrc({ sec_contact_name: e.target.value })} /></div>
+            <input value={src.sec_contact_name} placeholder="e.g. ProjectInvest" onChange={(e) => setSrc({ sec_contact_name: e.target.value })} /></div>
           <div className="field"><label>SEC contact email</label>
-            <input type="email" value={src.sec_contact_email} placeholder={hasProjectContact() ? PROJECT_CONTACT.email : "an email you read"} onChange={(e) => setSrc({ sec_contact_email: e.target.value })} /></div>
+            <input type="email" value={src.sec_contact_email} placeholder="a mailbox you set up for this" onChange={(e) => setSrc({ sec_contact_email: e.target.value })} /></div>
         </div>
-        <p className="muted">The SEC asks automated tools to name a contact. With one set, company insiders come from the official Form 4 filings (complete, with 10b5-1 plan flags); without it, from Yahoo's shorter list.
-          {hasProjectContact() ? ` Left empty, the project's own contact (${PROJECT_CONTACT.name}) is used.` : " Your own name and an email you read are enough."}</p>
+        <p className="muted">The SEC asks automated tools to name a contact. With one set, company insiders come from the official Form 4 filings (complete, with 10b5-1 plan flags); without it, from Yahoo's shorter list.</p>
         <label className="check"><input type="checkbox" checked={src.senate_terms_accepted} onChange={(e) => setSrc({ senate_terms_accepted: e.target.checked })} /> I accept the Senate disclosure site's terms: I won't use Senate reports for any unlawful or commercial purpose, credit rating, or soliciting money (personal use only).</label>
       </div>
 
