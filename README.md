@@ -173,8 +173,11 @@ Built not to spam:
 Sources: officials from the same open dataset (no extra download); company insiders (Form 4) and company events
 (8-K: bankruptcy, default, delisting notices, restatements, auditor changes, cyber incidents, takeovers) from the
 SEC's filing index, read day by day in full; U.S. Justice Department press releases; Yahoo headlines for the
-largest companies in turn (best effort). The SEC sources and the US size filter need the SEC contact in
-Settings → Data sources. Tel Aviv: headlines only (the exchange's own reports refuse apps).
+largest companies in turn (best effort). The SEC sources and the US size filter need a contact, which the SEC asks
+every app to name: yours in Settings → Data sources, or the project's own once it has one (`web/src/secContact.json`).
+Tel Aviv: headlines only (the exchange's own reports refuse apps); its list comes from Yahoo, or from Wikidata's open
+data when Yahoo starts no session (sizes there can be a few years old; most Tel Aviv companies are under $10B, so pick
+"over $2B" in "My own choice" to cover them).
 
 Light: per run, a few small requests (the SEC index costs a few 10 KB pages once per finished day; Form 4s only for
 listed companies of the chosen size, at most 20 a run; the Justice Department and today's filings every 2 hours;
@@ -221,10 +224,10 @@ reports are kept in memory while the app is open.
 
 APKs are built on GitHub **only when you ask**, so normal CI stays cheap. Any of these works:
 
-- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.8.0`,
+- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.8.1`,
   target branch `ProjectInvest-Phone` > **Publish**. The APK is attached to that release a few minutes
   later.
-- **From the PC**: `git tag phone-v0.8.0 && git push origin phone-v0.8.0`
+- **From the PC**: `git tag phone-v0.8.1 && git push origin phone-v0.8.1`
 - **Or** put `[apk]` in a commit message on this branch (handy when Claude makes the change). The release
   is created automatically.
 

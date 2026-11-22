@@ -9,6 +9,7 @@ import { isNative } from "../device";
 import { companyInsiders } from "../local/insiders/company";
 import { store } from "../local/storage";
 import { DEFAULT_MARKET, US, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
+import { contactOf } from "../secContact";
 import { REFRESH_MS, buildTase, buildUs } from "./universe";
 import type { Alert, CheckResult, Config, Status } from "./watch";
 
@@ -83,11 +84,7 @@ export function effective(p: MarketPrefs): Omit<MarketConfig, "tz" | "sec" | "si
   return preset === "calm" ? { ...DEFAULT_MARKET, on: p.on, markets: p.markets } : own;
 }
 async function secContact(): Promise<string> {
-  try {
-    const s = (await api.settings()).sources;
-    const name = s?.sec_contact_name?.trim() ?? "", mail = s?.sec_contact_email?.trim() ?? "";
-    return name && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail) ? `${name} ${mail}` : "";
-  } catch { return ""; }
+  try { return contactOf((await api.settings()).sources); } catch { return contactOf(null); }
 }
 /** The phone's next daylight-saving change (the background has no time zone data): found by the hour, a year ahead. */
 export function nextZoneChange(now: number): { at: number; tz: number } | undefined {
@@ -116,7 +113,7 @@ async function configureMarket(prefs: NotifyPrefs, mine: string[]): Promise<void
   await send("mconfigure", cfg as unknown as Record<string, unknown>);
   msent = json;
 }
-export type UniverseInfo = { us?: { at: number; key: string; n: number }; tase?: { at: number; n: number; key?: string }; err?: Partial<Record<"us" | "tase", string>> };
+export type UniverseInfo = { us?: { at: number; key: string; n: number }; tase?: { at: number; n: number; key?: string; via?: "Yahoo" | "Wikidata" }; err?: Partial<Record<"us" | "tase", string>> };
 export const universeInfo = () => store.getJson<UniverseInfo>(UNI, {});
 /** The markets' lists of stocks, rebuilt when 14 days old or when the markets changed (a failed part keeps its old list). */
 export async function refreshUniverse(force = false): Promise<UniverseInfo> {
@@ -128,7 +125,7 @@ export async function refreshUniverse(force = false): Promise<UniverseInfo> {
   const us = m.markets.filter((x) => US.includes(x)), usKey = `${us.slice().sort().join(",")}|${f.minCap}`;
   if (us.length && (force || !info.us || info.us.key !== usKey || now - info.us.at > REFRESH_MS)) {
     const contact = await secContact();
-    if (!contact) info.err.us = "Add an SEC contact in Settings > Data sources for US insiders, company events, headlines and the size filter.";
+    if (!contact) info.err.us = "The SEC asks apps to name a contact: add your name and email in Settings > Data sources (Insiders) for US insiders, company events, headlines and the size filter.";
     else try {
       const list = (await buildUs(contact, us, now)).filter(keep);
       await send("universe", { part: "us", list });
@@ -137,9 +134,9 @@ export async function refreshUniverse(force = false): Promise<UniverseInfo> {
   }
   if (m.markets.includes("tase") && (force || !info.tase || info.tase.key !== String(f.minCap) || now - info.tase.at > REFRESH_MS)) {
     try {
-      const list = (await buildTase()).filter(keep);
+      const got = await buildTase(), list = got.list.filter(keep);
       await send("universe", { part: "tase", list });
-      info.tase = { at: now, n: list.length, key: String(f.minCap) };
+      info.tase = { at: now, n: list.length, key: String(f.minCap), via: got.via };
     } catch (e) { info.err.tase = (e as Error).message; }
   }
   await store.setJson(UNI, info);

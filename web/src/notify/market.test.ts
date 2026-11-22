@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_MARKET, DOJ, EFTS, F4_PER_RUN, YNEWS, amountLow, checkMarket, deliver, eventItems, groupReports, inQuiet, indexUrl, lastFullDay, lawAd, loadMarket,
   marketOfficials, named, namers, parseForm4, parseRss, rfcDate, saveMarketConfig, saveUniverse, scopeOf, subject, summaryAt, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
-import { exchangeOf, floatQuarters, taseList, usList } from "./universe";
+import { exchangeOf, floatQuarters, taseList, usList, wikidataTase } from "./universe";
+import { setCookieOf } from "../local/insiders/company";
+import { PROJECT_CONTACT, contactOf, hasProjectContact } from "../secContact";
 import { DATASET_VERSION, check, datasetAt, saveConfig, type Env, type Note } from "./watch";
 
 const DAY = 86400000, HOUR = 3600000, MIN = 60000;
@@ -485,6 +487,26 @@ describe("the markets' lists", () => {
     expect(usList(list, frames, ["nyse"]).map((x) => x[0])).toEqual(["BETA", "GAMA"]);
     expect(floatQuarters(Date.UTC(2026, 10, 22))).toEqual(["CY2026Q3", "CY2026Q2", "CY2026Q1", "CY2025Q4", "CY2025Q3", "CY2025Q2", "CY2025Q1", "CY2024Q4"]);
     expect(floatQuarters(Date.UTC(2027, 0, 15))).toContain("CY2025Q2");       // in January, last June's float is not filed yet: the one before counts
+  });
+  it("Tel Aviv list from Wikidata when Yahoo will not start a session: the latest value per ticker, shekels in dollars", () => {
+    const v = (x: string) => ({ value: x });
+    const rows = [{ t: v("LUMI"), name: v("Bank Leumi"), cap: v("37000000000"), unit: v("http://www.wikidata.org/entity/Q131309"), date: v("2022-11-15T00:00:00Z") },
+      { t: v("LUMI"), name: v("Bank Leumi"), cap: v("74000000000"), unit: v("http://www.wikidata.org/entity/Q131309"), date: v("2025-01-01T00:00:00Z") },
+      { t: v("TEVA"), name: v("Teva"), cap: v("20000000000"), unit: v("http://www.wikidata.org/entity/Q4917"), date: v("2024-01-01T00:00:00Z") },
+      { t: v("ABC"), name: v("No Value Ltd") }, { t: v("bad ticker!") }];
+    expect(wikidataTase(rows, 3.7)).toEqual([["LUMI.TA", "Bank Leumi", "tase", 2e10], ["TEVA.TA", "Teva", "tase", 2e10], ["ABC.TA", "No Value Ltd", "tase", 0]]);
+  });
+  it("Yahoo's visitor cookie, whatever the header's case or shape", () => {
+    expect(setCookieOf({ "set-cookie": "A3=d=AQAB; Expires=Sat, 22 Nov 2027 10:00:00 GMT; Path=/; Domain=.yahoo.com, B=x; Path=/" })).toBe("A3=d=AQAB; B=x");
+    expect(setCookieOf({ "Set-Cookie": ["A1=1; Path=/", "A3=3; Secure"] } as unknown as Record<string, string>)).toBe("A1=1; A3=3");
+    expect(setCookieOf({ "content-type": "text/html" })).toBe("");
+  });
+  it("the SEC contact: the user's own, else the project's (only once it has a real mailbox)", () => {
+    expect(contactOf({ sec_contact_name: "Dana", sec_contact_email: "dana@example.org" })).toBe("Dana dana@example.org");
+    const fallback = hasProjectContact() ? `${PROJECT_CONTACT.name} ${PROJECT_CONTACT.email}` : "";
+    expect(contactOf({ sec_contact_name: "Dana", sec_contact_email: "not an email" })).toBe(fallback);
+    expect(contactOf(null)).toBe(fallback);
+    expect(PROJECT_CONTACT.name).toBe("ProjectInvest");
   });
   it("Tel Aviv list: market values in dollars", () => {
     expect(taseList([{ symbol: "LUMI.TA", longName: "Bank Leumi", marketCap: 74e9 }, { symbol: "AAPL", marketCap: 1 }], 3.7)).toEqual([["LUMI.TA", "Bank Leumi", "tase", 2e10]]);

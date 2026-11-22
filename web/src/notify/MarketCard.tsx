@@ -120,7 +120,7 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
         <div className="muted small" style={{ marginTop: 6 }}>
           {us && (uni.us ? `US: ${uni.us.n} listed companies (list of ${when(uni.us.at)})` : "US: no list yet")}
           {us && uni.err?.us && <div className="down">{uni.err.us}</div>}
-          {p.markets.includes("tase") && <div>{uni.tase ? `Tel Aviv: ${uni.tase.n} stocks (list of ${when(uni.tase.at)}); headlines only: the Tel Aviv exchange's own reports refuse apps` : "Tel Aviv: no list yet"}</div>}
+          {p.markets.includes("tase") && <div>{uni.tase ? `Tel Aviv: ${uni.tase.n} stocks (list of ${when(uni.tase.at)}${uni.tase.via === "Wikidata" ? ", from Wikidata: sizes may be a few years old" : ""}); headlines only: the Tel Aviv exchange's own reports refuse apps` : "Tel Aviv: no list yet"}</div>}
           {p.markets.includes("tase") && uni.err?.tase && <div className="down">{uni.err.tase}</div>}
           {market && <div>In scope now: {market.stocks} stocks · last market check {when(s?.at)}{market.queue ? ` · ${market.queue} insider reports waiting to be read` : ""}
             {market.dropped ? ` · ${market.dropped} could not be read` : ""}</div>}

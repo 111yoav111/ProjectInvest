@@ -79,15 +79,15 @@ export function taseList(quotes: Quote[], usdIls: number): Listed[] {
   });
 }
 const Q = "https://query2.finance.yahoo.com";
-export async function buildTase(): Promise<Listed[]> {
+const usdIls = () => getJson<{ chart?: { result?: { meta?: { regularMarketPrice?: number } }[] } }>(`${Q}/v8/finance/chart/ILS=X?range=1d&interval=1d`)
+  .then((r) => r.chart?.result?.[0]?.meta?.regularMarketPrice ?? 0);
+async function yahooTase(rate: number): Promise<Listed[]> {
   const s = await yahooSession();
-  const rate = await getJson<{ chart?: { result?: { meta?: { regularMarketPrice?: number } }[] } }>(`${Q}/v8/finance/chart/ILS=X?range=1d&interval=1d`)
-    .then((r) => r.chart?.result?.[0]?.meta?.regularMarketPrice ?? 0);
   const quotes: Quote[] = [];
   for (let offset = 0; offset < 750; offset += 250) {
     const r = await postJson(`${Q}/v1/finance/screener?crumb=${encodeURIComponent(s.crumb)}&lang=en-US&region=IL&formatted=false`,
       { size: 250, offset, sortField: "intradaymarketcap", sortType: "DESC", quoteType: "EQUITY", userId: "", userIdType: "guid",
-        query: { operator: "AND", operands: [{ operator: "eq", operands: ["exchange", "TLV"] }] } }, { Cookie: s.cookie });
+        query: { operator: "AND", operands: [{ operator: "eq", operands: ["exchange", "TLV"] }] } }, s.cookie ? { Cookie: s.cookie } : undefined);
     if (r.status !== 200) throw new Error(`Yahoo's list of Tel Aviv stocks: HTTP ${r.status}`);
     const res = (r.data as { finance?: { result?: { total?: number; quotes?: Quote[] }[] } })?.finance?.result?.[0];
     quotes.push(...(res?.quotes ?? []));
@@ -95,4 +95,39 @@ export async function buildTase(): Promise<Listed[]> {
   }
   if (!quotes.length) throw new Error("Yahoo listed no Tel Aviv stocks");
   return taseList(quotes, rate);
+}
+
+// Wikidata (open data, CC0; no session): the companies listed in Tel Aviv with their tickers and the latest market value
+// recorded there (in shekels, often a few years old: enough to tell a large company from a small one).
+const TASE_QID = "Q1507974", SHEKEL = "Q131309", DOLLAR = "Q4917";
+export const WIKIDATA_QUERY = `SELECT ?t ?name ?cap ?unit ?date WHERE { ?c p:P414 ?s. ?s ps:P414 wd:${TASE_QID}; pq:P249 ?t.
+  FILTER NOT EXISTS { ?s pq:P582 ?ended } FILTER NOT EXISTS { ?c wdt:P576 ?dissolved }
+  OPTIONAL { ?c p:P2226 ?cs. ?cs psv:P2226 ?v. ?v wikibase:quantityAmount ?cap; wikibase:quantityUnit ?unit. OPTIONAL { ?cs pq:P585 ?date. } }
+  OPTIONAL { ?c rdfs:label ?name FILTER(lang(?name) = "en") } }`;
+type Binding = Record<string, { value: string } | undefined>;
+export function wikidataTase(rows: Binding[], usdIls: number): Listed[] {
+  const best = new Map<string, { name: string; usd: number; date: string }>();
+  for (const r of rows) {
+    const t = (r.t?.value ?? "").trim().toUpperCase().replace(/\.TA$/, "");
+    if (!/^[A-Z0-9.-]{1,10}$/.test(t)) continue;
+    const unit = (r.unit?.value ?? "").split("/").pop(), cap = Number(r.cap?.value ?? 0), date = r.date?.value ?? "";
+    const usd = !cap ? 0 : unit === SHEKEL ? cap / usdIls : unit === DOLLAR ? cap : 0;
+    const had = best.get(t);
+    if (!had || (usd && (!had.usd || date > had.date))) best.set(t, { name: r.name?.value || had?.name || t, usd, date });
+  }
+  return [...best].map(([t, x]) => [`${t}.TA`, x.name, "tase", Math.round(x.usd)] as Listed).sort((a, b) => b[3] - a[3]);
+}
+async function wikidataList(rate: number): Promise<Listed[]> {
+  const r = await getJson<{ results?: { bindings?: Binding[] } }>(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(WIKIDATA_QUERY)}`,
+    { "User-Agent": "ProjectInvest-phone/1.0 (open-source portfolio app)", Accept: "application/sparql-results+json" });
+  const list = wikidataTase(r.results?.bindings ?? [], rate);
+  if (!list.length) throw new Error("Wikidata listed no Tel Aviv stocks");
+  return list;
+}
+/** Tel Aviv's stocks: Yahoo's screener (current values), or Wikidata's open list when Yahoo will not start a session. */
+export async function buildTase(): Promise<{ list: Listed[]; via: "Yahoo" | "Wikidata"; note?: string }> {
+  const rate = await usdIls();
+  if (!(rate > 0)) throw new Error("the shekel rate did not load");
+  try { return { list: await yahooTase(rate), via: "Yahoo" }; }
+  catch (e) { return { list: await wikidataList(rate), via: "Wikidata", note: (e as Error).message }; }
 }
