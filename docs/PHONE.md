@@ -55,6 +55,28 @@ The Insiders tab works on the phone without the PC. The phone reads the official
 
 Nothing is saved on the phone: reports are kept in memory while the app is open.
 
+## Alerts for your stocks (Settings → Notifications)
+
+**Settings → Notifications** (off until you turn it on; Android then asks for permission):
+
+- An **official** (Congress, the executive branch) reports a buy or sell of one of your stocks (holdings and/or
+  watchlist), from the open STOCK Act dataset the Insiders tab also uses.
+- A **company insider** buys or sells on the market (Form 4). Checked when you open the app: Android's background
+  engine cannot keep Yahoo's session. Yahoo lists each stock's recent trades, so a trade since your last visit is
+  still found (up to 3 weeks back).
+- **Major news**: an investigation, a lawsuit by a regulator, a deal, a change at the top, a cut forecast. Ordinary
+  market chatter (price moves, ratings, "should you buy") does not alert.
+
+How it stays light: Android runs a 13 KB script about every 30 minutes, only when the phone is online, batched
+with other apps, and holds it back in deep sleep. The officials' dataset is a small "has it changed?" request
+(it changes about once a day); news is read for up to 8 stocks per run, in turn. Turned off, a run reads one
+setting and stops.
+
+How nothing slips: every report and headline is remembered (60 days), so nothing alerts twice, and a late or
+skipped run still finds what came in meanwhile. A stock's older items are taken in silently the first time it is
+watched; only new ones alert. A failed check is retried on the next run. Many alerts at once become one summary
+notification, and the last 60 are listed in Settings (tap one to open the stock).
+
 ## 4. Security options (Settings → This phone)
 
 - **Lock with fingerprint / phone PIN**: off by default. When on, it asks on open and after

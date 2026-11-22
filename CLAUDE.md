@@ -49,5 +49,11 @@ project (`web/android`, Capacitor), the APK workflow (`.github/workflows/android
   same rows as the PC's Python readers; `insiders.test.ts`). It reads a window of months (4, "load more" adds 4),
   never a whole year at once, and keeps everything in memory. Do not spoof a browser to get past a site's refusal.
   Never call a trade illegal; amounts are ranges; spouse/joint trades say whose account it was.
+- Stock alerts (phone only, `web/src/notify/`): `watch.ts` is the logic (plain TypeScript, no app imports: tested with
+  vitest and bundled by `vite.runner.config.ts` into `dist/runners/background.js` for the BackgroundRunner plugin, whose
+  engine has fetch without response headers, a string KV store and notifications only). Never miss and never repeat:
+  items are remembered by id, a stock's first look is silent, the state is merged on save and saved before notifying.
+  Keep each run small (one dataset version check, a few stocks per run, 15 s per request). The plugin is patched with
+  patch-package (`web/patches/`): keep the patch when upgrading it, or check the upstream fix.
 - Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity. Every holding is its own
   pie slice (no "Other"): past 8, `seriesColor()` uses lighter/darker steps.
