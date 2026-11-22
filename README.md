@@ -187,10 +187,10 @@ reports are kept in memory while the app is open.
 
 APKs are built on GitHub **only when you ask**, so normal CI stays cheap. Any of these works:
 
-- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.7.0`,
+- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.7.1`,
   target branch `ProjectInvest-Phone` > **Publish**. The APK is attached to that release a few minutes
   later.
-- **From the PC**: `git tag phone-v0.7.0 && git push origin phone-v0.7.0`
+- **From the PC**: `git tag phone-v0.7.1 && git push origin phone-v0.7.1`
 - **Or** put `[apk]` in a commit message on this branch (handy when Claude makes the change). The release
   is created automatically.
 
