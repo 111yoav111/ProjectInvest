@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { analyzeTiming, overnightGap, toDays, type TimingInput } from "./timing";
 
-const fx = JSON.parse(readFileSync(new URL("../../../packages/intraday_timing/tests/fixture.json", import.meta.url), "utf8")) as {
+const fx = JSON.parse(readFileSync(new URL("./timing.fixture.json", import.meta.url), "utf8")) as {
   input: TimingInput; expected: Record<string, unknown>;
   overnight_input: { open: number[]; close: number[]; dates: string[] }; overnight_expected: Record<string, unknown> };
 // Fields that depend on the random no-pattern simulations (each language has its own generator).

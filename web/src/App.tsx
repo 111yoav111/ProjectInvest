@@ -1,14 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
 import { api, type Settings, type Snapshot } from "./api";
-import { QuickAsk, useDockOpen, useWide } from "./components/QuickAsk";
 import { getDevice, initBackend, isNative, patchDevice, phoneUi } from "./device";
 import { ago, setHideAmounts } from "./format";
 import { lockUnusable, unlock } from "./lock";
 import { Dashboard } from "./pages/Dashboard";
 
 // Pages other than the dashboard load when first opened: a smaller app to start (phone and PC).
-const Advisor = lazy(() => import("./pages/Advisor").then((m) => ({ default: m.Advisor })));
 const PhoneSettings = lazy(() => import("./pages/PhoneSettings").then((m) => ({ default: m.PhoneSettings })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const SearchPage = lazy(() => import("./pages/SearchPage").then((m) => ({ default: m.SearchPage })));
@@ -18,19 +16,18 @@ const StockPage = lazy(() => import("./pages/StockPage").then((m) => ({ default:
 const InsidersPage = lazy(() => import("./pages/InsidersPage").then((m) => ({ default: m.InsidersPage })));
 const Watchlist = lazy(() => import("./pages/Watchlist").then((m) => ({ default: m.Watchlist })));
 
-type Tab = "portfolio" | "watchlist" | "timing" | "insiders" | "advisor" | "settings";
+type Tab = "portfolio" | "watchlist" | "timing" | "insiders" | "settings";
 // Drawn icons (Unicode symbols render inconsistently across Android fonts).
 const ICON: Record<Tab, string> = {
   portfolio: "M12 3a9 9 0 1 0 9 9h-9z M14 1.5v8.5h8.5A8.5 8.5 0 0 0 14 1.5z",
   watchlist: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",
   timing: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2a7 7 0 1 1 0 14 7 7 0 0 1 0-14zm-1 2.5v5.1l3.9 2.3 1-1.7-2.9-1.7V7.5z",
   insiders: "M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z",
-  advisor: "M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8z M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z",
   settings: "M4 6h16M4 12h16M4 18h16 M8 4v4 M15 10v4 M10 16v4",
 };
-const ALL_TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["timing", "Timing"], ["insiders", "Insiders"], ["advisor", "Advisor"], ["settings", "Settings"]];
-// The advisor runs Claude Code on the PC; the phone app is portfolio, watchlist and settings only.
-const PHONE_TABS = ALL_TABS.filter(([t]) => t !== "advisor");     // the advisor needs Claude Code on the PC
+// The advisor (Claude Code) is PC-only: it lives on the PC branch, not in the phone app.
+const ALL_TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["timing", "Timing"], ["insiders", "Insiders"], ["settings", "Settings"]];
+const PHONE_TABS = ALL_TABS;
 // Phone bottom bar: the three sections plus Search (the app is for looking things up).
 const SEARCH_ICON = "M10.5 4a6.5 6.5 0 1 0 4.1 11.6l4.4 4.4 1.4-1.4-4.4-4.4A6.5 6.5 0 0 0 10.5 4zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z";
 const PULL_TRIGGER = 72;
@@ -42,7 +39,7 @@ function decode(s: string): string {
   try { return decodeURIComponent(s); } catch { return s; }
 }
 
-/** #/portfolio · #/stock/NVDA · #/advisor?q=Full%20scan%3A%20NVDA · #/advisor?report=12 */
+/** #/portfolio · #/stock/NVDA · #/insiders · #/settings */
 function parseHash(tabs: [Tab, string][]): Route {
   const h = window.location.hash.replace(/^#\/?/, "");
   const [path, query] = h.split("?");
@@ -65,8 +62,6 @@ export default function App() {
   const TABS = phone ? PHONE_TABS : ALL_TABS;
   const [route, setRoute] = useState<Route>(() => parseHash(TABS));
   const tab = route.tab;
-  const wide = useWide();
-  const [dockOpen, setDockOpen] = useDockOpen(wide);
   const inApp = useRef(false);            // did we navigate inside the app (so "back" has somewhere to go)?
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -212,10 +207,6 @@ export default function App() {
   const openTiming = (t: string) => { inApp.current = true; window.location.hash = `#/timing/${encodeURIComponent(t)}`; };
   const openSector = (n: string) => { inApp.current = true; window.location.hash = `#/sector/${encodeURIComponent(n)}`; };
   const back = () => { if (inApp.current && window.history.length > 1) window.history.back(); else go("portfolio"); };
-  const ask = (question: string) => { inApp.current = true; window.location.hash = `#/advisor?q=${encodeURIComponent(question)}`; };
-  const openReport = (id: number) => { inApp.current = true; window.location.hash = `#/advisor?report=${id}`; };
-  // Quick-ask panel: PC only, everywhere except the Advisor tab (the same chat is already there).
-  const dock = !phone && !!settings?.agent.web_chat && !!snap && !(tab === "advisor" && !route.stock && !route.sector && !route.search);
 
   if (!ready) return <div className="app"><p className="muted" style={{ paddingTop: 40 }}>Loading…</p></div>;
   if (locked) {
@@ -234,7 +225,7 @@ export default function App() {
   return (
     // One page width on every tab (it used to shrink on the Advisor tab and the logo and tabs jumped),
     // and room at the bottom when the floating Ask button is shown, so it covers nothing.
-    <div className={`app ${phone ? "phone" : ""} ${!phone && wide && settings?.agent.web_chat ? "app-wide" : ""} ${dock && wide && dockOpen ? "with-dock" : ""} ${dock && !(wide && dockOpen) ? "has-fab" : ""}`}>
+    <div className={`app ${phone ? "phone" : ""}`}>
       <header className="topbar">
         <div className="brand">
           <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden>
@@ -285,10 +276,10 @@ export default function App() {
         <SearchPage holdings={snap.holdings} onOpen={openStock} onBack={back} tab={phone} />
       ) : route.sector ? (
         <SectorPage key={route.sector} name={route.sector} holdings={snap.holdings} total={snap.total_value} base={snap.base_currency}
-                    onBack={back} onOpenStock={openStock} onAsk={phone ? undefined : ask} />
+                    onBack={back} onOpenStock={openStock} />
       ) : route.stock ? (
         <StockPage key={route.stock} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
-                   base={snap.base_currency} onBack={back} onChanged={reload} onAsk={phone ? undefined : ask} onTiming={openTiming} />
+                   base={snap.base_currency} onBack={back} onChanged={reload} onTiming={openTiming} />
       ) : tab === "portfolio" ? (
         <Dashboard snap={snap} settings={settings} tick={tick} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector} />
       ) : tab === "watchlist" ? (
@@ -296,9 +287,7 @@ export default function App() {
       ) : tab === "timing" ? (
         <TimingPage ticker={route.timing ?? null} holdings={snap.holdings} onPick={openTiming} onOpenStock={openStock} />
       ) : tab === "insiders" ? (
-        <InsidersPage path={route.insiders ?? ""} onAsk={phone ? undefined : ask} />
-      ) : tab === "advisor" && !phone ? (
-        <Advisor settings={settings} initialQuestion={route.q ?? ""} openReport={route.report ?? null} />
+        <InsidersPage path={route.insiders ?? ""} />
       ) : (
         <div className="stack">
           {phone && <PhoneSettings onSourceChanged={sourceChanged} />}
@@ -308,7 +297,6 @@ export default function App() {
 
       </Suspense>
       </main>
-      {dock && <QuickAsk wide={wide} open={dockOpen} onToggle={setDockOpen} ticker={route.stock ?? route.timing ?? null} sector={route.sector} onOpenAdvisor={() => go("advisor")} onOpenReport={openReport} />}
       </div>
       {phone && (
         <nav className="bottom-nav" aria-label="Sections">

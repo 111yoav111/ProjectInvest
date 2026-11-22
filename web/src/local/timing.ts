@@ -1,6 +1,7 @@
 // Time-of-day statistics on the phone: a TypeScript port of
 // packages/intraday_timing/intraday_timing/core.py (same steps, same output shape).
-// Keep the two in sync: packages/intraday_timing/tests/fixture.json pins both.
+// Keep the two in sync: the PC branch's packages/intraday_timing/tests/fixture.json pins both; a copy of it is
+// timing.fixture.json here (copy it again whenever the PC regenerates it).
 //
 // The idea in one paragraph: count where each day's low fell, then compare with a
 // no-pattern baseline that replays every real day with the same bar sizes at the

@@ -94,11 +94,12 @@ crypto (`BTC-USD`), ETFs, London (`.L`) and more.
 
 <img src="docs/readme/two-apps.webp" alt="The PC app and the Android app: same screens, connected by a transfer code, a PC-server mode and shared code" width="100%">
 
-The two branches are one project. **`ProjectInvest-PC`** is the PC app; this branch has the same code
-plus the Android project (`web/android`), the APK build (`.github/workflows/android.yml`) and the phone
-guide (`docs/PHONE.md`). Fixes both apps need are made once and cherry-picked to the other branch; the
-portfolio math (`web/src/local/portfolio.ts`) and the timing statistics (`web/src/local/timing.ts`) are
-TypeScript ports of the Python, kept in step by tests.
+The two branches are one project, split by what runs where. **`ProjectInvest-PC`** is the PC app: its
+server, the advisor and the Python packages. This branch is the **phone app only**: the screens both apps
+share (`web/`), the phone's own data layer (`web/src/local`), the Android project (`web/android`), the APK
+build (`.github/workflows/android.yml`) and the phone guide (`docs/PHONE.md`). Fixes both apps need are made
+once and cherry-picked to the other branch; the portfolio math (`web/src/local/portfolio.ts`) and the timing
+statistics (`web/src/local/timing.ts`) are TypeScript ports of the PC's Python, kept in step by tests.
 
 | | On the phone | On the PC |
 |---|---|---|
@@ -112,7 +113,7 @@ TypeScript ports of the Python, kept in step by tests.
 
 - **On this phone** (default): no setup.
 - **My PC server**: the app shows your home ProjectInvest instead (the same portfolio as the PC). Run the
-  server with a token on your PC:
+  server with a token on your PC (the PC app, from the `ProjectInvest-PC` branch):
 
   ```bash
   python -m invest serve --host 0.0.0.0 --token <a long random token>
@@ -187,23 +188,11 @@ Android shows "update", not a new install. Step by step: [docs/PHONE.md](docs/PH
 
 <sub>Illustration: the signals shown are examples of the format, not a call on any stock.</sub>
 
-This branch also runs the full PC app, since the code is shared:
-
-```bash
-python3 start.py  # Windows: py start.py. Creates .venv, installs, builds the web app, opens http://127.0.0.1:8765
-```
-
-The first run also makes a start file for your system only: `./start.sh` on Linux and macOS, `start.bat` on
-Windows (double-click it); `--dev` adds hot reload. On Windows you need Python 3.10+ from
-[python.org](https://www.python.org/downloads/) (tick *Add python.exe to PATH*), Node.js 20+ from
-[nodejs.org](https://nodejs.org/) and [Git](https://git-scm.com/download/win), whose Git Bash Claude Code uses on
-Windows for the advisor's tools.
-
-On the PC you also get the **advisor**: a Claude Code skill (`/invest analyze NVDA`) that scans a stock
-from eight angles (pattern history, company, ratings, insiders and funds, government, reported data,
-news, competitors), gives every fact a source, refuses reports whose prices are off the market, and
-keeps its own opinion behind a **Show AI opinion** button. It runs on your Claude Code subscription,
-with no API key. Requirements: Python 3.10+ and Node.js 20+.
+The PC app (its own branch, [`ProjectInvest-PC`](../../tree/ProjectInvest-PC)) adds the **advisor**: a
+Claude Code skill (`/invest analyze NVDA`) that scans a stock from eight angles (pattern history, company,
+ratings, insiders and funds, government, reported data, news, competitors), gives every fact a source,
+refuses reports whose prices are off the market, and keeps its own opinion behind a **Show AI opinion**
+button. It runs on your Claude Code subscription, with no API key, on Linux, macOS or Windows.
 
 The full PC tour, with screenshots of every page, is on the
 [`ProjectInvest-PC`](../../tree/ProjectInvest-PC) branch.
@@ -218,12 +207,7 @@ web/src/local/            the phone's data layer: portfolio math, Yahoo client, 
 web/android/              Capacitor Android project (APK)
 .github/workflows/android.yml   on-demand APK build and GitHub Release
 docs/PHONE.md             install, modes, signing and updates
-backend/invest/           the PC server: FastAPI app, portfolio math, price provider, Insiders readers
-.claude/skills/invest/    the /invest Claude Code skill (PC)
-packages/pattern_engine/  historical pattern search (PC)
-packages/intraday_timing/ time-of-day statistics (ported to web/src/local/timing.ts)
-tests/                    offline tests (fake price provider)
-start.py                  one-command start on every system; its first run makes ./start.sh or start.bat
+scripts/check.sh          everything CI checks (privacy, web tests, strict build)
 ```
 
 ## Development
@@ -235,19 +219,14 @@ npm run dev              # then open http://127.0.0.1:5173/?phone  (phone UI in 
 npm run build && npx cap sync android    # update the Android project
 ```
 
-The Python side has its own offline tests: `pytest -q tests`, `(cd packages/pattern_engine && pytest -q)`
-and `(cd packages/intraday_timing && pytest -q)`.
-
 Before pushing, run everything CI runs with one command:
 
 ```bash
-scripts/check.sh      # privacy check, all tests (also as if today were every weekday, a year end and a leap day), web build
+scripts/check.sh      # privacy check, web tests (also as if today were every weekday, a year end and a leap day), web build
 ```
 
-On Windows, run it from Git Bash: `bash scripts/check.sh` (it finds `.venv\Scripts\python.exe`).
-
-CI runs this same script on every push, on Ubuntu and on Windows, so a green run here means a green CI.
-Both jobs also run `start.py` and check that the server answers and that it made only that system's start file.
+CI runs this same script on every push, so a green run here means a green CI. The PC app's server, Python and
+Windows checks run on the `ProjectInvest-PC` branch.
 
 <br>
 
