@@ -4,7 +4,7 @@ ProjectInvest's own code is described in the README. The PC web app also bundles
 
 | Software | Version | License | Used for |
 |---|---|---|---|
-| TradingView Lightweight Charts™ | 5.2.1 | Apache-2.0 | the full chart page |
+| TradingView Lightweight Charts™ | 5.3.0 | Apache-2.0 | the full chart page |
 | fancy-canvas (by TradingView) | 2.1.0 | MIT | a dependency of the above |
 | tslib parts (Microsoft Corporation), inside Lightweight Charts | | 0BSD | a dependency of the above |
 

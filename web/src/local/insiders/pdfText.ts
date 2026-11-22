@@ -40,7 +40,8 @@ export function itemsToLines(items: Item[]): string[] {
 export function pdfLines(bytes: Uint8Array): Promise<string[]> {
   const job = chain.then(async () => {
     const m = await pdfjs();
-    const doc = await m.getDocument({ data: bytes, isEvalSupported: false, verbosity: 0 }).promise;
+    // (pdf.js 5.7+ never evaluates code from a PDF, so the old isEvalSupported: false switch is gone with it)
+    const doc = await m.getDocument({ data: bytes, verbosity: 0 }).promise;
     try {
       const out: string[] = [];
       for (let p = 1; p <= doc.numPages; p++) {

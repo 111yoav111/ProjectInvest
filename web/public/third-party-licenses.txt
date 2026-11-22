@@ -6,7 +6,7 @@ TradingView(R) is a registered trademark of TradingView, Inc. Bollinger Bands(R)
 John Bollinger. The indicator math in ProjectInvest is its own code, written from the published formulas.
 
 
-1. TradingView Lightweight Charts(TM) 5.2.1
+1. TradingView Lightweight Charts(TM) 5.3.0
 -------------------------------------------
 Copyright (c) 2026 TradingView, Inc. https://www.tradingview.com/
 Licensed under the Apache License, Version 2.0 (full text below).
