@@ -39,7 +39,7 @@ export function SearchPage({ holdings, onOpen, onBack, tab = false }: { holdings
     <div className="stock-page">
       <div className="stock-head">
         {!tab && <button className="btn sm" onClick={onBack} aria-label="Back">← Back</button>}
-        <input className="search-input" autoFocus={!tab} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: Apple, NVDA, Teva, bitcoin…"
+        <input className="search-input" autoFocus={!tab} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: Apple, NVDA, Toyota, bitcoin…"
                onKeyDown={(e) => { if (e.key === "Enter") { const t = hits[0]?.ticker ?? (showTyped ? typed : null); if (t) open(t); } }}
                autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label="Search stocks" />
       </div>

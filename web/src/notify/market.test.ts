@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_MARKET, DOJ, MOVERS, bigMoves, leadershipIn, marketsOf, newsAlerts, EFTS, F4_PER_RUN, YNEWS, amountLow, checkMarket, deliver, eventItems, groupReports, inQuiet, indexUrl, lastFullDay, lawAd, loadMarket,
   marketOfficials, named, namers, parseForm4, parseRss, rfcDate, saveMarketConfig, saveUniverse, scopeOf, subject, summaryAt, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
-import { exchangeOf, floatQuarters, taseList, usList, wikidataTase } from "./universe";
+import { EXCHANGES, exchangeById, exchangeList, exchangeOf, floatQuarters, usList, yahooSymbol } from "./universe";
 import { setCookieOf } from "../local/insiders/company";
 import { DATASET_VERSION, check, datasetAt, saveConfig, type Env, type Note } from "./watch";
 
@@ -10,7 +10,7 @@ const T0 = Date.UTC(2026, 2, 10, 15);                    // Tue 2026-03-10 15:00
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const SHA1 = "1".repeat(40), SHA2 = "2".repeat(40);
 const UNI: Listed[] = [["NVDA", "NVIDIA Corporation", "nasdaq", 4e12, 1045810], ["TGT", "Target Corporation", "nyse", 60e9, 27419],
-  ["SMOL", "Small Co Inc", "nasdaq", 3e8, 999], ["BIGX", "Bigex Holdings", "nyse", 20e9, 555], ["LUMI.TA", "Bank Leumi Le-Israel B.M.", "tase", 25e9]];
+  ["SMOL", "Small Co Inc", "nasdaq", 3e8, 999], ["BIGX", "Bigex Holdings", "nyse", 20e9, 555], ["BARC.L", "Barclays PLC", "lse", 25e9]];
 
 type Route = (url: string, headers?: Record<string, string>) => { status: number; text?: string } | undefined;
 function fakeEnv(route: Route, start = T0) {
@@ -29,12 +29,12 @@ function fakeEnv(route: Route, start = T0) {
   };
   return { env, kv, notes, calls, heads, savedAtNotify, advance: (ms: number) => { now += ms; }, set: (ms: number) => { now = ms; } };
 }
-const mcfg = (over: Partial<MarketConfig> = {}): MarketConfig => ({ ...DEFAULT_MARKET, topics: DEFAULT_MARKET.topics.filter((t) => t !== "move"), on: true, markets: ["nasdaq", "nyse", "tase"], tz: 0,
+const mcfg = (over: Partial<MarketConfig> = {}): MarketConfig => ({ ...DEFAULT_MARKET, topics: DEFAULT_MARKET.topics.filter((t) => t !== "move"), on: true, markets: ["nasdaq", "nyse", "lse"], tz: 0,
   sec: "Test Person test@example.org", since: T0 - 2 * DAY, skip: [], quiet: null, summaryHour: -1, now: "all", cap: 99, headlines: false, ...over });
 const setup = (f: ReturnType<typeof fakeEnv>, c: MarketConfig, list = UNI) => {
   saveMarketConfig(f.env, c);
-  saveUniverse(f.env, "us", list.filter((x) => x[2] !== "tase"));
-  saveUniverse(f.env, "tase", list.filter((x) => x[2] === "tase"));
+  saveUniverse(f.env, "us", list.filter((x) => x[2] !== "lse"));
+  saveUniverse(f.env, "lse", list.filter((x) => x[2] === "lse"));
 };
 const row = (id: string, filed: string, over: Record<string, unknown> = {}) => ({ id, source_id: "house_clerk", transaction_date: filed, filing_date: filed, ticker: "NVDA",
   asset_type: "ST", asset_name: "NVIDIA Corp", transaction_type: "Purchase", amount_range_label: "$50,001 - $100,000", filer_name: "Jane Doe", owner: "SP",
@@ -322,7 +322,7 @@ describe("whose news a headline is (names as the SEC writes them)", () => {
   const SEC: Listed[] = [["AAPL", "Apple Inc.", "nasdaq", 3e12, 320193], ["TGT", "TARGET CORP", "nyse", 6e10, 27419], ["BAC", "BANK OF AMERICA CORP /DE/", "nyse", 3e11, 70858],
     ["JNJ", "JOHNSON & JOHNSON", "nyse", 4e11, 200406], ["AMZN", "AMAZON COM INC", "nasdaq", 2e12, 1018724], ["COF", "CAPITAL ONE FINANCIAL CORP", "nyse", 7e10, 927628],
     ["HD", "HOME DEPOT, INC.", "nyse", 3e11, 354950], ["GOOGL", "Alphabet Inc.", "nasdaq", 2e12, 1652044, ["GOOG"]], ["MMM", "3M CO", "nyse", 6e10, 66740],
-    ["TSLA", "Tesla, Inc.", "nasdaq", 9e11, 1318605], ["TEVA", "Teva Pharmaceutical Industries Ltd", "nyse", 2e10, 818686], ["TEVA.TA", "Teva Pharmaceutical Industries Ltd", "tase", 2e10]];
+    ["TSLA", "Tesla, Inc.", "nasdaq", 9e11, 1318605], ["HSBC", "HSBC Holdings plc", "nyse", 2e10, 1089113], ["HSBA.L", "HSBC Holdings plc", "lse", 2e10]];
   const ns = namers(SEC), nm = (t: string) => named(t, ns).map((x) => x.t);
   it("matches the company, not ordinary words", () => {
     expect(nm("Justice Department Sues Apple for Monopolizing Smartphone Markets")).toEqual(["AAPL"]);
@@ -337,7 +337,7 @@ describe("whose news a headline is (names as the SEC writes them)", () => {
     expect(nm("Home Depot recalls ladders")).toEqual(["HD"]);
     expect(nm("Google faces EU antitrust fine")).toEqual(["GOOGL"]);
     expect(nm("3M to pay $6 billion over earplugs")).toEqual(["MMM"]);
-    expect(nm("Teva settles opioid claims")).toEqual(["TEVA"]);                    // listed twice: once, the US listing
+    expect(nm("HSBC settles money laundering claims")).toEqual(["HSBC"]);           // listed twice: once, the US listing
     expect(nm("Meta, Alphabet and Amazon fined by EU").sort()).toEqual(["AMZN", "GOOGL"]);
   });
   it("the Justice Department: only a company that is the subject", () => {
@@ -355,9 +355,9 @@ describe("whose news a headline is", () => {
     expect(nm("Nvidia faces DOJ antitrust probe")).toEqual(["NVDA"]);
     expect(nm("Retailers target holiday shoppers")).toEqual([]);
     expect(nm("Target Corp. sued by FTC")).toEqual(["TGT"]);
-    expect(nm("Bank Leumi (TASE:LUMI) restates results")).toEqual(["LUMI.TA"]);
-    expect(nm("Leumi CEO steps down")).toEqual(["LUMI.TA"]);
-    expect(nm("Nvidia, Target Corp, Bigex and Leumi fall as market slides")).toEqual([]);   // four companies: market news
+    expect(nm("Barclays (LSE:BARC) restates results")).toEqual(["BARC.L"]);
+    expect(nm("Barclays CEO steps down")).toEqual(["BARC.L"]);
+    expect(nm("Nvidia, Target Corp, Bigex and Barclays fall as market slides")).toEqual([]);   // four companies: market news
   });
   it("drops law firms' investor-alert ads", () => {
     for (const t of ["SHAREHOLDER ALERT: Rosen Law Firm investigates Nvidia", "NVDA INVESTOR NOTICE: class action filed; lead plaintiff deadline April 3",
@@ -417,7 +417,7 @@ describe("telling the user calmly", () => {
     const morning = deliver(m, [], c, Date.UTC(2026, 2, 11, 7, 10));
     expect(morning.map((n) => n.title)).toEqual(["1 market alert overnight"]);
     expect(m.held).toEqual([]);
-    expect(inQuiet(Date.UTC(2026, 2, 10, 20), { ...c, tz: 180 })).toBe(true);   // 23:00 in Tel Aviv
+    expect(inQuiet(Date.UTC(2026, 2, 10, 20), { ...c, tz: 180 })).toBe(true);   // 23:00 at UTC+3
   });
   it("a summary hour inside quiet hours moves to the morning; a louder item is never silenced by a quieter one", () => {
     const c = mcfg({ now: "urgent", summaryHour: 23, quiet: [22, 7], cap: 3 }), m = blank();
@@ -538,7 +538,7 @@ describe("a run with the market part", () => {
 describe("the markets' lists", () => {
   it("SEC list: Nasdaq / NYSE (NYSE American with it), the first ticker per company, the latest public float", () => {
     expect(["Nasdaq", "NYSE", "NYSE American", "NYSE MKT", "OTC", "CBOE"].map(exchangeOf)).toEqual(["nasdaq", "nyse", "nyse", "nyse", null, null]);
-    expect(marketsOf(["amex", "nyse", "tase", "nowhere"])).toEqual(["nyse", "tase"]);      // an old saved choice
+    expect(marketsOf(["amex", "nyse", "tase", "lse", "no way"])).toEqual(["nyse", "lse"]);   // old saved choices: NYSE American is NYSE, the old Tel Aviv one is gone
     const list = { fields: ["cik", "name", "ticker", "exchange"], data: [[1, "Alpha Inc", "ALPH", "Nasdaq"], [1, "Alpha Inc", "ALPHW", "Nasdaq"], [2, "Beta Corp", "BETA", "NYSE"],
       [3, "Gamma plc", "GAMA", "NYSE"], [4, "Otc Co", "OTCC", "OTC"]] };
     const frames = [{ data: [{ cik: 1, val: 5e9, end: "2025-06-30" }, { cik: 2, val: 1e9, end: "2025-03-31" }] }, { data: [{ cik: 1, val: 7e9, end: "2025-12-31" }] }];
@@ -547,20 +547,22 @@ describe("the markets' lists", () => {
     expect(floatQuarters(Date.UTC(2026, 10, 22))).toEqual(["CY2026Q3", "CY2026Q2", "CY2026Q1", "CY2025Q4", "CY2025Q3", "CY2025Q2", "CY2025Q1", "CY2024Q4"]);
     expect(floatQuarters(Date.UTC(2027, 0, 15))).toContain("CY2025Q2");       // in January, last June's float is not filed yet: the one before counts
   });
-  it("Tel Aviv list from Wikidata when Yahoo will not start a session: the latest value per ticker, shekels in dollars", () => {
-    const v = (x: string) => ({ value: x });
-    const rows = [{ t: v("LUMI"), name: v("Bank Leumi"), cap: v("37000000000"), unit: v("http://www.wikidata.org/entity/Q131309"), date: v("2022-11-15T00:00:00Z") },
-      { t: v("LUMI"), name: v("Bank Leumi"), cap: v("74000000000"), unit: v("http://www.wikidata.org/entity/Q131309"), date: v("2025-01-01T00:00:00Z") },
-      { t: v("TEVA"), name: v("Teva"), cap: v("20000000000"), unit: v("http://www.wikidata.org/entity/Q4917"), date: v("2024-01-01T00:00:00Z") },
-      { t: v("ABC"), name: v("No Value Ltd") }, { t: v("bad ticker!") }];
-    expect(wikidataTase(rows, 3.7)).toEqual([["LUMI.TA", "Bank Leumi", "tase", 2e10], ["TEVA.TA", "Teva", "tase", 2e10], ["ABC.TA", "No Value Ltd", "tase", 0]]);
+  it("an added market's list (Wikidata): Yahoo's symbols, the latest value per stock, in dollars", () => {
+    const v = (x: string) => ({ value: x }), lse = exchangeById("lse")!, hk = exchangeById("hkex")!;
+    const rows = [{ t: v("BARC"), name: v("Barclays"), cap: v("20000000000"), unit: v("http://www.wikidata.org/entity/Q25224"), date: v("2022-11-15T00:00:00Z") },
+      { t: v("BARC"), name: v("Barclays"), cap: v("40000000000"), unit: v("http://www.wikidata.org/entity/Q25224"), date: v("2025-01-01T00:00:00Z") },
+      { t: v("BT.A"), name: v("BT Group"), cap: v("10000000000"), unit: v("http://www.wikidata.org/entity/Q4917"), date: v("2024-01-01T00:00:00Z") },
+      { t: v("XYZ"), name: v("No Value plc") }, { t: v("bad ticker!") }];
+    expect(exchangeList(rows, lse, { GBP: 1.25 })).toEqual([["BARC.L", "Barclays", "lse", 5e10], ["BT-A.L", "BT Group", "lse", 1e10], ["XYZ.L", "No Value plc", "lse", 0]]);
+    expect(yahooSymbol("700", hk)).toBe("0700.HK");
+    // a company also listed in New York counts once, with its US listing
+    const sc = scopeOf(mcfg(), { at: { us: 1, lse: 1 }, list: [["TSLA", "Tesla, Inc.", "nasdaq", 9e11, 1318605], ["0R0X.L", "Tesla", "lse", 0], ["BARC.L", "Barclays PLC", "lse", 0]] });
+    expect([...sc.byTicker.keys()]).toEqual(["TSLA", "BARC-L"]);
+    expect(EXCHANGES.every((x) => /^[a-z]{2,8}$/.test(x.id) && x.id !== "tase")).toBe(true);
   });
   it("Yahoo's visitor cookie, whatever the header's case or shape", () => {
     expect(setCookieOf({ "set-cookie": "A3=d=AQAB; Expires=Sat, 22 Nov 2027 10:00:00 GMT; Path=/; Domain=.yahoo.com, B=x; Path=/" })).toBe("A3=d=AQAB; B=x");
     expect(setCookieOf({ "Set-Cookie": ["A1=1; Path=/", "A3=3; Secure"] } as unknown as Record<string, string>)).toBe("A1=1; A3=3");
     expect(setCookieOf({ "content-type": "text/html" })).toBe("");
-  });
-  it("Tel Aviv list: market values in dollars", () => {
-    expect(taseList([{ symbol: "LUMI.TA", longName: "Bank Leumi", marketCap: 74e9 }, { symbol: "AAPL", marketCap: 1 }], 3.7)).toEqual([["LUMI.TA", "Bank Leumi", "tase", 2e10]]);
   });
 });

@@ -9,7 +9,7 @@ import { Modal } from "./Modals";
 
 type Row = ImportRow & { name?: string | null; state: "new" | "checking" | "ok" | "unknown" | "saving" | "saved" | "error"; error?: string; skip?: boolean };
 
-const EXAMPLE = "AAPL 10 150\nNVDA 5 @ 120.50\nMicrosoft 3\nTEVA.TA 100\ncash 2500 USD\n\n…or a transfer code (PIT1:…) from Export";
+const EXAMPLE = "AAPL 10 150\nNVDA 5 @ 120.50\nMicrosoft 3\nVOD.L 100\ncash 2500 USD\n\n…or a transfer code (PIT1:…) from Export";
 
 /** Run `fn` over items, a few at a time (the price source rate-limits). */
 async function pool<T>(items: T[], n: number, fn: (x: T, i: number) => Promise<void>) {

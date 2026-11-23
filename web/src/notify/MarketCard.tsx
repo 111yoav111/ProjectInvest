@@ -1,7 +1,8 @@
 // Settings > Notifications > Whole market (phone): alerts about every stock of the markets you pick, kept calm.
 // What passes your filters is always listed here; how much of it notifies is a separate choice (market.ts `deliver`).
 import { useEffect, useState } from "react";
-import { DEFAULT_MARKET, FAILS_SHOWN, MARKETS, TOPICS, US, type Market, type Topic } from "./market";
+import { DEFAULT_MARKET, FAILS_SHOWN, MARKETS, TOPICS, isUs, type Market, type Topic } from "./market";
+import { EXCHANGES, exchangeById } from "./universe";
 import { allow, configure, effective, getMarketPrefs, refreshUniverse, setMarketPrefs, universeInfo, type MarketPrefs, type MarketStatus,
   type UniverseInfo } from "./client";
 
@@ -52,16 +53,24 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
     } catch (e) { setMsg(`The lists did not load: ${(e as Error).message}`); }
     finally { setBusy(false); onChange(); }
   }
-  const s = market?.status, us = p.markets.some((m) => US.includes(m));
+  const s = market?.status, us = p.markets.some(isUs);
 
   return (
     <div style={{ marginTop: 16, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
       <label className="check"><input type="checkbox" checked={p.on} onChange={(e) => change({ on: e.target.checked })} /> Also alert me about the whole market</label>
       {p.on && <>
-        <div className="chips" style={{ margin: "4px 0 10px" }}>
+        <div className="chips" style={{ margin: "4px 0 6px" }}>
           {(Object.keys(MARKETS) as Market[]).map((m) => (
             <button key={m} className={`chip${p.markets.includes(m) ? " on" : ""}`} onClick={() => change({ markets: toggle(p.markets, m) }, true)}>{MARKETS[m]}</button>))}
+          {p.markets.filter((m) => !isUs(m)).map((m) => (
+            <button key={m} className="chip on" aria-label={`Remove ${exchangeById(m)?.name ?? m}`}
+              onClick={() => change({ markets: p.markets.filter((x) => x !== m) }, true)}>{exchangeById(m)?.name ?? m} ✕</button>))}
         </div>
+        {EXCHANGES.some((x) => !p.markets.includes(x.id)) && (
+          <select value="" aria-label="Add a market" onChange={(e) => { if (e.target.value) change({ markets: [...p.markets, e.target.value] }, true); }}>
+            <option value="">+ Add a market…</option>
+            {EXCHANGES.filter((x) => !p.markets.includes(x.id)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>)}
         <p className="muted small">Every listed stock of these markets (your own stocks keep their own alerts). Everything found is listed below;
           only some of it notifies, so you are not flooded.</p>
         <div className="chips" style={{ margin: "8px 0" }}>
@@ -123,10 +132,11 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
           {us && (uni.us ? `US: ${uni.us.n} listed companies (list of ${when(uni.us.at)})` : "US: no list yet")}
           {us && uni.err?.us && (uni.us ? <div>Kept the list of {when(uni.us.at)}: the new one did not load ({uni.err.us}). It tries again next time.</div>
             : <div className="down">{uni.err.us}</div>)}
-          {p.markets.includes("tase") && <div>{uni.tase ? `Tel Aviv: ${uni.tase.n} stocks (list of ${when(uni.tase.at)}${uni.tase.via === "Wikidata" ? ", from Wikidata: sizes may be a few years old" : ""}); headlines only: the Tel Aviv exchange's own reports refuse apps` : "Tel Aviv: no list yet"}</div>}
-          {p.markets.includes("tase") && uni.err?.tase && (uni.tase
-            ? <div>Kept the Tel Aviv list of {when(uni.tase.at)}: the new one did not load ({uni.err.tase}). It tries again next time.</div>
-            : <div className="down">{uni.err.tase}</div>)}
+          {p.markets.filter((m) => !isUs(m)).map((m) => {
+            const name = exchangeById(m)?.name ?? m, got = uni.added?.[m], err = uni.err?.[m];
+            return <div key={m}>{got ? `${name}: ${got.n} stocks (list of ${when(got.at)}, from Wikidata; all sizes); headlines` : `${name}: no list yet`}
+              {err && (got ? <div>Kept the {name} list: the new one did not load ({err}). It tries again next time.</div> : <div className="down">{err}</div>)}</div>;
+          })}
           {market && <div>In scope now: {market.stocks} stocks · last market check {when(s?.at)}{market.queue ? ` · ${market.queue} insider reports waiting to be read` : ""}
             {market.dropped ? ` · ${market.dropped} could not be read` : ""}</div>}
           {s && Object.entries(s.err).map(([k, v]) => (s.fails?.[k] ?? FAILS_SHOWN) >= FAILS_SHOWN

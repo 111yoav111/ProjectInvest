@@ -17,7 +17,7 @@
 // no new stock once its time budget is used. Company insiders need Yahoo's session (cookies), which the background
 // engine cannot see, so the app reads them when it opens.
 
-import { checkMarket, loadMarket, loadMarketConfig, parseRss, type Officials } from "./market";
+import { checkMarket, isUs, loadMarket, loadMarketConfig, parseRss, type Officials } from "./market";
 
 export type Fetched = { status: number; text: string };            // status -1: the engine's answer for HTTP >= 400
 export type Env = {
@@ -514,7 +514,7 @@ export async function check(env: Env, opts: { budgetMs?: number; perRun?: number
     }
     if (mcfg?.on) {
       // the market part: in full on a scheduled run; on "Check now" only the officials from a download made here (no requests)
-      const us = mcfg.markets.some((x) => x !== "tase");
+      const us = mcfg.markets.some(isUs);
       if (market && !asked && mcfg.officials && us) {
         const m = loadMarket(env);
         run.sha = m.sha && m.verAt && start - m.verAt < VERSION_EVERY ? m.sha : await version(env);

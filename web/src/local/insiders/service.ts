@@ -59,11 +59,6 @@ const state = { months: WINDOW_STEP, house: new Feed("House"), exec: new Feed("E
 const ptrCache = new Map<string, Row[] | "failed">();         // parsed reports of this run (a refresh only downloads new ones)
 const ogeCache = new Map<string, { electronic: boolean; rows: Row[]; unread: number }>();
 
-/** Tests and "start over". */
-export function resetInsiders() {
-  state.months = WINDOW_STEP; state.house = new Feed("House"); state.exec = new Feed("Executive"); state.houseSince = state.execSince = "";
-  ptrCache.clear(); ogeCache.clear(); ukCache = null; mepCache = null; declCache.clear();
-}
 
 // ---------------------------------------------------------------- US House
 type Filing = { doc_id: string; name: string; last: string; district: string; filed: string; year: number };

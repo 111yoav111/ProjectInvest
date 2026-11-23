@@ -53,7 +53,7 @@ const handle = (fn: (args: Record<string, unknown>) => Promise<unknown> | unknow
 addEventListener("check", handle((a) => check(env, a.manual ? MANUAL : {})));
 addEventListener("configure", handle((a) => { saveConfig(env, a as unknown as Config); return { ok: true }; }));
 addEventListener("mconfigure", handle((a) => { saveMarketConfig(env, a as unknown as MarketConfig); return { ok: true }; }));
-addEventListener("universe", handle((a) => { saveUniverse(env, a.part === "tase" ? "tase" : "us", (a.list as Listed[]) ?? []); return { ok: true }; }));
+addEventListener("universe", handle((a) => { saveUniverse(env, String(a.part ?? "us"), (a.list as Listed[]) ?? []); return { ok: true }; }));
 addEventListener("status", handle(() => {
   const m = loadMarket(env), mc = loadMarketConfig(env);
   return { status: loadState(env).status, alerts: alertsOf(env), config: loadConfig(env),

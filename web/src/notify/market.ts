@@ -24,13 +24,16 @@
 import { DATASET, DAY, FRESH_MS, GENERIC, OWNER, clearOutbox, flushNotes, loadConfig as loadConfigOf, queueNotes, datasetAt, dayStart, esc, iso, majorWhy, money, normTicker, noteId, stockLike, thousands, titleCase, who, type Env, type Note,
   type Raw } from "./watch";
 
-// NYSE includes NYSE American: the SEC's list of listed companies files both under "NYSE", so they cannot be told apart.
-export type Market = "nasdaq" | "nyse" | "tase";
-export const MARKETS: Record<Market, string> = { nasdaq: "Nasdaq", nyse: "NYSE (with NYSE American)", tase: "Tel Aviv (TASE)" };
+// A market: the two US ones built in (full sources), or an exchange you add (universe.ts EXCHANGES: headlines). NYSE
+// includes NYSE American: the SEC's list of listed companies files both under "NYSE", so they cannot be told apart.
+export type Market = string;
+export const MARKETS: Record<string, string> = { nasdaq: "Nasdaq", nyse: "NYSE (with NYSE American)" };
 export const US: Market[] = ["nasdaq", "nyse"];
-/** Markets as saved by any version: the old separate "amex" choice is NYSE now. */
+export const isUs = (m: Market) => US.includes(m);
+/** Markets as saved by any version: the old separate "amex" choice is NYSE now; the old built-in Tel Aviv one is gone
+ *  (Tel Aviv is a market you add now, "tlv"). */
 export const marketsOf = (xs: string[] | undefined): Market[] =>
-  [...new Set((xs ?? []).map((x) => (x === "amex" ? "nyse" : x)).filter((x): x is Market => x in MARKETS))];
+  [...new Set((xs ?? []).map((x) => (x === "amex" ? "nyse" : x)).filter((x) => !!x && x !== "tase" && /^[a-z]{2,8}$/.test(x)))];
 export type Topic = "move" | "solvency" | "delisting" | "accounting" | "incident" | "investigation" | "regulator" | "legal" | "lawsuit" | "leadership"
   | "management" | "deal" | "outlook" | "trade rules";
 export const TOPICS: Record<Topic, string> = {
@@ -45,7 +48,7 @@ export type Tier = "urgent" | "notable" | "info";
 export type MarketConfig = {
   on: boolean;
   markets: Market[];
-  minCap: number;                                  // USD; size is the SEC's public float (US) or the market value (TASE)
+  minCap: number;                                  // USD; size is the SEC's public float (US) or the market value (added markets)
   officials: boolean; officialNames: string[];     // [] = every official
   officialMin: number; officialBuys: boolean; officialSells: boolean;
   insiders: boolean; insiderBuyMin: number; insiderSellMin: number;   // insiderSellMin 0 = sells never alert
@@ -71,7 +74,7 @@ export const DEFAULT_MARKET: Omit<MarketConfig, "tz" | "sec" | "since" | "skip">
 };
 /** The listed stocks of the chosen markets, built by the app (notify/universe.ts): [ticker, name, market, size USD, SEC CIK, other share classes]. */
 export type Listed = [string, string, Market, number, number?, string[]?];
-export type Universe = { at: Partial<Record<"us" | "tase", number>>; list: Listed[] };
+export type Universe = { at: Record<string, number>; list: Listed[] };   // at: "us" or an added market's id -> when its list was built
 export type MAlert = { id: string; at: number; ticker: string; src: "official" | "insider" | "event" | "doj" | "news"; topic: string; tier: Tier;
   title: string; body: string; url?: string; silent?: boolean; who?: string;   // who: the trader (a trade repeats only for the same person)
   doc?: string; ids?: string[]; name?: string;
@@ -91,6 +94,7 @@ export type MState = {
   buys: Record<string, [string, number][]>;        // TICKER -> [insider, trade day ms]: open-market buys of the last 14 days
   dojAt?: number;
   newsCursor: number;
+  addedCursor?: number;                            // where the markets you added go on next (their headlines)
   repeat: Record<string, [number, Tier]>;          // "TICKER:topic(:person)" -> when last listed, and how loud it was
   clusters: Record<string, number>;                // TICKER -> the last cluster-buy alert (one a month)
   sentDay?: string; sent: number;                  // right-away notifications on that local day
@@ -136,9 +140,10 @@ export function loadUniverse(env: Env): Universe {
   try { return (JSON.parse(env.kv.get("universe") ?? "null") as Universe | null) ?? { at: {}, list: [] }; } catch { return { at: {}, list: [] }; }
 }
 /** The app's list of one market (or the US markets) replaces that part of the stored one. */
-export function saveUniverse(env: Env, part: "us" | "tase", list: Listed[]): void {
-  const u = loadUniverse(env), mine = (m: Market) => (part === "tase" ? m === "tase" : m !== "tase");
-  env.kv.set("universe", JSON.stringify({ at: { ...u.at, [part]: env.now() }, list: [...u.list.filter((x) => !mine(x[2])), ...list] }));
+export function saveUniverse(env: Env, part: string, list: Listed[]): void {
+  const u = loadUniverse(env), mine = (m: Market) => (part === "us" ? isUs(m) : m === part);
+  // (the old built-in Tel Aviv list, "tase", goes with the next save)
+  env.kv.set("universe", JSON.stringify({ at: { ...u.at, [part]: env.now() }, list: [...u.list.filter((x) => !mine(x[2]) && x[2] !== "tase"), ...list] }));
 }
 function tidy(m: MState, cfg: MarketConfig, now: number): void {
   m.since = cfg.since;                             // new settings apply from now on; the day cursors go on (no day is left unread)
@@ -152,14 +157,22 @@ function tidy(m: MState, cfg: MarketConfig, now: number): void {
 }
 
 // ---------------------------------------------------------------- which stocks
-export type Scope = { byTicker: Map<string, Listed>; byCik: Map<number, Listed>; alt: Map<string, Listed>; unsized: Map<string, Listed>; us: boolean; tase: boolean; usList: boolean };
-/** "TEVA.TA" and "TEVA" are one company listed twice: the user's own stocks skip both. */
-export const baseTicker = (t: string) => normTicker(t).replace(/-TA$/, "");
+export type Scope = { byTicker: Map<string, Listed>; byCik: Map<number, Listed>; alt: Map<string, Listed>; unsized: Map<string, Listed>; us: boolean; usList: boolean };
+/** A company listed in New York and on another exchange ("ABC" and "ABC.L") is one company: your own stocks skip both. */
+export const baseTicker = (t: string) => normTicker(t).replace(/-(L|TO|PA|DE|T|HK|AX|NS|TA)$/, "");
+/** A company's name without its legal form: "Tesla, Inc." and "Tesla" are one company. */
+export const coreName = (n: string) => n.toLowerCase().replace(/[^a-z0-9& ]+/g, " ").split(/\s+/)
+  .filter((w) => w && !/^(the|inc|incorporated|corp|corporation|co|company|ltd|limited|plc|holdings?|group|sa|ag|se|nv|spa|kk|asa|ab)$/.test(w)).slice(0, 2).join(" ");
 export function scopeOf(cfg: MarketConfig, u: Universe): Scope {
   const markets = marketsOf(cfg.markets), on = new Set(markets), skip = new Set(cfg.skip.map(baseTicker));
   const byTicker = new Map<string, Listed>(), byCik = new Map<number, Listed>(), alt = new Map<string, Listed>(), unsized = new Map<string, Listed>();
+  const usNames = new Set(u.list.filter((x) => isUs(x[2]) && on.has(x[2])).map((x) => coreName(x[1])));
   for (const x of u.list) {
     if (!on.has(x[2]) || skip.has(baseTicker(x[0]))) continue;
+    if (!isUs(x[2])) {                             // an added market: every stock (sizes are known for few of them),
+      if (!usNames.has(coreName(x[1]))) byTicker.set(normTicker(x[0]), x);   // except a company the US list already has
+      continue;
+    }
     if (!x[3] && cfg.minCap) {                     // size unknown (foreign companies report no float): officials' trades still count
       for (const t of [x[0], ...(x[5] ?? [])]) unsized.set(normTicker(t), x);
       continue;
@@ -169,7 +182,7 @@ export function scopeOf(cfg: MarketConfig, u: Universe): Scope {
     for (const a of x[5] ?? []) if (!byTicker.has(normTicker(a))) alt.set(normTicker(a), x);
     if (x[4]) byCik.set(x[4], x);
   }
-  return { byTicker, byCik, alt, unsized, us: markets.some((m) => US.includes(m)), tase: on.has("tase"), usList: !!u.at.us };
+  return { byTicker, byCik, alt, unsized, us: markets.some(isUs), usList: !!u.at.us };
 }
 
 // ---------------------------------------------------------------- officials (the same dataset as "my stocks")
@@ -183,7 +196,7 @@ export function marketOfficials(rows: Raw[], cfg: MarketConfig, sc: Scope, now: 
     const t = normTicker(r.ticker ?? "");
     if (!t || skip.has(baseTicker(t))) continue;
     const listed = sc.byTicker.get(t) ?? sc.alt.get(t) ?? sc.unsized.get(t);                     // GOOG and GOOGL, BRK-A and BRK-B: one company
-    if (sc.usList ? !listed || listed[2] === "tase" : false) continue;       // with the US list: listed in a chosen market, big enough
+    if (sc.usList ? !listed || !isUs(listed[2]) : false) continue;           // with the US list: listed in a chosen market, big enough
     const tx = (r.transaction_type ?? "").toLowerCase(), side = tx.startsWith("purchase") ? "bought" : tx.startsWith("sale") ? "sold" : null;
     const filed = Date.parse(`${(r.filing_date ?? "").slice(0, 10)}T00:00:00Z`);
     if (!side || !Number.isFinite(filed) || filed < now - OFFICIAL_RECENT || filed < after || !stockLike(r)) continue;
@@ -400,8 +413,7 @@ const WEAK = new Set(["america", "american", "states", "state", "one", "home", "
 const ALIAS: Record<string, string[]> = { GOOGL: ["Google", "Alphabet"], GOOG: ["Google", "Alphabet"], META: ["Facebook", "Instagram"], DIS: ["Disney"], LLY: ["Lilly"], JNJ: ["J&J", "Johnson & Johnson"],
   MMM: ["3M"], BAC: ["BofA", "Bank of America"], JPM: ["JPMorgan", "J.P. Morgan"], PG: ["P&G", "Procter"], KO: ["Coca-Cola"], "BRK-B": ["Berkshire"], ON: ["onsemi"],
   WMT: ["Walmart"], HD: ["Home Depot"], GS: ["Goldman"], MS: ["Morgan Stanley"], WFC: ["Wells Fargo"], T: ["AT&T"], VZ: ["Verizon"], TSM: ["TSMC"], AMD: ["AMD"],
-  UPS: ["UPS"], IBM: ["IBM"], GE: ["GE Aerospace"], "POLI.TA": ["Hapoalim"], "DSCT.TA": ["Israel Discount"], "ELAL.TA": ["El Al"], "TEVA.TA": ["Teva"], "ESLT.TA": ["Elbit"], "LUMI.TA": ["Leumi"],
-  "MZTF.TA": ["Mizrahi"] };
+  UPS: ["UPS"], IBM: ["IBM"], GE: ["GE Aerospace"] };
 const word = (w: string, cased = false) => /\d/.test(w) || w.length <= 3
   ? new RegExp(`(?<![A-Za-z0-9])${esc(w.toUpperCase())}(?![A-Za-z0-9])`)                         // as written: "CVS", "ICL", "3M"
   : new RegExp(`(?<![A-Za-z0-9])${esc(cased ? titleCase(w) : w)}(?:'s)?(?![A-Za-z0-9])`, cased ? "" : "i");
@@ -423,16 +435,17 @@ export function namers(list: Listed[]): Namer[] {
     }
     for (const a of ALIAS[x[0].toUpperCase()] ?? []) re.push(a.includes(" ") ? phrase(a.split(/\s+/)) : word(a, /^[A-Z][a-z]/.test(a) && BRAND.has(a.toLowerCase())));
     const tk = x[0].split(/[.\-=]/)[0];
-    re.push(new RegExp(`\\((?:NASDAQ|Nasdaq|NYSE American|NYSE MKT|NYSEAMERICAN|NYSE|TASE|TLV)\\s?:\\s?${esc(tk)}\\)`));
+    re.push(new RegExp(`\\((?:NASDAQ|Nasdaq|NYSE American|NYSE MKT|NYSEAMERICAN|NYSE|LSE|TSX|TSE|ASX|NSE)\\s?:\\s?${esc(tk)}\\)`));
     out.push({ t: x[0], name: x[1], key: core.slice(0, 2).join(" ").toLowerCase() || x[0], re });
   }
   return out;
 }
-/** The listed companies a headline names; one company listed twice (TEVA, TEVA.TA) counts once, the US listing. More
+/** The listed companies a headline names; one company listed twice (ABC, ABC.L) counts once, the US listing. More
  *  than 3 companies: the headline is about the market, not a company. */
 export function named(title: string, ns: Namer[]): Namer[] {
   const by = new Map<string, Namer>();
-  for (const n of ns) if (n.re.some((r) => r.test(title))) { const had = by.get(n.key); if (!had || had.t.endsWith(".TA")) by.set(n.key, n); }
+  const abroad = (t: string) => /\.[A-Z]{1,2}$/.test(t);              // an exchange suffix: ".L", ".TO", ".HK"
+  for (const n of ns) if (n.re.some((r) => r.test(title))) { const had = by.get(n.key); if (!had || (abroad(had.t) && !abroad(n.t))) by.set(n.key, n); }
   const hit = [...by.values()];
   return hit.length <= 3 ? hit : [];
 }
@@ -608,7 +621,7 @@ export async function checkMarket(env: Env, officials: Officials,
   if (sc.us && sc.usList && start - (m.dojAt ?? 0) >= DOJ_EVERY) await step("justice", 4000, async (out, fail) => {
     const r = await appGet(DOJ, "application/rss+xml,application/xml");
     if (r.status !== 200) return fail(httpErr("Justice Department", r.status));
-    out.push(...take(dojAlerts(parseRss(r.text), namers([...sc.byTicker.values()].filter((x) => x[2] !== "tase")), cfg, m, start)));
+    out.push(...take(dojAlerts(parseRss(r.text), namers([...sc.byTicker.values()].filter((x) => isUs(x[2]))), cfg, m, start)));
     m.dojAt = start;
   });
 
@@ -751,8 +764,17 @@ export async function checkMarket(env: Env, officials: Officials,
     });
   }
 
-  // headlines: the 15 largest companies every run, and one more group of 15 in turn (best effort)
-  const list = cfg.headlines ? [...sc.byTicker.values()].sort((a, b) => b[3] - a[3]) : [];
+  // headlines: the 15 largest US companies every run and one more group of 15 in turn; the markets you added, one
+  // group of 15 a run in their own turn (so a big market added does not slow the US news down) (best effort)
+  const all = cfg.headlines ? [...sc.byTicker.values()] : [];
+  const list = all.filter((x) => isUs(x[2])).sort((a, b) => b[3] - a[3]), added = all.filter((x) => !isUs(x[2])).sort((a, b) => b[3] - a[3]);
+  if (added.length) await step("headlines abroad", 2000, async (out, fail) => {
+    const chunks = Math.ceil(added.length / NEWS_CHUNK), i = (m.addedCursor ?? 0) % chunks, chunk = added.slice(i * NEWS_CHUNK, (i + 1) * NEWS_CHUNK);
+    const r = await appGet(`${YNEWS}?s=${chunk.map((x) => encodeURIComponent(x[0])).join(",")}&region=US&lang=en-US`, "application/rss+xml,application/xml");
+    if (r.status !== 200) return fail(httpErr("headlines: Yahoo", r.status));
+    out.push(...take(newsAlerts(parseRss(r.text), chunk, cfg, env.now())));
+    m.addedCursor = (i + 1) % chunks;
+  });
   if (list.length) await step("headlines", 3000, async (out, fail, late) => {
     const chunks = Math.ceil(list.length / NEWS_CHUNK), rest = Math.max(1, chunks - 1);
     const order = chunks > 1 ? [0, 1 + (m.newsCursor % rest)] : [0];
@@ -771,4 +793,3 @@ export async function checkMarket(env: Env, officials: Officials,
   if (opts.flush !== false) flushNotes(env);        // on its own (tests); a whole check shows its one notification at its end
   return count;
 }
-export const marketAlerts = (env: Env) => loadMarket(env).alerts;

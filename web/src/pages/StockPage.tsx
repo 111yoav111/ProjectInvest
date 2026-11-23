@@ -113,7 +113,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
         <div className="card empty">
           <h2>No data for {ticker}</h2>
           <p>{err}</p>
-          <p className="muted small">Check the symbol (Tel Aviv: TEVA.TA, London: VOD.L, crypto: BTC-USD), or search by company name.</p>
+          <p className="muted small">Check the symbol (London: VOD.L, Tel Aviv: .TA, crypto: BTC-USD), or search by company name.</p>
           <button className="btn primary" onClick={() => { window.location.hash = "#/search"; }}>Search</button>
         </div>
       ) : <>

@@ -4,10 +4,9 @@
 //     company's public float from its latest annual report (the SEC's XBRL "frames": one file per quarter-end).
 //     Both need the SEC contact from Settings > Data sources (the SEC asks every automated tool to name one).
 //     Foreign companies that file 20-Fs report no float: their size is unknown (0), so they count only at "any size".
-//   TASE: Yahoo's screener, largest first, market values turned into US dollars at today's rate.
+//   Markets you add (London, Tokyo, Tel Aviv...): Wikidata's open list of each exchange (headlines only).
 // Refreshed every 14 days, or when the markets change; a failed part keeps the list it had.
-import { getJson, postJson } from "../local/http";
-import { open as yahooSession } from "../local/insiders/company";
+import { getJson } from "../local/http";
 import type { Listed, Market } from "./market";
 
 export const REFRESH_MS = 14 * 86400000;
@@ -65,67 +64,62 @@ export async function buildUs(contact: string, markets: Market[], now = Date.now
   return out;
 }
 
-type Quote = { symbol?: string; shortName?: string; longName?: string; marketCap?: number; currency?: string; regularMarketPrice?: number; sharesOutstanding?: number };
-export function taseList(quotes: Quote[], usdIls: number): Listed[] {
-  if (!(usdIls > 0)) throw new Error("the shekel rate did not load");
-  return quotes.filter((q) => q.symbol?.endsWith(".TA")).map((q) => {
-    // Tel Aviv prices are in agorot (ILA). Yahoo's market value should be in shekels; if it is price x shares in agorot, /100.
-    let cap = q.marketCap ?? 0;
-    const p = q.regularMarketPrice ?? 0, sh = q.sharesOutstanding ?? 0;
-    if ((q.currency ?? "").toUpperCase() === "ILA" && p && sh && Math.abs(cap / (p * sh) - 1) < 0.05) cap /= 100;
-    return [q.symbol!, q.longName || q.shortName || q.symbol!, "tase", Math.round(cap / usdIls)] as Listed;
-  });
-}
-const Q = "https://query2.finance.yahoo.com";
-const usdIls = () => getJson<{ chart?: { result?: { meta?: { regularMarketPrice?: number } }[] } }>(`${Q}/v8/finance/chart/ILS=X?range=1d&interval=1d`)
-  .then((r) => r.chart?.result?.[0]?.meta?.regularMarketPrice ?? 0);
-async function yahooTase(rate: number): Promise<Listed[]> {
-  const s = await yahooSession();
-  const quotes: Quote[] = [];
-  for (let offset = 0; offset < 750; offset += 250) {
-    const r = await postJson(`${Q}/v1/finance/screener?crumb=${encodeURIComponent(s.crumb)}&lang=en-US&region=IL&formatted=false`,
-      { size: 250, offset, sortField: "intradaymarketcap", sortType: "DESC", quoteType: "EQUITY", userId: "", userIdType: "guid",
-        query: { operator: "AND", operands: [{ operator: "eq", operands: ["exchange", "TLV"] }] } }, s.cookie ? { Cookie: s.cookie } : undefined);
-    if (r.status !== 200) throw new Error(`Yahoo's list of Tel Aviv stocks: HTTP ${r.status}`);
-    const res = (r.data as { finance?: { result?: { total?: number; quotes?: Quote[] }[] } })?.finance?.result?.[0];
-    quotes.push(...(res?.quotes ?? []));
-    if (!res?.quotes?.length || quotes.length >= (res.total ?? 0)) break;
-  }
-  if (!quotes.length) throw new Error("Yahoo listed no Tel Aviv stocks");
-  return taseList(quotes, rate);
-}
-
-// Wikidata (open data, CC0; no session): the companies listed in Tel Aviv with their tickers and the latest market value
-// recorded there (in shekels, often a few years old: enough to tell a large company from a small one).
-const TASE_QID = "Q1507974", SHEKEL = "Q131309", DOLLAR = "Q4917";
-export const WIKIDATA_QUERY = `SELECT ?t ?name ?cap ?unit ?date WHERE { ?c p:P414 ?s. ?s ps:P414 wd:${TASE_QID}; pq:P249 ?t.
+// ---------------------------------------------------------------- markets you add (headlines for their stocks)
+// Wikidata (open data, CC0; no session): each exchange's listed companies with their tickers, and a market value where
+// one is recorded (for few of them, often years old: so an added market's stocks all count, whatever their size).
+// Companies also listed in New York are left out where the US list has them (market.ts scopeOf). Yahoo writes the same stock as the ticker
+// plus the exchange's suffix (VOD.L, 7203.T, 0700.HK).
+export type Exchange = { id: string; name: string; qid: string; suffix: string; currency: string; pad?: number };
+export const EXCHANGES: Exchange[] = [
+  { id: "lse", name: "London", qid: "Q171240", suffix: ".L", currency: "GBP" },
+  { id: "tse", name: "Toronto", qid: "Q818723", suffix: ".TO", currency: "CAD" },
+  { id: "epa", name: "Paris (Euronext)", qid: "Q2385849", suffix: ".PA", currency: "EUR" },
+  { id: "fra", name: "Frankfurt", qid: "Q151139", suffix: ".DE", currency: "EUR" },
+  { id: "tyo", name: "Tokyo", qid: "Q217475", suffix: ".T", currency: "JPY" },
+  { id: "hkex", name: "Hong Kong", qid: "Q496672", suffix: ".HK", currency: "HKD", pad: 4 },
+  { id: "asx", name: "Sydney (ASX)", qid: "Q732670", suffix: ".AX", currency: "AUD" },
+  { id: "nse", name: "India (NSE)", qid: "Q638740", suffix: ".NS", currency: "INR" },
+  { id: "tlv", name: "Tel Aviv", qid: "Q1507974", suffix: ".TA", currency: "ILS" },
+];
+export const exchangeById = (id: string) => EXCHANGES.find((x) => x.id === id);
+// Wikidata's items for the currencies market values are given in
+const CURRENCY: Record<string, string> = { Q4917: "USD", Q25224: "GBP", Q4916: "EUR", Q8146: "JPY", Q31015: "HKD", Q259502: "AUD", Q1104069: "CAD",
+  Q80524: "INR", Q131309: "ILS" };
+export const wikidataQuery = (qid: string) => `SELECT ?t ?name ?cap ?unit ?date WHERE { ?c p:P414 ?s. ?s ps:P414 wd:${qid}; pq:P249 ?t.
   FILTER NOT EXISTS { ?s pq:P582 ?ended } FILTER NOT EXISTS { ?c wdt:P576 ?dissolved }
   OPTIONAL { ?c p:P2226 ?cs. ?cs psv:P2226 ?v. ?v wikibase:quantityAmount ?cap; wikibase:quantityUnit ?unit. OPTIONAL { ?cs pq:P585 ?date. } }
   OPTIONAL { ?c rdfs:label ?name FILTER(lang(?name) = "en") } }`;
 type Binding = Record<string, { value: string } | undefined>;
-export function wikidataTase(rows: Binding[], usdIls: number): Listed[] {
+/** The exchange's ticker as Yahoo writes it: "BT.A" -> "BT-A.L", "700" -> "0700.HK". */
+export const yahooSymbol = (t: string, x: Exchange) => {
+  const base = t.trim().toUpperCase().replace(new RegExp(`\\${x.suffix}$`, "i"), "").replace(/\./g, "-");
+  return `${x.pad && /^\d+$/.test(base) ? base.padStart(x.pad, "0") : base}${x.suffix}`;
+};
+/** Wikidata rows -> the exchange's stocks, the latest market value of each in US dollars (`usd`: dollars per unit). */
+export function exchangeList(rows: Binding[], x: Exchange, usd: Record<string, number>): Listed[] {
   const best = new Map<string, { name: string; usd: number; date: string }>();
   for (const r of rows) {
-    const t = (r.t?.value ?? "").trim().toUpperCase().replace(/\.TA$/, "");
-    if (!/^[A-Z0-9.-]{1,10}$/.test(t)) continue;
-    const unit = (r.unit?.value ?? "").split("/").pop(), cap = Number(r.cap?.value ?? 0), date = r.date?.value ?? "";
-    const usd = !cap ? 0 : unit === SHEKEL ? cap / usdIls : unit === DOLLAR ? cap : 0;
+    const raw = (r.t?.value ?? "").trim();
+    if (!/^[A-Za-z0-9.\-]{1,12}$/.test(raw)) continue;
+    const t = yahooSymbol(raw, x), cur = CURRENCY[(r.unit?.value ?? "").split("/").pop() ?? ""], cap = Number(r.cap?.value ?? 0), date = r.date?.value ?? "";
+    const v = !cap || !cur ? 0 : cur === "USD" ? cap : usd[cur] ? cap * usd[cur] : 0;
     const had = best.get(t);
-    if (!had || (usd && (!had.usd || date > had.date))) best.set(t, { name: r.name?.value || had?.name || t, usd, date });
+    if (!had || (v && (!had.usd || date > had.date))) best.set(t, { name: r.name?.value || had?.name || t, usd: v, date });
   }
-  return [...best].map(([t, x]) => [`${t}.TA`, x.name, "tase", Math.round(x.usd)] as Listed).sort((a, b) => b[3] - a[3]);
+  return [...best].map(([t, y]) => [t, y.name, x.id, Math.round(y.usd)] as Listed).sort((a, b) => b[3] - a[3]);
 }
-async function wikidataList(rate: number): Promise<Listed[]> {
-  const r = await getJson<{ results?: { bindings?: Binding[] } }>(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(WIKIDATA_QUERY)}`,
+/** Dollars per unit of a currency, from Yahoo's quote of the pair ("GBPUSD=X"). */
+const dollarsPer = (cur: string) => getJson<{ chart?: { result?: { meta?: { regularMarketPrice?: number } }[] } }>(
+  `https://query2.finance.yahoo.com/v8/finance/chart/${cur}USD=X?range=1d&interval=1d`).then((r) => r.chart?.result?.[0]?.meta?.regularMarketPrice ?? 0);
+/** An added market's stocks (Wikidata), sizes in US dollars at today's rate. */
+export async function buildExchange(id: string): Promise<Listed[]> {
+  const x = exchangeById(id);
+  if (!x) throw new Error(`unknown market "${id}"`);
+  const rate = await dollarsPer(x.currency).catch(() => 0);
+  if (!(rate > 0)) throw new Error(`the ${x.currency} rate did not load`);
+  const r = await getJson<{ results?: { bindings?: Binding[] } }>(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(wikidataQuery(x.qid))}`,
     { "User-Agent": "ProjectInvest-phone/1.0 (open-source portfolio app)", Accept: "application/sparql-results+json" });
-  const list = wikidataTase(r.results?.bindings ?? [], rate);
-  if (!list.length) throw new Error("Wikidata listed no Tel Aviv stocks");
+  const list = exchangeList(r.results?.bindings ?? [], x, { [x.currency]: rate });
+  if (!list.length) throw new Error(`Wikidata listed no ${x.name} stocks`);
   return list;
-}
-/** Tel Aviv's stocks: Yahoo's screener (current values), or Wikidata's open list when Yahoo will not start a session. */
-export async function buildTase(): Promise<{ list: Listed[]; via: "Yahoo" | "Wikidata"; note?: string }> {
-  const rate = await usdIls();
-  if (!(rate > 0)) throw new Error("the shekel rate did not load");
-  try { return { list: await yahooTase(rate), via: "Yahoo" }; }
-  catch (e) { return { list: await wikidataList(rate), via: "Wikidata", note: (e as Error).message }; }
 }

@@ -347,15 +347,11 @@ export class ServerBackend implements Backend {
 }
 
 let active: Backend = new ServerBackend();
-const listeners = new Set<() => void>();
-
 /** Switch where data comes from (phone storage or a ProjectInvest server). */
 export function setBackend(b: Backend) {
   active = b;
-  listeners.forEach((f) => f());
 }
 export const getBackend = () => active;
-export function onBackendChange(f: () => void) { listeners.add(f); return () => { listeners.delete(f); }; }
 
 /** Tells the page the watchlist changed ("pi:watchlist"; the phone's stock alerts follow it). */
 function watchlistChanged() { if (typeof window !== "undefined") window.dispatchEvent(new Event("pi:watchlist")); }

@@ -9,9 +9,9 @@ import { api } from "../api";
 import { isNative } from "../device";
 import { companyInsiders } from "../local/insiders/company";
 import { store } from "../local/storage";
-import { DEFAULT_MARKET, US, marketsOf, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
+import { DEFAULT_MARKET, isUs, marketsOf, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
 import { contactOf } from "../local/insiders/sec";
-import { REFRESH_MS, buildTase, buildUs } from "./universe";
+import { REFRESH_MS, buildExchange, buildUs } from "./universe";
 import type { Alert, CheckResult, Config, Status } from "./watch";
 
 export const LABEL = "com.projectinvest.app.alerts";       // capacitor.config.ts BackgroundRunner.label
@@ -140,7 +140,8 @@ async function configureMarket(prefs: NotifyPrefs, mine: string[]): Promise<void
   await send("mconfigure", cfg as unknown as Record<string, unknown>);
   msent = json;
 }
-export type UniverseInfo = { us?: { at: number; key: string; n: number }; tase?: { at: number; n: number; key?: string; via?: "Yahoo" | "Wikidata" }; err?: Partial<Record<"us" | "tase", string>> };
+export type UniverseInfo = { us?: { at: number; key: string; n: number }; added?: Record<string, { at: number; n: number; key: string }>;
+  err?: Record<string, string> };
 export const universeInfo = () => store.getJson<UniverseInfo>(UNI, {});
 /** The markets' lists of stocks, rebuilt when 14 days old or when the markets changed (a failed part keeps its old list). */
 export async function refreshUniverse(force = false): Promise<UniverseInfo> {
@@ -149,7 +150,7 @@ export async function refreshUniverse(force = false): Promise<UniverseInfo> {
   if (!m.on) return info;
   // only the part in scope is handed to the background (a smaller memory to rewrite): the size floor is part of the key
   const f = effective(m), keep = (x: Listed) => !x[3] || x[3] >= f.minCap;
-  const us = m.markets.filter((x) => US.includes(x)), usKey = `${us.slice().sort().join(",")}|${f.minCap}`;
+  const us = m.markets.filter(isUs), usKey = `${us.slice().sort().join(",")}|${f.minCap}`;
   if (us.length && (force || !info.us || info.us.key !== usKey || now - info.us.at > REFRESH_MS)) {
     const contact = await secContact();
     if (!contact) info.err.us = "The SEC asks apps to name a contact: add your name and email in Settings > Data sources (Insiders tab), then press Reload the lists, for US insiders, company events, headlines and the size filter.";
@@ -159,13 +160,18 @@ export async function refreshUniverse(force = false): Promise<UniverseInfo> {
       info.us = { at: now, key: usKey, n: list.length };
     } catch (e) { info.err.us = (e as Error).message; }
   }
-  if (m.markets.includes("tase") && (force || !info.tase || info.tase.key !== String(f.minCap) || now - info.tase.at > REFRESH_MS)) {
+  const added = { ...(info.added ?? {}) };
+  for (const id of m.markets.filter((x) => !isUs(x))) {
+    const had = added[id], key = String(f.minCap);
+    if (!force && had && had.key === key && now - had.at <= REFRESH_MS) continue;
     try {
-      const got = await buildTase(), list = got.list.filter(keep);
-      await send("universe", { part: "tase", list });
-      info.tase = { at: now, n: list.length, key: String(f.minCap), via: got.via };
-    } catch (e) { info.err.tase = (e as Error).message; }
+      const list = await buildExchange(id);                    // all of them: sizes are known for few
+      await send("universe", { part: id, list });
+      added[id] = { at: now, n: list.length, key };
+    } catch (e) { info.err[id] = (e as Error).message; }
   }
+  for (const id of Object.keys(added)) if (!m.markets.includes(id)) delete added[id];
+  info.added = added;
   await store.setJson(UNI, info);
   return info;
 }

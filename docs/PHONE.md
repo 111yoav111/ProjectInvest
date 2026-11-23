@@ -90,7 +90,8 @@ alert with its stock (tap: the stock page) and **Read** (the story or filing beh
 ### The whole market (optional)
 
 **Settings → Notifications → Also alert me about the whole market**: every listed stock of the markets you pick
-(Nasdaq, NYSE with NYSE American, Tel Aviv), not only yours. You can **Follow** any stock from the market list: it then
+(Nasdaq and NYSE with NYSE American built in; **Add a market** for London, Toronto, Paris, Frankfurt, Tokyo,
+Hong Kong, Sydney, India or Tel Aviv), not only yours. You can **Follow** any stock from the market list: it then
 alerts like your own stocks.
 
 Built not to spam:
@@ -121,9 +122,8 @@ Sources: officials from the same open dataset (no extra download); company insid
 SEC's filing index, read day by day in full; U.S. Justice Department press releases; Yahoo headlines for the
 largest companies in turn (best effort). The SEC sources and the US size filter need a contact, which the SEC asks
 every app to name: your name and email in Settings → Data sources (as on the PC), then "Reload the lists".
-Tel Aviv: headlines only (the exchange's own reports refuse apps); its list comes from Yahoo, or from Wikidata's open
-data when Yahoo starts no session (sizes there can be a few years old; most Tel Aviv companies are under $10B, so pick
-"over $2B" in "My own choice" to cover them).
+Markets you add: headlines for their stocks (their lists come from Wikidata's open data; companies also listed in
+New York are left to the US alerts).
 
 Light: per run, a few small requests (the SEC index costs a few 10 KB pages once per finished day; Form 4s only for
 listed companies of the chosen size, at most 20 a run; the Justice Department and today's filings every 2 hours;

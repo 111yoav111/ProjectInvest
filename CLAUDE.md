@@ -64,8 +64,8 @@ project (`web/android`, Capacitor), the APK workflow (`.github/workflows/android
   `market.ts` (same rules: tested in `market.test.ts`): SEC index days are closed only when every page was read (a
   changed total restarts the day), Form 4s wait in a saved queue, the issuer is a Form 4's last CIK, items are dated
   after `since` (saved settings), and `deliver` decides loudness (tiers, cap, quiet hours, summary, 7-day repeats).
-  Market lists come from `universe.ts` (SEC list + XBRL public float; Yahoo screener for Tel Aviv, Wikidata's open list
-  when Yahoo starts no session). SEC contact: the user's own from Settings > Data sources, as on the PC (never a made-up one).
+  Market lists come from `universe.ts` (SEC list + XBRL public float; markets you add: `EXCHANGES`, Wikidata's open
+  lists, headlines only, no size filter, companies listed in New York left to the US list). SEC contact: the user's own from Settings > Data sources, as on the PC (never a made-up one).
   The plugin is patched with
   patch-package (`web/patches/`): keep the patch when upgrading it, or check the upstream fix.
 - Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity. Every holding is its own
