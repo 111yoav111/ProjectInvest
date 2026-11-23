@@ -57,6 +57,7 @@ dependencies {
     // AlertClock.java starts the background-runner's worker from its alarm (same version as the plugin uses)
     implementation "androidx.work:work-runtime:${rootProject.ext.has('workManagerVersion') ? rootProject.ext.workManagerVersion : '2.11.0'}"
     testImplementation "junit:junit:$junitVersion"
+    testImplementation "org.json:json:20250517"          // the real org.json for WidgetModelTest (Android's is a stub in unit tests)
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')

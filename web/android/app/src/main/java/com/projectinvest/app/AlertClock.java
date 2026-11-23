@@ -166,6 +166,7 @@ public final class AlertClock {
                     if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(a) && !prefs(c).contains("on")) adoptFromRunner(c);
                     schedule(c);
                     if (ACTION.equals(a) && prefs(c).getBoolean("on", false) && !waiting(c)) runCheck(c).getResult().get(8, TimeUnit.SECONDS);
+                    if (ACTION.equals(a)) HomeWidget.maybe(c, false);     // the widget's numbers, when old enough (no extra wake-up)
                 } catch (Exception ignored) {
                     /* the next alarm is set; the next check tries again */
                 } finally { pr.finish(); }

@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build && vite build -c vite.runner.config.ts",
     "typecheck": "tsc -b",
     "test": "vitest run",
+    "widget:fixture": "WRITE_WIDGET_FIXTURE=1 vitest run src/widget",
     "postinstall": "patch-package"
   },
   "dependencies": {

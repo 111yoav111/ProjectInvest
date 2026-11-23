@@ -42,6 +42,22 @@
             </intent-filter>
         </receiver>
 
+        <!-- The weekly recap's notification (WeeklyBell.java): only when the user turns it on; set again after a restart or an update. -->
+        <receiver android:name=".WeeklyBell$Receiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The home-screen widget: off until the user turns it on in the app (Settings > Home-screen widget). -->
+        <receiver android:name=".HomeWidget$Provider" android:exported="false" android:enabled="false" android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/portfolio_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

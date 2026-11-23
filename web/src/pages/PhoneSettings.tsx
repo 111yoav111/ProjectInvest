@@ -116,6 +116,10 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
 
   return (
     <>
+      <div className="mine-tiles">
+        <a className="mine-tile widget" href="#/widget"><span className="mine-art" aria-hidden><i /><i /><i /></span>Widget</a>
+        <a className="mine-tile weekly" href="#/weekly"><span className="mine-art" aria-hidden><b>+2.1%</b></span>Weekly recap</a>
+      </div>
       {isNative() && <NotificationsCard />}
       <div className="card">
         <h2>Privacy & backup</h2>

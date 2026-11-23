@@ -4,4 +4,6 @@
     <string name="title_activity_main">ProjectInvest</string>
     <string name="package_name">com.projectinvest.app</string>
     <string name="custom_url_scheme">com.projectinvest.app</string>
+    <string name="widget_name">Portfolio</string>
+    <string name="widget_description">Your portfolio at a glance: you choose what it shows and its colors in the app.</string>
 </resources>

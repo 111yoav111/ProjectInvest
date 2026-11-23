@@ -17,6 +17,10 @@ const TimingPage = lazy(() => import("./pages/TimingPage").then((m) => ({ defaul
 const StockPage = lazy(() => import("./pages/StockPage").then((m) => ({ default: m.StockPage })));
 const InsidersPage = lazy(() => import("./pages/InsidersPage").then((m) => ({ default: m.InsidersPage })));
 const Watchlist = lazy(() => import("./pages/Watchlist").then((m) => ({ default: m.Watchlist })));
+// Phone: the widget studio and the weekly recap (studio and pop-up), loaded only when used.
+const WidgetStudio = lazy(() => import("./widget/WidgetStudio").then((m) => ({ default: m.WidgetStudio })));
+const WeeklyStudio = lazy(() => import("./weekly/WeeklyStudio").then((m) => ({ default: m.WeeklyStudio })));
+const WeeklyPopup = lazy(() => import("./weekly/WeeklyCard").then((m) => ({ default: m.WeeklyPopup })));
 
 type Tab = "portfolio" | "watchlist" | "timing" | "insiders" | "alerts" | "settings";
 // Drawn icons (Unicode symbols render inconsistently across Android fonts).
@@ -39,7 +43,8 @@ const RELOCK_AFTER_MS = 60_000;
 /** Stock alerts (phone): loaded after the app is up, so they never slow its start. */
 const alerts = () => import("./notify/client");
 
-type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null; insiders?: string };
+type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null; insiders?: string;
+               studio?: "widget" | "weekly" };
 /** decodeURIComponent that never throws: a stray "%" in a typed or pasted address keeps the raw text. */
 function decode(s: string): string {
   try { return decodeURIComponent(s); } catch { return s; }
@@ -56,6 +61,7 @@ function parseHash(tabs: [Tab, string][]): Route {
     return { tab: "insiders", stock: null, sector: null, q: null, insiders: path.slice("insiders".length) };
   if (path.startsWith("timing/")) return { tab: "timing", stock: null, sector: null, q: null, timing: decode(path.slice(7)).toUpperCase() || null };
   if (path === "search") return { tab: "portfolio", stock: null, sector: null, q: null, search: true };
+  if (path === "widget" || path === "weekly") return { tab: "settings", stock: null, sector: null, q: null, studio: path };
   if (path.startsWith("sector/")) return { tab: "portfolio", stock: null, sector: decode(path.slice(7)) || null, q: null };
   const tab = tabs.some(([t]) => t === path) ? (path as Tab) : "portfolio";
   return { tab, stock: null, sector: null, q, report: params.get("report") ? Number(params.get("report")) : null };
@@ -138,6 +144,35 @@ export default function App() {
     if (!isNative() || heldKey == null || !snap) return;
     alerts().then((n) => n.stocksChanged(snap.holdings.map((h) => ({ ticker: h.ticker, name: h.name }))));
   }, [heldKey]);                                 // the list, not the snapshot object (it changes on every price refresh)
+  // Phone: the home-screen widget gets the holdings from every new snapshot (no request: it only stores them).
+  useEffect(() => {
+    if (!phone || !isNative() || !snap) return;
+    import("./widget/client").then((w) => w.syncWidget(snap, settings?.layout.accent)).catch(() => undefined);
+  }, [snap, phone, settings?.layout.accent]);
+  // Phone: the weekly recap pops up once, when its moment has come (it is nowhere in the app otherwise).
+  const [recap, setRecap] = useState<{ r: import("./weekly/model").Recap; p: import("./weekly/model").WeeklyPrefs; at: number } | null>(null);
+  const recapAsked = useRef(0);
+  useEffect(() => {
+    if (!phone || !snap || locked || recap) return;
+    const look = () => {
+      if (Date.now() - recapAsked.current < 60_000) return;
+      recapAsked.current = Date.now();
+      import("./weekly/client").then(async (w) => {
+        const at = await w.dueNow();
+        if (at == null) return;
+        const p = await w.getWeekly();
+        setRecap({ r: await w.gather(snap, p, at), p, at });
+      }).catch(() => undefined);
+    };
+    look();
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("pi:weekly", look);
+    return () => { document.removeEventListener("visibilitychange", look); window.removeEventListener("pi:weekly", look); };
+  }, [phone, snap, locked, recap]);
+  const closeRecap = useCallback(() => {
+    if (recap) import("./weekly/client").then((w) => w.markSeen(recap.at)).catch(() => undefined);
+    setRecap(null);
+  }, [recap]);
   useEffect(() => {
     if (!isNative()) return;
     const f = () => { alerts().then((n) => n.stocksChanged()); };
@@ -316,6 +351,10 @@ export default function App() {
         <PhoneSettings onSourceChanged={sourceChanged} />    /* always reachable, e.g. to fix an unreachable PC */
       ) : !settings || !snap ? (
         !err && <p className="muted">Loading…</p>
+      ) : route.studio === "widget" ? (
+        <WidgetStudio snap={snap} onBack={back} />
+      ) : route.studio === "weekly" ? (
+        <WeeklyStudio snap={snap} onBack={back} onOpenStock={openStock} />
       ) : route.search ? (
         <SearchPage holdings={snap.holdings} onOpen={openStock} onBack={back} tab={phone} />
       ) : route.sector ? (
@@ -341,6 +380,8 @@ export default function App() {
         </div>
       )}
 
+      {recap && <WeeklyPopup r={recap.r} p={recap.p} onClose={closeRecap} onOpenStock={openStock}
+                             onEdit={() => { inApp.current = true; window.location.hash = "#/weekly"; }} />}
       </Suspense>
       </main>
       </div>

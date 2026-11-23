@@ -85,6 +85,9 @@ jobs:
           fi
           echo "PI_KEYSTORE=$RUNNER_TEMP/pi.jks" >> "$GITHUB_ENV"
           echo "SIGNED=1" >> "$GITHUB_ENV"
+      - name: Widget (Java) matches the app (web/src/widget/widget.fixture.json)
+        working-directory: web/android
+        run: ./gradlew --no-daemon testDebugUnitTest
       - name: Build APK
         working-directory: web/android
         env:
