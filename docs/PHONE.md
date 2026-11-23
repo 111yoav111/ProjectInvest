@@ -11,8 +11,8 @@ straight from Yahoo, the same source as the PC app.
 
 ## 1. Install
 
-1. Get the APK: on GitHub, **Releases** → the latest `phone-v…` → download the `.apk` on your phone.
-   (New builds: push a tag, see §5.)
+1. Get the APK once: on GitHub, **Releases** → the latest `phone-v…` → download the `.apk` on your phone.
+   That is the only download: from 0.9.0 on, the app offers each new version itself (one tap, see §5).
 2. Open it and allow "install unknown apps" for your browser when Android asks.
 3. Open **ProjectInvest** → **Import** and paste your holdings, a broker CSV, or a transfer code from
    the PC (PC: **Portfolio → Export → Copy code**). Or **+ Add holding** for one at a time.
@@ -147,8 +147,11 @@ with the **same key**. Set that up once:
 4. Uninstall the old app **one last time** (back up first: Settings → This phone → Copy backup),
    install the new signed build, and restore.
 
-From then on: **Settings → This phone → Check for updates** → Download → Install. Android shows
-"update", not a new install, and your portfolio stays.
+From then on the app updates itself: when it opens (at most every 12 hours) it looks for a newer build and
+shows **"ProjectInvest x.y is ready · Update"** at the top. One tap downloads it and Android asks to install
+it; your portfolio stays. The first time, Android asks to allow ProjectInvest to install updates (one
+switch). **Settings → This phone → Check for updates** does the same on demand. While the repository is
+private, the app needs a read-only token (Settings → App version & updates); a public one needs none.
 
 Keep the password: without it, future builds can't reuse the key (you'd need a reinstall once more).
 Advanced: to use your own keystore instead, set `PI_KEYSTORE_B64`, `PI_KEYSTORE_PASSWORD`,

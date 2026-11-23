@@ -224,10 +224,10 @@ reports are kept in memory while the app is open.
 
 APKs are built on GitHub **only when you ask**, so normal CI stays cheap. Any of these works:
 
-- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.8.3`,
+- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.9.0`,
   target branch `ProjectInvest-Phone` > **Publish**. The APK is attached to that release a few minutes
   later.
-- **From the PC**: `git tag phone-v0.8.3 && git push origin phone-v0.8.3`
+- **From the PC**: `git tag phone-v0.9.0 && git push origin phone-v0.9.0`
 - **Or** put `[apk]` in a commit message on this branch (handy when Claude makes the change). The release
   is created automatically.
 
@@ -236,8 +236,9 @@ About 6 to 10 minutes later the APK is on the **Releases** page (also under Acti
 **Updates without reinstalling.** Android only installs a new version over the old one (keeping your
 data) if both are signed with the same key. Set a `PI_KEY_PASSWORD` repository secret once: the first
 build creates the app's signing key, encrypts it with that password (AES-256) and commits only the
-encrypted file. From then on, **Settings > This phone > Check for updates** > Download > Install, and
-Android shows "update", not a new install. Step by step: [docs/PHONE.md](docs/PHONE.md#updates-without-reinstalling-one-time-setup).
+encrypted file. From then on **the app updates itself**: when it opens it offers a newer build at the top
+("ProjectInvest x.y is ready · Update"); one tap downloads it and Android asks to install it as an update
+(the first time, it asks to allow ProjectInvest to install updates). Nothing to download by hand. Step by step: [docs/PHONE.md](docs/PHONE.md#updates-without-reinstalling-one-time-setup).
 
 <br>
 

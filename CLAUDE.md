@@ -13,7 +13,8 @@ project (`web/android`, Capacitor), the APK workflow (`.github/workflows/android
   page and chart sessions (`pages/ChartPage.tsx`, `web/src/chart/`), the PC's CI (Linux + Windows jobs).
 - **Phone only → `ProjectInvest-Phone` only**: the Android project (`web/android`, `web/capacitor.config.ts`, the
   Capacitor packages), the APK workflow (`android.yml`), `docs/PHONE.md`, the phone's own screens and code
-  (`pages/PhoneSettings.tsx`, the fingerprint lock `lock.ts`, the update check `local/updates.ts`).
+  (`pages/PhoneSettings.tsx`, the fingerprint lock `lock.ts`, the in-app updater `local/updates.ts` + `components/UpdateBar.tsx` + `AppUpdatePlugin.java`: it downloads the newest
+  release's APK and opens Android's installer; CI tells the build its repository, `PI_UPDATE_REPO`).
 - **Shared → both**: the screens both apps show (portfolio, stock, search, sector, watchlist, timing, insiders,
   settings, import/export) and the code they use (`api.ts`, `format.ts`, `device.ts`, the shared parts of `App.tsx`,
   and `web/src/local`: the PC uses its portfolio math and data model for import/export too). Commit on one branch

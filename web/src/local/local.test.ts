@@ -363,6 +363,14 @@ describe("app updates", () => {
     expect(r).toMatchObject({ tag: "phone-v0.1.6-b10", build: 10, version: "0.1.6", url: "u10" });
     expect(parseReleases([])).toBeNull();
   });
+  it("takes the release's app file: the API address (private repo, with the token) and the plain download", async () => {
+    const { parseReleases } = await import("./updates");
+    const r = parseReleases([{ tag_name: "phone-v0.8.4-b73", html_url: "u", published_at: null, assets: [
+      { name: "notes.txt", url: "api/1", browser_download_url: "dl/1", size: 1 },
+      { name: "ProjectInvest-0.8.4-73.apk", url: "api/2", browser_download_url: "dl/2", size: 9000000 }] }]);
+    expect(r?.apk).toEqual({ name: "ProjectInvest-0.8.4-73.apk", api: "api/2", download: "dl/2", size: 9000000 });
+    expect(parseReleases([{ tag_name: "phone-v0.8.4-b73", html_url: "u", published_at: null, assets: [] }])?.apk).toBeUndefined();   // still building
+  });
 });
 
 describe("no connection: nothing is stored, the reason is shown", () => {

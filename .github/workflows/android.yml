@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 30
     env:
       PI_VERSION_CODE: ${{ github.run_number }}
+      PI_UPDATE_REPO: ${{ github.repository }}          # the app updates itself from this repository's Releases
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -4,9 +4,8 @@ import { useEffect, useState } from "react";
 import { Clipboard } from "@capacitor/clipboard";
 import { ServerBackend } from "../api";
 import { getDevice, initBackend, isNative, localBackend, patchDevice, secrets, type Device } from "../device";
-import { latestPhoneRelease } from "../local/updates";
+import { installRelease, newerRelease, type Release } from "../local/updates";
 import { NotificationsCard } from "../notify/NotificationsCard";
-import { Browser } from "@capacitor/browser";
 import { probe, userAgentInUse } from "../local/http";
 import { setHideAmounts } from "../format";
 import { decodeTransfer, encodeTransfer } from "../transfer";
@@ -20,7 +19,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
   const [d, setD] = useState<Device | null>(null);
   const [srvToken, setSrvToken] = useState("");
   const [ghToken, setGhToken] = useState("");
-  const [updateUrl, setUpdateUrl] = useState<string | null>(null);
+  const [update, setUpdate] = useState<Release | null>(null);
   const [msg, setMsg] = useState<Record<string, string>>({});
   const note = (k: string, v: string) => setMsg((m) => ({ ...m, [k]: v }));
 
@@ -96,16 +95,22 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
   async function checkUpdate() {
     note("upd", "Checking…");
     const repo = d!.github_repo.trim();
-    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return note("upd", 'Enter your repository below, like "owner/ProjectInvest".');
+    if (repo && !/^[\w.-]+\/[\w.-]+$/.test(repo)) return note("upd", 'The repository looks like "owner/ProjectInvest".');
     await secrets.setGithubToken(ghToken.trim());
     await set({ github_repo: repo });
     try {
-      const r = await latestPhoneRelease(repo, ghToken.trim());
-      if (!r) return note("upd", "No phone releases found yet.");
-      const mine = __APP_BUILD_NUM__;
-      if (mine && r.build <= mine) return note("upd", `Up to date (build ${mine}).`);
-      note("upd", `New version ${r.version} (build ${r.build}) is available.`);
-      setUpdateUrl(r.url);
+      const r = await newerRelease();
+      if (!r) return note("upd", `Up to date (${__APP_BUILD__}).`);
+      note("upd", `New version ${r.version} (build ${r.build}) is ready.`);
+      setUpdate(r);
+    } catch (e) { note("upd", (e as Error).message); }
+  }
+  async function doUpdate() {
+    if (!update) return;
+    try {
+      const got = await installRelease(update, (p) => note("upd", p.total > 0 ? `Downloading… ${Math.round((100 * p.done) / p.total)}%` : "Downloading…"));
+      note("upd", got === "allow-first" ? "Allow ProjectInvest to install updates (the switch that just opened), then come back and tap Update again."
+        : "Android is asking to install it: tap Update there. Your data stays.");
     } catch (e) { note("upd", (e as Error).message); }
   }
 
@@ -156,16 +161,18 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
       <div className="card">
         <h2>App version & updates</h2>
         <p className="sub" style={{ margin: "0 0 10px" }}>Installed: ProjectInvest {__APP_BUILD__}. New versions install over this one (your data stays) as long as they are signed with the app key.</p>
+        <p className="sub" style={{ margin: "0 0 10px" }}>The app looks for a new version by itself when it opens and offers it at the top: one tap
+          downloads it and Android asks to install it. Nothing to download by hand.</p>
         <div className="row">
-          <div className="field"><label>Your repository</label><input value={d.github_repo} placeholder="owner/ProjectInvest" autoCapitalize="none"
-                 onChange={(e) => setD({ ...d, github_repo: e.target.value })} /></div>
+          {!__APP_REPO__ && <div className="field"><label>Your repository</label><input value={d.github_repo} placeholder="owner/ProjectInvest" autoCapitalize="none"
+                 onChange={(e) => setD({ ...d, github_repo: e.target.value })} /></div>}
           <div className="field"><label>GitHub token (read-only)</label>
             <input type="password" value={ghToken} onChange={(e) => setGhToken(e.target.value)} placeholder="github_pat_…" /></div>
         </div>
-        <p className="hint small muted" style={{ marginTop: 0 }}>A private repo needs a fine-grained token: only this repository, “Contents: Read-only”. Stored only on this phone.</p>
+        <p className="hint small muted" style={{ marginTop: 0 }}>Only while the repository is private: a fine-grained token, only this repository, “Contents: Read-only”. Stored only on this phone. A public repository needs none.</p>
         <div className="row" style={{ flexWrap: "wrap" }}>
           <button className="btn" style={{ flex: "none" }} onClick={checkUpdate}>Check for updates</button>
-          {updateUrl && <button className="btn primary" style={{ flex: "none" }} onClick={() => Browser.open({ url: updateUrl })}>Download update</button>}
+          {update && <button className="btn primary" style={{ flex: "none" }} onClick={doUpdate}>Update to {update.version}</button>}
         </div>
         {msg.upd && <p className="small muted" style={{ marginTop: 8 }}>{msg.upd}</p>}
       </div>

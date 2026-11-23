@@ -7,6 +7,7 @@ import { lockUnusable, unlock } from "./lock";
 import { Dashboard } from "./pages/Dashboard";
 
 // Pages other than the dashboard load when first opened: a smaller app to start (phone and PC).
+const UpdateBar = lazy(() => import("./components/UpdateBar").then((m) => ({ default: m.UpdateBar })));
 const PhoneSettings = lazy(() => import("./pages/PhoneSettings").then((m) => ({ default: m.PhoneSettings })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const SearchPage = lazy(() => import("./pages/SearchPage").then((m) => ({ default: m.SearchPage })));
@@ -282,6 +283,7 @@ export default function App() {
           </div>
         )}
       </header>
+      {isNative() && <Suspense fallback={null}><UpdateBar /></Suspense>}
 
       {phone && (pull > 0 || refreshing) && (
         <div className={`pull ${pull >= PULL_TRIGGER || refreshing ? "ready" : ""}`} style={{ transform: `translate(-50%, ${refreshing ? 14 : Math.min(pull, 90) - 30}px)` }} aria-live="polite">

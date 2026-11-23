@@ -1,5 +1,10 @@
-// App updates: find the newest phone build on the repo's Releases page.
+// App updates: find the newest phone build on the repo's Releases page, download it and hand it to Android's
+// installer (AppUpdatePlugin.java), so a user only ever downloads the app itself once.
+import { registerPlugin } from "@capacitor/core";
+import { getDevice, secrets } from "../device";
+import { isNative } from "../device";
 import { getJson } from "./http";
+import { store } from "./storage";
 
 function ghHeaders(token: string, accept: string): Record<string, string> {
   const h: Record<string, string> = { Accept: accept, "X-GitHub-Api-Version": "2022-11-28" };
@@ -8,12 +13,13 @@ function ghHeaders(token: string, accept: string): Record<string, string> {
 }
 
 // ---------------------------------------------------------------- app updates
-export type Release = { tag: string; build: number; version: string; url: string; published: string | null };
+export type Release = { tag: string; build: number; version: string; url: string; published: string | null;
+  apk?: { name: string; api: string; download: string; size: number } };
 
 /** Newest phone build on the repo's Releases page (private repo: needs the read-only token). */
 export async function latestPhoneRelease(repo: string, token: string): Promise<Release | null> {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Repository must look like "owner/name"');
-  type R = { tag_name: string; html_url: string; published_at: string | null; draft: boolean };
+  type R = { tag_name: string; html_url: string; published_at: string | null; draft: boolean; assets?: Asset[] };
   let list: R[];
   try {
     list = await getJson<R[]>(`https://api.github.com/repos/${repo}/releases?per_page=20`, ghHeaders(token, "application/vnd.github+json"));
@@ -25,11 +31,62 @@ export async function latestPhoneRelease(repo: string, token: string): Promise<R
   return parseReleases(list);
 }
 
-export function parseReleases(list: { tag_name: string; html_url: string; published_at: string | null; draft?: boolean }[]): Release | null {
+type Asset = { name: string; url: string; browser_download_url: string; size: number };
+export function parseReleases(list: { tag_name: string; html_url: string; published_at: string | null; draft?: boolean; assets?: Asset[] }[]): Release | null {
   const rel = list.filter((r) => !r.draft && /^phone-v/.test(r.tag_name)).map((r) => {
     const m = r.tag_name.match(/^phone-v([\d.]+)(?:-b(\d+))?/);
-    return { tag: r.tag_name, version: m?.[1] ?? "?", build: Number(m?.[2] ?? 0), url: r.html_url, published: r.published_at };
+    const a = (r.assets ?? []).find((x) => /\.apk$/i.test(x.name));
+    return { tag: r.tag_name, version: m?.[1] ?? "?", build: Number(m?.[2] ?? 0), url: r.html_url, published: r.published_at,
+             apk: a ? { name: a.name, api: a.url, download: a.browser_download_url, size: a.size } : undefined };
   });
   rel.sort((a, b) => b.build - a.build || (b.published ?? "").localeCompare(a.published ?? ""));
   return rel[0] ?? null;
+}
+
+// ---------------------------------------------------------------- in-app install
+type Progress = { done: number; total: number };
+const AppUpdate = registerPlugin<{
+  canInstall(): Promise<{ allowed: boolean }>;
+  openInstallSettings(): Promise<void>;
+  install(o: { url: string; token?: string }): Promise<void>;
+  addListener(e: "progress", fn: (p: Progress) => void): Promise<{ remove: () => Promise<void> }>;
+}>("AppUpdate");
+
+/** The repository this app was built from (set at build time), or the one typed in Settings. */
+export async function updateRepo(): Promise<string> {
+  const typed = (await getDevice()).github_repo.trim();
+  return typed || __APP_REPO__;
+}
+const CHECKED = "pi.update.checked", CHECK_MS = 12 * 3600000;
+/**
+ * A newer phone build than this one, or null. `auto`: the check when the app opens, at most every 12 hours and
+ * silent on errors (no network, a private repository without its token).
+ */
+export async function newerRelease(auto = false): Promise<Release | null> {
+  if (auto) {
+    if (!isNative()) return null;
+    const last = Number((await store.get(CHECKED)) ?? 0);
+    if (Date.now() - last < CHECK_MS) return null;
+  }
+  const repo = await updateRepo();
+  if (!repo) { if (auto) return null; throw new Error('This build does not know its repository: enter it below, like "owner/ProjectInvest".'); }
+  try {
+    const r = await latestPhoneRelease(repo, (await secrets.githubToken()) ?? "");
+    if (auto) await store.set(CHECKED, String(Date.now()));
+    return r && r.build > (__APP_BUILD_NUM__ || 0) ? r : null;
+  } catch (e) { if (auto) return null; throw e; }
+}
+/**
+ * Downloads the release's APK and opens Android's installer (the user taps "Update" there; the app's data stays).
+ * The first time, Android must allow this app to install updates: its setting opens, and the user comes back and
+ * taps Update again.
+ */
+export async function installRelease(r: Release, onProgress?: (p: Progress) => void): Promise<"installing" | "allow-first"> {
+  if (!r.apk) throw new Error("This release has no app file yet (it is still being built): try again in a few minutes.");
+  if (!(await AppUpdate.canInstall()).allowed) { await AppUpdate.openInstallSettings(); return "allow-first"; }
+  const token = (await secrets.githubToken()) ?? "";
+  const sub = onProgress ? await AppUpdate.addListener("progress", onProgress) : null;
+  try { await AppUpdate.install(token ? { url: r.apk.api, token } : { url: r.apk.download }); }
+  finally { await sub?.remove(); }
+  return "installing";
 }
