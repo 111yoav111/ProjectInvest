@@ -28,7 +28,8 @@ export type Env = {
 };
 export type Note = { id: number; title: string; body: string };
 export type Kind = "official" | "insider" | "news";
-export type Alert = { id: string; at: number; ticker: string; kind: Kind; title: string; body: string; url?: string };
+export type Alert = { id: string; at: number; ticker: string; kind: Kind; title: string; body: string; url?: string;
+  topic?: string };                                // news: why it matters ("leadership", "lawsuit", ...)
 export type Config = {
   enabled: boolean;
   tickers: string[];                               // the user's holdings and/or watchlist (as chosen in Settings)
@@ -68,10 +69,11 @@ export const KEEP_SEEN = 60 * DAY, OFFICIAL_RECENT = 30 * DAY, INSIDER_RECENT = 
 export const OFFICIAL_GRACE = 4 * DAY;             // the dataset lists a report about 3 days after it was filed
 export const NEWS_PER_RUN = 4;                     // stocks whose fuller news one run also reads, in turn (one small request each)
 export const BUDGET_MS = 20000;                    // a run starts no new stock after this
-export const RUN_MS = 28000;                       // the whole run (my stocks, then the market) starts nothing new after this
+export const RUN_MS = 28000;
+export const MIN_GAP_MS = 8 * 60000;               // scheduled checks closer than this to the last one are skipped                       // the whole run (my stocks, then the market) starts nothing new after this
 export const LEASE_MS = 2 * 60000;                 // a check younger than this is still running: another one skips
 export const MAIN_EVERY = 12 * HOUR;               // without GitHub's version answer, the dataset is downloaded this often
-const MAX_ALERTS = 60, MAX_NOTES = 3;
+const MAX_ALERTS = 150, MAX_NOTES = 3;           // the Alerts tab lists these (with the whole market's)
 
 // ---------------------------------------------------------------- state
 const emptyState = (): State => ({ v: 2, seen: {}, joined: {}, base: {}, newsCursor: 0, status: { at: 0, ok: {}, err: {} }, alerts: [] });
@@ -92,6 +94,7 @@ export function saveConfig(env: Env, c: Config): void {
   for (const [k, v] of Object.entries(c.names ?? {})) names[up(k)] = v;
   const cfg: Config = { ...c, names, tickers: [...new Set((c.tickers ?? []).map(up).filter(Boolean))].slice(0, 200) };
   env.kv.set("config", JSON.stringify(cfg));
+  if (!cfg.enabled && !loadMarketConfig(env)?.on) clearOutbox(env);   // turned off: nothing queued shows up weeks later
   const s = loadState(env);
   tidy(s, cfg, env.now());
   env.kv.set("state", JSON.stringify(s));
@@ -136,8 +139,33 @@ function commit(env: Env, s: State, found: Alert[], who: "check" | "ingest"): Al
   tidy(merged, cfg, now);
   env.kv.set("state", JSON.stringify(merged));
   Object.assign(s, merged);                        // this writer goes on from the merged memory
-  if (keep.length) env.notify(notesFor(keep));     // saved first: shown at most once
+  queueNotes(env, keep.map((a) => ({ id: noteId(a.id), title: a.title, body: a.body })));   // shown once the check ends (flushNotes)
   return keep;
+}
+
+// ---------------------------------------------------------------- the outbox: one notification per check, not a burst
+// Every step of a check (officials, each group of news, the whole market) queues what it found here, saved with its
+// memory; when the check ends, one notification is shown: the item itself when there is one (a tap opens its story),
+// or the first one and "+N more" (a tap opens the Alerts page). A check cut short leaves the outbox for the next one.
+type Queued = Note & { at?: number };
+const STALE_MS = 6 * 3600000;                      // a notification never shows up hours after its news
+const loadOutbox = (env: Env): Queued[] => { try { return JSON.parse(env.kv.get("outbox") ?? "[]") as Queued[]; } catch { return []; } };
+export function queueNotes(env: Env, notes: Note[]): void {
+  if (!notes.length) return;
+  const q = loadOutbox(env), at = env.now();
+  for (const n of notes) if (!q.some((x) => x.id === n.id)) q.push({ ...n, at });
+  env.kv.set("outbox", JSON.stringify(q.slice(-50)));
+}
+export const clearOutbox = (env: Env) => env.kv.set("outbox", "[]");
+export function flushNotes(env: Env): Note | null {
+  const now = env.now(), q = loadOutbox(env).filter((x) => !x.at || now - x.at < STALE_MS).map(({ at: _at, ...n }) => n as Note);
+  if (!q.length) { if (env.kv.get("outbox") && env.kv.get("outbox") !== "[]") clearOutbox(env); return null; }
+  const more = q.length - 1;
+  const note: Note = !more ? q[0] : { id: noteId(`batch:${q.map((x) => x.id).join("|")}`), title: `${q[0].title} · +${more} more`,
+    body: `${q.slice(1, 4).map((x) => x.title).join(" · ")}${more > 3 ? ` · and ${more - 3} more` : ""}. Open ProjectInvest to see them all.` };
+  clearOutbox(env);                                // emptied first: shown at most once
+  env.notify([note]);
+  return note;
 }
 
 /** A 31-bit notification id from an item id (Android notification ids are 32-bit ints). */
@@ -285,7 +313,7 @@ export function ingestInsiders(env: Env, ticker: string, txs: YTx[]): number {
   const found = diff(s, "insider", t, insiderItems(t, txs), INSIDER_RECENT, now);
   s.status.ok.insiders = now;
   delete s.status.err.insiders;
-  return commit(env, s, found, "ingest").length;
+  return commit(env, s, found, "ingest").length;    // queued: the app asks for one notification once it read all its stocks
 }
 
 // ---------------------------------------------------------------- major news
@@ -342,7 +370,7 @@ export function newsItems(ticker: string, name: string, news: YNews[]): Item[] {
     if (!why) continue;
     const id = `n:${n.uuid ?? n.link}`;
     out.push({ id, when: (n.providerPublishTime ?? 0) * 1000,
-      item: { id, at: 0, ticker, kind: "news", title: `${ticker}: ${n.title.slice(0, 120)}`, body: `${n.publisher ?? "News"} · ${why}`, url: n.link } });
+      item: { id, at: 0, ticker, kind: "news", title: `${ticker}: ${n.title.slice(0, 120)}`, body: `${n.publisher ?? "News"} · ${why}`, url: n.link, topic: why } });
   }
   return out;
 }
@@ -366,10 +394,8 @@ export const RSS_GROUP = 10, RSS_GROUPS_PER_RUN = 5;
  * The latest headlines of up to 10 stocks in one small request (Yahoo's RSS feed), so every run looks at every one
  * of your stocks (up to 50; more in turn): big news reaches you within one check, not after the rotation below.
  */
-async function rssNews(env: Env, s: State, tickers: string[], names: Record<string, string>, now: number): Promise<Alert[]> {
-  const r = await env.get(`${YRSS}?s=${tickers.map(encodeURIComponent).join(",")}&region=US&lang=en-US`, { ...UA, Accept: "application/rss+xml,application/xml" });
-  if (r.status !== 200) throw httpErr("news: Yahoo", r.status);
-  const items: YNews[] = parseRss(r.text).map((x) => ({ uuid: x.guid, title: x.title, link: x.link, providerPublishTime: Math.floor(x.pub / 1000) }));
+function rssFound(s: State, tickers: string[], names: Record<string, string>, text: string, now: number): Alert[] {
+  const items: YNews[] = parseRss(text).map((x) => ({ uuid: x.guid, title: x.title, link: x.link, providerPublishTime: Math.floor(x.pub / 1000) }));
   return tickers.flatMap((t) => newsDiff(s, t, newsItems(t, names[t] ?? t, items), now));
 }
 
@@ -393,9 +419,12 @@ export async function check(env: Env, opts: { budgetMs?: number; perRun?: number
   const mine = !!cfg && cfg.enabled && cfg.tickers.length > 0 && (cfg.officials || cfg.news);
   const market = opts.market !== false && !!mcfg?.on && mcfg.markets.length > 0;
   if (!mine && !market) return { ...loadState(env).status, alerts: 0 };          // "Check now" with only the market on: nothing to do
-  const start = env.now(), lease = Number(env.kv.get("lease") ?? 0);
+  const start = env.now(), lease = Number(env.kv.get("lease") ?? 0), last = Number(env.kv.get("lastRun") ?? 0);
   if (lease > 0 && start >= lease && start - lease < LEASE_MS) return { ...loadState(env).status, alerts: 0, busy: true };
+  // the alarm's check and the hourly backup: one check, not two in a row (and never two notifications minutes apart)
+  if (opts.market !== false && last > 0 && start >= last && start - last < MIN_GAP_MS) return { ...loadState(env).status, alerts: 0, busy: true };
   env.kv.set("lease", String(start));
+  flushNotes(env);                                 // what a run cut short had queued
   try {
     const s = loadState(env), run: Officials = { sha: null, rows: null };
     let count = 0, asked = false;
@@ -412,17 +441,23 @@ export async function check(env: Env, opts: { budgetMs?: number; perRun?: number
       if (cfg.news) {
         const n = cfg.tickers.length, per = Math.min(n, opts.perRun ?? NEWS_PER_RUN);
         let read = 0, failed: string | undefined;
-        // every stock's latest headlines, 10 to a request (all of them every run, up to 50)
-        const groups = Math.ceil(n / RSS_GROUP);
-        for (let k = 0; k < Math.min(groups, RSS_GROUPS_PER_RUN); k++) {
-          if (env.now() - start > (opts.budgetMs ?? BUDGET_MS)) break;
-          const g = (s.rssCursor ?? 0) % groups, part = cfg.tickers.slice(g * RSS_GROUP, (g + 1) * RSS_GROUP);
+        // every stock's latest headlines, 10 to a request (all of them every run, up to 50), asked at once: the
+        // radio is on for one round trip, not five
+        const groups = Math.ceil(n / RSS_GROUP), first = s.rssCursor ?? 0;
+        const parts = Array.from({ length: Math.min(groups, RSS_GROUPS_PER_RUN) }, (_, k) => (first + k) % groups)
+          .map((g) => cfg.tickers.slice(g * RSS_GROUP, (g + 1) * RSS_GROUP));
+        const feeds = await Promise.all(parts.map((part) => env.get(`${YRSS}?s=${part.map(encodeURIComponent).join(",")}&region=US&lang=en-US`,
+          { ...UA, Accept: "application/rss+xml,application/xml" }).catch((e: unknown) => e as Error)));
+        feeds.forEach((r, k) => {
           let found: Alert[] = [];
-          try { found = await rssNews(env, s, part, cfg.names, env.now()); read++; }
-          catch (e) { failed = msg(e); }
-          s.rssCursor = (g + 1) % groups;
+          try {
+            if (r instanceof Error) throw r;
+            if (r.status !== 200) throw httpErr("news: Yahoo", r.status);
+            found = rssFound(s, parts[k], cfg.names, r.text, env.now()); read++;
+          } catch (e) { failed = msg(e); }
           count += commit(env, s, found, "check").length;
-        }
+        });
+        s.rssCursor = (first + parts.length) % groups;
         for (let k = 0; k < per; k++) {
           if (env.now() - start > (opts.budgetMs ?? BUDGET_MS)) break;    // the next run continues from here
           const t = cfg.tickers[s.newsCursor % n];
@@ -447,12 +482,16 @@ export async function check(env: Env, opts: { budgetMs?: number; perRun?: number
         if (run.sha) { m.verAt = start; env.kv.set("market", JSON.stringify(m)); }
       }
       try {
-        if (market) count += await checkMarket(env, run, { deadline: start + RUN_MS });
-        else if (run.rows) count += await checkMarket(env, run, { only: "officials" });
+        if (market) count += await checkMarket(env, run, { deadline: start + RUN_MS, flush: false });
+        else if (run.rows) count += await checkMarket(env, run, { only: "officials", flush: false });
         if (s.status.err.market) { delete s.status.err.market; commit(env, s, [], "check"); }
       } catch (e) { s.status.err.market = msg(e); commit(env, s, [], "check"); }
     }
     return { ...loadState(env).status, alerts: count };
-  } finally { env.kv.set("lease", "0"); }
+  } finally {
+    flushNotes(env);                               // this check's one notification (also when a step threw)
+    env.kv.set("lease", "0");
+    if (opts.market !== false) env.kv.set("lastRun", String(start));
+  }
 }
 export const alertsOf = (env: Env) => loadState(env).alerts;

@@ -139,15 +139,19 @@ statistics (`web/src/local/timing.ts`) are TypeScript ports of the PC's Python, 
   stocks to one small request), so big news arrives with the next check. Ordinary
   market chatter (price moves, ratings, "should you buy") does not alert.
 
-How it stays light: Android runs a 43 KB script about every 30 minutes, only when the phone is online, batched
-with other apps, and holds it back in deep sleep. The officials' dataset is a small "has it changed?" request
-(it changes about once a day); news is read for up to 8 stocks per run, in turn. Turned off, a run reads one
-setting and stops.
+On time, one at a time: a light alarm wakes the app every 15 minutes, also while the phone sleeps (every 10
+during US market hours with **Breaking news** on), for a check of a few seconds. Android lets apps check only now
+and then in deep sleep, which made alerts come late and several at once; the Alerts tab asks once to allow
+ProjectInvest to check while the phone sleeps (about 1% battery a day on Wi-Fi, 2-3% on mobile data; every 30 minutes at night and at weekends). Each check shows **one** notification:
+the alert itself (a tap opens its story) or the first one and "+N more". Turned off, nothing runs.
 
 How nothing slips: every report and headline is remembered (60 days), so nothing alerts twice, and a late or
 skipped run still finds what came in meanwhile. A stock's older items are taken in silently the first time it is
-watched; only new ones alert. A failed check is retried on the next run. Many alerts at once become one summary
-notification, and the last 60 are listed in Settings (tap one to open the stock).
+watched; only new ones alert. A failed check is retried on the next run.
+
+**The Alerts tab** appears once notifications are on: today's summary, a search (a stock or a word), categories
+(leadership, lawsuits, investigations, insiders, officials, deals, big moves, bankruptcy & accounting), and every
+alert with its stock (tap: the stock page) and **Read** (the story or filing behind it).
 
 
 ### The whole market (optional)
@@ -173,11 +177,11 @@ Built not to spam:
   about a company when it names it as the subject. Changing a filter starts from that moment, so a wider filter
   never floods you.
 
-Why the app does not keep itself running (as some antivirus apps do): it would not catch more. Every check reads
-everything since the last one (by day, by version, by id), so a late check finds the same items, only later. In deep
-sleep Android cuts an always-running app's network anyway, and Android 15 limits such services to 6 hours a day, so
-it would cost battery (and a permanent notification) for no gain. A failed check is retried on the next one; a
-source is shown as having a problem only after 3 failed checks in a row.
+Why not an always-running service (as some antivirus apps do): in deep sleep its loop stops too, and Android 15
+limits such services to 6 hours a day; what keeps alerts on time is the alarm above (Android's own "allow while
+idle" alarm, at most one every ~9 minutes) with the app allowed to check while the phone sleeps. Every check reads
+everything since the last one (by day, by version, by id), so nothing is missed. A failed check is retried on the
+next one; a source is shown as having a problem only after 3 failed checks in a row.
 
 Sources: officials from the same open dataset (no extra download); company insiders (Form 4) and company events
 (8-K: bankruptcy, default, delisting notices, restatements, auditor changes, cyber incidents, takeovers) from the
@@ -233,10 +237,10 @@ reports are kept in memory while the app is open.
 
 APKs are built on GitHub **only when you ask**, so normal CI stays cheap. Any of these works:
 
-- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.9.3`,
+- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.10.0`,
   target branch `ProjectInvest-Phone` > **Publish**. The APK is attached to that release a few minutes
   later.
-- **From the PC**: `git tag phone-v0.9.3 && git push origin phone-v0.9.3`
+- **From the PC**: `git tag phone-v0.10.0 && git push origin phone-v0.10.0`
 - **Or** put `[apk]` in a commit message on this branch (handy when Claude makes the change). The release
   is created automatically.
 

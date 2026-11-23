@@ -21,7 +21,7 @@
 // chosen markets and size (at most 20 a run, most runs read a handful); company events are also looked at during the
 // day every 2 hours; the Justice Department's feed every 2 hours; headlines 3 small requests a run. A run's market work
 // stops at its time limit and the next run continues where it stopped.
-import { DATASET, DAY, GENERIC, OWNER, datasetAt, dayStart, esc, iso, majorWhy, money, normTicker, noteId, stockLike, thousands, titleCase, who, type Env, type Note,
+import { DATASET, DAY, GENERIC, OWNER, clearOutbox, flushNotes, loadConfig as loadConfigOf, queueNotes, datasetAt, dayStart, esc, iso, majorWhy, money, normTicker, noteId, stockLike, thousands, titleCase, who, type Env, type Note,
   type Raw } from "./watch";
 
 // NYSE includes NYSE American: the SEC's list of listed companies files both under "NYSE", so they cannot be told apart.
@@ -128,6 +128,7 @@ export function loadMarketConfig(env: Env): MarketConfig | null {
   try { return JSON.parse(env.kv.get("mconfig") ?? "null") as MarketConfig | null; } catch { return null; }
 }
 export function saveMarketConfig(env: Env, c: MarketConfig): void {
+  if (!c.on && !(loadConfigOf(env)?.enabled)) clearOutbox(env);         // turned off: nothing queued shows up weeks later
   env.kv.set("mconfig", JSON.stringify({ ...c, skip: [...new Set((c.skip ?? []).map(normTicker))], officialNames: (c.officialNames ?? []).map((n) => n.trim()).filter(Boolean) }));
 }
 export function loadUniverse(env: Env): Universe {
@@ -553,7 +554,8 @@ const weekday = (now: number) => { const d = new Date(now + nyOffset(now) * HOUR
  * The market part of one background check (see the top of this file). Returns how many alerts it listed.
  * `deadline`: the whole check's end (ms); `only: "officials"`: just the officials from rows already downloaded (no requests).
  */
-export async function checkMarket(env: Env, officials: Officials, opts: { budgetMs?: number; deadline?: number; only?: "officials" } = {}): Promise<number> {
+export async function checkMarket(env: Env, officials: Officials,
+  opts: { budgetMs?: number; deadline?: number; only?: "officials"; flush?: boolean } = {}): Promise<number> {
   const cfg = loadMarketConfig(env);
   if (!cfg?.on || !cfg.markets.length) return 0;
   const start = env.now(), end = Math.min(opts.deadline ?? Infinity, start + (opts.budgetMs ?? MARKET_BUDGET_MS));
@@ -564,7 +566,7 @@ export async function checkMarket(env: Env, officials: Officials, opts: { budget
   const commit = (found: MAlert[]) => {
     const notes = deliver(m, found, cfg, env.now()), json = JSON.stringify(m);
     if (json !== saved) { env.kv.set("market", json); saved = json; savedAt = env.now(); }
-    if (notes.length) env.notify(notes);
+    queueNotes(env, notes);                         // shown when the check ends: one notification (watch.ts flushNotes)
     count += found.length;
   };
   const step = async (name: string, sliceMs: number, fn: Step) => {
@@ -595,7 +597,7 @@ export async function checkMarket(env: Env, officials: Officials, opts: { budget
     if (officials.sha) m.sha = officials.sha;
     out.push(...groupReports(take(marketOfficials(rows, cfg, sc, start))));
   });
-  if (opts.only) { commit([]); return count; }
+  if (opts.only) { commit([]); if (opts.flush !== false) flushNotes(env); return count; }
 
   // the Justice Department (US companies named as the subject of its press releases), every 6 hours
   if (sc.us && sc.usList && start - (m.dojAt ?? 0) >= DOJ_EVERY) await step("justice", 4000, async (out, fail) => {
@@ -761,6 +763,7 @@ export async function checkMarket(env: Env, officials: Officials, opts: { budget
   Object.assign(m.status.ok, okAt);
   m.status.at = env.now();
   commit([]);
+  if (opts.flush !== false) flushNotes(env);        // on its own (tests); a whole check shows its one notification at its end
   return count;
 }
 export const marketAlerts = (env: Env) => loadMarket(env).alerts;

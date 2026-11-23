@@ -2,23 +2,28 @@
 // or when major news breaks about it. Officials and news are checked in the background (notify/runner.ts), about
 // every 30 minutes; company insiders when the app opens (notify/client.ts).
 import { useEffect, useRef, useState } from "react";
-import { allow, checkNow, configure, getPrefs, onAppOpen, setPrefs, status, testNote, type NotifyPrefs } from "./client";
+import { allow, askExemption, checkNow, clockStatus, configure, getPrefs, onAppOpen, setPrefs, status, testNote, type ClockStatus, type NotifyPrefs } from "./client";
 import { MarketCard } from "./MarketCard";
 import type { MarketStatus } from "./client";
 import type { Alert, Status } from "./watch";
 
 const when = (ms: number | undefined) => (!ms ? "never" : new Date(ms).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }));
-const KIND = { official: "Official", insider: "Insider", news: "News" } as const;
 
 export function NotificationsCard() {
   const [p, setP] = useState<NotifyPrefs | null>(null);
   const [st, setSt] = useState<{ status: Status; alerts: Alert[]; market?: MarketStatus } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [clock, setClock] = useState<ClockStatus | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const refresh = () => status().then(setSt);
 
-  useEffect(() => { getPrefs().then(setP); refresh(); }, []);
+  useEffect(() => {
+    getPrefs().then(setP); refresh(); clockStatus().then(setClock);
+    const vis = () => { if (document.visibilityState === "visible") clockStatus().then(setClock); };   // back from Android's question
+    document.addEventListener("visibilitychange", vis);
+    return () => document.removeEventListener("visibilitychange", vis);
+  }, []);
   // opened from a tapped alert: show the list
   useEffect(() => { if (window.location.hash.includes("alerts=1")) setTimeout(() => ref.current?.scrollIntoView({ behavior: "smooth" }), 200); }, []);
   if (!p) return null;
@@ -30,7 +35,11 @@ export function NotificationsCard() {
     setP(n);
     try {
       await configure(n);
-      if (x.enabled) { setBusy(true); await checkNow(); }     // the first look: what is there now is taken in silently
+      if (x.enabled) {
+        setBusy(true); await checkNow();                       // the first look: what is there now is taken in silently
+        const c = await clockStatus();
+        if (c && !c.exempt) await askExemption();               // on time while the phone sleeps: Android asks once
+      }
       if (n.enabled && n.insiders && (x.enabled || x.insiders)) onAppOpen();                  // and the insiders' first look
     } catch (e) { setMsg((e as Error).message); }
     finally { setBusy(false); refresh(); }
@@ -62,11 +71,15 @@ export function NotificationsCard() {
         <label className="check"><input type="checkbox" checked={p.officials} onChange={(e) => change({ officials: e.target.checked })} /> An official (Congress, the executive branch) reports a buy or sell</label>
         <label className="check"><input type="checkbox" checked={p.insiders} onChange={(e) => change({ insiders: e.target.checked })} /> A company insider buys or sells on the market (Form 4)</label>
         <label className="check"><input type="checkbox" checked={p.news} onChange={(e) => change({ news: e.target.checked })} /> Major news: an investigation, a lawsuit, a deal, a change at the top, a cut forecast…</label>
+        <label className="check"><input type="checkbox" checked={!!p.fast} onChange={(e) => change({ fast: e.target.checked })} /> Breaking news: check every
+          10 minutes during US market hours (otherwise every 15; a little more battery)</label>
+        {clock && !clock.exempt && <div className="note small" style={{ margin: "6px 0" }}>Alerts come on time only if Android lets ProjectInvest check while
+          the phone sleeps (about 1% battery a day on Wi-Fi, 2-3% on mobile data). <button className="btn sm primary" onClick={() => askExemption().then(() => setTimeout(() => clockStatus().then(setClock), 1500))}>Allow</button></div>}
         <p className="muted small">
-          Android checks officials and news about every 30 minutes, only when the phone is online, together with other
-          apps, and holds checks back in deep sleep; each check takes a second or two. Company insiders: checked when you
-          open the app (Yahoo shows them only to the app itself). Every report is remembered, so a late check still
-          catches what came in meanwhile, and nothing alerts twice. Only reports from after you turned this on alert.
+          A light alarm wakes the app every 15 minutes (30 at night and at weekends), also while the phone sleeps, for a check
+          of a few seconds, and one notification shows what it found (several at once become one, "+N more"). Company insiders: also
+          checked when you open the app. Every report is remembered, so nothing is missed or told twice. Only reports from
+          after you turned this on alert.
         </p>
         <div className="muted small">Last background check: {when(s?.at)}</div>
         {line("officials", "Officials (background)", p.officials)}
@@ -80,19 +93,7 @@ export function NotificationsCard() {
         </div>
       </>}
       {msg && <p className="note small" style={{ marginTop: 8 }}>{msg}</p>}
-      {!!st?.alerts.length && (
-        <div style={{ marginTop: 12 }}>
-          <h3 className="small muted" style={{ margin: "0 0 6px" }}>Recent alerts</h3>
-          <ul className="alert-list">
-            {st.alerts.slice(0, 20).map((a) => (
-              <li key={a.id}>
-                <button className="link" onClick={() => { window.location.hash = `#/stock/${encodeURIComponent(a.ticker)}`; }}>{a.title}</button>
-                <div className="muted small">{KIND[a.kind]} · {a.body} · {when(a.at)}</div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {(p.enabled || st?.market) && <p className="small" style={{ marginTop: 10 }}><a href="#/alerts">See your alerts in the Alerts tab →</a></p>}
       <MarketCard market={st?.market} onChange={() => { getPrefs().then(setP); refresh(); }} />
     </div>
   );

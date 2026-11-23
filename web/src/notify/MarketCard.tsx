@@ -1,8 +1,8 @@
 // Settings > Notifications > Whole market (phone): alerts about every stock of the markets you pick, kept calm.
 // What passes your filters is always listed here; how much of it notifies is a separate choice (market.ts `deliver`).
 import { useEffect, useState } from "react";
-import { DEFAULT_MARKET, FAILS_SHOWN, MARKETS, TOPICS, US, type MAlert, type Market, type Topic } from "./market";
-import { allow, configure, effective, follow, getMarketPrefs, getPrefs, refreshUniverse, setMarketPrefs, universeInfo, type MarketPrefs, type MarketStatus,
+import { DEFAULT_MARKET, FAILS_SHOWN, MARKETS, TOPICS, US, type Market, type Topic } from "./market";
+import { allow, configure, effective, getMarketPrefs, refreshUniverse, setMarketPrefs, universeInfo, type MarketPrefs, type MarketStatus,
   type UniverseInfo } from "./client";
 
 const when = (ms: number | undefined) => (!ms ? "never" : new Date(ms).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }));
@@ -11,7 +11,6 @@ const SIZES = [0, 2e9, 10e9, 50e9, 200e9];
 const OFFICIAL_MIN = [[0, "any amount"], [15001, "$15K+"], [50001, "$50K+"], [250001, "$250K+"], [1000001, "$1M+"]] as const;
 const BUY_MIN = [50000, 100000, 250000, 1e6, 5e6];
 const SELL_MIN = [0, 1e6, 5e6, 10e6, 50e6];
-const TIER = { urgent: "Urgent", notable: "Notable", info: "Info" } as const;
 const NOW = { urgent: "Only urgent ones (a 10%+ move, a CEO change, bankruptcy, restatement, cyber attack, charges)", notable: "Urgent and notable ones",
   all: "Everything that passes the filters", none: "Nothing: only the daily summary" } as const;
 const hours = Array.from({ length: 24 }, (_, h) => h);
@@ -20,11 +19,9 @@ const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
 export function MarketCard({ market, onChange }: { market?: MarketStatus; onChange: () => void }) {
   const [p, setP] = useState<MarketPrefs | null>(null);
   const [uni, setUni] = useState<UniverseInfo>({});
-  const [following, setFollowing] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [shown, setShown] = useState(40);
   const [msg, setMsg] = useState<string | null>(null);
-  useEffect(() => { getMarketPrefs().then(setP); universeInfo().then(setUni); getPrefs().then((x) => setFollowing(x.follow ?? [])); }, []);
+  useEffect(() => { getMarketPrefs().then(setP); universeInfo().then(setUni); }, []);
   if (!p) return null;
   const f = effective(p), custom = p.preset === "custom";
 
@@ -54,13 +51,6 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
       setMsg(errs.length ? `Some lists did not load: ${errs.join(" · ")}` : "Lists reloaded.");
     } catch (e) { setMsg(`The lists did not load: ${(e as Error).message}`); }
     finally { setBusy(false); onChange(); }
-  }
-  async function doFollow(a: MAlert) {
-    const on = !following.includes(a.ticker);
-    const n = await follow(a.ticker, a.name, on);
-    setFollowing(n.follow);
-    setMsg(on ? `Following ${a.ticker}: it now alerts like your own stocks (officials, insiders and its news), under "Alert me about my stocks".` : `${a.ticker} is no longer followed.`);
-    onChange();
   }
   const s = market?.status, us = p.markets.some((m) => US.includes(m));
 
@@ -147,21 +137,6 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
         </div>
       </>}
       {msg && <p className="note small" style={{ marginTop: 8 }}>{msg}</p>}
-      {!!market?.alerts.length && (
-        <div style={{ marginTop: 12 }}>
-          <h3 className="small muted" style={{ margin: "0 0 6px" }}>Market alerts</h3>
-          <ul className="alert-list">
-            {market.alerts.slice(0, shown).map((a) => (
-              <li key={a.id}>
-                <button className="link" onClick={() => { window.location.hash = `#/stock/${encodeURIComponent(a.ticker)}`; }}>{a.title}</button>
-                <div className="muted small">{TIER[a.tier]}{a.silent ? " (same news as an earlier alert this week)" : ""} · {a.body} · {when(a.at)}
-                  {" "}<button className="link" onClick={() => doFollow(a)}>{following.includes(a.ticker) ? "Following ✓" : "Follow"}</button></div>
-              </li>
-            ))}
-          </ul>
-          {market.alerts.length > shown && <button className="btn sm ghost" onClick={() => setShown(shown + 60)}>Show more ({market.alerts.length - shown})</button>}
-        </div>
-      )}
     </div>
   );
 }

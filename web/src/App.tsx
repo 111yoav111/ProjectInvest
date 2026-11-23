@@ -9,6 +9,7 @@ import { Dashboard } from "./pages/Dashboard";
 // Pages other than the dashboard load when first opened: a smaller app to start (phone and PC).
 const UpdateBar = lazy(() => import("./components/UpdateBar").then((m) => ({ default: m.UpdateBar })));
 const PhoneSettings = lazy(() => import("./pages/PhoneSettings").then((m) => ({ default: m.PhoneSettings })));
+const AlertsPage = lazy(() => import("./notify/AlertsPage").then((m) => ({ default: m.AlertsPage })));
 const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
 const SearchPage = lazy(() => import("./pages/SearchPage").then((m) => ({ default: m.SearchPage })));
 const SectorPage = lazy(() => import("./pages/SectorPage").then((m) => ({ default: m.SectorPage })));
@@ -17,18 +18,20 @@ const StockPage = lazy(() => import("./pages/StockPage").then((m) => ({ default:
 const InsidersPage = lazy(() => import("./pages/InsidersPage").then((m) => ({ default: m.InsidersPage })));
 const Watchlist = lazy(() => import("./pages/Watchlist").then((m) => ({ default: m.Watchlist })));
 
-type Tab = "portfolio" | "watchlist" | "timing" | "insiders" | "settings";
+type Tab = "portfolio" | "watchlist" | "timing" | "insiders" | "alerts" | "settings";
 // Drawn icons (Unicode symbols render inconsistently across Android fonts).
 const ICON: Record<Tab, string> = {
   portfolio: "M12 3a9 9 0 1 0 9 9h-9z M14 1.5v8.5h8.5A8.5 8.5 0 0 0 14 1.5z",
   watchlist: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",
   timing: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2a7 7 0 1 1 0 14 7 7 0 0 1 0-14zm-1 2.5v5.1l3.9 2.3 1-1.7-2.9-1.7V7.5z",
   insiders: "M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z",
+  alerts: "M12 2a6 6 0 0 0-6 6v4.2L4 15v1.5h16V15l-2-2.8V8a6 6 0 0 0-6-6zm-2.5 16a2.5 2.5 0 0 0 5 0z",
   settings: "M4 6h16M4 12h16M4 18h16 M8 4v4 M15 10v4 M10 16v4",
 };
 // The advisor (Claude Code) is PC-only: it lives on the PC branch, not in the phone app.
 const ALL_TABS: [Tab, string][] = [["portfolio", "Portfolio"], ["watchlist", "Watchlist"], ["timing", "Timing"], ["insiders", "Insiders"], ["settings", "Settings"]];
-const PHONE_TABS = ALL_TABS;
+// Phone: the Alerts tab joins once notifications are on (Settings > Notifications).
+const PHONE_TABS: [Tab, string][] = [...ALL_TABS.slice(0, 4), ["alerts", "Alerts"], ALL_TABS[4]];
 // Phone bottom bar: the three sections plus Search (the app is for looking things up).
 const SEARCH_ICON = "M10.5 4a6.5 6.5 0 1 0 4.1 11.6l4.4 4.4 1.4-1.4-4.4-4.4A6.5 6.5 0 0 0 10.5 4zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z";
 const PULL_TRIGGER = 72;
@@ -62,7 +65,8 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [locked, setLocked] = useState(false);
   const phone = phoneUi();
-  const TABS = phone ? PHONE_TABS : ALL_TABS;
+  const [alertsTab, setAlertsTab] = useState(false);
+  const TABS = phone ? (alertsTab ? PHONE_TABS : ALL_TABS) : ALL_TABS;
   const [route, setRoute] = useState<Route>(() => parseHash(TABS));
   const tab = route.tab;
   const inApp = useRef(false);            // did we navigate inside the app (so "back" has somewhere to go)?
@@ -141,14 +145,27 @@ export default function App() {
     return () => window.removeEventListener("pi:watchlist", f);
   }, []);
 
-  // A tapped alert opens the list of recent alerts (Settings > Notifications).
+  // The Alerts tab shows while any notification is on.
+  useEffect(() => {
+    if (!phone) return;
+    const f = () => { alerts().then((n) => n.alertsOn()).then(setAlertsTab).catch(() => undefined); };
+    f();
+    window.addEventListener("pi:alerts-prefs", f);
+    return () => window.removeEventListener("pi:alerts-prefs", f);
+  }, [phone]);
+  // A tapped alert opens its story (a news link or a filing) and the Alerts tab; a "+N more" one opens the tab.
   useEffect(() => {
     if (!isNative()) return;
     const h = import("@capacitor/background-runner").then(({ BackgroundRunner }) =>
-      BackgroundRunner.addListener("backgroundRunnerNotificationReceived", () => { window.location.hash = "#/settings?alerts=1"; }));
+      BackgroundRunner.addListener("backgroundRunnerNotificationReceived", (e) => {
+        window.location.hash = "#/alerts";
+        const id = (e as { notificationId?: number } | null)?.notificationId;
+        if (id != null) alerts().then((n) => n.storyOf(id)).then((url) => { if (url) import("./notify/AlertsPage").then((m) => { void m.openStory(url); }); }).catch(() => undefined);
+      }));
     return () => { h.then((x) => x.remove()).catch(() => undefined); };
   }, []);
 
+  useEffect(() => { setRoute(parseHash(TABS)); }, [TABS]);   // the Alerts tab became known (a tap at a cold start): read #/alerts again
   useEffect(() => {
     const f = () => { setRoute(parseHash(TABS)); window.scrollTo(0, 0); };
     window.addEventListener("hashchange", f);
@@ -315,6 +332,8 @@ export default function App() {
         <TimingPage ticker={route.timing ?? null} holdings={snap.holdings} onPick={openTiming} onOpenStock={openStock} />
       ) : tab === "insiders" ? (
         <InsidersPage path={route.insiders ?? ""} />
+      ) : tab === "alerts" ? (
+        <AlertsPage onOpenStock={openStock} />
       ) : (
         <div className="stack">
           {phone && <PhoneSettings onSourceChanged={sourceChanged} />}
@@ -327,7 +346,8 @@ export default function App() {
       </div>
       {phone && (
         <nav className="bottom-nav" aria-label="Sections">
-          {([["portfolio", "Portfolio"], ["search", "Search"], ["watchlist", "Watchlist"], ["timing", "Timing"], ["insiders", "Insiders"], ["settings", "Settings"]] as const).map(([t, l]) => {
+          {([["portfolio", "Portfolio"], ["search", "Search"], ["watchlist", "Watchlist"], ["timing", "Timing"], ["insiders", "Insiders"],
+             ...(alertsTab ? [["alerts", "Alerts"]] as const : []), ["settings", "Settings"]] as const).map(([t, l]) => {
             const on = t === "search" ? !!route.search : !route.search && tab === t;
             return (
               <button key={t} className={on ? "on" : ""} onClick={() => (t === "search" ? openSearch() : go(t))} aria-current={on ? "page" : undefined}>

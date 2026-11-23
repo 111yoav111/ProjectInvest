@@ -4,6 +4,7 @@
 // Every call here goes through the plugin's one thread (a long call there stalls the app's other plugin calls), so
 // the app never starts a background check by itself: only "Check now" (and turning alerts on) does.
 import { BackgroundRunner } from "@capacitor/background-runner";
+import { registerPlugin } from "@capacitor/core";
 import { api } from "../api";
 import { isNative } from "../device";
 import { companyInsiders } from "../local/insiders/company";
@@ -15,6 +16,7 @@ import type { Alert, CheckResult, Config, Status } from "./watch";
 
 export const LABEL = "com.projectinvest.app.alerts";       // capacitor.config.ts BackgroundRunner.label
 export type NotifyPrefs = { enabled: boolean; holdings: boolean; watchlist: boolean; officials: boolean; insiders: boolean; news: boolean; follow: string[];
+  fast?: boolean;                                            // breaking-news mode: every 10 minutes during US market hours
   followNames?: Record<string, string> };
 export const DEFAULT_PREFS: NotifyPrefs = { enabled: false, holdings: true, watchlist: true, officials: true, insiders: true, news: true, follow: [] };
 const KEY = "pi.notify", INGESTED = "pi.notify.ingested";
@@ -26,8 +28,27 @@ export async function getPrefs(): Promise<NotifyPrefs> { return { ...DEFAULT_PRE
 export async function setPrefs(p: Partial<NotifyPrefs>): Promise<NotifyPrefs> {
   const n = { ...(await getPrefs()), ...p };
   await store.setJson(KEY, n);
+  window.dispatchEvent(new Event("pi:alerts-prefs"));
   return n;
 }
+/** Is any notification on (your stocks or the whole market)? The Alerts tab shows only then. */
+export async function alertsOn(): Promise<boolean> { return (await getPrefs()).enabled || (await getMarketPrefs()).on; }
+
+// ---------------------------------------------------------------- on time, also while the phone sleeps (AlertClock.java)
+export type ClockStatus = { on: boolean; fast: boolean; exempt: boolean; lastWake: number; minutes: number };
+const AlertClock = registerPlugin<{ configure(o: { on: boolean; fast: boolean }): Promise<ClockStatus>; status(): Promise<ClockStatus>; askExemption(): Promise<void> }>("AlertClock");
+/** The check alarm follows the choices: on while any alert is on (every 15 minutes; 10 in market hours in breaking-news mode). */
+async function syncClock(): Promise<void> {
+  if (!isNative()) return;
+  const p = await getPrefs();
+  try { await AlertClock.configure({ on: p.enabled || (await getMarketPrefs()).on, fast: !!p.fast }); } catch { /* an older build has no clock */ }
+}
+export async function clockStatus(): Promise<ClockStatus | null> {
+  if (!isNative()) return null;
+  try { return await AlertClock.status(); } catch { return null; }
+}
+/** Android's own question: may ProjectInvest check while the phone sleeps? (About 1-2% battery a day.) */
+export async function askExemption(): Promise<void> { if (isNative()) await AlertClock.askExemption(); }
 
 const send = <T,>(event: string, details: Record<string, unknown> = {}) =>
   BackgroundRunner.dispatchEvent({ label: LABEL, event, details }) as Promise<T>;
@@ -56,6 +77,7 @@ let sent = "";
 /** Sends the current choices and stocks to the background runner (only when they changed). */
 export async function configure(p?: NotifyPrefs): Promise<void> {
   if (!isNative()) return;
+  await syncClock().catch(() => undefined);                  // first: nothing below may keep the check alarm from being set
   const prefs = p ?? await getPrefs();
   const w = prefs.enabled ? await watched(prefs) : { tickers: [], names: {} };
   const cfg: Config = { enabled: prefs.enabled, ...w, officials: prefs.officials, insiders: prefs.insiders, news: prefs.news };
@@ -79,6 +101,7 @@ export async function getMarketPrefs(): Promise<MarketPrefs> {
 export async function setMarketPrefs(p: Partial<MarketPrefs>): Promise<MarketPrefs> {
   const n = { ...(await getMarketPrefs()), ...p };
   await store.setJson(MKEY, n);
+  window.dispatchEvent(new Event("pi:alerts-prefs"));
   return n;
 }
 /** The filters in force (the preset's or the user's own). */
@@ -166,7 +189,7 @@ export function stocksChanged(holdings?: Held): void {
   soon = setTimeout(() => { configure().catch(() => undefined); }, 1500);
 }
 
-export type MarketStatus = { status: MState["status"]; alerts: MAlert[]; queue: number; dropped: number; stocks: number };
+export type MarketStatus = { status: MState["status"]; alerts: MAlert[]; queue: number; dropped: number; stocks: number; pending?: number };
 export async function status(): Promise<{ status: Status; alerts: Alert[]; market?: MarketStatus } | null> {
   if (!isNative()) return null;
   try { return await send<{ status: Status; alerts: Alert[]; market?: MarketStatus }>("status"); } catch { return null; }
@@ -212,4 +235,13 @@ async function ingestHere(prefs: NotifyPrefs): Promise<void> {
   }
   for (const t of Object.keys(last)) if (!tickers.includes(t)) delete last[t];
   await store.setJson(INGESTED, last);
+  if (due.length) await send("flush").catch(() => undefined);   // what all these stocks found: one notification, not one each
+}
+
+/** The story behind a tapped notification (it was one alert, shown on its own), or null. */
+export async function storyOf(notificationId: number): Promise<string | null> {
+  const { noteId } = await import("./watch");
+  const st = await status();
+  const all = [...(st?.alerts ?? []), ...(st?.market?.alerts ?? [])];
+  return all.find((a) => noteId(a.id) === notificationId)?.url ?? null;
 }

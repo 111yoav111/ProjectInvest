@@ -30,3 +30,42 @@ index 9c7b75b..746fbcf 100644
      }
  
      override fun handleOnResume() {
+diff --git a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/RunnerWorker.kt b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/RunnerWorker.kt
+index 655ed6e..170d9a7 100644
+--- a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/RunnerWorker.kt
++++ b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/RunnerWorker.kt
+@@ -10,7 +10,16 @@ import kotlinx.coroutines.runBlocking
+ import org.json.JSONObject
+ 
+ class RunnerWorker(context: Context, workerParams: WorkerParameters) : Worker(context, workerParams) {
++    // ProjectInvest patch: one background check at a time in this process (the alarm's run and the periodic one can
++    // be released together after deep sleep); a second one finds the first running and skips.
++    companion object { val running = java.util.concurrent.locks.ReentrantLock() }
++
+     override fun doWork(): Result {
++        if (!running.tryLock()) return Result.success()
++        try { return work() } finally { running.unlock() }
++    }
++
++    private fun work(): Result {
+         try {
+             val label = this.inputData.getString("label") ?: ""
+             val src = this.inputData.getString("src") ?: ""
+diff --git a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt
+index 9eb28f3..dccef01 100644
+--- a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt
++++ b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt
+@@ -198,6 +198,13 @@ class Notifications(context: Context) : NotificationsAPI {
+     }
+ 
+     private fun scheduleNotification(notification: android.app.Notification, request: Notification) {
++        // ProjectInvest patch: a notification for "now" is shown now. Through an alarm it waited for Android's
++        // allow-while-idle limit in deep sleep (one per ~9 minutes), so alerts came late and several at once.
++        if (request.scheduleAt.time <= System.currentTimeMillis() + 1000) {
++            notification.`when` = System.currentTimeMillis()
++            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(request.id, notification)
++            return
++        }
+         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+         val intent = Intent(context, TimedNotificationPublisher::class.java)
+         intent.putExtra(notificationIntentKey, request.id)

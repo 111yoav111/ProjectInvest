@@ -270,7 +270,7 @@ describe("company events (8-K items)", () => {
     f.advance(DAY);
     await checkMarket(f.env, { sha: null, rows: null });
     expect(loadMarket(f.env).alerts.length).toBe(2);
-    expect(f.notes.length).toBe(2);
+    expect(f.notes.length).toBe(1);                                         // both in the first check's one notification
   });
 });
 

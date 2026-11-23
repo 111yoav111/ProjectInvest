@@ -9,10 +9,10 @@
 //   test       a test notification
 // The engine's fetch shows no response headers and answers HTTP >= 400 with status -1.
 import { loadMarket, loadMarketConfig, loadUniverse, saveMarketConfig, saveUniverse, scopeOf, type Listed, type MarketConfig } from "./market";
-import { alertsOf, check, ingestInsiders, loadConfig, loadState, saveConfig, type Config, type Env, type YTx } from "./watch";
+import { alertsOf, check, flushNotes, ingestInsiders, loadConfig, loadState, saveConfig, type Config, type Env, type YTx } from "./watch";
 
 declare const CapacitorKV: { get(k: string): { value: string } | null; set(k: string, v: string): void };
-declare const CapacitorNotifications: { schedule(n: { id: number; title: string; body: string; autoCancel?: boolean; actionTypeId?: string; smallIcon?: string }[]): void };
+declare const CapacitorNotifications: { schedule(n: { id: number; title: string; body: string; autoCancel?: boolean; actionTypeId?: string; smallIcon?: string; channelId?: string }[]): void };
 declare function addEventListener(event: string, fn: (resolve: (v?: unknown) => void, reject: (e?: unknown) => void, args: Record<string, unknown>) => void): void;
 
 const TIMEOUT_MS = 15000;                          // one request never holds a run longer than this
@@ -38,7 +38,8 @@ const env: Env = {
     set: (k, v) => CapacitorKV.set(k, v),
   },
   // actionTypeId: the plugin tells the app about a tap only when it is set (App.tsx opens the alerts list)
-  notify: (notes) => CapacitorNotifications.schedule(notes.map((n) => ({ ...n, autoCancel: true, actionTypeId: "alert", smallIcon: "ic_stat_alert" }))),
+  // channelId: the alerts' own channel (AlertClock.java: shown at once, the normal notification sound)
+  notify: (notes) => CapacitorNotifications.schedule(notes.map((n) => ({ ...n, autoCancel: true, actionTypeId: "alert", smallIcon: "ic_stat_alert", channelId: "pi-alerts" }))),
   now: () => Date.now(),
 };
 
@@ -56,7 +57,9 @@ addEventListener("universe", handle((a) => { saveUniverse(env, a.part === "tase"
 addEventListener("status", handle(() => {
   const m = loadMarket(env), mc = loadMarketConfig(env);
   return { status: loadState(env).status, alerts: alertsOf(env), config: loadConfig(env),
-    market: { status: m.status, alerts: m.alerts, queue: m.queue.length, dropped: m.dropped, stocks: mc ? scopeOf(mc, loadUniverse(env)).byTicker.size : 0 } };
+    market: { status: m.status, alerts: m.alerts, queue: m.queue.length, dropped: m.dropped, pending: m.pending.length, stocks: mc ? scopeOf(mc, loadUniverse(env)).byTicker.size : 0 } };
 }));
 addEventListener("ingest", handle((a) => ({ alerts: ingestInsiders(env, String(a.ticker ?? ""), (a.transactions as YTx[]) ?? []) })));
+// after the app read its stocks' insiders: what they found, as one notification
+addEventListener("flush", handle(() => ({ note: flushNotes(env) })));
 addEventListener("test", handle(() => { env.notify([{ id: 1, title: "ProjectInvest", body: "Notifications work. You will get alerts for your stocks here." }]); return { ok: true }; }));

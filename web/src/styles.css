@@ -586,3 +586,34 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 .range-custom.bad input { border-color: var(--down, #e5534b); }
 .alert-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .alert-list li { border-left: 2px solid var(--accent); padding-left: 8px; }
+
+/* Alerts tab (phone): short, one line each, the stock first */
+.alerts-page .summary-line { margin: 6px 0 4px; font-weight: 600; }
+.alerts-page .summary-top { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.alerts-search { width: 100%; }
+.alerts-day { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 4px 2px 6px; }
+.alerts-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.alerts-feed li { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
+.alerts-feed li.urgent { border-left: 3px solid var(--warn); }
+.urgent-tag { color: var(--warn); font-weight: 600; }
+.alert-head { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.alert-cat { color: var(--muted); }
+.alert-time { margin-left: auto; color: var(--muted); }
+.alert-line { margin: 6px 0 4px; font-size: 15px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.alert-foot { display: flex; align-items: baseline; gap: 12px; }
+.alert-detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ticker-chip { border: 1px solid var(--accent); color: var(--text); background: rgba(var(--accent-rgb), 0.14); border-radius: 999px; padding: 2px 9px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.02em; cursor: pointer; }
+.bottom-nav button span { white-space: nowrap; }
+.bottom-nav button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 380px) { .bottom-nav:has(> button:nth-child(7)) button { font-size: 10px; } }
+/* Alerts: 44px tap targets, one row of chips, the line opens the story */
+.ticker-chip { position: relative; }
+.ticker-chip::after { content: ""; position: absolute; inset: -11px -4px; }
+.alert-foot .link { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; margin: -13px 0; }
+.alerts-page .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.alerts-page .chip { min-height: 36px; flex: none; }
+.link-line { all: unset; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; margin: 6px 0 4px; font-size: 15px; line-height: 1.35; }
+.link-line:focus-visible { outline: 2px solid var(--accent); }
+.alerts-page .summary-top li { display: flex; gap: 8px; align-items: flex-start; }
+.alerts-page .summary-top .link-line { margin: 0; }

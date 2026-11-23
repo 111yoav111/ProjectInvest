@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { YRSS, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
+import { MIN_GAP_MS, YRSS, flushNotes, queueNotes, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
   normTicker, notesFor, officialItems, saveConfig, sideOf, stockLike, thousands, type Alert, type Config, type Env, type Note, type State } from "./watch";
 
 const T0 = Date.UTC(2026, 2, 10, 15);                   // a fixed day: nothing here reads the clock
-const DAY = 86400000, MIN = 60000;
+const DAY = 86400000, MIN = 60000, HOUR = 3600000;
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const SHA1 = "1".repeat(40), SHA2 = "2".repeat(40);
 
@@ -145,8 +145,12 @@ describe("company insiders (read by the app, handed over)", () => {
     const next = [...first, yTx("JANE ROE", "Sale at price 125.00 per share.", day(T0)), yTx("JOHN DOE", "Stock Award(Grant) at price 0.00 per share.", day(T0)),
       yTx("BIG FUND LP", "Purchase at price 3.00 per share.", day(T0), "Beneficial Owner (10% or more)"), yTx("OLD SELLER", "Sale", day(T0 - 60 * DAY))];
     expect(ingestInsiders(f.env, "NVDA", next as never[])).toBe(2);
-    expect(f.notes.map((n) => n.title)).toEqual(["NVDA: Chief Executive Officer Jane Roe sold 1,000 shares", "NVDA: 10% owner Big Fund Lp bought 1,000 shares"]);
-    expect(f.notes[0].body).toContain("$150K");
+    expect(f.notes).toEqual([]);                                             // queued: the app asks for one notification after all its stocks
+    flushNotes(f.env);
+    // one notification, not two: the first and "+1 more"
+    expect(f.notes.map((n) => n.title)).toEqual(["NVDA: Chief Executive Officer Jane Roe sold 1,000 shares · +1 more"]);
+    expect(f.notes[0].body).toContain("NVDA: 10% owner Big Fund Lp bought 1,000 shares");
+    expect(loadState(f.env).alerts.find((a) => a.title.includes("Jane Roe"))?.body).toContain("$150K");
     expect(ingestInsiders(f.env, "NVDA", next as never[])).toBe(0);
     const seen = Object.keys(loadState(f.env).seen);
     expect(seen.some((k) => k.includes("JOHN DOE") || k.includes("OLD SELLER"))).toBe(false);   // can never alert: not stored
@@ -182,7 +186,7 @@ describe("two writers, one memory", () => {
     expect(s.seen[`i:NVDA|NEW ONE|${day(T0)}|1000|Purchase`]).toBeDefined();
     expect(s.alerts.map((a) => a.kind).sort()).toEqual(["insider", "news"]);
     expect(s.status.ok.insiders).toBe(T0 + DAY);
-    expect(f.notes.length).toBe(2);
+    expect(f.notes.length).toBe(1);                                          // the check's one notification has both
   });
   it("an item another writer took in meanwhile is not notified again", async () => {
     const g = { sha: SHA1, rows: [] as unknown[] };
@@ -306,6 +310,7 @@ describe("a run", () => {
     for (let k = 0; k < 2; k++) {
       f.calls.length = 0;
       await check(f.env);
+      f.advance(MIN_GAP_MS);
       asked.push(...f.calls.filter((u) => u.includes("search")).map((u) => new URL(u).searchParams.get("q")!));
       feeds.push(...f.calls.filter((u) => u.startsWith(YRSS)).map((u) => new URL(u).searchParams.get("s")!));
     }
@@ -322,7 +327,55 @@ describe("a run", () => {
     feed = `<rss>${rss("Nvidia reinstates Jensen Huang as CEO, stock rockets", "a")}${rss("Jensen Huang Is Back as Nvidia CEO", "b")}</rss>`;
     f.advance(3600000);
     await check(f.env);
-    expect(f.notes.map((n) => n.title)).toEqual(["NVDA: Nvidia reinstates Jensen Huang as CEO, stock rockets", "NVDA: Jensen Huang Is Back as Nvidia CEO"]);
+    expect(f.notes.map((n) => n.title)).toEqual(["NVDA: Nvidia reinstates Jensen Huang as CEO, stock rockets · +1 more"]);   // one notification
+    expect(f.notes[0].body).toContain("Jensen Huang Is Back as Nvidia CEO");
+    expect(loadState(f.env).alerts.map((a) => a.topic)).toEqual(["leadership", "leadership"]);
+  });
+  it("the council's cases: a second check within 8 minutes does nothing; insiders read on opening the app are one notification; old leftovers never show", async () => {
+    const f = fakeEnv((url) => url.includes("/v1/finance/search") ? { status: 200, text: JSON.stringify({ news: [] }) }
+      : url.startsWith(YRSS) ? { status: 200, text: "<rss></rss>" } : undefined);
+    saveConfig(f.env, cfg({ tickers: ["NVDA", "AAPL", "MSFT"], names: {}, officials: false, insiders: true, news: true }));
+    await check(f.env);
+    f.calls.length = 0; f.advance(2 * MIN);
+    await check(f.env);
+    expect(f.calls).toEqual([]);                                             // the alarm's check and the backup: one check
+    await check(f.env, { market: false });                                   // "Check now" always runs
+    expect(f.calls.length).toBeGreaterThan(0);
+    // the app reads three stocks' insiders when it opens: one notification for all, when it asks (the "flush" event)
+    for (const t of ["NVDA", "AAPL", "MSFT"]) ingestInsiders(f.env, t, [] as never[]);
+    f.advance(HOUR);
+    for (const t of ["NVDA", "AAPL", "MSFT"]) ingestInsiders(f.env, t, [yTx("JANE ROE", "Sale", day(T0))] as never[]);
+    expect(f.notes).toEqual([]);
+    flushNotes(f.env);
+    expect(f.notes.length).toBe(1);
+    expect(f.notes[0].title).toMatch(/\+2 more$/);
+    // a leftover from a run that died is shown by the next check, but never hours later
+    queueNotes(f.env, [{ id: 7, title: "old", body: "" }]);
+    f.advance(7 * HOUR);
+    expect(flushNotes(f.env)).toBeNull();
+    queueNotes(f.env, [{ id: 8, title: "x", body: "" }]);
+    saveConfig(f.env, cfg({ enabled: false }));
+    expect(flushNotes(f.env)).toBeNull();                                    // turned off: nothing queued shows up later
+  });
+  it("a whole check (officials, news, the whole market) shows one notification, not a burst; one item shows on its own", async () => {
+    const at = T0 + 3600000, item = (t: string, g: string) => `<item><title>${t}</title><link>https://n/${g}</link><guid>${g}</guid><pubDate>${new Date(at).toUTCString()}</pubDate></item>`;
+    let feed = "<rss></rss>";
+    const g = { sha: SHA1, rows: [] as unknown[] };
+    const f = fakeEnv((url) => url.includes("/v1/finance/search") ? { status: 200, text: JSON.stringify({ news: [] }) }
+      : url.startsWith(YRSS) ? { status: 200, text: feed } : github(g)(url));
+    saveConfig(f.env, cfg({ officials: true, news: true }));
+    await check(f.env);
+    g.sha = SHA2; g.rows = [row("x", day(T0 + DAY))];
+    feed = `<rss>${item("Nvidia hit with DOJ probe", "1")}${item("Nvidia CFO resigns", "2")}</rss>`;
+    f.advance(DAY);
+    await check(f.env);
+    expect(f.notes.length).toBe(1);
+    expect(f.notes[0].title).toMatch(/· \+2 more$/);
+    feed = `<rss>${item("Nvidia hit with DOJ probe", "1")}${item("Nvidia CFO resigns", "2")}${item("Nvidia to acquire Acme", "3")}</rss>`;
+    f.advance(30 * MIN);
+    await check(f.env);
+    expect(f.notes.map((n) => n.title).slice(1)).toEqual(["NVDA: Nvidia to acquire Acme"]);            // one item: itself (a tap opens its story)
+    expect(f.notes[1].id).toBe(noteId(loadState(f.env).alerts[0].id));
   });
   it("stops starting new stocks when its time is up, and the next run continues there", async () => {
     const f = fakeEnv((url) => { f.advance(15000); return url.includes("search") ? { status: 200, text: "{}" } : url.startsWith(YRSS) ? { status: 200, text: "<rss></rss>" } : undefined; });

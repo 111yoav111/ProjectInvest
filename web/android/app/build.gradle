@@ -54,6 +54,8 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // AlertClock.java starts the background-runner's worker from its alarm (same version as the plugin uses)
+    implementation "androidx.work:work-runtime:${rootProject.ext.has('workManagerVersion') ? rootProject.ext.workManagerVersion : '2.11.0'}"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

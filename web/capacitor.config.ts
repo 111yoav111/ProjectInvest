@@ -18,7 +18,7 @@ const config: CapacitorConfig = {
       src: "runners/background.js",
       event: "check",
       repeat: true,
-      interval: 30,
+      interval: 60,         // the backup: AlertClock.java checks every 15 minutes (it also wakes in deep sleep)
       autoStart: true,
     },
   },

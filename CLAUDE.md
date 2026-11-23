@@ -56,7 +56,11 @@ project (`web/android`, Capacitor), the APK workflow (`.github/workflows/android
   vitest and bundled by `vite.runner.config.ts` into `dist/runners/background.js` for the BackgroundRunner plugin, whose
   engine has fetch without response headers, a string KV store and notifications only). Never miss and never repeat:
   items are remembered by id, a stock's first look is silent, the state is merged on save and saved before notifying.
-  Keep each run small (one dataset version check, a few stocks per run, 15 s per request). Whole-market alerts are
+  Keep each run small (one dataset version check, headlines 10 stocks to a request, 15 s per request). One notification
+  per check: steps queue into the outbox (`queueNotes`), the check shows it once at its end (`flushNotes`). Timing:
+  `AlertClock.java` (allow-while-idle alarm every 15 min, 10 in market hours in breaking-news mode, runs the same
+  RunnerWorker; battery-optimization exemption asked once); the 30-min WorkManager run is the backup. The Alerts tab
+  (`AlertsPage.tsx`, `feed.ts`) lists both feeds; a tapped single-alert notification opens its story (`storyOf`). Whole-market alerts are
   `market.ts` (same rules: tested in `market.test.ts`): SEC index days are closed only when every page was read (a
   changed total restarts the day), Form 4s wait in a saved queue, the issuer is a Form 4's last CIK, items are dated
   after `since` (saved settings), and `deliver` decides loudness (tiers, cap, quiet hours, summary, 7-day repeats).
