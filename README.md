@@ -143,7 +143,10 @@ On time, one at a time: a light alarm wakes the app every 15 minutes, also while
 during US market hours with **Breaking news** on), for a check of a few seconds. Android lets apps check only now
 and then in deep sleep, which made alerts come late and several at once; the Alerts tab asks once to allow
 ProjectInvest to check while the phone sleeps (about 1% battery a day on Wi-Fi, 2-3% on mobile data; every 30 minutes at night and at weekends). Each check shows **one** notification:
-the alert itself (a tap opens its story) or the first one and "+N more". Turned off, nothing runs.
+the alert itself (a tap opens its story) or the first one and "+N more". Turned off, nothing runs. A headline is pushed only
+while it is news (published at most 2 hours before the app finds it; older ones are listed, marked "Found late"),
+and once per story: more headlines on a story already told that day are listed as "More on this story"; a new
+development of the same kind (a CFO leaving after the CEO came back) is told.
 
 How nothing slips: every report and headline is remembered (60 days), so nothing alerts twice, and a late or
 skipped run still finds what came in meanwhile. A stock's older items are taken in silently the first time it is
@@ -237,10 +240,10 @@ reports are kept in memory while the app is open.
 
 APKs are built on GitHub **only when you ask**, so normal CI stays cheap. Any of these works:
 
-- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.10.0`,
+- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.10.1`,
   target branch `ProjectInvest-Phone` > **Publish**. The APK is attached to that release a few minutes
   later.
-- **From the PC**: `git tag phone-v0.10.0 && git push origin phone-v0.10.0`
+- **From the PC**: `git tag phone-v0.10.1 && git push origin phone-v0.10.1`
 - **Or** put `[apk]` in a commit message on this branch (handy when Claude makes the change). The release
   is created automatically.
 

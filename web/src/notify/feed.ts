@@ -30,12 +30,13 @@ const topicOfMine = (a: Alert) => a.topic ?? (a.kind === "news" ? a.body.split("
 
 export function feedOf(mine: Alert[], market: MAlert[]): FeedItem[] {
   const out = new Map<string, FeedItem>();
-  for (const a of mine) out.set(a.id, { id: a.id, at: a.at, ticker: a.ticker, title: lineOf(a.title, a.ticker), url: a.url,
-    detail: a.kind === "news" ? a.body.split(" · ")[0] : a.body,                    // news: its source (the category says why)
+  // news is shown at the time it was published (a headline found late sits where it belongs, marked)
+  for (const a of mine) out.set(a.id, { id: a.id, at: a.pub ?? a.at, ticker: a.ticker, title: lineOf(a.title, a.ticker), url: a.url,
+    detail: `${a.note ? `${a.note} · ` : ""}${a.kind === "news" ? a.body.split(" · ")[0] : a.body}`,   // news: its source (the category says why)
     cat: categoryOf(topicOfMine(a)), mine: true, urgent: false, group: false });
   // a repeat (the same company and kind within 7 days) is listed too, marked, but never as urgent
-  for (const a of market) if (!out.has(a.id)) out.set(a.id, { id: a.id, at: a.at, ticker: a.ticker, name: a.name, title: lineOf(a.title, a.ticker),
-    detail: `${a.silent ? "Again this week · " : ""}${a.src === "news" || a.src === "event" ? (a.name ?? a.body) : a.body}`, url: a.url, cat: categoryOf(a.topic),
+  for (const a of market) if (!out.has(a.id)) out.set(a.id, { id: a.id, at: a.pub ?? a.at, ticker: a.ticker, name: a.name, title: lineOf(a.title, a.ticker),
+    detail: `${a.note ? `${a.note} · ` : a.silent ? "Again this week · " : ""}${a.src === "news" || a.src === "event" ? (a.name ?? a.body) : a.body}`, url: a.url, cat: categoryOf(a.topic),
     mine: false, urgent: a.tier === "urgent" && !a.silent, group: !!a.ids?.length });
   return [...out.values()].sort((a, b) => b.at - a.at);
 }

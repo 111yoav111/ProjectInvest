@@ -29,7 +29,9 @@ export type Env = {
 export type Note = { id: number; title: string; body: string };
 export type Kind = "official" | "insider" | "news";
 export type Alert = { id: string; at: number; ticker: string; kind: Kind; title: string; body: string; url?: string;
-  topic?: string };                                // news: why it matters ("leadership", "lawsuit", ...)
+  topic?: string;                                  // news: why it matters ("leadership", "lawsuit", ...)
+  pub?: number;                                    // news: when it was published (ms)
+  silent?: boolean; note?: string };               // listed, not pushed: "Found late" or "More on this story"
 export type Config = {
   enabled: boolean;
   tickers: string[];                               // the user's holdings and/or watchlist (as chosen in Settings)
@@ -135,12 +137,48 @@ export function merge(fresh: State, mine: State, who: "check" | "ingest"): State
 function commit(env: Env, s: State, found: Alert[], who: "check" | "ingest"): Alert[] {
   const fresh = loadState(env), cfg = loadConfig(env), now = env.now();
   const keep = cfg?.enabled ? found.filter((a) => fresh.seen[a.id] == null && cfg.tickers.includes(a.ticker)) : [];
+  quietNews(keep, fresh.alerts, cfg?.names ?? {}, now);
   const merged = merge(fresh, { ...s, alerts: [...keep, ...s.alerts] }, who);
   tidy(merged, cfg, now);
   env.kv.set("state", JSON.stringify(merged));
   Object.assign(s, merged);                        // this writer goes on from the merged memory
-  queueNotes(env, keep.map((a) => ({ id: noteId(a.id), title: a.title, body: a.body })));   // shown once the check ends (flushNotes)
+  queueNotes(env, keep.filter((a) => !a.silent).map((a) => ({ id: noteId(a.id), title: a.title, body: a.body })));   // shown once the check ends
   return keep;
+}
+
+// ---------------------------------------------------------------- news: breaking, and once per story
+export const FRESH_MS = 2 * 3600000;               // a headline is pushed only while it is news: published at most this long ago
+export const STORY_MS = 24 * 3600000;              // the same story within this long is listed, not pushed again
+const STOP = new Set(["the", "and", "for", "with", "from", "after", "over", "into", "its", "his", "her", "their", "says", "said", "amid", "about",
+  "stock", "stocks", "shares", "share", "inc", "corp", "corporation", "company", "new", "news", "report", "reports", "update", "live", "today"]);
+/** The words that make a headline's story: no ticker, no company name, no filler. */
+export function storyWords(title: string, ticker: string, name = ""): Set<string> {
+  const skip = new Set([ticker.toLowerCase(), ...name.toLowerCase().split(/[^a-z0-9]+/)]);
+  const body = title.startsWith(`${ticker}: `) ? title.slice(ticker.length + 2) : title;
+  return new Set(body.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !STOP.has(w) && !skip.has(w)));
+}
+/** Two headlines on one story: mostly the same words ("Nvidia reinstates Jensen Huang as CEO" / "Jensen Huang is back as Nvidia CEO"). */
+export function sameStory(a: string, b: string, ticker: string, name = ""): boolean {
+  const x = storyWords(a, ticker, name), y = storyWords(b, ticker, name);
+  if (!x.size || !y.size) return false;
+  let both = 0;
+  for (const w of x) if (y.has(w)) both++;
+  return both / (x.size + y.size - both) >= 0.25 || both >= 3;
+}
+/**
+ * New headlines that are not breaking news any more are listed but not pushed: one published more than 2 hours ago
+ * ("Found late": the app learned of it late), or one more headline on a story already told in the last 24 hours
+ * (same stock, same kind, mostly the same words: "More on this story"). A new development still alerts.
+ */
+export function quietNews(found: Alert[], earlier: Alert[], names: Record<string, string>, now: number): void {
+  const told: Alert[] = [];
+  for (const a of found) {
+    if (a.kind !== "news") continue;
+    if (a.pub && now - a.pub > FRESH_MS) { a.silent = true; a.note = "Found late"; continue; }
+    const before = [...told, ...earlier].find((b) => b.kind === "news" && b.ticker === a.ticker && b.topic === a.topic && now - (b.pub ?? b.at) < STORY_MS
+      && sameStory(a.title, b.title, a.ticker, names[a.ticker]));
+    if (before) { a.silent = true; a.note = "More on this story"; } else told.push(a);
+  }
 }
 
 // ---------------------------------------------------------------- the outbox: one notification per check, not a burst
@@ -370,7 +408,8 @@ export function newsItems(ticker: string, name: string, news: YNews[]): Item[] {
     if (!why) continue;
     const id = `n:${n.uuid ?? n.link}`;
     out.push({ id, when: (n.providerPublishTime ?? 0) * 1000,
-      item: { id, at: 0, ticker, kind: "news", title: `${ticker}: ${n.title.slice(0, 120)}`, body: `${n.publisher ?? "News"} · ${why}`, url: n.link, topic: why } });
+      item: { id, at: 0, ticker, kind: "news", title: `${ticker}: ${n.title.slice(0, 120)}`, body: `${n.publisher ?? "News"} · ${why}`, url: n.link, topic: why,
+        pub: (n.providerPublishTime ?? 0) * 1000 || undefined } });
   }
   return out;
 }

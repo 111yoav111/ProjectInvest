@@ -288,6 +288,14 @@ describe("big news reaches you right away (the 2026-11-23 Nvidia CEO return)", (
     expect(f.notes.length).toBe(1);                                         // once a day per stock
     expect(bigMoves(quotes([["NVDA", -12]]), scopeOf(mcfg(), { at: { us: 1 }, list: UNI }))[0][1]).toBe(-12);
   });
+  it("a headline found hours after it was published is listed, not pushed", () => {
+    const sc = scopeOf(mcfg(), { at: { us: 1 }, list: UNI });
+    const a = newsAlerts([{ title: "Nvidia reinstates Jensen Huang as CEO", link: "l", guid: "g", pub: T0 - 8 * HOUR }], [...sc.byTicker.values()], mcfg({ since: 0 }), T0);
+    expect(a[0]).toMatchObject({ silent: true, note: "Found late", pub: T0 - 8 * HOUR });
+    const m = loadMarket(fakeEnv(none).env);
+    expect(deliver(m, a, mcfg({ now: "all", since: 0 }), T0)).toEqual([]);
+    expect(m.alerts.length).toBe(1);                                         // listed in the Alerts tab
+  });
   it("a CEO headline about the company itself is urgent", () => {
     const sc = scopeOf(mcfg(), { at: { us: 1 }, list: UNI });
     const a = newsAlerts([{ title: "Nvidia reinstates Jensen Huang as CEO", link: "l", guid: "g", pub: T0 }], [...sc.byTicker.values()], mcfg(), T0);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MIN_GAP_MS, YRSS, flushNotes, queueNotes, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
+import { MIN_GAP_MS, YRSS, flushNotes, queueNotes, sameStory, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
   normTicker, notesFor, officialItems, saveConfig, sideOf, stockLike, thousands, type Alert, type Config, type Env, type Note, type State } from "./watch";
 
 const T0 = Date.UTC(2026, 2, 10, 15);                   // a fixed day: nothing here reads the clock
@@ -327,9 +327,9 @@ describe("a run", () => {
     feed = `<rss>${rss("Nvidia reinstates Jensen Huang as CEO, stock rockets", "a")}${rss("Jensen Huang Is Back as Nvidia CEO", "b")}</rss>`;
     f.advance(3600000);
     await check(f.env);
-    expect(f.notes.map((n) => n.title)).toEqual(["NVDA: Nvidia reinstates Jensen Huang as CEO, stock rockets · +1 more"]);   // one notification
-    expect(f.notes[0].body).toContain("Jensen Huang Is Back as Nvidia CEO");
-    expect(loadState(f.env).alerts.map((a) => a.topic)).toEqual(["leadership", "leadership"]);
+    // one story, two headlines: told once; the second is listed as more on the same story
+    expect(f.notes.map((n) => n.title)).toEqual(["NVDA: Nvidia reinstates Jensen Huang as CEO, stock rockets"]);
+    expect(loadState(f.env).alerts.map((a) => [a.topic, a.note ?? ""])).toEqual([["leadership", ""], ["leadership", "More on this story"]]);
   });
   it("the council's cases: a second check within 8 minutes does nothing; insiders read on opening the app are one notification; old leftovers never show", async () => {
     const f = fakeEnv((url) => url.includes("/v1/finance/search") ? { status: 200, text: JSON.stringify({ news: [] }) }
@@ -357,8 +357,35 @@ describe("a run", () => {
     saveConfig(f.env, cfg({ enabled: false }));
     expect(flushNotes(f.env)).toBeNull();                                    // turned off: nothing queued shows up later
   });
+  it("old news is listed, not pushed; a story is pushed once; a new development of the same kind is pushed", async () => {
+    const item = (t: string, g: string, pub: number) => `<item><title>${t}</title><link>https://n/${g}</link><guid>${g}</guid><pubDate>${new Date(pub).toUTCString()}</pubDate></item>`;
+    let feed = "<rss></rss>";
+    const f = fakeEnv((url) => url.includes("/v1/finance/search") ? { status: 200, text: JSON.stringify({ news: [] }) }
+      : url.startsWith(YRSS) ? { status: 200, text: feed } : undefined);
+    saveConfig(f.env, cfg({ officials: false, news: true }));
+    await check(f.env);
+    f.advance(10 * HOUR);
+    const now = T0 + 10 * HOUR;
+    // published 8 hours ago (premarket), found only now: listed, not pushed
+    feed = `<rss>${item("Nvidia reinstates Jensen Huang as CEO", "a", now - 8 * HOUR)}</rss>`;
+    await check(f.env);
+    expect(f.notes).toEqual([]);
+    expect(loadState(f.env).alerts[0]).toMatchObject({ note: "Found late", silent: true });
+    // a fresh one on a new story: pushed; more headlines on it later: listed only
+    f.advance(MIN_GAP_MS);
+    feed = `<rss>${item("Nvidia CFO Colette Kress resigns", "b", f.env.now() - 10 * MIN)}</rss>`;
+    await check(f.env);
+    expect(f.notes.map((n) => n.title)).toEqual(["NVDA: Nvidia CFO Colette Kress resigns"]);
+    f.advance(MIN_GAP_MS);
+    feed = `<rss>${item("Nvidia's CFO Kress resigns after 13 years", "c", f.env.now() - 5 * MIN)}${item("Nvidia names Jane Roe as new CFO", "d", f.env.now() - 5 * MIN)}</rss>`;
+    await check(f.env);
+    expect(f.notes.map((n) => n.title).slice(1)).toEqual(["NVDA: Nvidia names Jane Roe as new CFO"]);   // the new development only
+    expect(loadState(f.env).alerts.find((a) => a.id === "n:c")?.note).toBe("More on this story");
+    expect(sameStory("NVDA: Nvidia reinstates Jensen Huang as CEO, stock rockets", "NVDA: Jensen Huang Is Back as Nvidia CEO", "NVDA", "NVIDIA Corporation")).toBe(true);
+    expect(sameStory("NVDA: Nvidia CFO resigns", "NVDA: Nvidia reinstates Jensen Huang as CEO", "NVDA", "NVIDIA Corporation")).toBe(false);
+  });
   it("a whole check (officials, news, the whole market) shows one notification, not a burst; one item shows on its own", async () => {
-    const at = T0 + 3600000, item = (t: string, g: string) => `<item><title>${t}</title><link>https://n/${g}</link><guid>${g}</guid><pubDate>${new Date(at).toUTCString()}</pubDate></item>`;
+    const at = T0 + DAY, item = (t: string, g: string) => `<item><title>${t}</title><link>https://n/${g}</link><guid>${g}</guid><pubDate>${new Date(at).toUTCString()}</pubDate></item>`;
     let feed = "<rss></rss>";
     const g = { sha: SHA1, rows: [] as unknown[] };
     const f = fakeEnv((url) => url.includes("/v1/finance/search") ? { status: 200, text: JSON.stringify({ news: [] }) }

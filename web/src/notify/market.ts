@@ -21,7 +21,7 @@
 // chosen markets and size (at most 20 a run, most runs read a handful); company events are also looked at during the
 // day every 2 hours; the Justice Department's feed every 2 hours; headlines 3 small requests a run. A run's market work
 // stops at its time limit and the next run continues where it stopped.
-import { DATASET, DAY, GENERIC, OWNER, clearOutbox, flushNotes, loadConfig as loadConfigOf, queueNotes, datasetAt, dayStart, esc, iso, majorWhy, money, normTicker, noteId, stockLike, thousands, titleCase, who, type Env, type Note,
+import { DATASET, DAY, FRESH_MS, GENERIC, OWNER, clearOutbox, flushNotes, loadConfig as loadConfigOf, queueNotes, datasetAt, dayStart, esc, iso, majorWhy, money, normTicker, noteId, stockLike, thousands, titleCase, who, type Env, type Note,
   type Raw } from "./watch";
 
 // NYSE includes NYSE American: the SEC's list of listed companies files both under "NYSE", so they cannot be told apart.
@@ -74,7 +74,8 @@ export type Listed = [string, string, Market, number, number?, string[]?];
 export type Universe = { at: Partial<Record<"us" | "tase", number>>; list: Listed[] };
 export type MAlert = { id: string; at: number; ticker: string; src: "official" | "insider" | "event" | "doj" | "news"; topic: string; tier: Tier;
   title: string; body: string; url?: string; silent?: boolean; who?: string;   // who: the trader (a trade repeats only for the same person)
-  doc?: string; ids?: string[]; name?: string };   // name: the company's (Follow keeps it for matching its headlines)                  // an official's report, and the trades a grouped alert stands for   // who: the trader (a trade repeats only for the same person)
+  doc?: string; ids?: string[]; name?: string;
+  pub?: number; note?: string };                   // a headline's time; why it is listed only ("Found late")   // name: the company's (Follow keeps it for matching its headlines)                  // an official's report, and the trades a grouped alert stands for   // who: the trader (a trade repeats only for the same person)
 type Brief = { id: string; ticker: string; title: string; tier: Tier };
 export type MState = {
   v: 1;
@@ -473,8 +474,11 @@ export function newsAlerts(items: RssItem[], chunk: Listed[], cfg: MarketConfig,
     if (!topic || !cfg.topics.includes(topic)) continue;
     // urgent only for a change at the top of the company the headline is about (named as its subject); otherwise
     // notable: in other news the company named is often only a customer or creditor
+    // a headline found more than 2 hours after it was published is listed, not pushed: it is not breaking any more
+    const late = now - it.pub > FRESH_MS;
     for (const n of named(it.title, ns))
-      out.push({ id: `${id}:${n.t}`, at: now, ticker: n.t, name: n.name, src: "news", topic,
+      out.push({ id: `${id}:${n.t}`, at: now, ticker: n.t, name: n.name, src: "news", topic, pub: it.pub,
+        ...(late ? { silent: true, note: "Found late" } : {}),
         tier: topic === "leadership" && subject(it.title, n) ? "urgent" : "notable",
         title: `${n.t}: ${it.title.slice(0, 120)}`, body: `Headline · ${TOPICS[topic].split(",")[0].toLowerCase()}`, url: it.link });
   }
@@ -514,6 +518,7 @@ export function deliver(m: MState, found: MAlert[], cfg: MarketConfig, now: numb
   const have = new Set(m.alerts.flatMap((a) => [a.id, ...(a.ids ?? [])]));
   const fresh = found.filter((a) => !have.has(a.id)).sort((x, y) => RANK[x.tier] - RANK[y.tier]);
   for (const a of fresh) {
+    if (a.silent) continue;                         // found late: listed only
     const key = `${normTicker(a.ticker)}:${a.topic}${a.who ? `:${a.who}` : ""}`, r = m.repeat[key];
     if (r && r[0] > now - REPEAT && RANK[a.tier] >= RANK[r[1]]) a.silent = true; else m.repeat[key] = [now, a.tier];
   }
