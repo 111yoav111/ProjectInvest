@@ -24,9 +24,13 @@
 import { DATASET, DAY, GENERIC, OWNER, datasetAt, dayStart, esc, iso, majorWhy, money, normTicker, noteId, stockLike, thousands, titleCase, who, type Env, type Note,
   type Raw } from "./watch";
 
-export type Market = "nasdaq" | "nyse" | "amex" | "tase";
-export const MARKETS: Record<Market, string> = { nasdaq: "Nasdaq", nyse: "NYSE", amex: "NYSE American", tase: "Tel Aviv (TASE)" };
-export const US: Market[] = ["nasdaq", "nyse", "amex"];
+// NYSE includes NYSE American: the SEC's list of listed companies files both under "NYSE", so they cannot be told apart.
+export type Market = "nasdaq" | "nyse" | "tase";
+export const MARKETS: Record<Market, string> = { nasdaq: "Nasdaq", nyse: "NYSE (with NYSE American)", tase: "Tel Aviv (TASE)" };
+export const US: Market[] = ["nasdaq", "nyse"];
+/** Markets as saved by any version: the old separate "amex" choice is NYSE now. */
+export const marketsOf = (xs: string[] | undefined): Market[] =>
+  [...new Set((xs ?? []).map((x) => (x === "amex" ? "nyse" : x)).filter((x): x is Market => x in MARKETS))];
 export type Topic = "solvency" | "delisting" | "accounting" | "incident" | "investigation" | "regulator" | "legal" | "lawsuit" | "leadership"
   | "management" | "deal" | "outlook" | "trade rules";
 export const TOPICS: Record<Topic, string> = {
@@ -145,7 +149,7 @@ export type Scope = { byTicker: Map<string, Listed>; byCik: Map<number, Listed>;
 /** "TEVA.TA" and "TEVA" are one company listed twice: the user's own stocks skip both. */
 export const baseTicker = (t: string) => normTicker(t).replace(/-TA$/, "");
 export function scopeOf(cfg: MarketConfig, u: Universe): Scope {
-  const on = new Set(cfg.markets), skip = new Set(cfg.skip.map(baseTicker));
+  const markets = marketsOf(cfg.markets), on = new Set(markets), skip = new Set(cfg.skip.map(baseTicker));
   const byTicker = new Map<string, Listed>(), byCik = new Map<number, Listed>(), alt = new Map<string, Listed>(), unsized = new Map<string, Listed>();
   for (const x of u.list) {
     if (!on.has(x[2]) || skip.has(baseTicker(x[0]))) continue;
@@ -158,7 +162,7 @@ export function scopeOf(cfg: MarketConfig, u: Universe): Scope {
     for (const a of x[5] ?? []) if (!byTicker.has(normTicker(a))) alt.set(normTicker(a), x);
     if (x[4]) byCik.set(x[4], x);
   }
-  return { byTicker, byCik, alt, unsized, us: cfg.markets.some((m) => US.includes(m)), tase: on.has("tase"), usList: !!u.at.us };
+  return { byTicker, byCik, alt, unsized, us: markets.some((m) => US.includes(m)), tase: on.has("tase"), usList: !!u.at.us };
 }
 
 // ---------------------------------------------------------------- officials (the same dataset as "my stocks")

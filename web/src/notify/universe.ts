@@ -1,6 +1,6 @@
 // The stocks of the markets chosen for whole-market alerts, with each one's size, built by the app (it has the
 // network stack and Yahoo's session the background engine lacks) and handed to the background runner.
-//   US (Nasdaq, NYSE, NYSE American): the SEC's list of listed companies (ticker, name, exchange, CIK) and each
+//   US (Nasdaq, NYSE with NYSE American): the SEC's list of listed companies (ticker, name, exchange, CIK) and each
 //     company's public float from its latest annual report (the SEC's XBRL "frames": one file per quarter-end).
 //     Both need the SEC contact from Settings > Data sources (the SEC asks every automated tool to name one).
 //     Foreign companies that file 20-Fs report no float: their size is unknown (0), so they count only at "any size".
@@ -14,12 +14,12 @@ export const REFRESH_MS = 14 * 86400000;
 const SEC_LIST = "https://www.sec.gov/files/company_tickers_exchange.json";
 const frame = (q: string) => `https://data.sec.gov/api/xbrl/frames/dei/EntityPublicFloat/USD/${q}I.json`;
 
-/** "Nasdaq" -> nasdaq, "NYSE" -> nyse, "NYSE American" (or the older "NYSE MKT") -> amex; anything else (OTC, CBOE) -> null. */
+/** "Nasdaq" -> nasdaq; "NYSE", and NYSE American under any name -> nyse; anything else (OTC, CBOE) -> null. */
 export function exchangeOf(x: string): Market | null {
   const e = (x ?? "").trim().toLowerCase();
   if (e === "nasdaq") return "nasdaq";
   if (e === "nyse") return "nyse";
-  if (/^nyse (american|mkt)$|^amex$/.test(e)) return "amex";
+  if (/^nyse (american|mkt)$|^amex$/.test(e)) return "nyse";
   return null;
 }
 /** The quarter-ends whose frames hold every company's latest public float (a float is measured once a year, at the
@@ -62,8 +62,6 @@ export async function buildUs(contact: string, markets: Market[], now = Date.now
   }
   if (!frames.length) throw new Error("the SEC's company sizes did not load");
   const out = usList(list, frames, markets);
-  if (markets.includes("amex") && !out.some((x) => x[2] === "amex"))
-    throw new Error("the SEC's list names no NYSE American companies (it may count them as NYSE): choose NYSE for them");
   return out;
 }
 

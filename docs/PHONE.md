@@ -81,7 +81,7 @@ notification, and the last 60 are listed in Settings (tap one to open the stock)
 ### The whole market (optional)
 
 **Settings → Notifications → Also alert me about the whole market**: every listed stock of the markets you pick
-(Nasdaq, NYSE, NYSE American, Tel Aviv), not only yours. You can **Follow** any stock from the market list: it then
+(Nasdaq, NYSE with NYSE American, Tel Aviv), not only yours. You can **Follow** any stock from the market list: it then
 alerts like your own stocks.
 
 Built not to spam:

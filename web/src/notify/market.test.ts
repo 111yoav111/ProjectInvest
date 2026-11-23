@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MARKET, DOJ, EFTS, F4_PER_RUN, YNEWS, amountLow, checkMarket, deliver, eventItems, groupReports, inQuiet, indexUrl, lastFullDay, lawAd, loadMarket,
+import { DEFAULT_MARKET, DOJ, marketsOf, EFTS, F4_PER_RUN, YNEWS, amountLow, checkMarket, deliver, eventItems, groupReports, inQuiet, indexUrl, lastFullDay, lawAd, loadMarket,
   marketOfficials, named, namers, parseForm4, parseRss, rfcDate, saveMarketConfig, saveUniverse, scopeOf, subject, summaryAt, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
 import { exchangeOf, floatQuarters, taseList, usList, wikidataTase } from "./universe";
 import { setCookieOf } from "../local/insiders/company";
@@ -10,7 +10,7 @@ const T0 = Date.UTC(2026, 2, 10, 15);                    // Tue 2026-03-10 15:00
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const SHA1 = "1".repeat(40), SHA2 = "2".repeat(40);
 const UNI: Listed[] = [["NVDA", "NVIDIA Corporation", "nasdaq", 4e12, 1045810], ["TGT", "Target Corporation", "nyse", 60e9, 27419],
-  ["SMOL", "Small Co Inc", "nasdaq", 3e8, 999], ["BIGX", "Bigex Holdings", "amex", 20e9, 555], ["LUMI.TA", "Bank Leumi Le-Israel B.M.", "tase", 25e9]];
+  ["SMOL", "Small Co Inc", "nasdaq", 3e8, 999], ["BIGX", "Bigex Holdings", "nyse", 20e9, 555], ["LUMI.TA", "Bank Leumi Le-Israel B.M.", "tase", 25e9]];
 
 type Route = (url: string, headers?: Record<string, string>) => { status: number; text?: string } | undefined;
 function fakeEnv(route: Route, start = T0) {
@@ -29,7 +29,7 @@ function fakeEnv(route: Route, start = T0) {
   };
   return { env, kv, notes, calls, heads, savedAtNotify, advance: (ms: number) => { now += ms; }, set: (ms: number) => { now = ms; } };
 }
-const mcfg = (over: Partial<MarketConfig> = {}): MarketConfig => ({ ...DEFAULT_MARKET, on: true, markets: ["nasdaq", "nyse", "amex", "tase"], tz: 0,
+const mcfg = (over: Partial<MarketConfig> = {}): MarketConfig => ({ ...DEFAULT_MARKET, on: true, markets: ["nasdaq", "nyse", "tase"], tz: 0,
   sec: "Test Person test@example.org", since: T0 - 2 * DAY, skip: [], quiet: null, summaryHour: -1, now: "all", cap: 99, headlines: false, ...over });
 const setup = (f: ReturnType<typeof fakeEnv>, c: MarketConfig, list = UNI) => {
   saveMarketConfig(f.env, c);
@@ -477,8 +477,9 @@ describe("a run with the market part", () => {
 });
 
 describe("the markets' lists", () => {
-  it("SEC list: Nasdaq / NYSE / NYSE American, the first ticker per company, the latest public float", () => {
-    expect(["Nasdaq", "NYSE", "NYSE American", "NYSE MKT", "OTC", "CBOE"].map(exchangeOf)).toEqual(["nasdaq", "nyse", "amex", "amex", null, null]);
+  it("SEC list: Nasdaq / NYSE (NYSE American with it), the first ticker per company, the latest public float", () => {
+    expect(["Nasdaq", "NYSE", "NYSE American", "NYSE MKT", "OTC", "CBOE"].map(exchangeOf)).toEqual(["nasdaq", "nyse", "nyse", "nyse", null, null]);
+    expect(marketsOf(["amex", "nyse", "tase", "nowhere"])).toEqual(["nyse", "tase"]);      // an old saved choice
     const list = { fields: ["cik", "name", "ticker", "exchange"], data: [[1, "Alpha Inc", "ALPH", "Nasdaq"], [1, "Alpha Inc", "ALPHW", "Nasdaq"], [2, "Beta Corp", "BETA", "NYSE"],
       [3, "Gamma plc", "GAMA", "NYSE"], [4, "Otc Co", "OTCC", "OTC"]] };
     const frames = [{ data: [{ cik: 1, val: 5e9, end: "2025-06-30" }, { cik: 2, val: 1e9, end: "2025-03-31" }] }, { data: [{ cik: 1, val: 7e9, end: "2025-12-31" }] }];

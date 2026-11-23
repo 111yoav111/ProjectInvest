@@ -8,7 +8,7 @@ import { api } from "../api";
 import { isNative } from "../device";
 import { companyInsiders } from "../local/insiders/company";
 import { store } from "../local/storage";
-import { DEFAULT_MARKET, US, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
+import { DEFAULT_MARKET, US, marketsOf, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
 import { contactOf } from "../local/insiders/sec";
 import { REFRESH_MS, buildTase, buildUs } from "./universe";
 import type { Alert, CheckResult, Config, Status } from "./watch";
@@ -72,7 +72,10 @@ export async function configure(p?: NotifyPrefs): Promise<void> {
 export type MarketPrefs = Omit<MarketConfig, "tz" | "sec" | "since" | "skip"> & { preset: "calm" | "custom" };
 export const DEFAULT_MARKET_PREFS: MarketPrefs = { ...DEFAULT_MARKET, preset: "calm" };
 const MKEY = "pi.notify.market", SINCE = "pi.notify.market.since", UNI = "pi.notify.universe";
-export async function getMarketPrefs(): Promise<MarketPrefs> { return { ...DEFAULT_MARKET_PREFS, ...(await store.getJson<Partial<MarketPrefs>>(MKEY, {})) }; }
+export async function getMarketPrefs(): Promise<MarketPrefs> {
+  const p = { ...DEFAULT_MARKET_PREFS, ...(await store.getJson<Partial<MarketPrefs>>(MKEY, {})) };
+  return { ...p, markets: marketsOf(p.markets) };                  // an old "NYSE American" choice is NYSE now
+}
 export async function setMarketPrefs(p: Partial<MarketPrefs>): Promise<MarketPrefs> {
   const n = { ...(await getMarketPrefs()), ...p };
   await store.setJson(MKEY, n);

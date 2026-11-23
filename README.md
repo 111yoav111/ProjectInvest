@@ -151,7 +151,7 @@ notification, and the last 60 are listed in Settings (tap one to open the stock)
 ### The whole market (optional)
 
 **Settings → Notifications → Also alert me about the whole market**: every listed stock of the markets you pick
-(Nasdaq, NYSE, NYSE American, Tel Aviv), not only yours. You can **Follow** any stock from the market list: it then
+(Nasdaq, NYSE with NYSE American, Tel Aviv), not only yours. You can **Follow** any stock from the market list: it then
 alerts like your own stocks.
 
 Built not to spam:
@@ -224,10 +224,10 @@ reports are kept in memory while the app is open.
 
 APKs are built on GitHub **only when you ask**, so normal CI stays cheap. Any of these works:
 
-- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.9.0`,
+- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.9.1`,
   target branch `ProjectInvest-Phone` > **Publish**. The APK is attached to that release a few minutes
   later.
-- **From the PC**: `git tag phone-v0.9.0 && git push origin phone-v0.9.0`
+- **From the PC**: `git tag phone-v0.9.1 && git push origin phone-v0.9.1`
 - **Or** put `[apk]` in a commit message on this branch (handy when Claude makes the change). The release
   is created automatically.
 
