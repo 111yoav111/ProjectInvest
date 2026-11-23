@@ -16,10 +16,10 @@ describe("bulk import parser", () => {
     expect(cleanSymbol("Apple Inc.")).toBe("");
   });
   it("typed lines: symbol, shares, optional buy price", () => {
-    const p = parseImport("AAPL 10 150\n5 NVDA @ 120.50\nMSFT x3\nTEVA.TA 100\nBRK-B: 2 shares at $410\n# comment\n");
+    const p = parseImport("AAPL 10 150\n5 NVDA @ 120.50\nMSFT x3\nVOD.L 100\nBRK-B: 2 shares at $410\n# comment\n");
     expect(p.format).toBe("text");
     expect(p.rows.map((r) => [r.ticker, r.shares, r.avg_cost])).toEqual([
-      ["AAPL", 10, 150], ["NVDA", 5, 120.5], ["MSFT", 3, null], ["TEVA.TA", 100, null], ["BRK-B", 2, 410]]);
+      ["AAPL", 10, 150], ["NVDA", 5, 120.5], ["MSFT", 3, null], ["VOD.L", 100, null], ["BRK-B", 2, 410]]);
   });
   it("company names become lookups, money amounts become money mode, cash is cash", () => {
     const p = parseImport("apple 10 150\nAMD $5000\ncash 2,500 USD\nMeta Platforms 4\n2025-03-01 INTC 20 22.5");

@@ -48,7 +48,7 @@ def test_amount_mode_converts_to_shares(db, provider):
 
 def test_foreign_currency_and_cash(db, provider):
     p = pf(db, provider)
-    p.set_shares("TEVA.TA", 100, avg_cost=40)    # 100 * 50 ILS = 5000 ILS = 1250 USD
+    p.set_shares("XYZ.TA", 100, avg_cost=40)    # 100 * 50 ILS = 5000 ILS = 1250 USD
     p.set_cash("ILS", 400)                        # = 100 USD
     p.set_cash("USD", 900)
     s = p.snapshot()

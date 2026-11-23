@@ -91,7 +91,7 @@ python -m invest.tools report save .inbox/report.json --title "..." --kind analy
 ```
 
 If `python` can't import `invest`, use `.venv/bin/python`. Outputs are compact JSON.
-Tickers: US `AAPL`, Tel Aviv `TEVA.TA`, London `.L`, crypto `BTC-USD`.
+Tickers: US `AAPL`, Tel Aviv `.TA`, London `.L` (e.g. `VOD.L`), crypto `BTC-USD`.
 
 **"When during the day should I buy X?"** → `timing TICKER`. Report the share of days AND the chance
 figure together. Only `verdict.level == "tendency"` may be called a pattern; for `weak`/`none` say

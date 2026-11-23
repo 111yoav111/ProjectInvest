@@ -219,7 +219,7 @@ function parseLine(text: string, line: number, out: Parsed) {
   }
   if (!nums.length) { out.skipped.push({ line, text, why: "no share count" }); return; }
   if (!kept.length) { out.skipped.push({ line, text, why: "no symbol" }); return; }
-  // One token written like a symbol (AAPL, TEVA.TA, BTC-USD) is the ticker; anything else is a company name to look up.
+  // One token written like a symbol (AAPL, VOD.L, BTC-USD) is the ticker; anything else is a company name to look up.
   const one = kept.length === 1 ? kept[0] : "";
   const looksSymbol = one && SYMBOL.test(one.toUpperCase()) && (one === one.toUpperCase() || /[.\-=^\d]/.test(one));
   const row: ImportRow = { kind: "holding", ticker: looksSymbol ? one.toUpperCase() : "", line, date };

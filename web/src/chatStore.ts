@@ -80,8 +80,6 @@ export function newChat() {
   set({ chatId: null, msgs: [], busy: false, started: null });
   remember(null);
 }
-export const resetChat = newChat;
-
 export async function deleteChat(id: string) {
   await call("DELETE", `/api/chats/${id}`).catch(() => undefined);
   if (state.chatId === id) newChat();

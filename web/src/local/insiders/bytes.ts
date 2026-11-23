@@ -18,9 +18,7 @@ const browser: GetBytes = async (url) => {
   const r = await fetch(url);
   return { status: r.status, bytes: new Uint8Array(await r.arrayBuffer()) };
 };
-let impl: GetBytes = Capacitor.isNativePlatform() ? native : browser;
-/** Tests swap in a fake. */
-export function setGetBytes(fn: GetBytes) { impl = fn; }
+const impl: GetBytes = Capacitor.isNativePlatform() ? native : browser;
 
 /** A file's bytes; retries a busy or dropped answer a few times, then throws with the status. */
 export async function getBytes(url: string, tries = 3): Promise<Uint8Array> {

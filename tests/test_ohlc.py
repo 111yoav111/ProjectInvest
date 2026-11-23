@@ -133,7 +133,7 @@ def test_fallback_to_yahoo_direct(yf, monkeypatch):
                                           "volume": [30, 10, None, None, 40]}]},
                 "events": {"dividends": {str(T0): {"amount": 50, "date": T0}}}}
     monkeypatch.setattr(yahoo_direct, "chart", chart)
-    r = stock.ohlc("TEVA.TA", "1h", "1M")
+    r = stock.ohlc("XYZ.TA", "1h", "1M")
     assert seen["interval"] == "60m" and seen["period1"] < seen["period2"]
     assert r["currency"] == "ILS" and r["tz"] == "Asia/Jerusalem" and r["gmtoffset"] == 7200
     assert [b["t"] for b in rows(r)] == [T0, T0 + 60, T0 + 120]          # sorted, unique, None open dropped

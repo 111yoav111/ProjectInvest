@@ -93,9 +93,3 @@ def news(ticker: str, limit: int = 8) -> list[dict[str, Any]]:
     out.sort(key=lambda x: x.get("time") or 0, reverse=True)
     return out[:limit]
 
-
-def age_text(ts: Optional[float], now: Optional[float] = None) -> str:
-    if not ts:
-        return "unknown time"
-    s = max(0, (now or time.time()) - ts)
-    return f"{int(s // 60)} min ago" if s < 3600 else f"{int(s // 3600)} h ago" if s < 172800 else f"{int(s // 86400)} days ago"

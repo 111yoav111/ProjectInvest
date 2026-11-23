@@ -13,7 +13,6 @@ let hidden = false;
 /** "Hide money amounts" (phone setting): amounts show as dots, percentages stay. */
 export function setHideAmounts(h: boolean) { hidden = h; }
 
-export const amountsHidden = () => hidden;
 
 /** YOUR money (values, totals, P/L, cash, buy prices): hidden by "Hide money amounts". */
 export function money(v: number | null | undefined, cur = "USD", compact = false): string {
@@ -83,7 +82,6 @@ export function ago(ts: number): string {
 
 // Categorical palette, dark-surface steps (validated order; see docs/ui.md).
 export const SERIES = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"];
-export const OTHER = "#5f5e5a";
 
 function mix(hex: string, to: number, amt: number): string {
   const n = parseInt(hex.slice(1), 16);

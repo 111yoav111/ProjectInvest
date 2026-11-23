@@ -123,7 +123,7 @@ as current on the day you typed it.
 
 **What it covers**
 
-- **Any market Yahoo Finance covers**: US (`AAPL`), Tel Aviv (`TEVA.TA`, agorot are converted to ILS
+- **Any market Yahoo Finance covers**: US (`AAPL`), Tel Aviv (`.TA`, agorot are converted to ILS
   automatically), crypto (`BTC-USD`), ETFs, London (`.L`) and more. Cash can be held in several
   currencies; everything is converted to your base currency.
 - **Live updates**: prices refresh every 60 s by default (configurable, min 15 s) while the tab is

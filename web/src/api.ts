@@ -364,15 +364,11 @@ export class ServerBackend implements Backend {
 }
 
 let active: Backend = new ServerBackend();
-const listeners = new Set<() => void>();
-
 /** Switch where data comes from (phone storage or a ProjectInvest server). */
 export function setBackend(b: Backend) {
   active = b;
-  listeners.forEach((f) => f());
 }
 export const getBackend = () => active;
-export function onBackendChange(f: () => void) { listeners.add(f); return () => { listeners.delete(f); }; }
 
 /** The UI calls `api.x()`; it is forwarded to the active backend. */
 export const api: Omit<Backend, "kind"> = {

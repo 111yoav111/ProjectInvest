@@ -94,7 +94,7 @@ export function TickerInput({ value, onChange, autoFocus, onPick }: {
     <div className="ticker-input">
       <input value={value} autoFocus={autoFocus} autoCapitalize="characters" autoCorrect="off" spellCheck={false} role="combobox"
              aria-expanded={open && options.length > 0} aria-autocomplete="list"
-             placeholder="Company name or symbol: apple, AAPL, TEVA.TA, BTC-USD"
+             placeholder="Company name or symbol: apple, AAPL, VOD.L, BTC-USD"
              onChange={(e) => { onChange(e.target.value); setOpen(true); }} onFocus={() => value && setOpen(true)} onKeyDown={onKey}
              onBlur={() => setTimeout(() => setOpen(false), 200)} />
       {open && typed && (

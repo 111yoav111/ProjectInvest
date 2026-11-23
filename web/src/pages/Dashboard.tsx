@@ -101,7 +101,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
             <button className="btn primary" onClick={() => setImporting(true)}>Import my holdings</button>
             <button className="btn" onClick={() => setAdding(true)}>+ Add one by one</button>
           </div>
-          <p className="muted small" style={{ marginTop: 12 }}>Tel Aviv: <code>TEVA.TA</code> · Crypto: <code>BTC-USD</code>.</p>
+          <p className="muted small" style={{ marginTop: 12 }}>London: <code>VOD.L</code> · Tel Aviv: <code>.TA</code> · Crypto: <code>BTC-USD</code>.</p>
         </div>
       ) : (
         <div className="stack">

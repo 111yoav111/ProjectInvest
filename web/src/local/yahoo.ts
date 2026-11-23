@@ -80,7 +80,7 @@ async function chart(ticker: string, params: string): Promise<ChartResult> {
 }
 
 const notFoundMsg = (t: string, why?: string) =>
-  `"${t}" wasn't found${why ? ` (${why})` : ""}. Search by company name, or add the exchange suffix (Tel Aviv: TEVA.TA, London: VOD.L, crypto: BTC-USD).`;
+  `"${t}" wasn't found${why ? ` (${why})` : ""}. Search by company name, or add the exchange suffix (London: VOD.L, Tel Aviv: .TA, crypto: BTC-USD).`;
 
 /** Previous close = last daily close on a day BEFORE the current trading day. */
 export function previousClose(timestamps: number[], closes: (number | null)[], marketTime: number, gmtoffset = 0): number | null {

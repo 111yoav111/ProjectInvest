@@ -39,12 +39,12 @@ def test_failed_currency_lookup_is_not_cached(monkeypatch):
     fake_yf(monkeypatch, Ticker=lambda t: types.SimpleNamespace(fast_info=FI()))
     monkeypatch.setattr(yahoo_direct, "quote", lambda t: (_ for _ in ()).throw(ConnectionError("down")))
     p = YFinanceProvider()
-    assert p._currency_cached("TEVA.TA") == "USD"          # this call only
-    assert "TEVA.TA" not in p._cur_cache                    # ...never remembered
+    assert p._currency_cached("XYZ.TA") == "USD"          # this call only
+    assert "XYZ.TA" not in p._cur_cache                    # ...never remembered
     state["up"] = True
-    q = p._one("TEVA.TA")
+    q = p._one("XYZ.TA")
     assert (q.price, q.currency, q.prev_close) == (50.0, "ILS", 49.0)
-    assert p._cur_cache["TEVA.TA"] == "ILA"
+    assert p._cur_cache["XYZ.TA"] == "ILA"
 
 
 # ---------------------------------------------------------------- 2. asset currency from the quote
@@ -56,13 +56,13 @@ class NoMetaProvider(FakeProvider):
 
 def test_asset_currency_comes_from_quote_and_guess_is_repaired(db):
     p = Portfolio(db, QuoteCache(NoMetaProvider()))
-    p.add_trade("TEVA.TA", "buy", 10, 40, "2026-01-05")
-    assert db.one("SELECT currency FROM assets WHERE ticker='TEVA.TA'")["currency"] == "ILS"
+    p.add_trade("XYZ.TA", "buy", 10, 40, "2026-01-05")
+    assert db.one("SELECT currency FROM assets WHERE ticker='XYZ.TA'")["currency"] == "ILS"
     # an old row saved with a guessed USD is fixed when the chart is drawn
     with db.tx() as c:
-        c.execute("UPDATE assets SET currency='USD' WHERE ticker='TEVA.TA'")
+        c.execute("UPDATE assets SET currency='USD' WHERE ticker='XYZ.TA'")
     pts = p.history("2026-01-05")["points"]
-    assert db.one("SELECT currency FROM assets WHERE ticker='TEVA.TA'")["currency"] == "ILS"
+    assert db.one("SELECT currency FROM assets WHERE ticker='XYZ.TA'")["currency"] == "ILS"
     assert pts[-1]["value"] == pytest.approx(10 * 50 * 0.25, rel=0.02)  # ILS at ILSUSD (not 500 "USD")
 
 
@@ -109,15 +109,15 @@ def test_price_metrics_short_history_with_long_bench():
 
 def test_minor_units_in_price_stats_and_company(monkeypatch):
     from invest.tools import yahoo
-    info = {"currency": "ILA", "quoteType": "EQUITY", "shortName": "Teva", "fiftyTwoWeekLow": 4000.0,
+    info = {"currency": "ILA", "quoteType": "EQUITY", "shortName": "Xyz", "fiftyTwoWeekLow": 4000.0,
             "fiftyTwoWeekHigh": 6000.0, "currentPrice": 5000.0}
     monkeypatch.setattr(yahoo, "_info", lambda t, ttl_s=0: info)
     idx = pd.bdate_range("2025-01-01", periods=300)
-    df = pd.DataFrame({"TEVA.TA": np.linspace(4000, 5000, 300), "SPY": np.linspace(500, 600, 300)}, index=idx)
+    df = pd.DataFrame({"XYZ.TA": np.linspace(4000, 5000, 300), "SPY": np.linspace(500, 600, 300)}, index=idx)
     fake_yf(monkeypatch, download=lambda *a, **k: pd.concat({"Close": df}, axis=1))
-    s = yahoo.price_stats("TEVA.TA")
+    s = yahoo.price_stats("XYZ.TA")
     assert s["last"] == 50.0 and s["currency"] == "ILS"
-    c = yahoo.company("TEVA.TA")
+    c = yahoo.company("XYZ.TA")
     assert c["range_52w"] == [40.0, 60.0] and c["currency"] == "ILS"
 
 
@@ -151,7 +151,7 @@ def _bars(tz, hours):
 def test_1d_ext_marking_only_for_us_listings(monkeypatch):
     from invest import stock
     frames = {"AAPL": (_bars("America/New_York", ["08:00", "10:00", "15:55", "17:00"]), "USD"),
-              "TEVA.TA": (_bars("Asia/Jerusalem", ["09:00", "10:00", "17:00"]), "ILA"),
+              "XYZ.TA": (_bars("Asia/Jerusalem", ["09:00", "10:00", "17:00"]), "ILA"),
               "BTC-USD": (_bars("UTC", ["01:00", "12:00", "23:00"]), "USD")}
 
     def ticker(t):
@@ -160,7 +160,7 @@ def test_1d_ext_marking_only_for_us_listings(monkeypatch):
     fake_yf(monkeypatch, Ticker=ticker)
     us = stock.series("AAPL", "1D")["points"]
     assert [bool(p.get("ext")) for p in us] == [True, False, False, True]
-    for t in ("TEVA.TA", "BTC-USD"):
+    for t in ("XYZ.TA", "BTC-USD"):
         assert not any(p.get("ext") for p in stock.series(t, "1D")["points"])
 
 

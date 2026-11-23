@@ -57,4 +57,3 @@ export function dataRows(): DataRow[] {
 }
 export const dataStatus = () => ({ source: "Open dataset", state: (running && !cache ? "loading" : error && !cache?.rows.length ? "error" : "ready") as "loading" | "error" | "ready",
   done: cache ? 1 : 0, total: 1, error: cache?.rows.length ? null : error, rows: cache?.rows.length ?? 0, loaded_at: cache ? cache.at / 1000 : null });
-export function setDataRows(rows: DataRow[] | null) { cache = rows ? { at: Date.now(), rows } : null; error = null; }

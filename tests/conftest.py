@@ -13,7 +13,7 @@ from invest.prices import Quote
 PRICES = {  # ticker: (price, prev_close, currency)
     "AAPL": (200.0, 196.0, "USD"),
     "NVDA": (100.0, 102.0, "USD"),
-    "TEVA.TA": (50.0, 49.0, "ILS"),
+    "XYZ.TA": (50.0, 49.0, "ILS"),
     "BTC-USD": (60000.0, 59000.0, "USD"),
     "ILSUSD=X": (0.25, 0.25, "USD"),
     "USDILS=X": (4.0, 4.0, "ILS"),
@@ -22,7 +22,7 @@ PRICES = {  # ticker: (price, prev_close, currency)
 META = {
     "AAPL": ("Apple Inc.", "stock", "Technology"),
     "NVDA": ("NVIDIA", "stock", "Technology"),
-    "TEVA.TA": ("Teva", "stock", "Healthcare"),
+    "XYZ.TA": ("Xyz", "stock", "Healthcare"),
     "BTC-USD": ("Bitcoin USD", "crypto", None),
 }
 

@@ -1,7 +1,6 @@
 """When Yahoo does not answer (network down, outage, rate limit) or the market is closed:
 saved prices, a second route, partial stock pages and readable errors. All offline."""
 import pandas as pd
-import pytest
 from fastapi.testclient import TestClient
 
 from invest import prices, stock, yahoo_direct
@@ -49,7 +48,7 @@ def test_quote_falls_back_to_the_direct_route(monkeypatch):
     monkeypatch.setattr(yf, "Ticker", lambda t: Broken())
     monkeypatch.setattr(yahoo_direct, "quote", lambda t: {"price": 14060.0, "prev_close": 13970.0, "currency": "ILA"})
     p = prices.YFinanceProvider()
-    q = p.quotes(["TEVA.TA"])["TEVA.TA"]
+    q = p.quotes(["XYZ.TA"])["XYZ.TA"]
     assert (q.price, q.prev_close, q.currency) == (140.6, 139.7, "ILS") and p.errors == {}
 
     def missing(t):

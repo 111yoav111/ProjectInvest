@@ -131,7 +131,7 @@ class Portfolio:
         if not t or len(t) > 24 or not all(ch.isalnum() or ch in ".-=^" for ch in t):
             raise ValueError(f"Invalid ticker {ticker!r}")
         if t not in self.quotes.get([t]):
-            raise ValueError(f"No price found for {t}. Check the symbol (e.g. TEVA.TA for Tel Aviv, BTC-USD for crypto).")
+            raise ValueError(f"No price found for {t}. Check the symbol (e.g. VOD.L for London, BTC-USD for crypto).")
         return t
 
     # ------------------------------------------------------------ writes

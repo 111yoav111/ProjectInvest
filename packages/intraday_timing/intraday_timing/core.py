@@ -129,7 +129,6 @@ def analyze(open_: Sequence, high: Sequence, low: Sequence, close: Sequence, *, 
 
     rng = np.random.default_rng(seed)
     wins = _windows(starts, int(close_min))
-    W = len(wins)
 
     # ---------------------------------------------------------------- what happened
     bo, bl, bh, bc = _paths(o, h, l, c)
@@ -137,7 +136,6 @@ def analyze(open_: Sequence, high: Sequence, low: Sequence, close: Sequence, *, 
     high_slot = _tie(bh).argmax(axis=1)
     day_avg = bc.mean(axis=1, keepdims=True)
     rel = bo - day_avg                                   # entry price at each slot vs the day's average (log)
-    obs_low = _win_counts(low_slot, wins, S)
     obs_high = _win_counts(high_slot, wins, S)
     rel_mean = rel.mean(axis=0)
     rel_se = np.maximum(rel.std(axis=0, ddof=1) / np.sqrt(D), 1e-12)

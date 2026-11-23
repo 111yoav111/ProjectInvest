@@ -12,7 +12,7 @@ const T0 = Date.UTC(2026, 10, 2) / 1000;          // Mon 2026-11-02 00:00 UTC
 const PX: Record<string, { cur: string; closes: number[]; type: string; name: string }> = {
   AAPL: { cur: "USD", closes: [190, 192, 194, 196, 200], type: "EQUITY", name: "Apple Inc." },
   NVDA: { cur: "USD", closes: [110, 108, 104, 102, 100], type: "EQUITY", name: "NVIDIA" },
-  "TEVA.TA": { cur: "ILA", closes: [4800, 4850, 4900, 4900, 5000], type: "EQUITY", name: "Teva" },   // agorot
+  "XYZ.TA": { cur: "ILA", closes: [4800, 4850, 4900, 4900, 5000], type: "EQUITY", name: "Xyz" },   // agorot
   "BTC-USD": { cur: "USD", closes: [59000, 59500, 60000, 59000, 60000], type: "CRYPTOCURRENCY", name: "Bitcoin USD" },
   "ILSUSD=X": { cur: "USD", closes: [0.25, 0.25, 0.25, 0.25, 0.25], type: "CURRENCY", name: "ILS/USD" },
   XLK: { cur: "USD", closes: [250, 252, 255, 258, 260], type: "ETF", name: "Technology Select Sector SPDR" },
@@ -101,9 +101,9 @@ describe("portfolio math (same rules as portfolio.py)", () => {
   });
   it("snapshot converts currencies and includes cash", () => {
     const s = snapshot({
-      txs: [{ ...tx(1, "buy", 100, 40), ticker: "TEVA.TA" }], cash: { USD: 900, ILS: 400 }, base: "USD", provider: "t",
-      assets: { "TEVA.TA": { ticker: "TEVA.TA", name: "Teva", kind: "stock", currency: "ILS", exchange: null, sector: "Healthcare", industry: null, country: null } },
-      quotes: { "TEVA.TA": { price: 50, prev_close: 49, currency: "ILS", change_pct: 50 / 49 - 1, fetched_at: 0 } },
+      txs: [{ ...tx(1, "buy", 100, 40), ticker: "XYZ.TA" }], cash: { USD: 900, ILS: 400 }, base: "USD", provider: "t",
+      assets: { "XYZ.TA": { ticker: "XYZ.TA", name: "Xyz", kind: "stock", currency: "ILS", exchange: null, sector: "Healthcare", industry: null, country: null } },
+      quotes: { "XYZ.TA": { price: 50, prev_close: 49, currency: "ILS", change_pct: 50 / 49 - 1, fetched_at: 0 } },
       fx: (c) => (c === "USD" ? 1 : c === "ILS" ? 0.25 : null),
     });
     expect(s.invested_value).toBeCloseTo(1250);
@@ -133,7 +133,7 @@ describe("Yahoo parsing", () => {
     expect(previousClose(ts.slice(0, 2), [1, 2], T0 + 2 * DAY + 100)).toBe(2); // pre-market: no bar yet today
   });
   it("parses a chart response", () => {
-    const { quote, meta } = parseQuote("TEVA.TA", chartJson("TEVA.TA", "range=5d&interval=1d").chart.result[0] as never);
+    const { quote, meta } = parseQuote("XYZ.TA", chartJson("XYZ.TA", "range=5d&interval=1d").chart.result[0] as never);
     expect(quote.price).toBe(50);
     expect(quote.currency).toBe("ILS");
     expect(quote.prev_close).toBe(49);
@@ -204,7 +204,7 @@ describe("prices when the market is closed / after hours", () => {
   });
   it("crypto trades 24/7 and agorot are converted", async () => {
     expect((await quoteWithMeta("BTC-USD")).quote.market_state).toBe("24h");
-    expect((await quoteWithMeta("TEVA.TA")).quote.price).toBe(50);
+    expect((await quoteWithMeta("XYZ.TA")).quote.price).toBe(50);
   });
   it("portfolio shows market state and the after-hours change", async () => {
     const b = new LocalBackend();
@@ -230,7 +230,7 @@ describe("finding and adding stocks robustly", () => {
   });
   it("unknown symbol: a clear 'not found' message", async () => {
     const b = new LocalBackend();
-    await expect(b.setHolding({ mode: "shares", ticker: "ZZZZ", shares: 1, avg_cost: 5 })).rejects.toThrow(/wasn't found.*TEVA\.TA/);
+    await expect(b.setHolding({ mode: "shares", ticker: "ZZZZ", shares: 1, avg_cost: 5 })).rejects.toThrow(/wasn't found.*VOD\.L/);
   });
   it("Yahoo unreachable: the real reason is shown, and a holding with a buy price is saved anyway", async () => {
     FAIL = { "query1.finance.yahoo.com": 0, "query2.finance.yahoo.com": 0 };
@@ -255,7 +255,7 @@ describe("finding and adding stocks robustly", () => {
     expect(s.price_errors?.AAPL).toMatch(/503/);
   });
   it("guesses currency from the symbol until Yahoo answers", () => {
-    expect(guessCurrency("TEVA.TA")).toBe("ILS");
+    expect(guessCurrency("XYZ.TA")).toBe("ILS");
     expect(guessCurrency("BTC-USD")).toBe("USD");
     expect(guessCurrency("BRK-B")).toBe("USD");
     expect(guessCurrency("VOD.L")).toBe("GBP");
@@ -369,8 +369,8 @@ describe("review findings (phone)", () => {
   it("history: a series with no closes (delisted, failed request) does not empty the chart", () => {
     const closes = { AAPL: new Map([["2026-11-02", 100], ["2026-11-03", 110]]), GONE: new Map<string, number>() };
     const txs: Tx[] = [tx(1, "buy", 1, 100, "2026-10-01"), { ...tx(2, "buy", 2, 5, "2026-10-01"), ticker: "GONE" }, { ...tx(3, "sell", 2, 6, "2026-10-05"), ticker: "GONE" },
-                       { ...tx(4, "buy", 1, 50, "2026-10-01"), ticker: "TEVA.TA" }];
-    const assets = { "TEVA.TA": { ticker: "TEVA.TA", name: "Teva", kind: "stock", currency: "ILS", exchange: null, sector: null, industry: null, country: null } };
+                       { ...tx(4, "buy", 1, 50, "2026-10-01"), ticker: "XYZ.TA" }];
+    const assets = { "XYZ.TA": { ticker: "XYZ.TA", name: "Xyz", kind: "stock", currency: "ILS", exchange: null, sector: null, industry: null, country: null } };
     const h = historySeries({ txs, mode: "actual", base: "USD", start: "2026-11-01", closes, fxCloses: { ILS: new Map() }, assets });
     expect(h.points).toEqual([{ date: "2026-11-02", value: 100 }, { date: "2026-11-03", value: 110 }]);
   });
@@ -444,7 +444,7 @@ describe("stock news is about the stock", () => {
     expect(pickNews([roundup, own], "T", "AT&T Inc.")[0].title).toBe("AT&T raises its dividend");
   });
   it("matches foreign listings by their base symbol and never matches a one-letter word in a title", () => {
-    expect(newsRelevance(n("Teva wins approval", ["TEVA"]), "TEVA.TA", "Teva Pharmaceutical Industries")).toBeGreaterThan(0);
+    expect(newsRelevance(n("Barclays wins approval", ["BARC"]), "BARC.L", "Barclays PLC")).toBeGreaterThan(0);
     expect(newsRelevance(n("What a week for markets", []), "T", "AT&T Inc.")).toBe(0);
   });
 });

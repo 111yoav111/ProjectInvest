@@ -9,20 +9,11 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 import time
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .. import config
-
-SEC_UA_DEFAULT = "ProjectInvest/0.1 (personal research tool)"
-
-
-def sec_user_agent() -> str:
-    config.load_dotenv()
-    return os.environ.get("SEC_USER_AGENT") or SEC_UA_DEFAULT
-
 
 def r(x: Any, nd: int = 2) -> Any:
     """Round floats; turn NaN/inf/numpy scalars into JSON-safe values."""
