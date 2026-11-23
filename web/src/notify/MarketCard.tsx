@@ -1,7 +1,7 @@
 // Settings > Notifications > Whole market (phone): alerts about every stock of the markets you pick, kept calm.
 // What passes your filters is always listed here; how much of it notifies is a separate choice (market.ts `deliver`).
 import { useEffect, useState } from "react";
-import { DEFAULT_MARKET, MARKETS, TOPICS, US, type MAlert, type Market, type Topic } from "./market";
+import { DEFAULT_MARKET, FAILS_SHOWN, MARKETS, TOPICS, US, type MAlert, type Market, type Topic } from "./market";
 import { allow, configure, effective, follow, getMarketPrefs, getPrefs, refreshUniverse, setMarketPrefs, universeInfo, type MarketPrefs, type MarketStatus,
   type UniverseInfo } from "./client";
 
@@ -131,12 +131,17 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
         </div>}
         <div className="muted small" style={{ marginTop: 6 }}>
           {us && (uni.us ? `US: ${uni.us.n} listed companies (list of ${when(uni.us.at)})` : "US: no list yet")}
-          {us && uni.err?.us && <div className="down">{uni.err.us}</div>}
+          {us && uni.err?.us && (uni.us ? <div>Kept the list of {when(uni.us.at)}: the new one did not load ({uni.err.us}). It tries again next time.</div>
+            : <div className="down">{uni.err.us}</div>)}
           {p.markets.includes("tase") && <div>{uni.tase ? `Tel Aviv: ${uni.tase.n} stocks (list of ${when(uni.tase.at)}${uni.tase.via === "Wikidata" ? ", from Wikidata: sizes may be a few years old" : ""}); headlines only: the Tel Aviv exchange's own reports refuse apps` : "Tel Aviv: no list yet"}</div>}
-          {p.markets.includes("tase") && uni.err?.tase && <div className="down">{uni.err.tase}</div>}
+          {p.markets.includes("tase") && uni.err?.tase && (uni.tase
+            ? <div>Kept the Tel Aviv list of {when(uni.tase.at)}: the new one did not load ({uni.err.tase}). It tries again next time.</div>
+            : <div className="down">{uni.err.tase}</div>)}
           {market && <div>In scope now: {market.stocks} stocks · last market check {when(s?.at)}{market.queue ? ` · ${market.queue} insider reports waiting to be read` : ""}
             {market.dropped ? ` · ${market.dropped} could not be read` : ""}</div>}
-          {s && Object.entries(s.err).map(([k, v]) => <div key={k} className="down">{k}: {v}</div>)}
+          {s && Object.entries(s.err).map(([k, v]) => (s.fails?.[k] ?? FAILS_SHOWN) >= FAILS_SHOWN
+            ? <div key={k} className="down">{k}: {v} (the last {s.fails?.[k] ?? FAILS_SHOWN} checks failed)</div>
+            : <div key={k}>{k}: the last try did not get through ({v}); it tries again on the next check{s.ok[k] ? ` (last read ${when(s.ok[k])})` : ""}.</div>)}
           <button className="btn sm ghost" style={{ marginTop: 6 }} disabled={busy} onClick={reload}>
             {busy ? "Loading lists…" : "Reload the lists"}</button>
         </div>

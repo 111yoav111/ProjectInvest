@@ -100,6 +100,12 @@ Built not to spam:
   about a company when it names it as the subject. Changing a filter starts from that moment, so a wider filter
   never floods you.
 
+Why the app does not keep itself running (as some antivirus apps do): it would not catch more. Every check reads
+everything since the last one (by day, by version, by id), so a late check finds the same items, only later. In deep
+sleep Android cuts an always-running app's network anyway, and Android 15 limits such services to 6 hours a day, so
+it would cost battery (and a permanent notification) for no gain. A failed check is retried on the next one; a
+source is shown as having a problem only after 3 failed checks in a row.
+
 Sources: officials from the same open dataset (no extra download); company insiders (Form 4) and company events
 (8-K: bankruptcy, default, delisting notices, restatements, auditor changes, cyber incidents, takeovers) from the
 SEC's filing index, read day by day in full; U.S. Justice Department press releases; Yahoo headlines for the

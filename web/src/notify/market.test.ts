@@ -434,6 +434,21 @@ describe("a run with the market part", () => {
     await checkMarket(f.env, { sha: null, rows: null });
     expect(f.calls).toContain(DOJ);
   });
+  it("counts failed runs in a row per source (one is a blip, shown calmly) and forgets them after a good run", async () => {
+    let down = true;
+    const f = fakeEnv(any((u) => (u === DOJ ? (down ? { status: -1 } : { status: 200, text: "<rss></rss>" }) : undefined), none));
+    setup(f, mcfg({ officials: false, sec: "" }));
+    await checkMarket(f.env, { sha: null, rows: null });
+    expect(loadMarket(f.env).status.fails?.justice).toBe(1);
+    f.advance(7 * HOUR);
+    await checkMarket(f.env, { sha: null, rows: null });
+    expect(loadMarket(f.env).status.fails?.justice).toBe(2);
+    down = false; f.advance(7 * HOUR);
+    await checkMarket(f.env, { sha: null, rows: null });
+    const st = loadMarket(f.env).status;
+    expect(st.fails?.justice).toBeUndefined();
+    expect(st.err.justice).toBeUndefined();
+  });
   it("writes its memory only when it changed", async () => {
     const f = fakeEnv(none);
     setup(f, mcfg({ officials: false }));

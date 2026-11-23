@@ -96,12 +96,15 @@ export type MState = {
   sumDay?: string;                                 // the local day of the last summary
   dropped: number;                                 // Form 4s given up after 5 failed reads (shown in Settings)
   alerts: MAlert[];                                // newest first
-  status: { at: number; ok: Record<string, number>; err: Record<string, string> };
+  status: { at: number; ok: Record<string, number>; err: Record<string, string>;
+    fails?: Record<string, number> };              // failed runs in a row per source: one is a blip (shown calmly), 3+ a real problem
 };
 
 const HOUR = 3600000;
 const KEEP_SEEN = 40 * DAY, KEEP_F4 = 10 * DAY, OFFICIAL_RECENT = 30 * DAY, INSIDER_RECENT = 21 * DAY, NEWS_RECENT = 3 * DAY, DOJ_RECENT = 7 * DAY, REPEAT = 7 * DAY;
 export const MARKET_BUDGET_MS = 15000;
+/** A source has a real problem (not a passing network blip) after this many failed runs in a row. */
+export const FAILS_SHOWN = 3;
 export const F4_PER_RUN = 20, NEWS_CHUNKS = 1, NEWS_CHUNK = 15, CATCH_UP_DAYS = 30, EVERY = 2 * HOUR, DOJ_EVERY = 6 * HOUR, QUEUE_DAYS = 21;
 export const MAX_ALERTS = 300;
 const CLUSTER = 3, CLUSTER_DAYS = 14;
@@ -528,7 +531,9 @@ export async function checkMarket(env: Env, officials: Officials, opts: { budget
     const out: MAlert[] = [], stop = Math.min(end, env.now() + sliceMs);
     let failed: string | null = null;
     try { await fn(out, (why) => { failed = why; }, () => env.now() > stop); } catch (e) { failed = msg(e); }
-    if (failed) m.status.err[name] = failed; else { okAt[name] = env.now(); delete m.status.err[name]; }
+    const fails = (m.status.fails ??= {});
+    if (failed) { m.status.err[name] = failed; fails[name] = (fails[name] ?? 0) + 1; }
+    else { okAt[name] = env.now(); delete m.status.err[name]; delete fails[name]; }
     commit(out);
   };
   const appGet = (url: string, accept = "application/json") => env.get(url, { "User-Agent": APP_UA, Accept: accept });
