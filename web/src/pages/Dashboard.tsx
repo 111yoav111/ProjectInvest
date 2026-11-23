@@ -1,3 +1,4 @@
+import { Info } from "../components/Info";
 import { lazy, Suspense, useState } from "react";
 import { api, type Holding, type Settings, type Snapshot } from "../api";
 import type { Slice } from "../components/Donut";
@@ -123,8 +124,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
             </div>
             {L.show_sector_chart && !phoneUi() && (      /* phone: the main chart already switches holdings / sector / type */
               <div className="card sec-second">
-                <h2>{titles[second]}</h2>
-                <p className="sub">{second === "sector" ? "Tap a sector: its index vs the market, news, big companies" : "Share of total value"}</p>
+                <h2>{titles[second]} <Info>{second === "sector" ? "Tap a sector: its index vs the market, news, big companies" : "Share of total value"}</Info></h2>
                 <Suspense fallback={<ChartSlot h={300} />}><Donut slices={bySlices[second]} currency={cur} centerLabel="Total"
                        onSelect={second === "holdings" ? onOpenStock : second === "sector" ? onOpenSector : undefined} /></Suspense>
               </div>

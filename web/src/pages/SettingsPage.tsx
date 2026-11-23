@@ -1,3 +1,4 @@
+import { Info } from "../components/Info";
 import { useState } from "react";
 import type { Settings } from "../api";
 import { ExportModal } from "../components/ExportModal";
@@ -38,8 +39,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
 
       {pc && <>
       <div className="card">
-        <h2>Investor profile</h2>
-        <p className="sub">You decide this — the advisor never fills it in for you. It uses it to filter and frame results, not to decide for you.</p>
+        <h2>Investor profile <Info>You decide this — the advisor never fills it in for you. It uses it to filter and frame results, not to decide for you.</Info></h2>
         {!settings.profile.configured && <div className="note" style={{ marginBottom: 14 }}>Not set yet. Until you set risk and horizon, the advisor gives neutral, profile-free answers.</div>}
         <div className="row">
           <div className="field"><label>Risk tolerance</label>
@@ -71,8 +71,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
       </div>
 
       <div className="card">
-        <h2>Scans & alerts</h2>
-        <p className="sub">Off by default. The advisor only runs when you ask, unless you turn these on.</p>
+        <h2>Scans & alerts <Info>Off by default. The advisor only runs when you ask, unless you turn these on.</Info></h2>
         <label className="check"><input type="checkbox" checked={s.scans.daily_report.enabled}
           onChange={(e) => setS({ ...s, scans: { ...s.scans, daily_report: { ...s.scans.daily_report, enabled: e.target.checked } } })} /> Daily report</label>
         <div className="row">
@@ -157,8 +156,7 @@ function BackupCard() {
   const [open, setOpen] = useState(false);
   return (
     <div className="card">
-      <h2>Backup & move</h2>
-      <p className="sub">Export gives a transfer code (paste it into Portfolio → Import on the phone or another PC), a backup file and a CSV of your holdings.</p>
+      <h2>Backup & move <Info>Export gives a transfer code (paste it into Portfolio → Import on the phone or another PC), a backup file and a CSV of your holdings.</Info></h2>
       <button className="btn" onClick={() => setOpen(true)}>Export portfolio…</button>
       {open && <ExportModal onClose={() => setOpen(false)} />}
     </div>

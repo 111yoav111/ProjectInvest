@@ -1,5 +1,6 @@
 // One sector: its index fund (vs the S&P 500), your exposure, the big companies
 // in it, a data-only "index or a stock?" comparison, and sector news.
+import { Info } from "../components/Info";
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type Holding, type SectorDetail, type SectorMember, type StockSeries } from "../api";
@@ -77,8 +78,7 @@ export function SectorPage({ name, holdings, total, base, onBack, onOpenStock, o
       {/* ---------- companies ---------- */}
       {d && d.members.length > 0 && (
         <div className="card">
-          <h2>Big companies in {name}</h2>
-          <p className="sub" style={{ margin: "4px 0 10px" }}>Large, well-known names (examples, not the fund's exact holdings), plus yours. Sorted by 1-year return.</p>
+          <h2>Big companies in {name} <Info>Large, well-known names (examples, not the fund's exact holdings), plus yours. Sorted by 1-year return.</Info></h2>
           <div className="table-wrap">
             <table className="compact-table">
               <thead><tr><th>Stock</th><th>Today</th><th>3M</th><th>1Y</th><th title="Yearly volatility">Swing</th></tr></thead>
@@ -158,8 +158,7 @@ function IndexOrStock({ d, exposure }: { d: SectorDetail; exposure: number }) {
   if (!rows.length) return null;
   return (
     <div className="card">
-      <h2>Index or a stock?</h2>
-      <p className="sub" style={{ margin: "4px 0 10px" }}>The facts from the data. You decide.</p>
+      <h2>Index or a stock? <Info>The facts from the data. You decide.</Info></h2>
       <div className="facts">
         {rows.map((r) => (
           <div key={r.k} className="fact">

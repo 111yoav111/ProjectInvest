@@ -1,5 +1,6 @@
 // "This phone" settings: updates, data source, lock, backup.
 // Stored on this device only.
+import { Info } from "../components/Info";
 import { useEffect, useState } from "react";
 import { Clipboard } from "@capacitor/clipboard";
 import { ServerBackend } from "../api";
@@ -136,8 +137,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
       </div>
 
       <div className="card">
-        <h2>Where your data lives</h2>
-        <p className="sub">Phone: your portfolio is stored only on this phone and prices come straight from Yahoo. PC: use your home ProjectInvest server instead.</p>
+        <h2>Where your data lives <Info>Phone: your portfolio is stored only on this phone and prices come straight from Yahoo. PC: use your home ProjectInvest server instead.</Info></h2>
         <div className="seg" style={{ marginBottom: 12 }}>
           <button className={d.mode === "phone" ? "on" : ""} onClick={() => saveSource("phone")}>On this phone</button>
           <button className={d.mode === "server" ? "on" : ""} onClick={() => set({ mode: "server" })}>My PC server</button>
@@ -163,17 +163,16 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
       </div>
 
       <div className="card">
-        <h2>App version & updates</h2>
-        <p className="sub" style={{ margin: "0 0 10px" }}>Installed: ProjectInvest {__APP_BUILD__}. New versions install over this one (your data stays) as long as they are signed with the app key.</p>
-        <p className="sub" style={{ margin: "0 0 10px" }}>The app looks for a new version by itself when it opens and offers it at the top: one tap
-          downloads it and Android asks to install it. Nothing to download by hand.</p>
+        <h2>App version & updates <Info>New versions install over this one (your data stays) as long as they are signed with the app key. The app looks for a new
+          version by itself when it opens and offers it at the top: one tap downloads it and Android asks to install it.</Info></h2>
+        <p className="sub" style={{ margin: "0 0 10px" }}>{__APP_BUILD__}</p>
         <div className="row">
           {!__APP_REPO__ && <div className="field"><label>Your repository</label><input value={d.github_repo} placeholder="owner/ProjectInvest" autoCapitalize="none"
                  onChange={(e) => setD({ ...d, github_repo: e.target.value })} /></div>}
           <div className="field"><label>GitHub token (read-only)</label>
             <input type="password" value={ghToken} onChange={(e) => setGhToken(e.target.value)} placeholder="github_pat_…" /></div>
         </div>
-        <p className="hint small muted" style={{ marginTop: 0 }}>Only while the repository is private: a fine-grained token, only this repository, “Contents: Read-only”. Stored only on this phone. A public repository needs none.</p>
+        <div className="info-line"><Info>Only while the repository is private: a fine-grained token, only this repository, “Contents: Read-only”. Stored only on this phone. A public repository needs none.</Info></div>
         <div className="row" style={{ flexWrap: "wrap" }}>
           <button className="btn" style={{ flex: "none" }} onClick={checkUpdate}>Check for updates</button>
           {update && <button className="btn primary" style={{ flex: "none" }} onClick={doUpdate}>Update to {update.version}</button>}

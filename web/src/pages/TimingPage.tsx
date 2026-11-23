@@ -2,6 +2,7 @@
 // Numbers come from packages/intraday_timing (PC) or its on-phone port. This page
 // only words them. Rule for the wording: a share of days is never shown without
 // what chance alone would give, so a busy opening hour cannot pass for a cheap one.
+import { Info } from "../components/Info";
 import { useEffect, useMemo, useState } from "react";
 import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, ServerBackend, type Holding, type Overnight, type PatternPage, type Timing, type TimingView } from "../api";
@@ -59,8 +60,7 @@ export function TimingPage({ ticker, holdings, onPick, onOpenStock }: {
       <div className="card">
         <div className="card-head">
           <div>
-            <h2>Timing</h2>
-            <p className="sub" style={{ margin: 0 }}>At what time of day is a stock usually at its lowest? Compared day by day, and checked against chance.</p>
+            <h2>Timing <Info>At what time of day is a stock usually at its lowest? Compared day by day, and checked against chance.</Info></h2>
           </div>
           <div className="seg" role="tablist" aria-label="Bar size and history">
             {VIEWS.map(([v, bar, span]) => (
@@ -71,7 +71,7 @@ export function TimingPage({ ticker, holdings, onPick, onOpenStock }: {
         <form className="row" style={{ alignItems: "flex-start" }} onSubmit={(e) => e.preventDefault()}>
           <TickerInput value={typed} onChange={setTyped} onPick={(t) => { setTyped(""); onPick(t); }} />
         </form>
-        <p className="hint small muted" style={{ margin: "6px 0 0" }}>Type a company or symbol and press Enter, or tap a result.{ticker ? <> Showing: <b style={{ color: "var(--text)" }}>{ticker}</b>.</> : null}</p>
+        <div className="info-line"><Info>Type a company or symbol and press Enter, or tap a result.{ticker ? <> Showing: <b style={{ color: "var(--text)" }}>{ticker}</b>.</> : null}</Info></div>
         {holdings.length > 0 && (
           <div className="chips" style={{ marginTop: 10 }}>
             {holdings.map((h) => <button key={h.ticker} className={`chip ${h.ticker === ticker ? "on" : ""}`} onClick={() => onPick(h.ticker)}>{h.ticker}</button>)}
@@ -140,8 +140,7 @@ function Results({ r, ticker, phone, dim, onOpenStock }: { r: Timing; ticker: st
 
       {/* ---------- when lows and highs happened ---------- */}
       <div className="card">
-        <h2>When the day's low and high happened</h2>
-        <p className="sub">Share of days, by time. Grey line: where the low would fall by chance. Bars above the line are the interesting ones.</p>
+        <h2>When the day's low and high happened <Info>Share of days, by time. Grey line: where the low would fall by chance. Bars above the line are the interesting ones.</Info></h2>
         <div style={{ height: phone ? 220 : 260 }}>
           <ResponsiveContainer>
             <ComposedChart data={data} margin={{ top: 8, right: 18, bottom: 0, left: 0 }} barGap={1}>
@@ -168,8 +167,7 @@ function Results({ r, ticker, phone, dim, onOpenStock }: { r: Timing; ticker: st
       <div className={phone ? "stack" : "grid grid-2"}>
         {/* ---------- typical price by time ---------- */}
         <div className="card">
-          <h2>Price by time of day</h2>
-          <p className="sub">Average price at each time, against that day's average price. Below zero = cheaper than the day's average. Band: the middle half of days.</p>
+          <h2>Price by time of day <Info>Average price at each time, against that day's average price. Below zero = cheaper than the day's average. Band: the middle half of days.</Info></h2>
           <div style={{ height: 220 }}>
             <ResponsiveContainer>
               <ComposedChart data={data} margin={{ top: 8, right: 18, bottom: 0, left: 0 }}>
@@ -198,8 +196,7 @@ function Results({ r, ticker, phone, dim, onOpenStock }: { r: Timing; ticker: st
 
         {/* ---------- today vs typical ---------- */}
         <div className="card">
-          <h2>{r.today ? "Today against a typical day" : "A typical day, from the open"}</h2>
-          <p className="sub">Move since the open. Dark band: the middle half of past days. Light band: 8 days out of 10.{r.today ? " Line: today so far." : ""}</p>
+          <h2>{r.today ? "Today against a typical day" : "A typical day, from the open"} <Info>Move since the open. Dark band: the middle half of past days. Light band: 8 days out of 10.{r.today ? " Line: today so far." : ""}</Info></h2>
           <div style={{ height: 220 }}>
             <ResponsiveContainer>
               <ComposedChart data={data} margin={{ top: 8, right: 18, bottom: 0, left: 0 }}>
@@ -341,9 +338,8 @@ function DayGrid({ r, rows, compact }: { r: Timing; rows: number; compact: boole
   const every = Math.max(1, Math.ceil(r.n_slots / 7));
   return (
     <div className="card">
-      <h2>Day by day</h2>
-      <p className="sub">Each row is one day, newest first. <span style={{ color: LOW }}>Blue</span> = cheaper than that day's average, <span style={{ color: HIGH }}>orange</span> = pricier; stronger colour = further away.
-        {" "}<b>L</b> marks the day's low, <b>H</b> its high. A real pattern shows as a column of L's.</p>
+      <h2>Day by day <Info>Each row is one day, newest first. <span style={{ color: LOW }}>Blue</span> = cheaper than that day's average, <span style={{ color: HIGH }}>orange</span> = pricier; stronger colour = further away.
+        {" "}<b>L</b> marks the day's low, <b>H</b> its high. A real pattern shows as a column of L's.</Info></h2>
       <div className="daygrid" style={{ gridTemplateColumns: compact ? `36px repeat(${r.n_slots}, minmax(0, 1fr))` : `52px repeat(${r.n_slots}, minmax(0, 1fr)) 44px` }} role="img"
            aria-label={`Price against the daily average for the last ${days.length} days`}>
         <span />{r.labels.map((l, i) => <span key={l} className="dg-head">{i % every === 0 ? l : ""}</span>)}{!compact && <span className="dg-head">range</span>}
@@ -425,8 +421,7 @@ function Patterns({ ticker }: { ticker: string }) {
     <div className="card">
       <div className="card-head">
         <div>
-          <h2>Pattern history</h2>
-          <p className="sub" style={{ margin: 0 }}>Past periods, in {ticker} and other large companies, whose price moved like {ticker}'s last stretch, and what came next.</p>
+          <h2>Pattern history <Info>Past periods, in {ticker} and other large companies, whose price moved like {ticker}'s last stretch, and what came next.</Info></h2>
         </div>
         <div className="seg">{WINDOWS.map((x) => <button key={x} className={win === x ? "on" : ""} onClick={() => setWin(x)}>last {x}</button>)}</div>
       </div>

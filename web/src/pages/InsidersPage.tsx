@@ -2,6 +2,7 @@
 // Officials: US House trade reports (read live from the Clerk), UK MPs' declared shareholdings.
 // Companies: officials who traded the stock, the company's own insiders, the biggest holders.
 // Every row links to its official source. The AI deep check runs the advisor on the same data.
+import { Info } from "../components/Info";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, getBackend, ServerBackend, type FilingLink, type InsidersCompany, type InsidersEu, type FeedStatus, type InsidersExecutive, type InsidersOverview, type InsidersStatus,
   type InsidersPerson, type Mep, type OfficialTrade, type UkAnswer, type UkHolding } from "../api";
@@ -60,8 +61,7 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk?: (q: string
       <div className="card">
         <div className="card-head">
           <div>
-            <h2>Insiders & officials</h2>
-            <p className="sub" style={{ margin: 0 }}>{onPhone() ? "What politicians, senior officials and company insiders bought and sold, read on this phone from their disclosures." : "What politicians, company insiders and the biggest funds bought and sold, from their official disclosures."}</p>
+            <h2>Insiders & officials <Info>{onPhone() ? "What politicians, senior officials and company insiders bought and sold, read on this phone from their disclosures." : "What politicians, company insiders and the biggest funds bought and sold, from their official disclosures."}</Info></h2>
           </div>
           <div className="seg">
             <button className={section === "officials" ? "on" : ""} onClick={() => go("")}>Officials</button>
@@ -280,8 +280,7 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
           <Tiles items={[["Trades reported in " + period, o.totals.trades.toLocaleString()], ["Members trading", o.totals.members], ["Buys", o.totals.buys.toLocaleString(), "up"],
             ["Sells", o.totals.sells.toLocaleString(), "down"], ["Reported late (over 45 days)", o.totals.late]]} />
           <div className="card">
-            <h2>What stands out</h2>
-            <p className="sub">Stocks traded in the last {o.signals.window_days} days. Several members making the same move says more than one trade does; it is still not proof of anything.</p>
+            <h2>What stands out <Info>Stocks traded in the last {o.signals.window_days} days. Several members making the same move says more than one trade does; it is still not proof of anything.</Info></h2>
             <div className="grid grid-2">
               <SignalList title="Bought by several members" hint="Different members who bought the same stock." rows={o.signals.bought_by_several} cls="up" onCompany={onCompany} />
               <SignalList title="Sold by several members" hint="Different members who sold the same stock." rows={o.signals.sold_by_several} cls="down" onCompany={onCompany} />
@@ -293,7 +292,7 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
           </div>
           <div className="card">
             <div className="card-head">
-              <div><h2>Just reported</h2><p className="sub" style={{ margin: 0 }}>Newest reports first: this is the order they became public. The law gives members 45 days to report a trade, so the trade itself is older.</p></div>
+              <div><h2>Just reported <Info>Newest reports first: this is the order they became public. The law gives members 45 days to report a trade, so the trade itself is older.</Info></h2></div>
               <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                 <label className="check small" style={{ margin: 0 }} title="Hide bonds, funds, treasuries and other non-stock assets"><input type="checkbox" checked={stocks} onChange={(e) => setStocks(e.target.checked)} /> Stocks only</label>
                 <div className="seg">{(["all", "buy", "sell"] as const).map((k) => <button key={k} className={only === k ? "on" : ""} onClick={() => setOnly(k)}>{k === "all" ? "All" : k === "buy" ? "Buys" : "Sells"}</button>)}</div>
@@ -303,8 +302,7 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
           </div>
           <div className="grid grid-2">
             <div className="card">
-              <h2>Most active members</h2>
-              <p className="sub">By number of trades reported in {period}{w ? "" : " (a report can cover trades from late in the year before)"}. Amounts are filed as ranges, so “at least” is the sum of the lower ends.</p>
+              <h2>Most active members <Info>By number of trades reported in {period}{w ? "" : " (a report can cover trades from late in the year before)"}. Amounts are filed as ranges, so “at least” is the sum of the lower ends.</Info></h2>
               <div className="table-wrap">
                 <table className="compact-table">
                   <thead><tr><th>Member</th><th>Trades</th><th>Buys</th><th>Sells</th><th className="wide-only">At least</th><th className="wide-only">Most traded</th></tr></thead>
@@ -318,8 +316,7 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
               </div>
             </div>
             <div className="card">
-              <h2>Most traded stocks</h2>
-              <p className="sub">How many trades were buys and how many sells, and by how many members.</p>
+              <h2>Most traded stocks <Info>How many trades were buys and how many sells, and by how many members.</Info></h2>
               <div className="ins-bars">{o.stocks.slice(0, 18).map((s) => {
                 const max = Math.max(...o.stocks.slice(0, 18).map((x) => x.buys + x.sells));
                 return (
@@ -397,8 +394,7 @@ function Companies({ onCompany }: { onCompany: (t: string) => void }) {
   useEffect(() => { srv().insidersDefaults().then((d) => setList(d.companies)).catch(() => setList([])); }, []);
   return (
     <div className="card">
-      <h2>Big companies</h2>
-      <p className="sub">Pick one, or search any company above: officials who traded it, its own executives' buys and sells, and the funds that own it.</p>
+      <h2>Big companies <Info>Pick one, or search any company above: officials who traded it, its own executives' buys and sells, and the funds that own it.</Info></h2>
       <div className="ins-companies">{list.map((t) => <button key={t} className="ins-co" onClick={() => onCompany(t)}><b>{t}</b></button>)}</div>
     </div>
   );
@@ -474,8 +470,7 @@ function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; ye
               <p className="small" style={{ marginBottom: 0 }}><a href={c.sources.sec} target="_blank" rel="noreferrer noopener">SEC filings ↗</a> · <a href={c.sources.insiders} target="_blank" rel="noreferrer noopener">Yahoo ↗</a></p>
             </div>
             <div className="card">
-              <h2>Biggest holders</h2>
-              <p className="sub">Latest reported positions (13F for institutions, N-PORT for funds), and the change since their previous report.</p>
+              <h2>Biggest holders <Info>Latest reported positions (13F for institutions, N-PORT for funds), and the change since their previous report.</Info></h2>
               <Holders title="Institutions" rows={c.institutions} />
               <Holders title="Funds" rows={c.funds} />
             </div>
@@ -677,7 +672,7 @@ function Eu({ onAsk }: { onAsk: Ask }) {
     <>
       <div className="card">
         <div className="card-head">
-          <div><h2>European Parliament</h2><p className="sub" style={{ margin: 0 }}>The EU has no trade reports. MEPs declare paid outside work, board seats, and only those company holdings that could affect policy or give them control, so most list none. Pick a member to read their latest declaration.</p></div>
+          <div><h2>European Parliament <Info>The EU has no trade reports. MEPs declare paid outside work, board seats, and only those company holdings that could affect policy or give them control, so most list none. Pick a member to read their latest declaration.</Info></h2></div>
           {onAsk && <button className="btn sm" onClick={() => onAsk(`Insider & official deep check: EU Parliament${q ? ` member ${q}` : ""}. Declared holdings in listed companies, recent changes, and anything that overlaps their committee work.`)}>✦ Deep check with AI</button>}
         </div>
         <form onSubmit={(e) => { e.preventDefault(); look(q); }}>

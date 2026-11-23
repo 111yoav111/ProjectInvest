@@ -1,6 +1,7 @@
 // Settings > Notifications (phone): alerts when an official or a company insider buys or sells one of your stocks,
 // or when major news breaks about it. Officials and news are checked in the background (notify/runner.ts), about
 // every 30 minutes; company insiders when the app opens (notify/client.ts).
+import { Info } from "../components/Info";
 import { useEffect, useRef, useState } from "react";
 import { allow, askExemption, checkNow, clockStatus, configure, getPrefs, onAppOpen, setPrefs, status, testNote, type ClockStatus, type NotifyPrefs } from "./client";
 import { MarketCard } from "./MarketCard";
@@ -68,22 +69,21 @@ export function NotificationsCard() {
           <label className="check"><input type="checkbox" checked={p.holdings} onChange={(e) => change({ holdings: e.target.checked })} /> My holdings</label>
           <label className="check"><input type="checkbox" checked={p.watchlist} onChange={(e) => change({ watchlist: e.target.checked })} /> My watchlist</label>
         </div>
-        <label className="check"><input type="checkbox" checked={p.officials} onChange={(e) => change({ officials: e.target.checked })} /> An official (Congress, the executive branch) reports a buy or sell</label>
-        <label className="check"><input type="checkbox" checked={p.insiders} onChange={(e) => change({ insiders: e.target.checked })} /> A company insider buys or sells on the market (Form 4)</label>
-        <label className="check"><input type="checkbox" checked={p.news} onChange={(e) => change({ news: e.target.checked })} /> Major news: an investigation, a lawsuit, a deal, a change at the top, a cut forecast…</label>
-        <label className="check"><input type="checkbox" checked={!!p.fast} onChange={(e) => change({ fast: e.target.checked })} /> Breaking news: check every
-          10 minutes during US market hours (otherwise every 15; a little more battery)</label>
+        <label className="check"><input type="checkbox" checked={p.officials} onChange={(e) => change({ officials: e.target.checked })} /> Officials' trades</label>
+        <label className="check"><input type="checkbox" checked={p.insiders} onChange={(e) => change({ insiders: e.target.checked })} /> Insider trades</label>
+        <label className="check"><input type="checkbox" checked={p.news} onChange={(e) => change({ news: e.target.checked })} /> Major news</label>
+        <label className="check"><input type="checkbox" checked={!!p.fast} onChange={(e) => change({ fast: e.target.checked })} /> Breaking news: every 10 min in US hours</label>
         {clock && !clock.exempt && <div className="note small" style={{ margin: "6px 0" }}>Alerts come on time only if Android lets ProjectInvest check while
           the phone sleeps (about 1% battery a day on Wi-Fi, 2-3% on mobile data). <button className="btn sm primary" onClick={() => askExemption().then(() => setTimeout(() => clockStatus().then(setClock), 1500))}>Allow</button></div>}
-        <p className="muted small">
+        <div className="info-line"><Info>
           A light alarm wakes the app every 15 minutes (30 at night and at weekends), also while the phone sleeps, for a check
           of a few seconds, and one notification shows what it found (several at once become one, "+N more"). Company insiders: also
           checked when you open the app. Every report is remembered, so nothing is missed or told twice. Only reports from
-          after you turned this on alert.
-        </p>
+          after you turned this on alert. Breaking news: every 10 minutes during US market hours (a little more battery).
+        </Info></div>
         <div className="muted small">Last background check: {when(s?.at)}</div>
         {line("officials", "Officials (background)", p.officials)}
-        {line("insiders", "Company insiders (checked when you open the app)", p.insiders)}
+        {line("insiders", "Insiders (when you open the app)", p.insiders)}
         {line("news", "News (background)", p.news)}
         {!!p.follow?.length && <div className="muted small">Followed from the market list: {p.follow.map((t) => (
           <button key={t} className="link" style={{ marginRight: 8 }} onClick={() => change({ follow: p.follow.filter((x) => x !== t) })}>{t} ✕</button>))}</div>}

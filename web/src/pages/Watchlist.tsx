@@ -1,3 +1,4 @@
+import { Info } from "../components/Info";
 import { useEffect, useState } from "react";
 import { api, type WatchItem } from "../api";
 import { TickerInput } from "../components/Modals";
@@ -33,7 +34,7 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
 
   return (
     <div className="card">
-      <div className="card-head"><div><h2>Watchlist</h2><p className="sub" style={{ margin: 0 }}>Stocks you follow but don’t own. Pick a result to add it.</p></div></div>
+      <div className="card-head"><div><h2>Watchlist <Info>Stocks you follow but don’t own. Pick a result to add it.</Info></h2></div></div>
       {err && <div className="err">{err}</div>}
       <form className="row" style={{ marginBottom: 16, alignItems: "flex-start" }} onSubmit={(e) => { e.preventDefault(); add(); }}>
         <TickerInput value={t} onChange={setT} onPick={(sym) => add(sym)} />

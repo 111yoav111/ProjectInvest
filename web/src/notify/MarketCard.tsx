@@ -1,5 +1,6 @@
 // Settings > Notifications > Whole market (phone): alerts about every stock of the markets you pick, kept calm.
 // What passes your filters is always listed here; how much of it notifies is a separate choice (market.ts `deliver`).
+import { Info } from "../components/Info";
 import { useEffect, useState } from "react";
 import { DEFAULT_MARKET, FAILS_SHOWN, MARKETS, TOPICS, isUs, type Market, type Topic } from "./market";
 import { EXCHANGES, exchangeById } from "./universe";
@@ -71,23 +72,23 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
             <option value="">+ Add a market…</option>
             {EXCHANGES.filter((x) => !p.markets.includes(x.id)).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
           </select>)}
-        <p className="muted small">Every listed stock of these markets (your own stocks keep their own alerts). Everything found is listed below;
-          only some of it notifies, so you are not flooded.</p>
+        <div className="info-line"><Info>Every listed stock of these markets (your own stocks keep their own alerts). Everything found is listed below;
+          only some of it notifies, so you are not flooded.</Info></div>
         <div className="chips" style={{ margin: "8px 0" }}>
-          <button className={`chip${!custom ? " on" : ""}`} onClick={() => change({ preset: "calm" })}>Only the big things (recommended)</button>
-          <button className={`chip${custom ? " on" : ""}`} onClick={() => own({})}>My own choice</button>
+          <button className={`chip${!custom ? " on" : ""}`} onClick={() => change({ preset: "calm" })}>Big things only</button>
+          <button className={`chip${custom ? " on" : ""}`} onClick={() => own({})}>Custom</button>
         </div>
-        {!custom && <p className="muted small">Companies over $10B (US: their public float; most foreign companies report none to the SEC, so
+        {!custom && <div className="info-line"><Info>Companies over $10B (US: their public float; most foreign companies report none to the SEC, so
           they count only at "any size"). Notifies right away only for urgent news (a move of 10% or more in a day with the headline behind it, a
           CEO leaving, coming or coming back, bankruptcy, a debt default, a restatement, a cyber attack, criminal charges), at most 3 a day and never 10 pm to 7 am; the notable rest in one summary at 6 pm, and everything is listed here.
           Officials' trades over $50K, insider buys over $250K and 3 or more of a company's own people buying it; probes, regulators, deals and
-          CFO or chair changes (from headlines and 8-K filings). Company filings and insiders need the SEC contact (Settings &gt; Data sources).</p>}
+          CFO or chair changes (from headlines and 8-K filings). Company filings and insiders need the SEC contact (Settings &gt; Data sources).</Info></div>}
         {custom && <div className="small">
           <div className="field"><label>Company size</label>
             <select value={f.minCap} onChange={(e) => own({ minCap: Number(e.target.value) })}>
               {SIZES.map((n) => <option key={n} value={n}>{n ? `over ${USD(n)}` : "any size"}</option>)}
             </select></div>
-          <label className="check"><input type="checkbox" checked={f.officials} onChange={(e) => own({ officials: e.target.checked })} /> Officials' trades (Congress, the executive branch; US stocks)</label>
+          <label className="check"><input type="checkbox" checked={f.officials} onChange={(e) => own({ officials: e.target.checked })} /> Officials' trades</label>
           {f.officials && <div style={{ marginLeft: 24 }}>
             <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
               <label className="check"><input type="checkbox" checked={f.officialBuys} onChange={(e) => own({ officialBuys: e.target.checked })} /> buys</label>
@@ -96,27 +97,27 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
                 {OFFICIAL_MIN.map(([n, l]) => <option key={n} value={n}>{l}</option>)}
               </select>
             </div>
-            <div className="field"><label>Only these officials (names, comma separated; empty: all)</label>
+            <div className="field"><label>Only these officials (empty: all)</label>
               <input defaultValue={f.officialNames.join(", ")} placeholder="e.g. Pelosi, Tuberville"
                 onBlur={(e) => own({ officialNames: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })} /></div>
           </div>}
-          <label className="check"><input type="checkbox" checked={f.insiders} onChange={(e) => own({ insiders: e.target.checked })} /> Company insiders (Form 4; US stocks, needs the SEC contact)</label>
+          <label className="check"><input type="checkbox" checked={f.insiders} onChange={(e) => own({ insiders: e.target.checked })} /> Insider trades (needs the SEC contact)</label>
           {f.insiders && <div className="row" style={{ gap: 12, flexWrap: "wrap", marginLeft: 24 }}>
             <span>buys over <select value={f.insiderBuyMin} onChange={(e) => own({ insiderBuyMin: Number(e.target.value) })}>
               {BUY_MIN.map((n) => <option key={n} value={n}>{USD(n)}</option>)}</select></span>
             <span>sells <select value={f.insiderSellMin} onChange={(e) => own({ insiderSellMin: Number(e.target.value) })}>
               {SELL_MIN.map((n) => <option key={n} value={n}>{n ? `over ${USD(n)} (not planned ones)` : "never"}</option>)}</select></span>
           </div>}
-          <label className="check"><input type="checkbox" checked={f.cluster} onChange={(e) => own({ cluster: e.target.checked })} /> 3 or more insiders buying the same stock within 14 days</label>
+          <label className="check"><input type="checkbox" checked={f.cluster} onChange={(e) => own({ cluster: e.target.checked })} /> 3+ insiders buying within 14 days</label>
           <div className="muted" style={{ margin: "6px 0 4px" }}>Company news (SEC filings, the Justice Department{f.headlines ? ", headlines" : ""}):</div>
           {(Object.keys(TOPICS) as Topic[]).map((t) => (
             <label key={t} className="check"><input type="checkbox" checked={f.topics.includes(t)} onChange={() => own({ topics: toggle(f.topics, t) })} /> {TOPICS[t]}</label>))}
-          <label className="check"><input type="checkbox" checked={f.headlines} onChange={(e) => own({ headlines: e.target.checked })} /> Also read headlines (Yahoo; the largest companies in turn, best effort)</label>
+          <label className="check"><input type="checkbox" checked={f.headlines} onChange={(e) => own({ headlines: e.target.checked })} /> Headlines</label>
           <div className="field"><label>Notify right away</label>
             <select value={f.now} onChange={(e) => own({ now: e.target.value as MarketPrefs["now"] })}>
               {(Object.keys(NOW) as (keyof typeof NOW)[]).map((k) => <option key={k} value={k}>{NOW[k]}</option>)}
             </select></div>
-          <div className="field"><label>At most this many right-away alerts a day (the rest go to the summary)</label>
+          <div className="field"><label>Right away, at most per day</label>
             <select value={f.cap} onChange={(e) => own({ cap: Number(e.target.value) })}>
               {[1, 3, 5, 10, 25].map((n) => <option key={n} value={n}>{n}</option>)}</select></div>
           <div className="field"><label>Daily summary</label>
@@ -126,7 +127,7 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
             {f.quiet && <> <select value={f.quiet[0]} onChange={(e) => own({ quiet: [Number(e.target.value), f.quiet![1]] })}>{hours.map((h) => <option key={h} value={h}>{hh(h)}</option>)}</select>
               to <select value={f.quiet[1]} onChange={(e) => own({ quiet: [f.quiet![0], Number(e.target.value)] })}>{hours.map((h) => <option key={h} value={h}>{hh(h)}</option>)}</select></>}
           </label>
-          <p className="muted">Changing what alerts starts again from now: only reports after the change alert, so a wider filter never floods you.</p>
+          <div className="info-line"><Info>Changing what alerts starts again from now: only reports after the change alert, so a wider filter never floods you.</Info></div>
         </div>}
         <div className="muted small" style={{ marginTop: 6 }}>
           {us && (uni.us ? `US: ${uni.us.n} listed companies (list of ${when(uni.us.at)})` : "US: no list yet")}
