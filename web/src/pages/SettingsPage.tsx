@@ -26,7 +26,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
     try {
       const profile = { ...P, configured: !!(P.risk_tolerance && P.horizon) };
       await onSave({ base_currency: s.base_currency, refresh_seconds: Number(s.refresh_seconds), layout: s.layout,
-                     profile, scans: s.scans, agent: s.agent, ...(pc ? { sources: src } : {}) });
+                     profile, scans: s.scans, agent: s.agent, sources: src });   // both apps: the phone reads the SEC with it too
       setMsg("Saved.");
       setTimeout(() => setMsg(null), 2000);
     } catch (e) { setErr((e as Error).message); }

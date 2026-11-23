@@ -266,7 +266,8 @@ const block = (x: string, tag: string) => [...x.matchAll(new RegExp(`<${tag}(?:\
 const val = (x: string, tag: string) => x.match(new RegExp(`<${tag}>\\s*(?:<value>)?\\s*([^<]*)`))?.[1].trim() ?? "";
 const yes = (v: string) => v === "1" || v.toLowerCase() === "true";
 const unxml = (s: string) => s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&apos;/g, "'").replace(/&quot;/g, '"');
-export type F4 = { issuer: number; name: string; role: string; plan: boolean; trades: { code: string; day: string; shares: number; price: number }[] };
+export type F4 = { issuer: number; name: string; role: string; plan: boolean;
+  trades: { code: string; day: string; shares: number; price: number; acquired: boolean; direct: boolean }[] };
 export function parseForm4(xml: string): F4 {
   const owner = block(xml, "reportingOwner")[0] ?? "";
   const roles: string[] = [];
@@ -277,7 +278,8 @@ export function parseForm4(xml: string): F4 {
   const box = val(xml, "aff10b5One");
   const plan = box ? yes(box) : foot.includes("10b5-1") && !/\bnot\b[^.]{0,60}10b5-1/.test(foot);
   const trades = block(xml, "nonDerivativeTransaction").map((t) => ({ code: val(t, "transactionCode"), day: val(t, "transactionDate").slice(0, 10),
-    shares: Number(val(t, "transactionShares")) || 0, price: Number(val(t, "transactionPricePerShare")) || 0 }));
+    shares: Number(val(t, "transactionShares")) || 0, price: Number(val(t, "transactionPricePerShare")) || 0,
+    acquired: val(t, "transactionAcquiredDisposedCode") === "A", direct: val(t, "directOrIndirectOwnership") !== "I" }));
   return { issuer: Number(val(xml, "issuerCik")) || 0, name: titleCase(unxml(val(owner, "rptOwnerName")) || "?"), role: roles.join(", "), plan, trades };
 }
 const shortRole = (r: string) => (/chief executive|\bceo\b/i.test(r) ? "CEO" : /chief financial|\bcfo\b/i.test(r) ? "CFO" : r.split(",")[0] || "Insider");

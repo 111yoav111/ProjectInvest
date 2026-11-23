@@ -1,0 +1,65 @@
+// Company insiders from the SEC's own Form 4 filings, on the phone: the same source and rules as the PC
+// (backend/invest/disclosures/sec.py). Used only with the user's own contact from Settings > Data sources, which
+// the SEC asks every automated tool to name in its User-Agent; without one, the app reads Yahoo's shorter list.
+// Each filing is read once per app session (a filed Form 4 never changes) and kept in memory only.
+import type { InsiderTrade } from "../../api";
+import { parseForm4 } from "../../notify/market";
+import { HttpError, getJson, pool } from "../http";
+import { getRaw } from "../http";
+
+/** Form 4 transaction codes -> what the insider did ("buy" and "sell" are the open-market decisions). */
+export const CODES: Record<string, string> = { P: "buy", S: "sell", A: "award", M: "option exercise", X: "option exercise", F: "tax withholding",
+  G: "gift", C: "conversion", D: "disposition to the company", J: "other" };
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+/** "Name email" from Settings > Data sources, or "" when it is not set (as on the PC). */
+export function contactOf(src?: { sec_contact_name?: string; sec_contact_email?: string } | null): string {
+  const name = src?.sec_contact_name?.trim() ?? "", mail = src?.sec_contact_email?.trim() ?? "";
+  return name && EMAIL.test(mail) ? `${name} ${mail}` : "";
+}
+const headers = (contact: string, accept = "application/json") => ({ "User-Agent": `ProjectInvest-phone/1.0 ${contact}`, Accept: accept });
+const refused = (e: unknown) => e instanceof HttpError && e.status === 403
+  ? new Error("The SEC refused the request (403): check the contact name and email in Settings > Data sources.") : e;
+
+let tickers: Map<string, number> | null = null;
+const filings = new Map<string, InsiderTrade[]>();         // accession -> its rows (a filed Form 4 never changes)
+const norm = (t: string) => t.trim().toUpperCase().replace(/[./]/g, "-");
+async function cik(ticker: string, contact: string): Promise<number> {
+  if (!tickers) {
+    const j = await getJson<Record<string, { cik_str: number; ticker: string }>>("https://www.sec.gov/files/company_tickers.json", headers(contact));
+    tickers = new Map(Object.values(j).map((x) => [norm(x.ticker), x.cik_str]));
+  }
+  const c = tickers.get(norm(ticker));
+  if (!c) throw new Error(`${ticker} has no SEC filer (not a US-listed company?)`);
+  return c;
+}
+/** One Form 4 -> its open-market and other non-derivative trades, as the Insiders tab shows them. */
+export function rowsOf(xml: string, source: string): InsiderTrade[] {
+  const f = parseForm4(xml);
+  return f.trades.map((t) => ({ date: t.day, name: f.name, role: f.role || null, kind: CODES[t.code] ?? "other", shares: t.shares || null,
+    price: t.price || null, value: t.shares && t.price ? t.shares * t.price : null, text: null, direct: t.direct, planned_10b5_1: f.plan, source }));
+}
+type Recent = { form: string[]; accessionNumber: string[]; primaryDocument: string[]; filingDate: string[] };
+/** The latest `limit` Form 4s of this company, read 3 at a time (the SEC allows 10 requests a second). */
+export async function secInsiderTrades(ticker: string, contact: string, limit = 40): Promise<{ rows: InsiderTrade[]; source: string }> {
+  try {
+    const c = await cik(ticker, contact);
+    const sub = await getJson<{ filings?: { recent?: Recent } }>(`https://data.sec.gov/submissions/CIK${String(c).padStart(10, "0")}.json`, headers(contact));
+    const r = sub.filings?.recent;
+    const docs = r ? r.form.map((f, i) => ({ f, acc: r.accessionNumber[i], doc: r.primaryDocument[i] })).filter((x) => x.f === "4").slice(0, limit) : [];
+    const per = await pool(docs, 3, async ({ acc, doc }) => {
+      const hit = filings.get(acc);
+      if (hit) return hit;
+      const dir = `https://www.sec.gov/Archives/edgar/data/${c}/${acc.replace(/-/g, "")}`;
+      try {
+        const x = await getRaw(`${dir}/${doc.split("/").pop()}`, headers(contact, "application/xml,text/xml"));
+        if (x.status === 403) throw refused(new HttpError(403, "www.sec.gov", "refused"));
+        if (x.status !== 200 || typeof x.data !== "string") return [];
+        const rows = rowsOf(x.data, `${dir}/${acc}-index.htm`);
+        filings.set(acc, rows);
+        return rows;
+      } catch (e) { if (e instanceof Error && e.message.startsWith("The SEC refused")) throw e; return []; }
+    });
+    return { rows: per.flat().sort((a, b) => (a.date < b.date ? 1 : -1)),
+             source: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c}&type=4&owner=include&count=40` };
+  } catch (e) { throw refused(e); }
+}

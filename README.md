@@ -131,9 +131,9 @@ statistics (`web/src/local/timing.ts`) are TypeScript ports of the PC's Python, 
 
 - An **official** (Congress, the executive branch) reports a buy or sell of one of your stocks (holdings and/or
   watchlist), from the open STOCK Act dataset the Insiders tab also uses.
-- A **company insider** buys or sells on the market (Form 4). Checked when you open the app: Android's background
-  engine cannot keep Yahoo's session. Yahoo lists each stock's recent trades, so a trade since your last visit is
-  still found (up to 3 weeks back).
+- A **company insider** buys or sells on the market (Form 4). Checked when you open the app. With your SEC
+  contact in Settings → Data sources (as on the PC), from the SEC's own Form 4 filings; without it, from Yahoo's
+  list. Either lists each stock's recent trades, so a trade since your last visit is still found (up to 3 weeks back).
 - **Major news**: an investigation, a lawsuit by a regulator, a deal, a change at the top, a cut forecast. Ordinary
   market chatter (price moves, ratings, "should you buy") does not alert.
 
@@ -224,10 +224,10 @@ reports are kept in memory while the app is open.
 
 APKs are built on GitHub **only when you ask**, so normal CI stays cheap. Any of these works:
 
-- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.8.2`,
+- **From the phone**: GitHub > the repo > **Releases > Draft a new release** > new tag `phone-v0.8.3`,
   target branch `ProjectInvest-Phone` > **Publish**. The APK is attached to that release a few minutes
   later.
-- **From the PC**: `git tag phone-v0.8.2 && git push origin phone-v0.8.2`
+- **From the PC**: `git tag phone-v0.8.3 && git push origin phone-v0.8.3`
 - **Or** put `[apk]` in a commit message on this branch (handy when Claude makes the change). The release
   is created automatically.
 

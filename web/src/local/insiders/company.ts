@@ -1,8 +1,9 @@
-// A company's own insiders and biggest holders on the phone, from Yahoo Finance: the same data and the
-// same rules as backend/invest/disclosures/insiders.py. Yahoo serves this only inside a session (a cookie
+// A company's own insiders and biggest holders on the phone: the same data and the same rules as
+// backend/invest/disclosures/insiders.py (insiders from the SEC's Form 4s with the user's contact, else from Yahoo). Yahoo serves this only inside a session (a cookie
 // and a short token it hands out to any visitor), which is what the PC's data library does too.
 import type { Holder, InsidersCompany, InsiderTrade } from "../../api";
 import { getRaw } from "../http";
+import { secInsiderTrades } from "./sec";
 
 const Q = "https://query2.finance.yahoo.com";
 let session: { cookie: string; crumb: string; at: number } | null = null;
@@ -73,10 +74,8 @@ export function parseSummary(ticker: string, r: Summary): CompanyPart {
   };
 }
 
-/** Insider trades and holders for one stock (kept in memory for 10 minutes). */
-export async function companyInsiders(ticker: string): Promise<CompanyPart> {
-  const hit = cache.get(ticker);
-  if (hit && Date.now() - hit.at < 600000) return hit.data;
+/** Yahoo's insider trades and holders for one stock. */
+async function yahooPart(ticker: string): Promise<CompanyPart> {
   for (let attempt = 0; ; attempt++) {
     const s = await open();
     const r = await getRaw(`${Q}/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=insiderTransactions,institutionOwnership,fundOwnership,majorHoldersBreakdown&crumb=${encodeURIComponent(s.crumb)}`,
@@ -84,9 +83,38 @@ export async function companyInsiders(ticker: string): Promise<CompanyPart> {
     if ((r.status === 401 || r.status === 403) && attempt === 0) { session = null; continue; }      // the session expired: open a new one once
     const res = (r.data as { quoteSummary?: { result?: Summary[] } } | undefined)?.quoteSummary?.result?.[0];
     if (r.status !== 200 || !res) throw new Error(r.status === 404 ? "Yahoo has no insider data for this symbol" : `Yahoo answered HTTP ${r.status}`);
-    const data = parseSummary(ticker, res);
-    cache.set(ticker, { at: Date.now(), data });
-    return data;
+    return parseSummary(ticker, res);
   }
+}
+const summaryOf = (rows: InsiderTrade[]) => {
+  const buys = rows.filter((x) => x.kind === "buy"), sells = rows.filter((x) => x.kind === "sell");
+  const sum = (xs: InsiderTrade[]) => xs.reduce((a, x) => a + (x.value ?? 0), 0);
+  return { buys: buys.length, sells: sells.length, buy_value: sum(buys), sell_value: sum(sells), people_buying: new Set(buys.map((x) => x.name)).size,
+           people_selling: new Set(sells.map((x) => x.name)).size, from: rows.length ? rows[rows.length - 1].date : null };
+};
+/**
+ * Insider trades and holders for one stock (kept in memory for 10 minutes). With the SEC contact from Settings >
+ * Data sources, insider trades come from the official Form 4 filings, as on the PC; holders always come from Yahoo.
+ * Either source failing leaves the other's part and says what is missing.
+ */
+export async function companyInsiders(ticker: string, contact = ""): Promise<CompanyPart> {
+  const key = `${ticker}|${contact}`, hit = cache.get(key);
+  if (hit && Date.now() - hit.at < 600000) return hit.data;
+  let data: CompanyPart;
+  if (!contact) data = await yahooPart(ticker);
+  else {
+    const [sec, y] = await Promise.allSettled([secInsiderTrades(ticker, contact), yahooPart(ticker)]);
+    const yp = y.status === "fulfilled" ? y.value : null, gaps: string[] = [];
+    if (!yp) gaps.push(`Biggest holders did not load (${(y as PromiseRejectedResult).reason?.message ?? "Yahoo"}).`);
+    if (sec.status === "fulfilled") {
+      const rows = sec.value.rows;
+      data = { ...(yp ?? { institutions: [], funds: [], ownership: null, sources: {} }), insider_trades: rows, insider_summary: summaryOf(rows),
+               insider_source: "SEC Form 4 (official)", gaps, sources: { ...(yp?.sources ?? {}), sec: sec.value.source } };
+    } else if (yp) {
+      data = { ...yp, insider_source: "Yahoo Finance", gaps: [...yp.gaps, `SEC Form 4 did not load (${sec.reason?.message ?? "error"}); showing Yahoo's list.`] };
+    } else throw sec.reason;
+  }
+  cache.set(key, { at: Date.now(), data });
+  return data;
 }
 export function resetCompanySession() { session = null; cache.clear(); }

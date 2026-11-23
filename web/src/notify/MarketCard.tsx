@@ -43,6 +43,18 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
   const toggle = <T,>(xs: T[], x: T) => (xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x]);
   /** In "calm" mode a filter change starts "custom" from the calm values. */
   const own = (x: Partial<MarketPrefs>) => change({ ...(custom ? {} : { ...DEFAULT_MARKET, on: p.on, markets: p.markets }), preset: "custom", ...x });
+  /** Reload the markets' lists now: always ends (no stuck button) and says what happened. */
+  async function reload() {
+    setBusy(true); setMsg(null);
+    try {
+      const u = await refreshUniverse(true);
+      setUni(u);
+      await configure();
+      const errs = Object.values(u.err ?? {}).filter(Boolean);
+      setMsg(errs.length ? `Some lists did not load: ${errs.join(" · ")}` : "Lists reloaded.");
+    } catch (e) { setMsg(`The lists did not load: ${(e as Error).message}`); }
+    finally { setBusy(false); onChange(); }
+  }
   async function doFollow(a: MAlert) {
     const on = !following.includes(a.ticker);
     const n = await follow(a.ticker, a.name, on);
@@ -125,7 +137,7 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
           {market && <div>In scope now: {market.stocks} stocks · last market check {when(s?.at)}{market.queue ? ` · ${market.queue} insider reports waiting to be read` : ""}
             {market.dropped ? ` · ${market.dropped} could not be read` : ""}</div>}
           {s && Object.entries(s.err).map(([k, v]) => <div key={k} className="down">{k}: {v}</div>)}
-          <button className="btn sm ghost" style={{ marginTop: 6 }} disabled={busy} onClick={async () => { setBusy(true); setUni(await refreshUniverse(true)); await configure(); setBusy(false); onChange(); }}>
+          <button className="btn sm ghost" style={{ marginTop: 6 }} disabled={busy} onClick={reload}>
             {busy ? "Loading lists…" : "Reload the lists"}</button>
         </div>
       </>}

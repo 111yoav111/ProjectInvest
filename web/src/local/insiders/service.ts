@@ -464,7 +464,7 @@ export async function eu(name?: string): Promise<InsidersEu> {
 // ---------------------------------------------------------------- one company (officials only on the phone)
 export const DEFAULT_COMPANIES = ["AAPL", "MSFT", "NVDA", "MU", "GOOGL", "AMZN", "META", "AVGO", "TSLA", "AMD", "TSM", "ORCL", "NFLX", "PLTR", "INTC", "LMT"];
 
-export async function company(symbol: string, companyName: string | null, quick = false): Promise<InsidersCompany> {
+export async function company(symbol: string, companyName: string | null, quick = false, contact = ""): Promise<InsidersCompany> {
   ensureExec();
   const off = ticker(symbol);
   const key = (companyName || symbol).split(",")[0].replace(/ Inc\.?| Corporation/g, "").trim().toLowerCase();
@@ -473,7 +473,7 @@ export async function company(symbol: string, companyName: string | null, quick 
   const { companyInsiders } = await import("./company");
   let part: Awaited<ReturnType<typeof companyInsiders>> & { insiders_pending?: boolean };
   if (quick) part = { insider_trades: [], institutions: [], funds: [], ownership: null, sources: {}, insider_source: undefined, gaps: [], insiders_pending: true };
-  else try { part = await companyInsiders(off.ticker); }
+  else try { part = await companyInsiders(off.ticker, contact); }
   catch (e) {
     part = { insider_trades: [], institutions: [], funds: [], ownership: null, sources: {}, insider_source: undefined,
              gaps: [`Company insiders and holders did not load (${(e as Error).message}).`] };

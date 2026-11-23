@@ -9,6 +9,7 @@ import { isNative } from "../device";
 import { companyInsiders } from "../local/insiders/company";
 import { store } from "../local/storage";
 import { DEFAULT_MARKET, US, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
+import { contactOf } from "../local/insiders/sec";
 import { REFRESH_MS, buildTase, buildUs } from "./universe";
 import type { Alert, CheckResult, Config, Status } from "./watch";
 
@@ -84,11 +85,7 @@ export function effective(p: MarketPrefs): Omit<MarketConfig, "tz" | "sec" | "si
 }
 /** The user's own SEC contact from Settings > Data sources ("name email"), as on the PC; "" when not set. */
 async function secContact(): Promise<string> {
-  try {
-    const s = (await api.settings()).sources;
-    const name = s?.sec_contact_name?.trim() ?? "", mail = s?.sec_contact_email?.trim() ?? "";
-    return name && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail) ? `${name} ${mail}` : "";
-  } catch { return ""; }
+  try { return contactOf((await api.settings()).sources); } catch { return ""; }
 }
 /** The phone's next daylight-saving change (the background has no time zone data): found by the hour, a year ahead. */
 export function nextZoneChange(now: number): { at: number; tz: number } | undefined {
@@ -197,13 +194,14 @@ export function onAppOpen(): void {
 async function ingestHere(prefs: NotifyPrefs): Promise<void> {
   const last = await store.getJson<Record<string, number>>(INGESTED, {});
   const { tickers } = await watched(prefs);
+  const contact = await secContact();
   const due = tickers.filter((t) => Date.now() - (last[t] ?? 0) >= INGEST_MS).sort((a, b) => (last[a] ?? 0) - (last[b] ?? 0)).slice(0, INGEST_PER_OPEN);
   for (const t of due) {
     try {
-      const c = await companyInsiders(t);
+      const c = await companyInsiders(t, contact);
       // the same fields Yahoo sends, so the background's rules and memory apply unchanged
       const transactions = c.insider_trades.filter((x) => x.kind === "buy" || x.kind === "sell").map((x) => ({ filerName: x.name,
-        filerRelation: x.role ?? undefined, transactionText: x.text ?? "", startDate: { fmt: x.date }, shares: { raw: x.shares ?? 0 },
+        filerRelation: x.role ?? undefined, transactionText: x.text ?? (x.kind === "buy" ? "Purchase" : "Sale"),   // SEC rows have no text: the kind says it startDate: { fmt: x.date }, shares: { raw: x.shares ?? 0 },
         value: { raw: x.value ?? 0 } }));
       await send("ingest", { ticker: t, transactions });
       last[t] = Date.now();

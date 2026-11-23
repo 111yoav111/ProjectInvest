@@ -340,7 +340,8 @@ export class LocalBackend implements Backend {
     if (quick) return (await this.ins()).company(t, (await this.load()).assets[t]?.name ?? null, true);
     let name = (await this.load()).assets[t]?.name ?? null;
     if (!name) { try { name = (await yahoo.quoteWithMeta(t)).meta.name ?? null; } catch { /* the name is optional */ } }
-    return (await this.ins()).company(t, name);
+    const { contactOf } = await import("./insiders/sec");
+    return (await this.ins()).company(t, name, false, contactOf((await this.settings()).sources));
   }
 
   async timing(ticker: string, view: TimingView): Promise<Timing> {

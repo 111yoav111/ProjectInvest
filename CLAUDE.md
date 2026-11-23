@@ -48,6 +48,8 @@ project (`web/android`, Capacitor), the APK workflow (`.github/workflows/android
 - Insiders on the phone: `web/src/local/insiders/` reads the official sources in the app (pdf.js text as table lines;
   same rows as the PC's Python readers; `insiders.test.ts`). It reads a window of months (4, "load more" adds 4),
   never a whole year at once, and keeps everything in memory. Do not spoof a browser to get past a site's refusal.
+  Company insiders: the SEC's Form 4s (`local/insiders/sec.ts`, as the PC's `sec.py`) with the user's contact from
+  Settings > Data sources (saved on the phone too), else Yahoo's list; holders always from Yahoo.
   Never call a trade illegal; amounts are ranges; spouse/joint trades say whose account it was.
 - Stock alerts (phone only, `web/src/notify/`): `watch.ts` is the logic (plain TypeScript, no app imports: tested with
   vitest and bundled by `vite.runner.config.ts` into `dist/runners/background.js` for the BackgroundRunner plugin, whose

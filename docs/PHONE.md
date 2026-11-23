@@ -61,9 +61,9 @@ Nothing is saved on the phone: reports are kept in memory while the app is open.
 
 - An **official** (Congress, the executive branch) reports a buy or sell of one of your stocks (holdings and/or
   watchlist), from the open STOCK Act dataset the Insiders tab also uses.
-- A **company insider** buys or sells on the market (Form 4). Checked when you open the app: Android's background
-  engine cannot keep Yahoo's session. Yahoo lists each stock's recent trades, so a trade since your last visit is
-  still found (up to 3 weeks back).
+- A **company insider** buys or sells on the market (Form 4). Checked when you open the app. With your SEC
+  contact in Settings → Data sources (as on the PC), from the SEC's own Form 4 filings; without it, from Yahoo's
+  list. Either lists each stock's recent trades, so a trade since your last visit is still found (up to 3 weeks back).
 - **Major news**: an investigation, a lawsuit by a regulator, a deal, a change at the top, a cut forecast. Ordinary
   market chatter (price moves, ratings, "should you buy") does not alert.
 
