@@ -12,7 +12,7 @@ const OFFICIAL_MIN = [[0, "any amount"], [15001, "$15K+"], [50001, "$50K+"], [25
 const BUY_MIN = [50000, 100000, 250000, 1e6, 5e6];
 const SELL_MIN = [0, 1e6, 5e6, 10e6, 50e6];
 const TIER = { urgent: "Urgent", notable: "Notable", info: "Info" } as const;
-const NOW = { urgent: "Only urgent ones (bankruptcy, delisting, restatement, cyber attack, charges)", notable: "Urgent and notable ones",
+const NOW = { urgent: "Only urgent ones (a 10%+ move, a CEO change, bankruptcy, restatement, cyber attack, charges)", notable: "Urgent and notable ones",
   all: "Everything that passes the filters", none: "Nothing: only the daily summary" } as const;
 const hours = Array.from({ length: 24 }, (_, h) => h);
 const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
@@ -79,10 +79,10 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
           <button className={`chip${custom ? " on" : ""}`} onClick={() => own({})}>My own choice</button>
         </div>
         {!custom && <p className="muted small">Companies over $10B (US: their public float; most foreign companies report none to the SEC, so
-          they count only at "any size"). Notifies right away only for urgent news (bankruptcy, a debt default, a restatement, a cyber attack,
-          criminal charges), at most 3 a day and never 10 pm to 7 am; the notable rest in one summary at 6 pm, and everything is listed here.
-          Officials' trades over $50K, insider buys over $250K and 3 or more of a company's own people buying it; probes, regulators, deals, and
-          CEO or CFO changes (from headlines). Company filings and insiders need the SEC contact (Settings &gt; Data sources).</p>}
+          they count only at "any size"). Notifies right away only for urgent news (a move of 10% or more in a day with the headline behind it, a
+          CEO leaving, coming or coming back, bankruptcy, a debt default, a restatement, a cyber attack, criminal charges), at most 3 a day and never 10 pm to 7 am; the notable rest in one summary at 6 pm, and everything is listed here.
+          Officials' trades over $50K, insider buys over $250K and 3 or more of a company's own people buying it; probes, regulators, deals and
+          CFO or chair changes (from headlines and 8-K filings). Company filings and insiders need the SEC contact (Settings &gt; Data sources).</p>}
         {custom && <div className="small">
           <div className="field"><label>Company size</label>
             <select value={f.minCap} onChange={(e) => own({ minCap: Number(e.target.value) })}>

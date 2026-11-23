@@ -64,10 +64,12 @@ Nothing is saved on the phone: reports are kept in memory while the app is open.
 - A **company insider** buys or sells on the market (Form 4). Checked when you open the app. With your SEC
   contact in Settings → Data sources (as on the PC), from the SEC's own Form 4 filings; without it, from Yahoo's
   list. Either lists each stock's recent trades, so a trade since your last visit is still found (up to 3 weeks back).
-- **Major news**: an investigation, a lawsuit by a regulator, a deal, a change at the top, a cut forecast. Ordinary
+- **Major news**: an investigation, a lawsuit by a regulator, a deal, a change at the top (a CEO, CFO or chair
+  leaving, named or coming back), a cut forecast. Every run reads every one of your stocks' latest headlines (10
+  stocks to one small request), so big news arrives with the next check. Ordinary
   market chatter (price moves, ratings, "should you buy") does not alert.
 
-How it stays light: Android runs a 37 KB script about every 30 minutes, only when the phone is online, batched
+How it stays light: Android runs a 43 KB script about every 30 minutes, only when the phone is online, batched
 with other apps, and holds it back in deep sleep. The officials' dataset is a small "has it changed?" request
 (it changes about once a day); news is read for up to 8 stocks per run, in turn. Turned off, a run reads one
 setting and stops.
@@ -86,8 +88,9 @@ alerts like your own stocks.
 
 Built not to spam:
 
-- **"Only the big things" (the default).** Companies over $10B. Only urgent news notifies right away (bankruptcy, a
-  debt default, a restatement, a cyber attack, criminal charges), at most 3 a day, never from 10 pm to 7 am. The
+- **"Only the big things" (the default).** Companies over $10B. Only urgent news notifies right away (a move of 10% or
+  more in a day, with the headline behind it; a CEO leaving, coming or coming back, from headlines and 8-K filings;
+  bankruptcy, a debt default, a restatement, a cyber attack, criminal charges), at most 3 a day, never from 10 pm to 7 am. The
   notable rest (officials' trades over $50K, insider buys over $250K, 3 or more of a company's own people buying
   it, probes, regulators, deals, CEO/CFO changes) comes in one summary at 6 pm. Everything is listed in Settings.
 - **"My own choice".** Pick the size, which news topics (lawsuits, investigations, regulators, bankruptcy,

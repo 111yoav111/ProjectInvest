@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
+import { YRSS, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
   normTicker, notesFor, officialItems, saveConfig, sideOf, stockLike, thousands, type Alert, type Config, type Env, type Note, type State } from "./watch";
 
 const T0 = Date.UTC(2026, 2, 10, 15);                   // a fixed day: nothing here reads the clock
@@ -238,6 +238,12 @@ describe("major news", () => {
     expect(majorWhy("Acme signs merger agreement with Widget Co")).toBe("deal");
     expect(majorWhy("Acme CEO steps down after board review")).toBe("leadership");
     expect(majorWhy("Acme names new CEO")).toBe("leadership");
+    for (const t of ["Nvidia reinstates Jensen Huang as CEO, stock rockets", "Nvidia board reinstates Jensen Huang as CEO in a unanimous vote",
+      "Jensen Huang Is Back as Nvidia CEO", "Nvidia Reinstates Jensen Huang As CEO: ‘I Can’t Wait To Get Back To Work’", "Acme appoints Jane Roe as chief executive",
+      "Acme CFO to leave at year end", "Acme ousts CEO", "Acme taps former Google executive as CFO", "Acme CEO exits abruptly", "Acme chair resigns"])
+      expect(majorWhy(t)).toBe("leadership");
+    for (const t of ["Micron's CEO says customers will keep their deals", "Nvidia CEO Jensen Huang returns to China for a visit", "Ex-CEO's new startup raises $50 million"])
+      expect(majorWhy(t)).toBeNull();
     expect(majorWhy("Acme's auditor resigns")).toBe("accounting");
     expect(majorWhy("Acme cuts full-year guidance on weak demand")).toBe("outlook");
     expect(majorWhy("Acme warns of revenue decline next quarter")).toBe("outlook");
@@ -278,7 +284,7 @@ describe("major news", () => {
     await check(f.env);
     expect(f.notes.map((n) => n.title)).toEqual(["NVDA: DOJ opens investigation into Nvidia"]);
     expect(f.notes[0].body).toContain("investigation");
-    expect(Object.keys(loadState(f.env).seen)).toEqual(["n:2"]);             // ordinary and old headlines are not stored
+    expect(Object.keys(loadState(f.env).seen).filter((k) => k.startsWith("n:"))).toEqual(["n:2"]);   // ordinary and old headlines are not stored
     await check(f.env);
     expect(f.notes.length).toBe(1);
   });
@@ -291,24 +297,39 @@ describe("a run", () => {
     expect((await check(f.env)).alerts).toBe(0);
     expect(f.calls).toEqual([]);
   });
-  it("reads 8 stocks' news per run, in turn, and every stock comes up", async () => {
-    const tickers = "ABCDEFGHIJ".split("");
-    const f = fakeEnv((url) => url.includes("/v1/finance/search") ? { status: 200, text: JSON.stringify({ news: [] }) } : undefined);
+  it("every run reads every stock's latest headlines (10 to a request) and 4 stocks' fuller news, in turn", async () => {
+    const tickers = "ABCDEFGHIJKL".split("");
+    const f = fakeEnv((url) => url.includes("/v1/finance/search") ? { status: 200, text: JSON.stringify({ news: [] }) }
+      : url.startsWith(YRSS) ? { status: 200, text: "<rss></rss>" } : undefined);
     saveConfig(f.env, cfg({ tickers, names: {}, officials: false, news: true }));
-    const asked: string[] = [];
+    const asked: string[] = [], feeds: string[] = [];
     for (let k = 0; k < 2; k++) {
       f.calls.length = 0;
       await check(f.env);
-      asked.push(...f.calls.map((u) => new URL(u).searchParams.get("q")!));
+      asked.push(...f.calls.filter((u) => u.includes("search")).map((u) => new URL(u).searchParams.get("q")!));
+      feeds.push(...f.calls.filter((u) => u.startsWith(YRSS)).map((u) => new URL(u).searchParams.get("s")!));
     }
-    expect(asked).toEqual([..."ABCDEFGH", ..."IJABCDEF"]);
+    expect(feeds).toEqual(["A,B,C,D,E,F,G,H,I,J", "K,L", "A,B,C,D,E,F,G,H,I,J", "K,L"]);   // all of them, every run
+    expect(asked).toEqual([..."ABCD", ..."EFGH"]);
+  });
+  it("the CEO coming back is news (the 2026-11-23 Nvidia headlines)", async () => {
+    const at = T0 + 3600000, rss = (title: string, g: string) => `<item><title>${title}</title><link>https://n/${g}</link><guid>${g}</guid><pubDate>${new Date(at).toUTCString()}</pubDate></item>`;
+    let feed = "<rss></rss>";
+    const f = fakeEnv((url) => url.includes("/v1/finance/search") ? { status: 200, text: JSON.stringify({ news: [] }) }
+      : url.startsWith(YRSS) ? { status: 200, text: feed } : undefined);
+    saveConfig(f.env, cfg({ officials: false, news: true }));
+    await check(f.env);                                                        // the first look
+    feed = `<rss>${rss("Nvidia reinstates Jensen Huang as CEO, stock rockets", "a")}${rss("Jensen Huang Is Back as Nvidia CEO", "b")}</rss>`;
+    f.advance(3600000);
+    await check(f.env);
+    expect(f.notes.map((n) => n.title)).toEqual(["NVDA: Nvidia reinstates Jensen Huang as CEO, stock rockets", "NVDA: Jensen Huang Is Back as Nvidia CEO"]);
   });
   it("stops starting new stocks when its time is up, and the next run continues there", async () => {
-    const f = fakeEnv((url) => { f.advance(15000); return url.includes("search") ? { status: 200, text: "{}" } : undefined; });
+    const f = fakeEnv((url) => { f.advance(15000); return url.includes("search") ? { status: 200, text: "{}" } : url.startsWith(YRSS) ? { status: 200, text: "<rss></rss>" } : undefined; });
     saveConfig(f.env, cfg({ tickers: ["A", "B", "C"], names: {}, officials: false, news: true }));
     await check(f.env, { budgetMs: 20000 });
-    expect(f.calls.length).toBe(2);
-    expect(loadState(f.env).newsCursor).toBe(2);
+    expect(f.calls.length).toBe(2);                                              // the headline feed, then one stock: time is up
+    expect(loadState(f.env).newsCursor).toBe(1);
   });
   it("a source is ok only when it read something this run", async () => {
     const f = fakeEnv((url) => url.includes("search") ? { status: -1 } : github({ sha: SHA1, rows: [], api: false })(url));

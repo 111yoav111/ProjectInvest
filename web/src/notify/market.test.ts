@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MARKET, DOJ, marketsOf, EFTS, F4_PER_RUN, YNEWS, amountLow, checkMarket, deliver, eventItems, groupReports, inQuiet, indexUrl, lastFullDay, lawAd, loadMarket,
+import { DEFAULT_MARKET, DOJ, MOVERS, bigMoves, leadershipIn, marketsOf, newsAlerts, EFTS, F4_PER_RUN, YNEWS, amountLow, checkMarket, deliver, eventItems, groupReports, inQuiet, indexUrl, lastFullDay, lawAd, loadMarket,
   marketOfficials, named, namers, parseForm4, parseRss, rfcDate, saveMarketConfig, saveUniverse, scopeOf, subject, summaryAt, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
 import { exchangeOf, floatQuarters, taseList, usList, wikidataTase } from "./universe";
 import { setCookieOf } from "../local/insiders/company";
@@ -29,7 +29,7 @@ function fakeEnv(route: Route, start = T0) {
   };
   return { env, kv, notes, calls, heads, savedAtNotify, advance: (ms: number) => { now += ms; }, set: (ms: number) => { now = ms; } };
 }
-const mcfg = (over: Partial<MarketConfig> = {}): MarketConfig => ({ ...DEFAULT_MARKET, on: true, markets: ["nasdaq", "nyse", "tase"], tz: 0,
+const mcfg = (over: Partial<MarketConfig> = {}): MarketConfig => ({ ...DEFAULT_MARKET, topics: DEFAULT_MARKET.topics.filter((t) => t !== "move"), on: true, markets: ["nasdaq", "nyse", "tase"], tz: 0,
   sec: "Test Person test@example.org", since: T0 - 2 * DAY, skip: [], quiet: null, summaryHour: -1, now: "all", cap: 99, headlines: false, ...over });
 const setup = (f: ReturnType<typeof fakeEnv>, c: MarketConfig, list = UNI) => {
   saveMarketConfig(f.env, c);
@@ -271,6 +271,42 @@ describe("company events (8-K items)", () => {
     await checkMarket(f.env, { sha: null, rows: null });
     expect(loadMarket(f.env).alerts.length).toBe(2);
     expect(f.notes.length).toBe(2);
+  });
+});
+
+describe("big news reaches you right away (the 2026-11-23 Nvidia CEO return)", () => {
+  it("a big move of the day alerts at once, with the headline behind it; once a day", async () => {
+    const quotes = (xs: [string, number][]) => JSON.stringify({ finance: { result: [{ quotes: xs.map(([symbol, regularMarketChangePercent]) => ({ symbol, regularMarketChangePercent })) }] } });
+    const item = `<rss><item><title>Nvidia reinstates Jensen Huang as CEO, stock rockets</title><link>https://n/1</link><guid>1</guid><pubDate>${new Date(T0 - HOUR).toUTCString()}</pubDate></item></rss>`;
+    const f = fakeEnv(any((u) => (u === MOVERS("day_gainers") ? { status: 200, text: quotes([["NVDA", 28.4], ["SMOL", 40], ["ZZZZ", 50], ["TGT", 3]]) }
+      : u === MOVERS("day_losers") ? { status: 200, text: quotes([]) } : u.startsWith(YNEWS) ? { status: 200, text: item } : undefined), none));
+    setup(f, mcfg({ topics: ["move"], now: "urgent", cap: 3, officials: false, sec: "" }));
+    await checkMarket(f.env, { sha: null, rows: null });                    // Tue 11:00 in New York: market hours
+    expect(f.notes.map((n) => n.title)).toEqual(["NVDA +28.4% today: Nvidia reinstates Jensen Huang as CEO, stock rockets"]);
+    f.advance(30 * MIN);
+    await checkMarket(f.env, { sha: null, rows: null });
+    expect(f.notes.length).toBe(1);                                         // once a day per stock
+    expect(bigMoves(quotes([["NVDA", -12]]), scopeOf(mcfg(), { at: { us: 1 }, list: UNI }))[0][1]).toBe(-12);
+  });
+  it("a CEO headline about the company itself is urgent", () => {
+    const sc = scopeOf(mcfg(), { at: { us: 1 }, list: UNI });
+    const a = newsAlerts([{ title: "Nvidia reinstates Jensen Huang as CEO", link: "l", guid: "g", pub: T0 }], [...sc.byTicker.values()], mcfg(), T0);
+    expect(a.map((x) => [x.ticker, x.topic, x.tier])).toEqual([["NVDA", "leadership", "urgent"]]);
+  });
+  it("an 8-K with item 5.02 is read: a new or returning CEO is urgent leadership news; a director change is not", async () => {
+    const D = day(T0 - DAY);
+    const docs: Doc[] = [{ adsh: "0020-26-000001", form: "8-K", ciks: [1045810], items: ["5.02", "9.01"], file: "nvda-8k.htm" },
+      { adsh: "0020-26-000002", form: "8-K", ciks: [27419], items: ["5.02"], file: "tgt-8k.htm" }];
+    const html = (p: string) => `<html><body><p>Item 5.02 Departure of Directors or Certain Officers.</p><p>${p}</p></body></html>`;
+    const f = fakeEnv(any(efts({ [D]: docs }), archive({
+      "002026000001": html("On November 23, 2026, the Board of Directors reinstated Jensen Huang as President and Chief Executive Officer of the Company, effective immediately."),
+      "002026000002": html("On November 20, 2026, Jane Roe was elected to the Board of Directors. The Board approved an equity grant for the Chief Executive Officer.") }), none));
+    setup(f, mcfg({ insiders: false, cluster: false, since: T0 - DAY }));
+    await checkMarket(f.env, { sha: null, rows: null });
+    const a = loadMarket(f.env).alerts;
+    expect(a.map((x) => [x.title, x.tier])).toEqual([["NVDA: CEO change (8-K)", "urgent"]]);
+    expect(a[0].body).toContain("reinstated Jensen Huang as President and Chief Executive Officer");
+    expect(leadershipIn(html("Mr. Doe, our Chief Financial Officer, will retire on March 1."))).toMatchObject({ role: "CFO", tier: "notable" });
   });
 });
 

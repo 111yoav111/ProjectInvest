@@ -17,7 +17,7 @@
 // no new stock once its time budget is used. Company insiders need Yahoo's session (cookies), which the background
 // engine cannot see, so the app reads them when it opens.
 
-import { checkMarket, loadMarket, loadMarketConfig, type Officials } from "./market";
+import { checkMarket, loadMarket, loadMarketConfig, parseRss, type Officials } from "./market";
 
 export type Fetched = { status: number; text: string };            // status -1: the engine's answer for HTTP >= 400
 export type Env = {
@@ -50,6 +50,7 @@ export type State = {
   verAt?: number;                                  // when GitHub last said which version is current
   dlAt?: number;                                   // the last dataset download (ms)
   newsCursor: number;                              // where the next run continues in the list of stocks (news)
+  rssCursor?: number;                              // ... and in the groups of the quick headline feed
   status: Status;
   alerts: Alert[];                                 // newest first, for the app's list
 };
@@ -65,7 +66,7 @@ export const DAY = 86400000;
 const HOUR = 3600000;
 export const KEEP_SEEN = 60 * DAY, OFFICIAL_RECENT = 30 * DAY, INSIDER_RECENT = 21 * DAY, NEWS_RECENT = 3 * DAY;
 export const OFFICIAL_GRACE = 4 * DAY;             // the dataset lists a report about 3 days after it was filed
-export const NEWS_PER_RUN = 8;                     // stocks whose news one run reads (one small request each)
+export const NEWS_PER_RUN = 4;                     // stocks whose fuller news one run also reads, in turn (one small request each)
 export const BUDGET_MS = 20000;                    // a run starts no new stock after this
 export const RUN_MS = 28000;                       // the whole run (my stocks, then the market) starts nothing new after this
 export const LEASE_MS = 2 * 60000;                 // a check younger than this is still running: another one skips
@@ -121,7 +122,7 @@ export function merge(fresh: State, mine: State, who: "check" | "ingest"): State
     if (mine.status.ok[src] != null) out.status.ok[src] = mine.status.ok[src]; else delete out.status.ok[src];
     if (mine.status.err[src] != null) out.status.err[src] = mine.status.err[src]; else delete out.status.err[src];
   }
-  if (who === "check") { out.sha = mine.sha; out.verAt = mine.verAt; out.dlAt = mine.dlAt; out.newsCursor = mine.newsCursor; out.status.at = mine.status.at; }
+  if (who === "check") { out.sha = mine.sha; out.verAt = mine.verAt; out.dlAt = mine.dlAt; out.newsCursor = mine.newsCursor; out.rssCursor = mine.rssCursor; out.status.at = mine.status.at; }
   return out;
 }
 /**
@@ -299,7 +300,8 @@ const MAJOR: [RegExp, string][] = [
   [/\b(bankrupt\w*|chapter 11|insolven\w*|delist\w*|going concern|default(s|ed)? on)\b/i, "solvency"],
   [/\b(trading halt\w*|halts? trading|recall\w*|data breach|cyber ?attack|hack(ed|ers)?|outage)\b/i, "incident"],
   [/\b(restat\w*|accounting (irregular\w*|probe|issue\w*)|auditor (resign\w*|quits?)|short[- ]seller|short report)\b/i, "accounting"],
-  [/\b(ceo|cfo|chief executive|chief financial officer|chair(man|woman)?|founder)\b.{0,40}\b(resign\w*|steps? down|stepping down|ousted|fired|depart\w*|to leave|retir\w*|dies|died|arrested)\b|\b(names?|named|appoints?|picks?|taps?)\b.{0,30}\bnew (ceo|chief executive|cfo)\b/i, "leadership"],
+  // a change at the top, either way: leaving (resigns, ousted, dies) or coming (named, appointed, reinstated, back as)
+  [/\b(ceo|cfo|chief executive|chief financial officer|chair(man|woman|person)?|founder)\b.{0,40}\b(resign\w*|steps? down|stepping down|ousted|fired|depart\w*|to leave|leaves|leaving|exits?|quits?|retir\w*|dies|died|arrested|placed on leave|suspended|reinstated|replaced|succession)\b|\b(names?|named|appoints?|appointed|picks?|picked|taps?|tapped|hires?|hired|reinstates?|reinstated|brings? back|brought back|promotes?|promoted|elects?|elected|ousts?|replaces?|fires?)\b.{0,40}\b(ceo|chief executive|cfo|chief financial officer|chair(man|woman|person)?)\b|\b(is back|comes? back|came back|returns?|returning) as\b.{0,30}\b(ceo|chief executive|cfo|chair(man|woman|person)?)\b|\bnew (ceo|chief executive|cfo)\b|\b(ceo|chief executive)\b.{0,12}\b(search|exit|departure|shake-?up|ouster|return)\b/i, "leadership"],
   [/\b(to acquire|acquisition of|agrees? to buy|merger (with|agreement)|merge with|to merge|takeover|buyout|tender offer|hostile bid|to be acquired|bid for)\b/i, "deal"],
   [/\b(cuts?|lowers?|slash\w*|withdraws?|suspends?)\b.{0,20}\b(guidance|forecast|outlook|dividend)\b|\bprofit warning\b|\bwarns?\b.{0,30}\b(sales|revenue|profits?|earnings)\b.{0,20}\b(declin\w*|drop\w*|fall\w*|slump\w*|plunge\w*)|\bwarns?\b.{0,30}\b(declin\w*|falling|lower|weak\w*)\b.{0,15}\b(sales|revenue|profits?|earnings)\b/i, "outlook"],
   [/\b(export (ban|curb|restriction|control)s?|sanction\w*|tariff\w*)\b/i, "trade rules"],
@@ -344,11 +346,31 @@ export function newsItems(ticker: string, name: string, news: YNews[]): Item[] {
   }
   return out;
 }
+/** One story reaches us from two feeds (with different ids): it is known by its headline too, and taken once. */
+const storyKey = (ticker: string, title: string) => `nt:${ticker}:${title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().slice(0, 90)}`;
+function newsDiff(s: State, ticker: string, items: Item[], now: number): Alert[] {
+  const fresh = items.filter((x) => s.seen[storyKey(ticker, x.item.title)] == null);
+  const out = diff(s, "news", ticker, fresh, NEWS_RECENT, now, true);
+  for (const x of items) if (x.when >= now - NEWS_RECENT) s.seen[storyKey(ticker, x.item.title)] ??= now;
+  return out;
+}
 async function newsOf(env: Env, s: State, ticker: string, name: string, now: number): Promise<Alert[]> {
   const r = await env.get(`${Q}/v1/finance/search?q=${encodeURIComponent(ticker)}&quotesCount=0&newsCount=10&listsCount=0`, UA);
   if (r.status !== 200) throw httpErr("news: Yahoo", r.status);
   const j = JSON.parse(r.text) as { news?: YNews[] };
-  return diff(s, "news", ticker, newsItems(ticker, name, j.news ?? []), NEWS_RECENT, now, true);
+  return newsDiff(s, ticker, newsItems(ticker, name, j.news ?? []), now);
+}
+export const YRSS = "https://feeds.finance.yahoo.com/rss/2.0/headline";
+export const RSS_GROUP = 10, RSS_GROUPS_PER_RUN = 5;
+/**
+ * The latest headlines of up to 10 stocks in one small request (Yahoo's RSS feed), so every run looks at every one
+ * of your stocks (up to 50; more in turn): big news reaches you within one check, not after the rotation below.
+ */
+async function rssNews(env: Env, s: State, tickers: string[], names: Record<string, string>, now: number): Promise<Alert[]> {
+  const r = await env.get(`${YRSS}?s=${tickers.map(encodeURIComponent).join(",")}&region=US&lang=en-US`, { ...UA, Accept: "application/rss+xml,application/xml" });
+  if (r.status !== 200) throw httpErr("news: Yahoo", r.status);
+  const items: YNews[] = parseRss(r.text).map((x) => ({ uuid: x.guid, title: x.title, link: x.link, providerPublishTime: Math.floor(x.pub / 1000) }));
+  return tickers.flatMap((t) => newsDiff(s, t, newsItems(t, names[t] ?? t, items), now));
 }
 
 // ---------------------------------------------------------------- one run
@@ -390,6 +412,17 @@ export async function check(env: Env, opts: { budgetMs?: number; perRun?: number
       if (cfg.news) {
         const n = cfg.tickers.length, per = Math.min(n, opts.perRun ?? NEWS_PER_RUN);
         let read = 0, failed: string | undefined;
+        // every stock's latest headlines, 10 to a request (all of them every run, up to 50)
+        const groups = Math.ceil(n / RSS_GROUP);
+        for (let k = 0; k < Math.min(groups, RSS_GROUPS_PER_RUN); k++) {
+          if (env.now() - start > (opts.budgetMs ?? BUDGET_MS)) break;
+          const g = (s.rssCursor ?? 0) % groups, part = cfg.tickers.slice(g * RSS_GROUP, (g + 1) * RSS_GROUP);
+          let found: Alert[] = [];
+          try { found = await rssNews(env, s, part, cfg.names, env.now()); read++; }
+          catch (e) { failed = msg(e); }
+          s.rssCursor = (g + 1) % groups;
+          count += commit(env, s, found, "check").length;
+        }
         for (let k = 0; k < per; k++) {
           if (env.now() - start > (opts.budgetMs ?? BUDGET_MS)) break;    // the next run continues from here
           const t = cfg.tickers[s.newsCursor % n];

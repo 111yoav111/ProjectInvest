@@ -31,9 +31,10 @@ export const US: Market[] = ["nasdaq", "nyse"];
 /** Markets as saved by any version: the old separate "amex" choice is NYSE now. */
 export const marketsOf = (xs: string[] | undefined): Market[] =>
   [...new Set((xs ?? []).map((x) => (x === "amex" ? "nyse" : x)).filter((x): x is Market => x in MARKETS))];
-export type Topic = "solvency" | "delisting" | "accounting" | "incident" | "investigation" | "regulator" | "legal" | "lawsuit" | "leadership"
+export type Topic = "move" | "solvency" | "delisting" | "accounting" | "incident" | "investigation" | "regulator" | "legal" | "lawsuit" | "leadership"
   | "management" | "deal" | "outlook" | "trade rules";
 export const TOPICS: Record<Topic, string> = {
+  move: "Big price moves (10% or more in a day), with the headline behind them",
   solvency: "Bankruptcy, default, going concern", delisting: "Delisting notice", accounting: "Restatement, auditor change, accounting probe",
   incident: "Cyber attack, data breach, recall, outage", investigation: "Criminal or government investigation", regulator: "Regulator action (SEC, DOJ, FTC, FDA, EU)",
   legal: "Fines, verdicts, lost cases", lawsuit: "Class actions and big settlements (law firms' ads are left out)",
@@ -65,7 +66,7 @@ export const DEFAULT_MARKET: Omit<MarketConfig, "tz" | "sec" | "since" | "skip">
   on: false, markets: ["nasdaq", "nyse"], minCap: 10e9,
   officials: true, officialNames: [], officialMin: 50001, officialBuys: true, officialSells: true,
   insiders: true, insiderBuyMin: 250000, insiderSellMin: 0, cluster: true,
-  topics: ["solvency", "delisting", "accounting", "incident", "investigation", "regulator", "leadership", "deal"],
+  topics: ["move", "solvency", "delisting", "accounting", "incident", "investigation", "regulator", "leadership", "deal"],
   headlines: true, now: "urgent", cap: 3, summaryHour: 18, quiet: [22, 7],
 };
 /** The listed stocks of the chosen markets, built by the app (notify/universe.ts): [ticker, name, market, size USD, SEC CIK, other share classes]. */
@@ -85,6 +86,7 @@ export type MState = {
   k8At?: number;                                   // the last look at today's company events
   verify: Partial<Record<"4" | "8-K", { day: string; total: number }>>;   // the last day read in full: asked once more a day later
   queue: { a: string; c: number; f: string; d: string; n: number }[];   // Form 4s to read: accession, issuer CIK, file, day, tries
+  k502?: { a: string; c: number; f: string; d: string; n: number }[];   // 8-Ks with item 5.02 to read: is it the CEO, CFO or chair?
   buys: Record<string, [string, number][]>;        // TICKER -> [insider, trade day ms]: open-market buys of the last 14 days
   dojAt?: number;
   newsCursor: number;
@@ -249,7 +251,9 @@ const ITEMS: Record<string, [Topic, Tier, string]> = {
   "2.06": ["outlook", "notable", "material write-down"], "5.02": ["management", "info", "officer or director change"],
 };
 const RANK: Record<Tier, number> = { urgent: 0, notable: 1, info: 2 };
-export function eventItems(idx: Index, cfg: MarketConfig, sc: Scope, now: number): MAlert[] {
+/** `leaders`: called for each 8-K with item 5.02 (officers), whose text says whether it is the CEO, CFO or chair. */
+export function eventItems(idx: Index, cfg: MarketConfig, sc: Scope, now: number,
+  leaders?: (x: { a: string; c: number; f: string; d: string }) => void): MAlert[] {
   const out = new Map<string, MAlert>();
   for (const h of idx.hits) {
     const s = h._source, adsh = s.adsh ?? h._id.split(":")[0];
@@ -257,6 +261,8 @@ export function eventItems(idx: Index, cfg: MarketConfig, sc: Scope, now: number
     const co = issuerOf(h, sc);
     if (!co) continue;
     const items = s.items ?? [], merger = items.includes("2.01") || items.includes("5.01");
+    if (leaders && items.includes("5.02") && co[4] && cfg.topics.includes("leadership"))
+      leaders({ a: adsh, c: co[4], f: h._id.slice(h._id.indexOf(":") + 1), d: s.file_date ?? "" });
     const hits = items.filter((i) => !(i === "3.01" && merger))           // a merger closing delists the bought company: shown as the deal
       .map((i) => ITEMS[i]).filter((x): x is [Topic, Tier, string] => !!x && cfg.topics.includes(x[0])).sort((a, b) => RANK[a[1]] - RANK[b[1]]);
     if (!hits.length) continue;
@@ -320,6 +326,38 @@ export function clusterAlert(m: MState, co: Listed, cfg: MarketConfig, now: numb
   return { id: `c:${t}:${iso(now)}`, at: now, ticker: t, name: co[1], src: "insider", topic: "cluster buy", tier: "notable",
     title: `${t}: ${names.length} insiders bought within ${CLUSTER_DAYS} days`, body: `${names.slice(0, 4).join(", ")}${names.length > 4 ? "…" : ""} · open-market buys (Form 4)`,
     url: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${co[4] ?? t}&type=4&owner=include&count=40` };
+}
+
+// ---------------------------------------------------------------- a change at the top (8-K item 5.02)
+const ROLE: [RegExp, "CEO" | "CFO" | "chair", Tier][] = [
+  [/\b(chief executive officer|ceo)\b/i, "CEO", "urgent"], [/\b(chief financial officer|cfo)\b/i, "CFO", "notable"],
+  [/\bchair(man|woman|person)? of the board\b|\bexecutive chair(man|woman|person)?\b/i, "chair", "notable"]];
+const CHANGE = /\b(appoint\w*|named|name[sd]?|elect\w*|resign\w*|retire\w*|retirement|step(s|ped)? down|terminat\w*|depart\w*|separat\w*|succe(ed|ssor|ssion)\w*|reinstat\w*|return\w*|transition\w*|leave of absence|removed|passed away|death)\b/i;
+/** An 8-K's main document -> the top job that changes in it (a sentence naming the role and a change), or null. */
+export function leadershipIn(html: string): { role: "CEO" | "CFO" | "chair"; tier: Tier; line: string } | null {
+  const text = unxml(html.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/&nbsp;|&#160;/g, " ").replace(/\s+/g, " ");
+  const at = text.search(/Item\s*5\.02/i), body = at >= 0 ? text.slice(at, at + 6000) : text.slice(0, 6000);
+  const lines = body.split(/(?<=[.;])\s+(?=[A-Z])/);
+  for (const [re, role, tier] of ROLE) {
+    const line = lines.find((l) => re.test(l) && CHANGE.test(l) && !/\b(compensation|bonus|award|salary|incentive|equity grant)\b/i.test(l));
+    if (line) return { role, tier, line: line.trim().slice(0, 160) };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- the day's big movers (Yahoo's lists, no session)
+export const MOVE_PCT = 10;
+export const MOVERS = (id: "day_gainers" | "day_losers") => `https://query2.finance.yahoo.com/v1/finance/screener/predefined/saved?scrIds=${id}&count=50&formatted=false`;
+type MoverQuote = { symbol?: string; regularMarketChangePercent?: number; shortName?: string };
+/** Big movers of the day in scope: [listed stock, % change]. */
+export function bigMoves(text: string, sc: Scope, pct = MOVE_PCT): [Listed, number][] {
+  const q = (JSON.parse(text) as { finance?: { result?: { quotes?: MoverQuote[] }[] } }).finance?.result?.[0]?.quotes ?? [];
+  const out: [Listed, number][] = [];
+  for (const x of q) {
+    const t = normTicker(x.symbol ?? ""), co = sc.byTicker.get(t) ?? sc.alt.get(t), ch = x.regularMarketChangePercent ?? 0;
+    if (co && Math.abs(ch) >= pct) out.push([co, ch]);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- headlines and the Justice Department
@@ -432,9 +470,12 @@ export function newsAlerts(items: RssItem[], chunk: Listed[], cfg: MarketConfig,
     if (lawAd(it.title)) continue;
     const why = majorWhy(it.title), topic = why ? TOPIC_OF[why] : undefined;
     if (!topic || !cfg.topics.includes(topic)) continue;
-    for (const { t, name } of named(it.title, ns))           // never urgent: the company named is often only a customer or creditor
-      out.push({ id: `${id}:${t}`, at: now, ticker: t, name, src: "news", topic, tier: "notable",
-        title: `${t}: ${it.title.slice(0, 120)}`, body: `Headline · ${TOPICS[topic].split(",")[0].toLowerCase()}`, url: it.link });
+    // urgent only for a change at the top of the company the headline is about (named as its subject); otherwise
+    // notable: in other news the company named is often only a customer or creditor
+    for (const n of named(it.title, ns))
+      out.push({ id: `${id}:${n.t}`, at: now, ticker: n.t, name: n.name, src: "news", topic,
+        tier: topic === "leadership" && subject(it.title, n) ? "urgent" : "notable",
+        title: `${n.t}: ${it.title.slice(0, 120)}`, body: `Headline · ${TOPICS[topic].split(",")[0].toLowerCase()}`, url: it.link });
   }
   return out;
 }
@@ -564,6 +605,31 @@ export async function checkMarket(env: Env, officials: Officials, opts: { budget
     m.dojAt = start;
   });
 
+  // the day's big movers (US, market hours): one alert per stock and day, with the headline that explains it
+  const nyHour = new Date(start + nyOffset(start) * HOUR).getUTCHours();
+  if (cfg.topics.includes("move") && sc.us && sc.usList && weekday(start) && nyHour >= 9 && nyHour < 17) await step("big moves", 4000, async (out, fail, late) => {
+    const moves: [Listed, number][] = [];
+    for (const id of ["day_gainers", "day_losers"] as const) {
+      const r = await appGet(MOVERS(id));
+      if (r.status !== 200) return fail(httpErr("big moves: Yahoo", r.status));
+      moves.push(...bigMoves(r.text, sc));
+    }
+    const day = nyToday(start);
+    for (const [co, ch] of moves) {
+      const id = `mv:${co[0]}:${day}`;
+      if (m.seen[id] != null || late()) continue;
+      let why = "";
+      try {
+        const r = await appGet(`${YNEWS}?s=${encodeURIComponent(co[0])}&region=US&lang=en-US`, "application/rss+xml,application/xml");
+        const ns = namers([co]);
+        if (r.status === 200) why = parseRss(r.text).filter((x) => x.pub >= start - DAY && named(x.title, ns).length).sort((a, b) => b.pub - a.pub)[0]?.title ?? "";
+      } catch { /* the move alerts without its headline */ }
+      out.push(...take([{ id, at: env.now(), ticker: co[0], name: co[1], src: "news", topic: "move", tier: "urgent",
+        title: `${co[0]} ${ch > 0 ? "+" : ""}${ch.toFixed(1)}% today${why ? `: ${why.slice(0, 100)}` : ""}`, body: `${co[1]} · a big move in one day${why ? "" : " (no headline found yet)"}`,
+        url: `https://finance.yahoo.com/quote/${encodeURIComponent(co[0])}` }]));
+    }
+  });
+
   // the SEC: today's company events (urgent ones early), each finished day's 8-K and Form 4 index in full, the Form 4s
   if (cfg.sec.trim() && sc.us && sc.usList) {
     const ua = { "User-Agent": `ProjectInvest-phone/1.0 ${cfg.sec.trim()}`, Accept: "application/json" };
@@ -576,6 +642,11 @@ export async function checkMarket(env: Env, officials: Officials, opts: { budget
       const idx = parseIndex(r.text);
       if (idx.total >= 10000) throw new Error("SEC index: a day too long to read");
       return idx;
+    };
+    /** An 8-K with item 5.02 waits to be read: is it the CEO, CFO or chair? */
+    const lead = (x: { a: string; c: number; f: string; d: string }) => {
+      const q = (m.k502 ??= []);
+      if (m.seen[`kl:${x.a}`] == null && !q.some((y) => y.a === x.a) && /\.html?$/i.test(x.f)) q.push({ ...x, n: 0 });
     };
     const queueOf = (idx: Index, day: string) => {
       let n = 0;
@@ -591,7 +662,7 @@ export async function checkMarket(env: Env, officials: Officials, opts: { budget
       for (let at = 0; !late();) {                                       // today's so far (the day's full read later catches the rest)
         let idx: Index;
         try { idx = await index("8-K", today, at); } catch (e) { return fail(msg(e)); }
-        out.push(...take(eventItems(idx, cfg, sc, env.now())));
+        out.push(...take(eventItems(idx, cfg, sc, env.now(), lead)));
         at += idx.hits.length;
         if (!idx.hits.length || at >= idx.total) { m.k8At = start; return; }
       }
@@ -611,7 +682,7 @@ export async function checkMarket(env: Env, officials: Officials, opts: { budget
         let idx: Index;
         try { idx = await index(form, day, at); } catch (e) { return fail(msg(e)); }
         if (p && idx.total !== p.total) { m.page[form] = { day, from: 0, total: idx.total }; continue; }   // the day grew meanwhile: again from its start
-        const got = form === "4" ? queueOf(idx, day) : out.push(...take(eventItems(idx, cfg, sc, env.now())));
+        const got = form === "4" ? queueOf(idx, day) : out.push(...take(eventItems(idx, cfg, sc, env.now(), lead)));
         const next = at + idx.hits.length;
         if (!idx.hits.length || next >= idx.total) {
           if (!m[cursor] || day > m[cursor]!) m[cursor] = day;
@@ -622,6 +693,23 @@ export async function checkMarket(env: Env, officials: Officials, opts: { budget
       }
     };
     if (events) await step("events", 4000, listDays("8-K", "k8Day"));
+    if (m.k502?.length) await step("leadership", 4000, async (out, fail, late) => {
+      const q = m.k502!;
+      for (let k = 0; k < 6 && q.length && !late(); k++) {
+        const x = q[0], co = sc.byCik.get(x.c);
+        if (!co || m.seen[`kl:${x.a}`] != null || Date.parse(`${x.d}T00:00:00Z`) < env.now() - 7 * DAY) { q.shift(); continue; }
+        let r: { status: number; text: string } | null = null;
+        try { r = await env.get(`https://www.sec.gov/Archives/edgar/data/${x.c}/${x.a.replace(/-/g, "")}/${x.f.split("/").pop()}`, { ...ua, Accept: "text/html" }); }
+        catch { r = null; }
+        q.shift();
+        if (!r || r.status !== 200) { if (++x.n < 5) q.push(x); return fail(r ? httpErr("8-K", r.status) : "8-K: no answer"); }
+        m.seen[`kl:${x.a}`] = env.now();
+        const got = leadershipIn(r.text);
+        if (got) out.push(...take([{ id: `kc:${x.a}`, at: env.now(), ticker: co[0], name: co[1], src: "event", topic: "leadership", tier: got.tier,
+          title: `${co[0]}: ${got.role} change (8-K)`, body: `${co[1]} · ${got.line}`,
+          url: `https://www.sec.gov/Archives/edgar/data/${x.c}/${x.a.replace(/-/g, "")}/${x.a}-index.htm` }]));
+      }
+    });
     if (insiders) await step("insider index", 4000, listDays("4", "f4Day"));
     if (insiders) await step("insiders", 5000, async (out, fail, late) => {
       let ok = 0, failed = 0, why = "";
@@ -656,16 +744,18 @@ export async function checkMarket(env: Env, officials: Officials, opts: { budget
     });
   }
 
-  // headlines: the largest companies first, one group of 15 a run, in turn (best effort)
+  // headlines: the 15 largest companies every run, and one more group of 15 in turn (best effort)
   const list = cfg.headlines ? [...sc.byTicker.values()].sort((a, b) => b[3] - a[3]) : [];
   if (list.length) await step("headlines", 3000, async (out, fail, late) => {
-    const chunks = Math.ceil(list.length / NEWS_CHUNK);
-    for (let k = 0; k < Math.min(NEWS_CHUNKS, chunks) && !late(); k++) {
-      const i = m.newsCursor % chunks, chunk = list.slice(i * NEWS_CHUNK, (i + 1) * NEWS_CHUNK);
+    const chunks = Math.ceil(list.length / NEWS_CHUNK), rest = Math.max(1, chunks - 1);
+    const order = chunks > 1 ? [0, 1 + (m.newsCursor % rest)] : [0];
+    for (const i of order) {
+      if (late()) break;
+      const chunk = list.slice(i * NEWS_CHUNK, (i + 1) * NEWS_CHUNK);
       const r = await appGet(`${YNEWS}?s=${chunk.map((x) => encodeURIComponent(x[0])).join(",")}&region=US&lang=en-US`, "application/rss+xml,application/xml");
       if (r.status !== 200) return fail(httpErr("headlines: Yahoo", r.status));
       out.push(...take(newsAlerts(parseRss(r.text), chunk, cfg, env.now())));
-      m.newsCursor = (i + 1) % chunks;
+      if (i > 0) m.newsCursor = (m.newsCursor + 1) % rest;
     }
   });
   Object.assign(m.status.ok, okAt);
