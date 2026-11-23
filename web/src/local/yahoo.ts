@@ -1,10 +1,10 @@
 // Yahoo Finance public data for the phone build: the same source the PC app
 // uses (via yfinance), called with plain requests from the phone.
 // Only tickers you hold or watch are ever requested.
-import type { SectorDetail, SectorMember, StockDetail, StockSeries, TimingView } from "../api";
+import type { StockCalendar, SectorDetail, SectorMember, StockDetail, StockSeries, TimingView } from "../api";
 import type { RawBars } from "./timing";
 import SECTORS from "../sectors.json";
-import { getJson, HttpError, pool } from "./http";
+import { getRaw, getJson, HttpError, pool } from "./http";
 import { spanDays } from "../format";
 
 export type MarketState = "open" | "pre" | "post" | "closed" | "24h";
@@ -483,4 +483,37 @@ export async function wikiAbout(name: string, kind: string): Promise<StockDetail
   } catch {
     return null;
   }
+}
+
+// ---------------------------------------------------------------- the stock page's calendar (earnings, dividends)
+type Raw = { raw?: number; fmt?: string };
+type CalSummary = { calendarEvents?: { earnings?: { earningsDate?: Raw[] }; exDividendDate?: Raw; dividendDate?: Raw };
+  summaryDetail?: { dividendRate?: Raw; dividendYield?: Raw; exDividendDate?: Raw };
+  defaultKeyStatistics?: { lastDividendValue?: Raw; lastDividendDate?: Raw }; price?: { currency?: string } };
+const isoDay = (s?: number) => (s ? new Date(s * 1000).toISOString().slice(0, 10) : null);
+/** Yahoo's calendar modules -> the stock page's calendar (amounts in major units: agorot and pence divided by 100). */
+export function parseCalendar(ticker: string, r: CalSummary, today = new Date()): StockCalendar {
+  const day = today.toISOString().slice(0, 10), e = r.calendarEvents ?? {}, sd = r.summaryDetail ?? {}, ks = r.defaultKeyStatistics ?? {};
+  const next = (e.earnings?.earningsDate ?? []).map((d) => isoDay(d.raw)).filter((d): d is string => !!d && d >= day).sort()[0] ?? null;
+  const minor = ["ILA", "GBp", "GBX", "ZAc"].includes(r.price?.currency ?? "") ? 100 : 1;
+  const rate = sd.dividendRate?.raw, yld = sd.dividendYield?.raw, last = ks.lastDividendValue?.raw;
+  return {
+    ticker,
+    earnings: { next, in_days: next ? Math.round((Date.parse(next) - Date.parse(day)) / 86400000) : null, last: null },
+    dividends: rate || yld || last ? {
+      yield_pct: yld != null ? yld * 100 : null, rate: rate ? rate / minor : null,
+      ex_date: isoDay(e.exDividendDate?.raw ?? sd.exDividendDate?.raw), pay_date: isoDay(e.dividendDate?.raw),
+      last: last ? { date: isoDay(ks.lastDividendDate?.raw), amount: last / minor } : null,
+    } : null,
+  };
+}
+/** The next earnings day and the dividend, from Yahoo's calendar (inside the visitor session the insiders use too). */
+export async function stockCalendar(ticker: string): Promise<StockCalendar> {
+  const { open } = await import("./insiders/company");
+  const s = await open();
+  const r = await getRaw(`${HOSTS[1]}/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=calendarEvents,summaryDetail,defaultKeyStatistics,price&crumb=${encodeURIComponent(s.crumb)}`,
+    s.cookie ? { Cookie: s.cookie } : undefined);
+  const res = (r.data as { quoteSummary?: { result?: CalSummary[] } } | undefined)?.quoteSummary?.result?.[0];
+  if (r.status !== 200 || !res) throw new Error(`Yahoo's calendar for ${ticker}: HTTP ${r.status}`);
+  return parseCalendar(ticker, res);
 }

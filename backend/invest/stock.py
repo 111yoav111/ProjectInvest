@@ -414,6 +414,45 @@ def earnings(ticker: str, today: Optional[dt.date] = None) -> dict:
     return out
 
 
+_cal_cache: dict[str, tuple[float, dict]] = {}
+
+
+def calendar(ticker: str, today: Optional[dt.date] = None) -> dict:
+    """The stock page's calendar: the next and the last earnings day, and the dividend (yield, yearly amount, ex-date,
+    pay date, last payment). {"earnings": {"next", "in_days", "last"}, "dividends": {...} or None (no dividend)}.
+    From Yahoo through yfinance; kept in memory for 6 hours (never on disk)."""
+    hit = _cal_cache.get(ticker)
+    if hit and time.time() - hit[0] < 6 * 3600:
+        return hit[1]
+    import yfinance as yf
+    today = today or dt.date.today()
+    e = earnings(ticker, today)
+    past = [d for d in e["dates"] if d < today.isoformat()]
+    try:
+        i = yf.Ticker(ticker).info or {}
+    except Exception as ex:                      # the dividend part is optional
+        log.info("calendar info for %s: %s", ticker, ex)
+        i = {}
+    div = 100.0 if i.get("currency") in ("ILA", "GBp", "GBX", "ZAc") else 1.0     # amounts in major units (ILS, GBP)
+
+    def day(k: str) -> Optional[str]:
+        v = i.get(k)
+        try:
+            return dt.datetime.fromtimestamp(float(v), dt.timezone.utc).date().isoformat() if v else None
+        except (TypeError, ValueError, OverflowError, OSError):
+            return None
+    rate, yld, last_v = _f(i.get("dividendRate")), _f(i.get("dividendYield")), _f(i.get("lastDividendValue"))
+    dividends = None
+    if rate or yld or last_v:
+        dividends = {"yield_pct": yld, "rate": rate / div if rate else None, "ex_date": day("exDividendDate"),
+                     "pay_date": day("dividendDate"),
+                     "last": {"date": day("lastDividendDate"), "amount": last_v / div} if last_v else None}
+    out = {"ticker": ticker, "earnings": {"next": e["next"], "in_days": e["in_days"], "last": past[-1] if past else None},
+           "dividends": dividends}
+    _cal_cache[ticker] = (time.time(), out)
+    return out
+
+
 def _big(x) -> Optional[str]:
     x = _f(x)
     if x is None:

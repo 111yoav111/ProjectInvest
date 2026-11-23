@@ -466,3 +466,23 @@ describe("value over time goes back past a recent IPO (same rule as the PC)", ()
     expect(v.get(dates[20])! / v.get(dates[21])!).toBeCloseTo((2 * aaa(20) + 3 * neu(20)) / (2 * aaa(21) + 3 * neu(21)), 12);
   });
 });
+
+import { parseCalendar } from "./yahoo";
+describe("stock calendar", () => {
+  const today = new Date(Date.UTC(2020, 4, 1));
+  const at = (d: string) => ({ raw: Date.parse(`${d}T00:00:00Z`) / 1000 });
+  it("takes the next earnings day and the dividend, in major units", () => {
+    const c = parseCalendar("X.L", {
+      calendarEvents: { earnings: { earningsDate: [at("2020-04-20"), at("2020-07-30")] }, exDividendDate: at("2020-05-08"), dividendDate: at("2020-05-20") },
+      summaryDetail: { dividendRate: { raw: 120 }, dividendYield: { raw: 0.0312 } },
+      defaultKeyStatistics: { lastDividendValue: { raw: 30 }, lastDividendDate: at("2020-02-10") }, price: { currency: "GBp" },
+    }, today);
+    expect(c.earnings).toEqual({ next: "2020-07-30", in_days: 90, last: null });
+    expect(c.dividends?.rate).toBeCloseTo(1.2, 9);
+    expect(c.dividends?.yield_pct).toBeCloseTo(3.12, 9);
+    expect(c.dividends).toMatchObject({ ex_date: "2020-05-08", pay_date: "2020-05-20", last: { date: "2020-02-10", amount: 0.3 } });
+  });
+  it("gives nothing it does not know", () => {
+    expect(parseCalendar("Y", {}, today)).toEqual({ ticker: "Y", earnings: { next: null, in_days: null, last: null }, dividends: null });
+  });
+});

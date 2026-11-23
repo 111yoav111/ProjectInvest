@@ -2,7 +2,7 @@
 // key numbers and news. Opened by tapping a holding (pie, legend, list) or a watchlist row.
 import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type ChartMarks, type Holding, type StockDetail, type StockInsiders, type StockSeries } from "../api";
+import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries } from "../api";
 import { HoldingModal, Modal, TradesModal } from "../components/Modals";
 import { axisDate, money, pct, price, shares, signedMoney, signedPrice, tipDate, tone } from "../format";
 import { RangePicker } from "../components/RangePicker";
@@ -185,6 +185,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
       {d && (
         <div className="card">
           <h2>Key numbers</h2>
+          <CalendarTiles ticker={ticker} cur={cur} />
           <div className="kv">
             {d.day?.low != null && d.day?.high != null && <KV k="Day range" v={`${price(d.day.low, cur)} – ${price(d.day.high, cur)}`} />}
             {d.day?.volume != null && <KV k="Volume" v={compact(d.day.volume)} />}
@@ -362,6 +363,37 @@ export function QuoteBlock({ q, cur, extNote = "" }: { q: Q; cur: string; extNot
 
 export function KV({ k, v, t }: { k: string; v: string; t?: string }) {
   return <div className="kv-item"><div className="muted small">{k}</div><div className={t}>{v}</div></div>;
+}
+
+const shortDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+/** The next earnings day and the dividend, as two small tiles (loaded after the page: it never waits for them). */
+function CalendarTiles({ ticker, cur }: { ticker: string; cur: string }) {
+  const [c, setC] = useState<StockCalendar | null>(null);
+  useEffect(() => {
+    let live = true;
+    setC(null);
+    api.stockCalendar(ticker).then((x) => { if (live) setC(x); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [ticker]);
+  const e = c?.earnings, dv = c?.dividends;
+  if (!e?.next && !dv) return null;
+  return (
+    <div className="cal-tiles">
+      {e?.next && (
+        <div className="cal-tile" title={e.last ? `Last: ${shortDay(e.last)}` : undefined}>
+          <span className="muted small">Earnings</span>
+          <b>{shortDay(e.next)}</b>
+          <span className="muted small">{e.in_days === 0 ? "today" : e.in_days === 1 ? "tomorrow" : `in ${e.in_days} days`}</span>
+        </div>)}
+      {dv && (
+        <div className="cal-tile">
+          <span className="muted small">Dividend{dv.yield_pct != null ? ` · ${dv.yield_pct.toFixed(2)}%` : ""}</span>
+          <b>{dv.rate != null ? `${price(dv.rate, cur)}/yr` : dv.last ? price(dv.last.amount, cur) : "—"}</b>
+          <span className="muted small">{dv.ex_date ? `ex ${shortDay(dv.ex_date)}` : dv.last?.date ? `last ${shortDay(dv.last.date)}` : ""}
+            {dv.pay_date ? ` · paid ${shortDay(dv.pay_date)}` : ""}</span>
+        </div>)}
+    </div>
+  );
 }
 
 export function compact(n: number) {

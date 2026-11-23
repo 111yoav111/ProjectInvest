@@ -258,6 +258,14 @@ export type ReportBody = {
 export type ReportMeta = { id: number; created_at: string; title: string; kind: string; tickers: string[]; source: string; summary: string };
 export type Report = ReportMeta & { body: ReportBody };
 
+/** A stock's calendar: the next (and last) earnings day and its dividend; null parts are not known. */
+export type StockCalendar = {
+  ticker: string;
+  earnings: { next: string | null; in_days: number | null; last: string | null };
+  dividends: { yield_pct: number | null; rate: number | null; ex_date: string | null; pay_date: string | null;
+               last: { date: string | null; amount: number } | null } | null;
+};
+
 export interface Backend {
   readonly kind: "server" | "phone";
   portfolio(force?: boolean): Promise<Snapshot>;
@@ -279,6 +287,7 @@ export interface Backend {
   deleteReport(id: number): Promise<unknown>;
   stock(ticker: string): Promise<StockDetail>;
   stockSeries(ticker: string, range: string): Promise<StockSeries>;
+  stockCalendar(ticker: string): Promise<StockCalendar>;
   sector(name: string): Promise<SectorDetail>;
   timing(ticker: string, view: TimingView): Promise<Timing>;
   // Insiders tab (the phone reads a window of recent reports itself; the PC server reads whole years)
@@ -343,6 +352,7 @@ export class ServerBackend implements Backend {
   deleteReport = (id: number) => this.req("DELETE", `/api/reports/${id}`);
   stock = (t: string) => this.req<StockDetail>("GET", `/api/stock/${encodeURIComponent(t)}`);
   stockSeries = (t: string, range: string) => this.req<StockSeries>("GET", `/api/stock/${encodeURIComponent(t)}/series?range=${range}`);
+  stockCalendar = (t: string) => this.req<StockCalendar>("GET", `/api/stock/${encodeURIComponent(t)}/calendar`);
   sector = (name: string) => this.req<SectorDetail>("GET", `/api/sector/${encodeURIComponent(name)}`);
   patterns = (t: string, window: string) => this.req<PatternPage>("GET", `/api/patterns/${encodeURIComponent(t)}?window=${window}`);
   insidersStatus = (year: number) => this.req<InsidersStatus>("GET", `/api/insiders/status?year=${year}`);
@@ -391,6 +401,7 @@ export const api: Omit<Backend, "kind"> = {
   deleteReport: (id) => active.deleteReport(id),
   stock: (t) => active.stock(t),
   stockSeries: (t, r) => active.stockSeries(t, r),
+  stockCalendar: (t) => active.stockCalendar(t),
   sector: (n) => active.sector(n),
   timing: (t, v) => active.timing(t, v),
   insidersStatus: (y) => active.insidersStatus(y),

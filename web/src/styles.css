@@ -703,3 +703,8 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 .pro-session-tools { gap: 10px; align-items: center; }
 .pro-session-tools .spacer { flex: 1; }
 .pro-session-foot { margin: 0; font-size: 11px; }
+
+/* stock page: the next earnings day and the dividend */
+.cal-tiles { display: flex; gap: 10px; margin: 4px 0 12px; flex-wrap: wrap; }
+.cal-tile { flex: 1 1 140px; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
+.cal-tile b { font-size: 17px; }

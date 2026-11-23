@@ -268,6 +268,11 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         from . import stock
         return await run(stock.earnings, _ticker(ticker))
 
+    @app.get("/api/stock/{ticker}/calendar")
+    async def stock_calendar(ticker: str):
+        from . import stock
+        return await run(stock.calendar, _ticker(ticker))
+
     @app.get("/api/timing/{ticker}")
     async def timing_ep(ticker: str, view: str = "30m", force: bool = False):
         """When during the day is this stock usually at its low? (packages/intraday_timing)"""

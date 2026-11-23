@@ -1,6 +1,6 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
-import type { Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, Trade, WatchItem } from "../api";
+import type { StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
 import { asOf, historySeries, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
@@ -322,6 +322,7 @@ export class LocalBackend implements Backend {
     return { ...d, sector: d.sector ?? a?.sector ?? null, industry: d.industry ?? a?.industry ?? null };
   }
   stockSeries(ticker: string, range: string): Promise<StockSeries> { return yahoo.series(validTicker(ticker), range); }
+  stockCalendar(ticker: string): Promise<StockCalendar> { return yahoo.stockCalendar(validTicker(ticker)); }
 
   /** Time-of-day statistics, computed on the phone (same algorithm as the PC: packages/intraday_timing). */
   private timingCache = new Map<string, { at: number; res: Timing }>();

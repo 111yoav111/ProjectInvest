@@ -197,6 +197,26 @@ def test_earnings_missing_is_empty(monkeypatch):
     assert r["dates"] == [] and r["next"] is None and r["in_days"] is None
 
 
+def test_stock_calendar_earnings_and_dividends(monkeypatch):
+    import datetime as dt
+
+    class DivTicker(EarnTicker):
+        info = {"currency": "USD", "dividendRate": 1.04, "dividendYield": 0.42, "exDividendDate": 1596153600,   # 2020-07-31
+                "dividendDate": 1597276800, "lastDividendValue": 0.26, "lastDividendDate": 1588896000}
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=DivTicker))
+    stock._earn_cache.clear(); stock._cal_cache.clear()
+    r = stock.calendar("AAPL", today=dt.date(2020, 5, 1))
+    assert r["earnings"] == {"next": "2020-07-30", "in_days": 90, "last": "2020-04-30"}
+    assert r["dividends"] == {"yield_pct": 0.42, "rate": 1.04, "ex_date": "2020-07-31", "pay_date": "2020-08-13",
+                              "last": {"date": "2020-05-08", "amount": 0.26}}
+
+    class NoDiv(EarnTicker):
+        info = {"currency": "ILA"}
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(Ticker=NoDiv))
+    stock._earn_cache.clear(); stock._cal_cache.clear()
+    assert stock.calendar("XYZ.TA", today=dt.date(2020, 5, 1))["dividends"] is None
+
+
 def test_prices_rounded_and_small_prices_keep_digits(yf):
     yf.df = frame(3, Open=np.array([270.8299865722656] * 3), Close=np.array([270.83000183105469] * 3))
     b = rows(stock.ohlc("AAPL", "1d", "1Y"))[0]
