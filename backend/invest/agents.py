@@ -1,0 +1,413 @@
+"""The advisor's AI providers. The user picks one in Settings; Claude Code stays the default and runs exactly as
+before (chat.py). Subscription CLIs need no API key: they use the account the user signs in with once.
+
+  claude      Claude Code CLI      (Claude subscription)        chat.py builds its command
+  codex       OpenAI Codex CLI     (ChatGPT subscription)       `codex exec --json`
+  gemini      Gemini CLI           (Google account)             `gemini -p --output-format stream-json`
+  ollama      Ollama, on this PC   (free, local models)         the tool loop below
+  openai_api  OpenAI API key       (pay per use)                the tool loop below
+  gemini_api  Gemini API key       (free tier / pay per use)    the tool loop below
+  anthropic_api  Anthropic API key (pay per use)                the tool loop below
+
+Every provider gets the same advisor brief and the same data tools (`python -m invest.tools ...`). Claude Code is
+limited by its permission list (chat.py READ_TOOLS); Codex and Gemini run in their own sandbox in the project folder
+with network access (the data tools need it); the tool loop can only run the advisor's data tools, read the
+advisor's files and write report drafts. Keys are read from the environment or from Settings (stored in the data
+folder, which is git-ignored), and are sent only to their own provider.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, AsyncIterator, Optional
+from urllib.parse import urlparse
+
+from . import config
+
+PROVIDERS: dict[str, dict[str, Any]] = {
+    "claude": {"name": "Claude", "via": "Claude Code (your Claude subscription)", "kind": "cli", "bin": "claude",
+               "install": "npm install -g @anthropic-ai/claude-code", "login": "claude", "web": True,
+               "signup": "https://claude.ai"},
+    "codex": {"name": "ChatGPT", "via": "OpenAI Codex CLI (your ChatGPT subscription)", "kind": "cli", "bin": "codex",
+              "install": "npm install -g @openai/codex", "login": "codex login", "web": True, "signup": "https://chatgpt.com"},
+    "gemini": {"name": "Gemini", "via": "Gemini CLI (your Google account)", "kind": "cli", "bin": "gemini",
+               "install": "npm install -g @google/gemini-cli", "login": "gemini", "web": True, "signup": "https://gemini.google.com"},
+    "ollama": {"name": "Ollama", "via": "Ollama on this PC (free, private, local)", "kind": "loop", "web": False,
+               "install": {"linux": "curl -fsSL https://ollama.com/install.sh | sh", "darwin": "brew install ollama",
+                           "win32": "winget install Ollama.Ollama"},
+               "login": "ollama pull {model}", "signup": "https://ollama.com/download", "model": "qwen3"},
+    "openai_api": {"name": "OpenAI API", "via": "OpenAI API key (pay per use)", "kind": "loop", "web": False,
+                   "env": "OPENAI_API_KEY", "base": "https://api.openai.com/v1", "model": "gpt-5-mini",
+                   "signup": "https://platform.openai.com/api-keys"},
+    "gemini_api": {"name": "Gemini API", "via": "Gemini API key (free tier)", "kind": "loop", "web": False,
+                   "env": "GEMINI_API_KEY", "base": "https://generativelanguage.googleapis.com/v1beta/openai",
+                   "model": "gemini-2.5-flash", "signup": "https://aistudio.google.com/apikey"},
+    "anthropic_api": {"name": "Anthropic API", "via": "Anthropic API key (pay per use)", "kind": "loop", "web": False,
+                      "env": "ANTHROPIC_API_KEY", "base": "https://api.anthropic.com/v1", "model": "claude-sonnet-4-5",
+                      "signup": "https://console.anthropic.com/settings/keys"},
+}
+ORDER = ["claude", "codex", "gemini", "ollama", "openai_api", "gemini_api", "anthropic_api"]
+OLLAMA = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
+
+
+def _windows() -> bool:
+    return os.name == "nt"
+
+
+def cli_bin(pid: str) -> Optional[str]:
+    """The provider's program: <NAME>_BIN in the environment (tests use a .py file), else on PATH."""
+    return os.environ.get(f"{pid.upper()}_BIN") or shutil.which(PROVIDERS[pid]["bin"])
+
+
+def cli_argv(pid: str) -> list[str]:
+    """How to start a CLI. A .py path (tests) runs with Python. On Windows npm installs a .cmd shim, which re-reads
+    arguments through cmd.exe; the package's own JavaScript is run with node when it can be found."""
+    if pid == "claude":
+        from .chat import claude_argv
+        return claude_argv()
+    b = cli_bin(pid) or PROVIDERS[pid]["bin"]
+    if b.lower().endswith(".py"):
+        return [sys.executable, b]
+    if _windows() and b.lower().endswith((".cmd", ".bat")):
+        pkg = {"codex": ("@openai", "codex", "bin/codex.js"), "gemini": ("@google", "gemini-cli", "dist/index.js")}.get(pid)
+        node = shutil.which("node")
+        if pkg and node:
+            js = Path(b).parent / "node_modules" / pkg[0] / pkg[1] / pkg[2]
+            if js.is_file():
+                return [node, str(js)]
+    return [b]
+
+
+def _key(pid: str, settings: dict) -> str:
+    p = PROVIDERS[pid]
+    return (os.environ.get(p.get("env", "")) or "").strip() or str((settings.get("agent", {}).get("keys") or {}).get(pid) or "").strip()
+
+
+def _ollama_models(timeout: float = 1.5) -> Optional[list[str]]:
+    """Models installed in Ollama, or None when Ollama is not running."""
+    import httpx
+    try:
+        r = httpx.get(f"{OLLAMA}/api/tags", timeout=timeout)
+        return [m.get("name", "") for m in (r.json().get("models") or [])] if r.status_code == 200 else None
+    except Exception:
+        return None
+
+
+def _signed_in(pid: str) -> Optional[bool]:
+    """Best effort: True / False when it can be told, None when unknown (then the first question says)."""
+    home = Path.home()
+    if pid == "codex":
+        try:
+            r = subprocess.run([*cli_argv("codex"), "login", "status"], capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=15)
+            return r.returncode == 0
+        except Exception:
+            return None
+    if pid == "gemini":
+        if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
+            return True
+        return (home / ".gemini" / "oauth_creds.json").is_file() or None
+    if pid == "claude":
+        if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+            return True
+        return (home / ".claude" / ".credentials.json").is_file() or (home / ".claude.json").is_file() or None
+    return None
+
+
+def model_of(pid: str, settings: dict) -> str:
+    return str((settings.get("agent", {}).get("models") or {}).get(pid) or PROVIDERS[pid].get("model") or "")
+
+
+def provider_status(pid: str, settings: dict, quick: bool = False) -> dict:
+    """Is this provider ready? With what to run (or open) to connect it when not."""
+    p = PROVIDERS[pid]
+    plat = "win32" if _windows() else sys.platform if sys.platform in ("darwin",) else "linux"
+    out: dict[str, Any] = {"id": pid, "name": p["name"], "via": p["via"], "web_search": p["web"], "signup": p.get("signup")}
+    if p["kind"] == "cli":
+        found = bool(cli_bin(pid))
+        signed = None if quick or not found else _signed_in(pid)
+        out.update(installed=found, signed_in=signed, ready=found and signed is not False,
+                   connect=None if found and signed else (f"{p['install']} && {p['login']}" if not found else p["login"]))
+    elif pid == "ollama":
+        models = _ollama_models()
+        m = model_of(pid, settings)
+        has = models is not None and any(x == m or x.split(":")[0] == m.split(":")[0] for x in models)
+        inst = p["install"][plat]
+        out.update(installed=models is not None or bool(shutil.which("ollama")), running=models is not None, model=m,
+                   ready=bool(has), connect=None if has else (f"ollama pull {m}" if models is not None or shutil.which("ollama")
+                                                             else f"{inst} && ollama pull {m}"))
+    else:
+        has = bool(_key(pid, settings))
+        out.update(installed=True, ready=has, model=model_of(pid, settings), key_env=p["env"],
+                   connect=None if has else f"key: {p['signup']}")
+    return out
+
+
+def active(settings: dict) -> str:
+    pid = str(settings.get("agent", {}).get("provider") or "claude")
+    return pid if pid in PROVIDERS else "claude"
+
+
+def all_status(settings: dict) -> list[dict]:
+    return [provider_status(pid, settings) for pid in ORDER]
+
+
+# ------------------------------------------------------------------ Codex CLI (ChatGPT)
+_help: dict[str, str] = {}
+
+
+def _help_of(pid: str, *sub: str) -> str:
+    key = f"{pid}:{' '.join(sub)}:{cli_bin(pid)}"
+    if key not in _help:
+        try:
+            r = subprocess.run([*cli_argv(pid), *sub, "--help"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20)
+            _help[key] = r.stdout + r.stderr
+        except Exception:
+            _help[key] = ""
+    return _help[key]
+
+
+def _has(pid: str, option: str, *sub: str) -> bool:
+    return re.search(rf"(^|[\s,]){re.escape(option)}([\s,=]|$)", _help_of(pid, *sub), re.M) is not None
+
+
+def first_prompt(brief: str, message: str) -> str:
+    """CLIs without a system-prompt option get the advisor's brief once, at the top of the first message."""
+    return f"<advisor_instructions>\n{brief}\n</advisor_instructions>\n\n{message}"
+
+
+def codex_cmd(message: str, session_id: Optional[str], brief: str) -> list[str]:
+    repo = str(config.REPO_ROOT)
+    # writes only inside the project folder (report drafts); the data tools need the network
+    opts = ["--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true"]
+    if _has("codex", "--search", "exec"):
+        opts.append("--search")
+    if session_id:
+        return [*cli_argv("codex"), "exec", "-C", repo, *opts, "resume", session_id, message]
+    return [*cli_argv("codex"), "exec", "-C", repo, *opts, first_prompt(brief, message)]
+
+
+def _codex_label(item: dict) -> Optional[str]:
+    t = item.get("type")
+    if t == "command_execution":
+        from .chat import tool_label
+        return tool_label("Bash", {"command": str(item.get("command") or "")})
+    if t == "web_search":
+        return f"Searching: {str(item.get('query') or '')[:80]}".rstrip(": ")
+    if t == "file_change":
+        return "Writing a report draft"
+    if t == "mcp_tool_call":
+        return str(item.get("tool") or "Working")
+    return None
+
+
+def parse_codex(line: str, seen: set) -> list[dict]:
+    try:
+        ev = json.loads(line)
+    except json.JSONDecodeError:
+        return []
+    t, out = ev.get("type"), []
+    if t == "thread.started" and ev.get("thread_id"):
+        out.append({"type": "session", "session_id": ev["thread_id"]})
+    elif t in ("item.started", "item.completed"):
+        item = ev.get("item") or {}
+        iid = item.get("id")
+        if item.get("type") == "agent_message" and t == "item.completed" and str(item.get("text") or "").strip():
+            out.append({"type": "text", "text": str(item["text"]).strip()})
+        elif iid not in seen:
+            lab = _codex_label(item)
+            if lab:
+                seen.add(iid)
+                out.append({"type": "tool", "label": lab})
+    elif t in ("turn.failed", "error"):
+        err = ev.get("error") or {}
+        msg = err.get("message") if isinstance(err, dict) else err
+        out.append({"type": "error", "message": str(msg or ev.get("message") or t)[:300]})
+    return out
+
+
+# ------------------------------------------------------------------ Gemini CLI
+def gemini_cmd(message: str, session_id: Optional[str], brief: str) -> list[str]:
+    cmd = [*cli_argv("gemini"), "--output-format", "stream-json"]
+    cmd += ["--approval-mode", "yolo"] if _has("gemini", "--approval-mode") else ["--yolo"]
+    if _has("gemini", "--skip-trust"):
+        cmd.append("--skip-trust")
+    if session_id:
+        cmd += ["--resume", session_id]
+    # a leading "-" would be read as an option
+    text = message if session_id else first_prompt(brief, message)
+    return cmd + ["-p", (" " + text) if text.startswith("-") else text]
+
+
+def parse_gemini(line: str, buf: list[str]) -> list[dict]:
+    """stream-json events: init (session id), message (the answer, maybe in pieces), tool_use, tool_result, error,
+    result. Pieces of one answer are joined and sent when the answer ends (a tool call or the result)."""
+    try:
+        ev = json.loads(line)
+    except json.JSONDecodeError:
+        return []
+    t, out = ev.get("type"), []
+
+    def flush() -> None:
+        text = "".join(buf).strip()
+        buf.clear()
+        if text:
+            out.append({"type": "text", "text": text})
+    sid = ev.get("session_id") or ev.get("sessionId")
+    if t == "init" and sid:
+        out.append({"type": "session", "session_id": sid})
+    elif t == "message" and ev.get("role", "assistant") == "assistant":
+        c = ev.get("content")
+        piece = c if isinstance(c, str) else "".join(x.get("text", "") for x in c or [] if isinstance(x, dict))
+        buf.append(piece)
+        if not ev.get("delta"):
+            flush()
+    elif t == "tool_use":
+        flush()
+        name, inp = str(ev.get("tool_name") or ev.get("name") or ""), ev.get("parameters") or ev.get("args") or {}
+        from .chat import tool_label
+        if name in ("run_shell_command", "shell"):
+            out.append({"type": "tool", "label": tool_label("Bash", {"command": inp.get("command", "")})})
+        elif "search" in name:
+            out.append({"type": "tool", "label": f"Searching: {str(inp.get('query', ''))[:80]}"})
+        elif "fetch" in name:
+            out.append({"type": "tool", "label": "Reading a web page"})
+        else:
+            out.append({"type": "tool", "label": "Working"})
+    elif t in ("error", "result"):
+        flush()
+        bad = t == "error" or ev.get("status") not in (None, "success")
+        if bad:
+            err = ev.get("error") or ev.get("message") or ev.get("status")
+            out.append({"type": "error", "message": str(err.get("message") if isinstance(err, dict) else err)[:300]})
+        if t == "result" and sid:
+            out.append({"type": "session", "session_id": sid})
+    return out
+
+
+# ------------------------------------------------------------------ the tool loop (Ollama, API keys)
+TOOL_CMDS = {"portfolio", "brief", "quote", "timing", "officials", "now", "company", "ratings", "insiders", "financials",
+             "news", "price", "peers", "gov", "bars", "patterns", "scan", "alerts", "universe", "report"}
+EDIT_CMDS = {"edit", "peers-set"}
+READABLE = (".claude/skills", "docs", ".inbox", "README.md")
+TOOLS = [
+    {"type": "function", "function": {"name": "invest_tool", "description":
+        "Run one ProjectInvest data tool: the arguments after `python -m invest.tools`, e.g. `brief NVDA`, `portfolio`, "
+        "`quote AAPL MSFT`, `report save .inbox/report.json --title \"...\" --kind analysis`. Returns its JSON output.",
+        "parameters": {"type": "object", "properties": {"args": {"type": "string"}}, "required": ["args"]}}},
+    {"type": "function", "function": {"name": "read_file", "description":
+        "Read an advisor file: .claude/skills/invest/SKILL.md (the advisor's full instructions), docs/..., README.md, .inbox/...",
+        "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
+    {"type": "function", "function": {"name": "write_draft", "description":
+        "Write a report draft into the .inbox folder (e.g. name `report.json`), to save it with `invest_tool report save`.",
+        "parameters": {"type": "object", "properties": {"name": {"type": "string"}, "content": {"type": "string"}},
+                       "required": ["name", "content"]}}},
+    {"type": "function", "function": {"name": "web_fetch", "description":
+        "Read a public web page (https) as text: a news article, a filing, a company page.",
+        "parameters": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]}}},
+]
+LOOP_NOTE = ("\nYou have four tools: invest_tool (the data tools in the instructions; write `brief NVDA`, not the "
+             "`python -m invest.tools` part), read_file, write_draft (report drafts in .inbox) and web_fetch (one https page). "
+             "You have no web search: use the data tools' news and sources, fetch pages you know, and say plainly what you "
+             "could not check.")
+
+
+def _inside(path: str) -> Optional[Path]:
+    root = config.REPO_ROOT.resolve()
+    p = (root / path).resolve()
+    rel = p.relative_to(root).as_posix() if p.is_relative_to(root) else None
+    return p if rel and any(rel == r or rel.startswith(r + "/") for r in READABLE) else None
+
+
+async def _run_tool(name: str, args: dict, env: dict, edits: bool) -> str:
+    try:
+        if name == "invest_tool":
+            parts = shlex.split(str(args.get("args") or ""), posix=not _windows())
+            if parts[:3] == ["python", "-m", "invest.tools"]:
+                parts = parts[3:]
+            if not parts or parts[0] not in TOOL_CMDS | (EDIT_CMDS if edits else set()):
+                return f"Not allowed: {parts[:1]}. Allowed: {', '.join(sorted(TOOL_CMDS | (EDIT_CMDS if edits else set())))}"
+            proc = await asyncio.create_subprocess_exec(sys.executable, "-m", "invest.tools", *parts, cwd=str(config.REPO_ROOT),
+                                                        env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=240)
+            return out.decode("utf-8", "replace")[-24000:]
+        if name == "read_file":
+            p = _inside(str(args.get("path") or ""))
+            return p.read_text(encoding="utf-8")[:40000] if p and p.is_file() else "Not readable (only the advisor's files)."
+        if name == "write_draft":
+            fn = re.sub(r"[^\w.\-]", "_", Path(str(args.get("name") or "report.json")).name)
+            d = config.REPO_ROOT / ".inbox"
+            d.mkdir(exist_ok=True)
+            (d / fn).write_text(str(args.get("content") or ""), encoding="utf-8")
+            return f"Saved .inbox/{fn}"
+        if name == "web_fetch":
+            import httpx
+            url = str(args.get("url") or "")
+            if urlparse(url).scheme != "https":
+                return "Only https pages."
+            async with httpx.AsyncClient(timeout=20, follow_redirects=True) as c:
+                r = await c.get(url, headers={"User-Agent": "ProjectInvest/1.0 (portfolio app)"})
+            text = re.sub(r"<(script|style)[\s\S]*?</\1>", " ", r.text, flags=re.I)
+            text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text))
+            return f"HTTP {r.status_code}\n{text[:16000]}"
+    except Exception as e:
+        return f"Error: {type(e).__name__}: {str(e)[:300]}"
+    return f"Unknown tool {name}"
+
+
+def _label(name: str, args: dict) -> str:
+    from .chat import tool_label
+    if name == "invest_tool":
+        return tool_label("Bash", {"command": "python -m invest.tools " + str(args.get("args") or "")})
+    if name == "read_file":
+        return "Loading advisor instructions" if "SKILL" in str(args.get("path")) else "Reading a file"
+    if name == "write_draft":
+        return "Writing a report draft"
+    return f"Reading {urlparse(str(args.get('url') or '')).netloc}"
+
+
+async def loop(pid: str, settings: dict, brief: str, history: list[dict], message: str, env: dict,
+               max_steps: int = 30, transport: Any = None) -> AsyncIterator[dict]:
+    """A plain tool-calling loop over an OpenAI-compatible chat API (Ollama's, OpenAI's, Gemini's and Anthropic's)."""
+    import httpx
+    p = PROVIDERS[pid]
+    base = f"{OLLAMA}/v1" if pid == "ollama" else p["base"]
+    key = "ollama" if pid == "ollama" else _key(pid, settings)
+    if not key:
+        yield {"type": "error", "message": f"No {p['name']} key: set {p.get('env')} or paste it in Settings > Advisor."}
+        return
+    edits = settings["agent"]["allow_portfolio_edits"] == "on_request"
+    msgs: list[dict] = [{"role": "system", "content": brief + LOOP_NOTE}, *history, {"role": "user", "content": message}]
+    async with httpx.AsyncClient(timeout=300, transport=transport) as client:
+        for _ in range(max_steps):
+            r = await client.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key}"},
+                                  json={"model": model_of(pid, settings), "messages": msgs, "tools": TOOLS})
+            if r.status_code != 200:
+                yield {"type": "error", "message": f"{p['name']}: HTTP {r.status_code} {r.text[:240]}"}
+                return
+            m = ((r.json().get("choices") or [{}])[0]).get("message") or {}
+            calls = m.get("tool_calls") or []
+            text = str(m.get("content") or "").strip()
+            text = re.sub(r"<think>[\s\S]*?</think>", "", text).strip()       # local reasoning models' thinking
+            if text:
+                yield {"type": "text", "text": text}
+            if not calls:
+                return
+            msgs.append({"role": "assistant", "content": m.get("content") or "", "tool_calls": calls})
+            for c in calls:
+                fn = c.get("function") or {}
+                try:
+                    args = json.loads(fn.get("arguments") or "{}") if isinstance(fn.get("arguments"), str) else (fn.get("arguments") or {})
+                except json.JSONDecodeError:
+                    args = {}
+                yield {"type": "tool", "label": _label(fn.get("name", ""), args)}
+                res = await _run_tool(fn.get("name", ""), args, env, edits)
+                msgs.append({"role": "tool", "tool_call_id": c.get("id") or fn.get("name"), "content": res})
+    yield {"type": "error", "message": f"Stopped after {max_steps} steps."}

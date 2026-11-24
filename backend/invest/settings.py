@@ -40,6 +40,12 @@ DEFAULTS: dict[str, Any] = {
     "agent": {
         "allow_portfolio_edits": "on_request",   # never | on_request
         "web_chat": True,
+        # the advisor's AI (agents.py): claude (Claude Code, default) | codex (ChatGPT) | gemini | ollama |
+        # openai_api | gemini_api | anthropic_api; models and keys per provider (keys stay in the data folder)
+        "provider": "claude",
+        "models": {},
+        "keys": {},
+        "setup_skipped": False,            # "don't ask again" in start.py's AI setup
     },
     # Insiders tab. Both are the user's own choice; nothing is filled in for them.
     "sources": {
@@ -60,11 +66,28 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
+MASK = "••••"
+
+
+def public_settings(s: dict) -> dict:
+    """Settings as the web page and the advisor see them: saved API keys only as "••••" + their last 4 characters."""
+    out = copy.deepcopy(s)
+    keys = (out.get("agent") or {}).get("keys") or {}
+    for k, v in list(keys.items()):
+        keys[k] = (MASK + str(v)[-4:]) if v else ""
+    return out
+
+
 def get_settings(db: DB) -> dict:
     return _merge(DEFAULTS, db.get_json("settings", {}))
 
 
 def update_settings(db: DB, patch: dict) -> dict:
+    # a key shown masked and sent back unchanged keeps the saved one
+    keys = ((patch or {}).get("agent") or {}).get("keys")
+    if isinstance(keys, dict):
+        for k in [k for k, v in keys.items() if isinstance(v, str) and v.startswith(MASK)]:
+            keys.pop(k)
     cur = _merge(db.get_json("settings", {}), patch)
     unknown = set(patch) - set(DEFAULTS)
     if unknown:

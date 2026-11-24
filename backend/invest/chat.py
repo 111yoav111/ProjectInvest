@@ -1,5 +1,6 @@
-"""Web chat → Claude Code (headless), on this machine, on the user's own
-Claude subscription (no API key, no per-call cost).
+"""Web chat → the advisor's AI, on this machine. By default Claude Code (headless) on the user's own Claude
+subscription (no API key, no per-call cost); Settings can pick another provider (agents.py: ChatGPT via the Codex
+CLI, Gemini CLI, Ollama, or an API key).
 
 Runs `claude -p ... --output-format stream-json` in the repo folder, so the
 /invest skill and CLAUDE.md load, and streams simplified events to the browser:
@@ -15,7 +16,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
-from typing import AsyncIterator, Optional
+from typing import Any, AsyncIterator, Optional
 from urllib.parse import urlparse
 
 from . import config
@@ -135,12 +136,22 @@ def claude_argv() -> list[str]:
     return [b]
 
 
-def status() -> dict:
-    b = claude_bin()
-    if not b:
-        return {"available": False, "reason": "Claude Code CLI (`claude`) not found on PATH. Install it and log in, "
-                                              "or use /invest in a Claude Code terminal."}
-    return {"available": True, "binary": b}
+def status(settings: Optional[dict] = None) -> dict:
+    """Is the chosen AI provider ready? (Claude Code unless Settings picked another.) With what connects it when not."""
+    from . import agents
+    pid = agents.active(settings or {})
+    if pid == "claude" and settings is None:          # the old call: Claude Code only
+        b = claude_bin()
+        if not b:
+            return {"available": False, "provider": "claude", "reason": "Claude Code CLI (`claude`) not found on PATH. Install it and log in, "
+                                                                        "or use /invest in a Claude Code terminal."}
+        return {"available": True, "provider": "claude", "binary": b}
+    st = agents.provider_status(pid, settings or {})
+    out = {"available": bool(st["ready"]), "provider": pid, "provider_name": st["name"], "via": st["via"], "connect": st.get("connect"),
+           "signup": st.get("signup"), "web_search": st["web_search"]}
+    if not st["ready"]:
+        out["reason"] = f"{st['name']} is not connected yet."
+    return out
 
 
 def now_text() -> str:
@@ -361,8 +372,11 @@ class ChatRunner:
 
     async def _drive(self, cid: str, message: str, mode: str, context: Optional[str]) -> None:
         session = (self.chats.row(cid) or {}).get("session_id")
+        # the conversation so far (for providers that do not keep sessions themselves), without the message just added
+        msgs = (self.chats.get(cid) or {}).get("messages") or []
+        history = [{"role": m["role"], "content": m["text"]} for m in msgs[:-1] if m["role"] in ("user", "assistant")][-20:]
         try:
-            async for ev in self.run(message, session, mode, context):
+            async for ev in self.run(message, session, mode, context, history=history):
                 t = ev["type"]
                 if t == "session":
                     self.chats.set(cid, session_id=ev["session_id"])
@@ -401,16 +415,26 @@ class ChatRunner:
         return int(r["m"] or 0) if r else 0
 
     async def run(self, message: str, session_id: Optional[str] = None, mode: str = "full",
-                  context: Optional[str] = None) -> AsyncIterator[dict]:
+                  context: Optional[str] = None, history: Optional[list[dict]] = None) -> AsyncIterator[dict]:
+        from . import agents
+        settings = get_settings(self.db)
+        pid = agents.active(settings)
+        if pid != "claude":
+            async for ev in self._run_other(pid, settings, message, session_id, mode, context, history or []):
+                yield ev
+            return
         if not claude_bin():
             yield {"type": "error", "message": status()["reason"]}
             return
         if self.lock.locked():
             yield {"type": "error", "message": "The advisor is busy with another request. Try again when it finishes."}
             return
+        # a chat started with another provider: its session is not Claude Code's
+        if session_id and ":" in session_id:
+            session_id = None
         async with self.lock:
             before = self._max_report()
-            policy = get_settings(self.db)["agent"]["allow_portfolio_edits"]
+            policy = settings["agent"]["allow_portfolio_edits"]
             proc = await asyncio.create_subprocess_exec(
                 *build_cmd(message, session_id, policy, mode, context), cwd=str(config.REPO_ROOT), env=self._env(),
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -436,3 +460,53 @@ class ChatRunner:
                     await proc.wait()
                 if not err_task.done():
                     err_task.cancel()
+
+    async def _run_other(self, pid: str, settings: dict, message: str, session_id: Optional[str], mode: str,
+                         context: Optional[str], history: list[dict]) -> AsyncIterator[dict]:
+        """ChatGPT (Codex CLI), Gemini CLI, Ollama or an API key: the same brief, tools and events as Claude Code."""
+        from . import agents
+        st = agents.provider_status(pid, settings, quick=True)
+        if not st["ready"]:
+            how = f" Run: {st['connect']}" if st.get("connect") and not str(st["connect"]).startswith("key:") else \
+                f" Get a key at {st.get('signup')} and paste it in Settings > Advisor." if st.get("connect") else ""
+            yield {"type": "error", "message": f"{st['name']} is not connected yet.{how}"}
+            return
+        if self.lock.locked():
+            yield {"type": "error", "message": "The advisor is busy with another request. Try again when it finishes."}
+            return
+        brief = system_prompt(settings["agent"]["allow_portfolio_edits"], mode, context)
+        # sessions are stored as "provider:id", so a chat moved to another provider starts a new session there
+        own = session_id.split(":", 1)[1] if session_id and session_id.startswith(pid + ":") else None
+        async with self.lock:
+            before = self._max_report()
+            if agents.PROVIDERS[pid]["kind"] == "loop":
+                async for ev in agents.loop(pid, settings, brief, history, message, self._env()):
+                    yield ev
+            else:
+                cmd = agents.codex_cmd(message, own, brief) if pid == "codex" else agents.gemini_cmd(message, own, brief)
+                state: Any = set() if pid == "codex" else []
+                parse = agents.parse_codex if pid == "codex" else agents.parse_gemini
+                proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(config.REPO_ROOT), env=self._env(),
+                                                            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+                                                            stderr=asyncio.subprocess.PIPE, limit=16 * 1024 * 1024)
+                err_task = asyncio.create_task(_tail(proc.stderr))
+                try:
+                    assert proc.stdout is not None
+                    async for raw in proc.stdout:
+                        for ev in parse(raw.decode("utf-8", "replace"), state):
+                            if ev["type"] == "session":
+                                ev = {**ev, "session_id": f"{pid}:{ev['session_id']}"}
+                            yield ev
+                    code = await proc.wait()
+                    if code != 0:
+                        err = (await err_task).decode("utf-8", "replace")[-400:]
+                        yield {"type": "error", "message": f"{st['name']} exited with {code}. {err}".strip()}
+                finally:
+                    if proc.returncode is None:
+                        proc.kill()
+                        await proc.wait()
+                    if not err_task.done():
+                        err_task.cancel()
+            for r in self.db.all("SELECT id FROM reports WHERE id > ? ORDER BY id", (before,)):
+                yield {"type": "report", "id": r["id"]}
+            yield {"type": "done"}
