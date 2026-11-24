@@ -105,6 +105,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out"
           cp "$src" "$RUNNER_TEMP/out/ProjectInvest-${PI_VERSION_NAME}-${PI_VERSION_CODE}.apk"
           ls -la "$RUNNER_TEMP/out"
+      - name: The smaller release keeps what the app reaches by name (R8 check)
+        if: env.SIGNED == '1'
+        working-directory: web/android
+        run: ./check-release.sh app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
           name: ProjectInvest-apk

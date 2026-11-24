@@ -14,7 +14,11 @@ const dayLabel = (d: string, now: number) => {
   if (d === dayOf(now - 86400000)) return "Yesterday";
   return new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
 };
-export const openStory = (url: string) => (isNative() ? Browser.open({ url }) : window.open(url, "_blank", "noopener"));
+/** A story or filing, in the browser: web addresses only (a feed's link is never trusted to be one). */
+export const openStory = (url: string) => {
+  if (!/^https?:\/\//i.test(url)) return Promise.resolve();
+  return isNative() ? Browser.open({ url }) : Promise.resolve(void window.open(url, "_blank", "noopener"));
+};
 const goStock = (t: string) => { window.location.hash = `#/stock/${encodeURIComponent(t)}`; };
 const PAGE = 25, DISMISS = "pi.alerts.allow.later";
 const later = () => { try { return localStorage.getItem(DISMISS) === "1"; } catch { return false; } };

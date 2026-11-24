@@ -2,6 +2,7 @@
 // needs to refresh its numbers on its own. Phone only; off until the user turns it on.
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { Snapshot } from "../api";
+import { getDevice } from "../device";
 import { store } from "../local/storage";
 import { cleanConfig, compute, extraSymbols, type WidgetConfig, type WidgetData, type WidgetSpec } from "./model";
 
@@ -24,9 +25,15 @@ const parse = (s: NativeState): WidgetState => {
   return { enabled: !!s.enabled, count: s.count ?? 0, canPin: !!s.canPin, data, fetchedAt: s.fetchedAt ?? 0 };
 };
 
-export async function loadConfig(accent?: string): Promise<WidgetConfig> {
-  return cleanConfig(await store.getJson<unknown>(KEY, null), accent);
+/** Does the app hide money amounts (or lock itself)? Then the widget, which the lock does not cover, hides them too. */
+export async function appHides(): Promise<boolean> {
+  try { const d = await getDevice(); return !!(d.hide_amounts || d.lock); } catch { return false; }
 }
+export async function loadConfig(accent?: string): Promise<WidgetConfig> {
+  return cleanConfig(await store.getJson<unknown>(KEY, null), accent, await appHides());
+}
+/** What the home screen gets: amounts hidden whenever the app hides them. */
+const shown = async (c: WidgetConfig): Promise<WidgetConfig> => ((await appHides()) ? { ...c, hide: true } : c);
 export async function widgetState(): Promise<WidgetState | null> {
   if (!widgetHere()) return null;
   try { return parse(await Plugin.status()); } catch { return null; }
@@ -42,10 +49,11 @@ export function specOf(snap: Snapshot, c: WidgetConfig): WidgetSpec {
     extra: extraSymbols(c),
   };
 }
-/** What Android refreshes only when it changes: the holdings (not their prices) and the extra symbols. */
-const keyOf = (s: WidgetSpec) => JSON.stringify([s.base, Math.round(s.cash), s.holdings.map((h) => [h.t, h.sh, Math.round(h.fx * 1e4), h.cost]), s.extra]);
+/** What makes Android read Yahoo at once: new holdings, shares or symbols (not prices, rates or costs, which move all day). */
+const keyOf = (s: WidgetSpec) => JSON.stringify([s.base, s.holdings.map((h) => [h.t, h.sh]), s.extra]);
 
 let last: Snapshot | null = null;
+let synced = { key: "", at: 0 };
 /** The app's own numbers for the widget, from the snapshot on screen (no lines until Android reads the day). */
 export const dataOf = (snap: Snapshot, c: WidgetConfig): WidgetData => compute(specOf(snap, c), {}, Date.now());
 
@@ -54,10 +62,13 @@ export async function syncWidget(snap: Snapshot, accent?: string): Promise<void>
   last = snap;
   if (!widgetHere()) return;
   try {
+    const c = await loadConfig(accent), spec = specOf(snap, c), key = keyOf(spec);
+    // the same holdings within 5 minutes: nothing to tell (prices alone do not need a redraw every refresh)
+    if (key === synced.key && Date.now() - synced.at < 5 * 60_000) return;
     const st = await Plugin.status();
     if (!st.enabled) return;
-    const c = await loadConfig(accent), spec = specOf(snap, c);
-    await Plugin.save({ config: JSON.stringify(c), spec: JSON.stringify(spec), data: JSON.stringify(dataOf(snap, c)), key: keyOf(spec) });
+    await Plugin.save({ config: JSON.stringify(await shown(c)), spec: JSON.stringify(spec), data: JSON.stringify(dataOf(snap, c)), key });
+    synced = { key, at: Date.now() };
   } catch { /* the widget keeps its last picture */ }
 }
 /** The editor saves: the config (and the spec, when the blocks need new symbols). */
@@ -65,8 +76,10 @@ export async function saveWidget(c: WidgetConfig, snap: Snapshot | null = last):
   await store.setJson(KEY, c);
   if (!widgetHere()) return null;
   try {
-    const spec = snap ? specOf(snap, c) : null;
-    return parse(await Plugin.save({ config: JSON.stringify(c), ...(spec && snap ? { spec: JSON.stringify(spec), data: JSON.stringify(dataOf(snap, c)), key: keyOf(spec) } : {}) }));
+    const on = (await Plugin.status()).enabled;
+    // the holdings go to Android only while the widget is on
+    const spec = on && snap ? specOf(snap, c) : null;
+    return parse(await Plugin.save({ config: JSON.stringify(await shown(c)), ...(spec && snap ? { spec: JSON.stringify(spec), data: JSON.stringify(dataOf(snap, c)), key: keyOf(spec) } : {}) }));
   } catch { return null; }
 }
 export async function enableWidget(on: boolean): Promise<WidgetState | null> {

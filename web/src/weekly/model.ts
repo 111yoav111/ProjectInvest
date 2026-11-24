@@ -65,7 +65,8 @@ export const nextDue = (now: number, day: number, hour: number) => {
 export function due(p: WeeklyPrefs, now: number): number | null {
   if (!p.on) return null;
   const at = lastDue(now, p.day, p.hour);
-  return at > p.seen && at >= p.since ? at : null;
+  // once a week: never a second card within 5 days of the last one (also after the day or hour is changed)
+  return at > p.seen && at - p.seen > 5 * 86400000 && at >= p.since ? at : null;
 }
 
 // ---------------------------------------------------------------- the summary
@@ -81,9 +82,21 @@ export type Recap = {
 };
 const iso = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const r2 = (x: number) => Math.round(x * 100) / 100;
-/** The week that ends at `at`: from the day 7 days before (exclusive) to that day. */
+const dayShift = (ms: number, days: number) => { const d = new Date(ms); d.setDate(d.getDate() + days); return d.getTime(); };
+/**
+ * The week that ends at `at`: seven calendar days up to that day, or up to the day before when the moment is before
+ * the afternoon (that day's close is not in yet, and the card would change with the time it is opened).
+ */
 export function weekOf(at: number): { from: string; to: string } {
-  return { from: iso(at - 6 * 86400000), to: iso(at) };
+  const end = new Date(at).getHours() < 16 ? dayShift(at, -1) : at;
+  return { from: iso(dayShift(end, -6)), to: iso(end) };
+}
+/** A stock's move over the week from its daily points: the last close before `from` to the last close up to `to`. */
+export function weekMove(points: { t: number; p: number; ext?: boolean }[], week: { from: string; to: string }): number | null {
+  const ps = points.filter((x) => !x.ext && Number.isFinite(x.p)).map((x) => ({ d: iso(x.t * 1000), p: x.p }));
+  const before = ps.filter((x) => x.d < week.from), upto = ps.filter((x) => x.d <= week.to);
+  const a = before.length ? before[before.length - 1].p : null, b = upto.length ? upto[upto.length - 1].p : null;
+  return a && b != null && upto[upto.length - 1].d >= week.from ? ((b - a) / a) * 100 : null;
 }
 export function summarize(h: History, week: { from: string; to: string }, moves: Record<string, number>, market: number | null,
                           ahead: { t: string; date: string }[], alerts: { n: number; top: string | null }): Recap {
@@ -101,7 +114,7 @@ export function summarize(h: History, week: { from: string; to: string }, moves:
     change: start != null && end != null ? r2(end - start) : null,
     pct: start && end != null ? r2(((end - start) / start) * 100) : null,
     points, days, best, worst, market: market == null ? null : r2(market),
-    ahead: ahead.filter((a) => a.date > week.to).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.t < b.t ? -1 : 1)).slice(0, 4),
+    ahead: ahead.filter((a) => a.date > week.to && a.date <= iso(dayShift(Date.parse(`${week.to}T12:00:00`), 7))).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.t < b.t ? -1 : 1)).slice(0, 4),
     alerts,
   };
 }

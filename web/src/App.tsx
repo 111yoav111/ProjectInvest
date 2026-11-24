@@ -115,6 +115,7 @@ export default function App() {
     try { setSettings(await api.settings()); } catch (e) { setErr((e as Error).message); }
     load();
     alerts().then((n) => n.onAppOpen());           // stock alerts: a few seconds later, send the stocks and read due insiders
+    if (phoneUi()) import("./weekly/client").then((w) => w.armBell()).catch(() => undefined);   // the recap's notification follows clock changes
   }, [load, passLock]);
 
   useEffect(() => { boot(); }, [boot]);
@@ -122,18 +123,24 @@ export default function App() {
   // Phone styles also reach dialogs, which render at the end of <body> (outside .app).
   useEffect(() => { document.body.classList.toggle("phone-ui", phone); }, [phone]);
 
-  // Re-lock after the app has been in the background for a while.
+  // Re-lock after the app has been in the background for a while. With the lock on, the screen is covered the moment
+  // the app leaves, so nothing shows before the lock comes back (nor in the recent-apps picture).
+  const [covered, setCovered] = useState(false);
+  const lockOn = useRef(false);
+  useEffect(() => { getDevice().then((d) => { lockOn.current = !!d.lock; }).catch(() => undefined); }, [ready]);
   useEffect(() => {
     if (!isNative()) return;
     let hiddenAt = 0;
     const h = CapApp.addListener("appStateChange", async ({ isActive }) => {
-      if (!isActive) { hiddenAt = Date.now(); return; }
+      if (!isActive) { hiddenAt = Date.now(); if (lockOn.current) setCovered(true); return; }
       alerts().then((n) => n.onAppOpen());
       const dev = await getDevice();
+      lockOn.current = !!dev.lock;
       if (dev.lock && hiddenAt && Date.now() - hiddenAt > RELOCK_AFTER_MS) {
         setLocked(true);
+        setCovered(false);
         if (await passLock()) setLocked(false);
-      }
+      } else setCovered(false);
     });
     return () => { h.then((x) => x.remove()); };
   }, [passLock]);
@@ -151,26 +158,38 @@ export default function App() {
   }, [snap, phone, settings?.layout.accent]);
   // Phone: the weekly recap pops up once, when its moment has come (it is nowhere in the app otherwise).
   const [recap, setRecap] = useState<{ r: import("./weekly/model").Recap; p: import("./weekly/model").WeeklyPrefs; at: number } | null>(null);
-  const recapAsked = useRef(0);
+  const recapAsked = useRef(0), recapBusy = useRef(false), recapSeen = useRef(0);
+  const snapRef = useRef(snap), routeRef = useRef(route);
+  snapRef.current = snap; routeRef.current = route;
+  const onMainTab = !route.stock && !route.sector && !route.search && !route.studio;
+  const hasSnap = !!snap;
   useEffect(() => {
-    if (!phone || !snap || locked || recap) return;
+    if (!phone || !hasSnap || locked || recap || !onMainTab) return;
     const look = () => {
-      if (Date.now() - recapAsked.current < 60_000) return;
+      const s = snapRef.current;
+      // only on a main tab and while the app is in front; one look at a time, at most once a minute
+      if (document.hidden || !s || recapBusy.current || Date.now() - recapAsked.current < 60_000) return;
       recapAsked.current = Date.now();
+      recapBusy.current = true;
       import("./weekly/client").then(async (w) => {
         const at = await w.dueNow();
-        if (at == null) return;
+        if (at == null || at <= recapSeen.current) return;
         const p = await w.getWeekly();
-        setRecap({ r: await w.gather(snap, p, at), p, at });
-      }).catch(() => undefined);
+        const r = await w.gather(s, p, at);
+        // nothing read (offline): no empty card, and the week is not used up; the next open tries again
+        if (r.points.length > 1 && at > recapSeen.current) setRecap({ r, p, at });
+      }).catch(() => undefined).finally(() => { recapBusy.current = false; });
     };
     look();
     document.addEventListener("visibilitychange", look);
-    window.addEventListener("pi:weekly", look);
-    return () => { document.removeEventListener("visibilitychange", look); window.removeEventListener("pi:weekly", look); };
-  }, [phone, snap, locked, recap]);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [phone, hasSnap, locked, recap, onMainTab]);
   const closeRecap = useCallback(() => {
-    if (recap) import("./weekly/client").then((w) => w.markSeen(recap.at)).catch(() => undefined);
+    if (recap) {
+      recapSeen.current = recap.at;                 // at once: a look running meanwhile cannot bring it back
+      recapAsked.current = Date.now();
+      import("./weekly/client").then((w) => w.markSeen(recap.at)).catch(() => undefined);
+    }
     setRecap(null);
   }, [recap]);
   useEffect(() => {
@@ -287,7 +306,7 @@ export default function App() {
   const back = () => { if (inApp.current && window.history.length > 1) window.history.back(); else go("portfolio"); };
 
   if (!ready) return <div className="app"><p className="muted" style={{ paddingTop: 40 }}>Loading…</p></div>;
-  if (locked) {
+  if (locked || covered) {
     return (
       <div className="lock-screen">
         <svg className="brand-mark big-mark" viewBox="0 0 32 32" aria-hidden>
@@ -386,7 +405,7 @@ export default function App() {
       </main>
       </div>
       {phone && (
-        <nav className="bottom-nav" aria-label="Sections">
+        <nav className={`bottom-nav ${alertsTab ? "many" : ""}`} aria-label="Sections">
           {([["portfolio", "Portfolio"], ["search", "Search"], ["watchlist", "Watchlist"], ["timing", "Timing"], ["insiders", "Insiders"],
              ...(alertsTab ? [["alerts", "Alerts"]] as const : []), ["settings", "Settings"]] as const).map(([t, l]) => {
             const on = t === "search" ? !!route.search : !route.search && tab === t;

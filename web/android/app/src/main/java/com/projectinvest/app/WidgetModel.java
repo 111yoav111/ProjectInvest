@@ -4,6 +4,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -51,8 +53,10 @@ public final class WidgetModel {
             JSONObject t = o.optJSONObject("theme");
             if (t != null) {
                 c.theme.bg = hex(t, "bg", c.theme.bg); c.theme.bg2 = hex(t, "bg2", null); c.theme.glow = hex(t, "glow", null);
-                c.theme.alpha = Math.min(1, Math.max(0.15, t.optDouble("alpha", 0.92)));
-                c.theme.radius = Math.min(32, Math.max(0, t.optDouble("radius", 22)));
+                double a = t.optDouble("alpha", 0.92);
+                if (Double.isNaN(a) || a == 0) a = 0.92;            // as model.ts: Number(alpha) || default
+                c.theme.alpha = Math.min(1, Math.max(0.15, a));
+                c.theme.radius = Math.min(32, Math.max(0, Math.round(t.optDouble("radius", 22))));
                 c.theme.ink = "dark".equals(t.optString("ink")) ? "dark" : "light";
             }
             JSONArray bs = o.optJSONArray("blocks");
@@ -74,7 +78,7 @@ public final class WidgetModel {
     }
     public static Config defaultConfig() {
         Config c = new Config();
-        String[] kinds = {"value", "day", "line", "movers"};
+        String[] kinds = {"value", "day", "line", "movers", "time"};
         for (int i = 0; i < kinds.length; i++) { Block b = new Block(); b.id = "b" + (i + 1); b.kind = kinds[i]; c.blocks.add(b); }
         return c;
     }
@@ -187,7 +191,8 @@ public final class WidgetModel {
         for (int i = 0; i < s.length(); i++) { if (i > 0 && (s.length() - i) % 3 == 0) out.append(','); out.append(s.charAt(i)); }
         return out.toString();
     }
-    static String fixed(double x, int d) { return String.format(Locale.ROOT, "%." + d + "f", x); }
+    /** As JavaScript's toFixed: the double's exact value, halves rounded up (String.format rounds its decimal text instead). */
+    static String fixed(double x, int d) { return new BigDecimal(x).setScale(d, RoundingMode.HALF_UP).toPlainString(); }
     public static String money(double n, String cur, boolean shortForm, boolean sign) {
         double a = Math.abs(n);
         String sym = SYM.containsKey(cur) ? SYM.get(cur) : cur + " ", pre = n < 0 ? "-" : sign ? "+" : "", body;
@@ -284,21 +289,24 @@ public final class WidgetModel {
             JSONObject r = new JSONObject(body).getJSONObject("chart").getJSONArray("result").getJSONObject(0), m = r.getJSONObject("meta");
             Double div = MINOR.get(m.optString("currency", ""));
             double k = div != null ? div : 1;
-            if (!m.has("regularMarketPrice")) return null;
             Chart c = new Chart();
-            c.p = m.getDouble("regularMarketPrice") / k;
-            Double pc = optD(m, "chartPreviousClose");
-            if (pc == null) pc = optD(m, "previousClose");
-            c.pc = pc != null ? pc / k : null;
             JSONArray t = r.optJSONArray("timestamp");
             JSONObject ind = r.optJSONObject("indicators");
             JSONArray q = ind != null ? ind.optJSONArray("quote") : null;
             JSONArray cl = q != null && q.length() > 0 ? q.getJSONObject(0).optJSONArray("close") : null;
+            Double lastClose = null;
             if (t != null && cl != null) {
                 int n = Math.min(t.length(), cl.length());
                 c.t = new long[n]; c.c = new Double[n];
-                for (int i = 0; i < n; i++) { c.t[i] = t.getLong(i); c.c[i] = cl.isNull(i) ? null : cl.getDouble(i) / k; }
+                for (int i = 0; i < n; i++) { c.t[i] = t.getLong(i); c.c[i] = cl.isNull(i) ? null : cl.getDouble(i) / k; if (c.c[i] != null) lastClose = c.c[i]; }
             }
+            // as the app (yahoo.ts): the regular price, else the last close; the previous close first, then the chart's
+            Double p = optD(m, "regularMarketPrice");
+            if (p == null && lastClose == null) return null;
+            c.p = p != null ? p / k : lastClose;
+            Double pc = optD(m, "previousClose");
+            if (pc == null) pc = optD(m, "chartPreviousClose");
+            c.pc = pc != null ? pc / k : null;
             return c;
         } catch (JSONException e) { return null; }
     }

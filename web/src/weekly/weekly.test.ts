@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { History } from "../api";
-import { cleanPrefs, defaultPrefs, due, lastDue, mood, nextDue, seriesPct, summarize, weekOf } from "./model";
+import { cleanPrefs, defaultPrefs, due, lastDue, mood, nextDue, seriesPct, summarize, weekMove, weekOf } from "./model";
 
 // Local-time dates built from parts, so the tests do not depend on the machine's time zone or today's date.
 const at = (y: number, m: number, d: number, h = 0, mi = 0) => new Date(y, m - 1, d, h, mi).getTime();
@@ -16,6 +16,7 @@ describe("weekly recap: when", () => {
   });
   it("is due once, only after it was turned on", () => {
     const p = { ...defaultPrefs(), on: true, day: 5, hour: 17, since: at(2026, 11, 18) };
+    expect(due({ ...p, seen: at(2026, 11, 20, 12) }, at(2026, 11, 20, 18))).toBeNull();     // the day or hour changed: not twice a week
     expect(due(p, at(2026, 11, 20, 18))).toBe(at(2026, 11, 20, 17));
     expect(due({ ...p, seen: at(2026, 11, 20, 17) }, at(2026, 11, 21, 10))).toBeNull();
     expect(due({ ...p, since: at(2026, 11, 20, 18) }, at(2026, 11, 21, 10))).toBeNull();   // turned on after Friday's
@@ -29,9 +30,11 @@ describe("weekly recap: the summary", () => {
     { date: "2026-11-18", value: 1005 }, { date: "2026-11-19", value: 1030 }, { date: "2026-11-20", value: 1050 }, { date: "2026-11-23", value: 1100 },
   ] };
   const w = weekOf(at(2026, 11, 20, 17));
-  const r = summarize(h, w, { AAA: 8.234, BBB: -4.1, CCC: 1 }, 1.5, [{ t: "AAA", date: "2026-11-24" }, { t: "OLD", date: "2026-11-19" }], { n: 3, top: "x" });
+  const r = summarize(h, w, { AAA: 8.234, BBB: -4.1, CCC: 1 }, 1.5,
+    [{ t: "AAA", date: "2026-11-24" }, { t: "OLD", date: "2026-11-19" }, { t: "FAR", date: "2027-01-28" }], { n: 3, top: "x" });
   it("starts at the close before the week and ends on its last day", () => {
     expect(w).toEqual({ from: "2026-11-14", to: "2026-11-20" });
+    expect(weekOf(at(2026, 11, 20, 9))).toEqual({ from: "2026-11-13", to: "2026-11-19" });   // a morning moment: up to the day before
     expect(r.points.map((p) => p.value)).toEqual([1000, 1010, 1005, 1005, 1030, 1050]);
     expect(r).toMatchObject({ start: 1000, end: 1050, change: 50, pct: 5 });
     expect(r.days).toEqual([1, -1, 0, 1, 1]);
@@ -45,6 +48,11 @@ describe("weekly recap: the summary", () => {
   it("has nothing to say without data", () => {
     const e = summarize({ base_currency: "EUR", mode: "current", points: [] }, w, {}, null, [], { n: 0, top: null });
     expect(e).toMatchObject({ start: null, end: null, pct: null, best: null, worst: null, points: [], days: [] });
+  });
+  it("measures a stock's week from the close before it", () => {
+    const pt = (d: string, p: number, ext = false) => ({ t: Date.parse(`${d}T15:00:00`) / 1000, p, ext });
+    expect(weekMove([pt("2026-11-12", 90), pt("2026-11-13", 100), pt("2026-11-16", 104), pt("2026-11-20", 110), pt("2026-11-20", 999, true), pt("2026-11-23", 120)], w)).toBeCloseTo(10, 9);
+    expect(weekMove([pt("2026-11-16", 104)], w)).toBeNull();
   });
   it("moods and series", () => {
     expect([mood(5), mood(1), mood(0), mood(-1), mood(-5), mood(null)]).toEqual(["🚀", "📈", "😐", "📉", "🧊", "🗓"]);

@@ -31,7 +31,7 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
             <div className="r">{money(h.value, currency)}</div>
             <div className="sub">{shares(h.shares)} × {price(h.price, h.currency)} · {h.name}</div>
             <div className="r small"><span className={tone(h.change_pct)}>{pct(h.change_pct)}</span>{" · "}
-              <span className={tone(h.pl_pct)} title="Total return">{pct(h.pl_pct)}</span></div>
+              <span className={`tot ${tone(h.pl_pct)}`} title="Total return">Σ {pct(h.pl_pct)}</span></div>
             {h.ext_price != null && <ExtBadge h={h} />}
           </button>
         ))}

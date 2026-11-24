@@ -100,7 +100,7 @@ export function WeeklyPopup({ r, p, onClose, onEdit, onOpenStock }: { r: Recap; 
         <WeeklyCard r={r} p={p} onOpenStock={(t) => { onClose(); onOpenStock?.(t); }} />
         <div className="wk-actions">
           {onEdit && <button type="button" className="btn ghost" onClick={() => { onClose(); onEdit(); }} aria-label="Customize">✎</button>}
-          <button type="button" className="btn primary" onClick={onClose}>✓</button>
+          <button type="button" className="btn primary" onClick={onClose} aria-label="Close">✓</button>
         </div>
       </div>
     </div>,

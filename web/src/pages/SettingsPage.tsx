@@ -115,7 +115,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
             <input type="email" value={src.sec_contact_email} placeholder="a mailbox you set up for this" onChange={(e) => setSrc({ sec_contact_email: e.target.value })} /></div>
         </div>
         <p className="muted">The SEC asks automated tools to name a contact. With one set, company insiders come from the official Form 4 filings (complete, with 10b5-1 plan flags); without it, from Yahoo's shorter list.</p>
-        <label className="check"><input type="checkbox" checked={src.senate_terms_accepted} onChange={(e) => setSrc({ senate_terms_accepted: e.target.checked })} /> I accept the Senate disclosure site's terms: I won't use Senate reports for any unlawful or commercial purpose, credit rating, or soliciting money (personal use only).</label>
+        {!phoneUi() && <label className="check"><input type="checkbox" checked={src.senate_terms_accepted} onChange={(e) => setSrc({ senate_terms_accepted: e.target.checked })} /> I accept the Senate disclosure site's terms: I won't use Senate reports for any unlawful or commercial purpose, credit rating, or soliciting money (personal use only).</label>}
       </div>
 
       <div className="card">

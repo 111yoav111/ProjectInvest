@@ -1,6 +1,8 @@
 // Settings > Notifications > Whole market (phone): alerts about every stock of the markets you pick, kept calm.
 // What passes your filters is always listed here; how much of it notifies is a separate choice (market.ts `deliver`).
 import { Info } from "../components/Info";
+import { api } from "../api";
+import { contactOf } from "../local/insiders/sec";
 import { useEffect, useState } from "react";
 import { DEFAULT_MARKET, FAILS_SHOWN, MARKETS, TOPICS, isUs, type Market, type Topic } from "./market";
 import { EXCHANGES, exchangeById } from "./universe";
@@ -19,6 +21,9 @@ const hours = Array.from({ length: 24 }, (_, h) => h);
 const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
 export function MarketCard({ market, onChange }: { market?: MarketStatus; onChange: () => void }) {
+  // the SEC contact (Settings > Data sources): company filings and insiders need it; said where it matters, not hidden
+  const [secOk, setSecOk] = useState(true);
+  useEffect(() => { api.settings().then((x) => setSecOk(!!contactOf(x.sources))).catch(() => undefined); }, []);
   const [p, setP] = useState<MarketPrefs | null>(null);
   const [uni, setUni] = useState<UniverseInfo>({});
   const [busy, setBusy] = useState(false);
@@ -78,6 +83,10 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
           <button className={`chip${!custom ? " on" : ""}`} onClick={() => change({ preset: "calm" })}>Big things only</button>
           <button className={`chip${custom ? " on" : ""}`} onClick={() => own({})}>Custom</button>
         </div>
+        {!custom && <div className="chips facts" aria-label="What Big things only means">
+          <span className="chip">≥ $10B</span><span className="chip">≤ 3 a day</span><span className="chip">🌙 22–07</span><span className="chip">Summary 18:00</span>
+        </div>}
+        {!secOk && <a className="chip warn-chip" href="#/settings">⚠ Add the SEC contact (Data sources)</a>}
         {!custom && <div className="info-line"><Info>Companies over $10B (US: their public float; most foreign companies report none to the SEC, so
           they count only at "any size"). Notifies right away only for urgent news (a move of 10% or more in a day with the headline behind it, a
           CEO leaving, coming or coming back, bankruptcy, a debt default, a restatement, a cyber attack, criminal charges), at most 3 a day and never 10 pm to 7 am; the notable rest in one summary at 6 pm, and everything is listed here.

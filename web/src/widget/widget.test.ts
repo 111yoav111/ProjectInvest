@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { cleanConfig, compute, defaultConfig, extraSymbols, layout, money, pct, SIZES, thin, type WChart, type WidgetConfig, type WidgetSpec } from "./model";
+import { cleanConfig, compute, defaultConfig, extraSymbols, layout, money, pct, priceText, SIZES, thin, type WChart, type WidgetConfig, type WidgetSpec } from "./model";
 
 // Fixed data (no clock, no network): two holdings in two currencies, one with no chart (keeps the app's price).
 const spec: WidgetSpec = {
@@ -89,7 +89,8 @@ describe("widget config", () => {
     expect(c.blocks).toEqual([{ id: "y", kind: "movers", n: 4 }, { id: "z", kind: "stock", ticker: "MSFT" }]);
     expect(c.theme).toMatchObject({ bg: "#0a0a0c", alpha: 1, radius: 0, ink: "dark" });
     expect(extraSymbols(c)).toEqual(["MSFT"]);
-    expect(cleanConfig(null).blocks.length).toBe(4);
+    expect(cleanConfig(null).blocks.map((b) => b.kind)).toEqual(["value", "day", "line", "movers", "time"]);
+    expect(cleanConfig(null, "blue", true).hide).toBe(true);
   });
 });
 
@@ -103,10 +104,12 @@ function fixture() {
   ] as WidgetConfig[];
   const layouts = configs.flatMap((config) => Object.values(SIZES).flatMap(({ w, h }) => [1, 2.75].map((s) => ({ config, w: w * s, h: h * s, s, layout: layout(config, w * s, h * s, s) }))));
   const money_ = ([[124532.4, "USD", false, false], [124532.4, "USD", true, false], [-1250000, "EUR", true, false], [12.5, "ILS", false, true],
-    [300, "SEK", false, false], [0.5, "GBP", false, true], [99999, "JPY", true, true], [2.5e9, "USD", true, false]] as [number, string, boolean, boolean][])
+    [300, "SEK", false, false], [0.5, "GBP", false, true], [99999, "JPY", true, true], [2.5e9, "USD", true, false],
+    [12350, "USD", true, false], [1.005, "USD", false, false], [10.125, "EUR", false, true], [1250000, "USD", true, false]] as [number, string, boolean, boolean][])
     .map(([n, c, s, g]) => ({ n, cur: c, short: s, sign: g, out: money(n, c, s, g) }));
   return { cases: [{ spec, charts, now: 42, data: compute(spec, charts, 42) }, { spec: { ...spec, holdings: [] }, charts: {}, now: 7, data: compute({ ...spec, holdings: [] }, {}, 7) }],
-    layouts, money: money_, pct: [1.234, -0.5, 0, null, 12.345].map((n) => ({ n, out: pct(n) })) };
+    layouts, money: money_, pct: [1.234, -0.5, 0, null, 12.345, 0.125, 2.675].map((n) => ({ n, out: pct(n) })),
+    price: [1.005, 2.675, 999.995, 1000.5, 12345.5, 0.125].map((n) => ({ n, out: priceText(n) })) };
 }
 describe("widget fixture", () => {
   it("is up to date (npm run widget:fixture rewrites it)", () => {

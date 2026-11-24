@@ -12,6 +12,8 @@ import android.os.Build;
 
 import androidx.core.app.NotificationCompat;
 
+import java.util.Calendar;
+
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -23,22 +25,28 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  */
 public final class WeeklyBell {
     static final String PREFS = "pi_weekly", CHANNEL = "pi-weekly", ACTION = "com.projectinvest.app.WEEKLY";
-    static final long WEEK = 7L * 24 * 3600_000L;
     private WeeklyBell() {}
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
     private static PendingIntent intent(Context c) {
         return PendingIntent.getBroadcast(c, 4712, new Intent(c, Receiver.class).setAction(ACTION), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
-    /** Sets the alarm for `at` (ms), moved on by whole weeks if it has passed; or clears it. */
+    /** The next chosen weekday (0 = Sunday) and hour after `now`, in the phone's own time (so it follows clock changes). */
+    static long nextAt(int day, int hour, long now) {
+        Calendar k = Calendar.getInstance();
+        k.setTimeInMillis(now);
+        k.set(Calendar.HOUR_OF_DAY, hour); k.set(Calendar.MINUTE, 0); k.set(Calendar.SECOND, 0); k.set(Calendar.MILLISECOND, 0);
+        k.add(Calendar.DAY_OF_YEAR, ((day + 1) - k.get(Calendar.DAY_OF_WEEK) + 7) % 7);
+        if (k.getTimeInMillis() <= now) k.add(Calendar.DAY_OF_YEAR, 7);
+        return k.getTimeInMillis();
+    }
+    /** Sets the alarm for the next chosen moment, or clears it. */
     static void schedule(Context c) {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
-        if (!prefs(c).getBoolean("on", false)) { am.cancel(intent(c)); return; }
-        long at = prefs(c).getLong("at", 0), now = System.currentTimeMillis();
-        while (at <= now) at += WEEK;
-        prefs(c).edit().putLong("at", at).apply();
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent(c));
+        SharedPreferences p = prefs(c);
+        if (!p.getBoolean("on", false)) { am.cancel(intent(c)); return; }
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextAt(p.getInt("day", 5), p.getInt("hour", 17), System.currentTimeMillis()), intent(c));
     }
     static void post(Context c) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -66,8 +74,9 @@ public final class WeeklyBell {
         @PluginMethod
         public void set(PluginCall call) {
             Context c = getContext();
-            Double at = call.getDouble("at");
-            prefs(c).edit().putBoolean("on", Boolean.TRUE.equals(call.getBoolean("on", false))).putLong("at", at != null ? at.longValue() : 0).apply();
+            Integer day = call.getInt("day"), hour = call.getInt("hour");
+            prefs(c).edit().putBoolean("on", Boolean.TRUE.equals(call.getBoolean("on", false)))
+                .putInt("day", day != null ? day : 5).putInt("hour", hour != null ? hour : 17).apply();
             schedule(c);
             call.resolve();
         }

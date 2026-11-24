@@ -130,6 +130,23 @@ listed companies of the chosen size, at most 20 a run; the Justice Department an
 3 headline requests). Nothing slips: a day is closed only once all its pages were read, a filing that failed is
 read again later, and each item is listed once.
 
+## Home-screen widget and weekly recap (Settings → the two tiles at the top)
+
+Both are off until you turn them on.
+
+- **Widget**: build it in the widget studio. It shows a home screen with the widget on it, redrawn as you change it.
+  - Tap a part of the widget to move it, make it half width or remove it.
+  - Tap the tray to add a part: value, today, all time, today's line, movers, a stock, markets, pie, your text, updated.
+  - Pick a look (the app's own is the default) or any colours, gradient, glow, opacity and corners.
+  - Amounts are hidden when the app hides them or is locked.
+  - It refreshes from Yahoo's public price charts only while it is on the home screen: at most every 25 minutes on
+    weekdays and every 3 hours at night and at weekends.
+  - Turning it off deletes what it kept.
+- **Weekly recap**: one short card that pops up once a week, at the day and hour you pick. It appears nowhere else.
+  - It shows the week's %, a graph, up/down days, you vs the S&P 500, best and worst, earnings ahead, and your alerts.
+  - Each part can be turned on or off, in any order, with its own look.
+  - An optional notification tells you when it is ready.
+
 ## 4. Security options (Settings → This phone)
 
 - **Lock with fingerprint / phone PIN**: off by default. When on, it asks on open and after

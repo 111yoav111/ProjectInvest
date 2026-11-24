@@ -8,7 +8,7 @@ export function Info({ children }: { children: ReactNode }) {
   if (!phoneUi()) return <span className="sub info-pc">{children}</span>;
   return (
     <>
-      <button type="button" className={`info-btn ${open ? "on" : ""}`} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}
+      <button type="button" className={`i-btn ${open ? "on" : ""}`} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}
               aria-label={open ? "Hide the explanation" : "What is this?"} aria-expanded={open}>i</button>
       {open && <span className="info-text" role="note">{children}</span>}
     </>

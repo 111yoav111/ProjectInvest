@@ -80,16 +80,17 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
 
       {snap.missing_quotes.length > 0 && (
         <div className="note" style={{ marginBottom: 16 }}>
-          No price right now for: {snap.missing_quotes.join(", ")}. Your holdings are kept; they are left out of the totals until the data source answers.
+          {phoneUi() ? <>⚠ No price: {snap.missing_quotes.join(", ")}</>
+            : <>No price right now for: {snap.missing_quotes.join(", ")}. Your holdings are kept; they are left out of the totals until the data source answers.</>}
           {snap.price_errors && <PriceErrors errs={snap.price_errors} />}
         </div>
       )}
       {snap.missing_quotes.length === 0 && snap.price_errors && (
         <div className="note" style={{ marginBottom: 16 }}>
-          Showing the price from earlier in this session for {Object.keys(snap.price_errors).join(", ")}{(() => {
+          {phoneUi() ? <>⚠ Earlier price: {Object.keys(snap.price_errors).join(", ")}</> : <>Showing the price from earlier in this session for {Object.keys(snap.price_errors).join(", ")}{(() => {
             const ts = snap.holdings.filter((h) => snap.price_errors![h.ticker] && h.quote_time).map((h) => h.quote_time!);
             return ts.length ? ` (from ${new Date(Math.min(...ts) * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })})` : "";
-          })()}: the newest price could not be fetched. It refreshes by itself when the data source answers again.
+          })()}: the newest price could not be fetched. It refreshes by itself when the data source answers again.</>}
           <PriceErrors errs={snap.price_errors} />
         </div>
       )}
@@ -109,7 +110,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
           <div className="grid grid-main">
             <div className="card sec-alloc">
               <div className="card-head">
-                <div><h2>Allocation</h2><p className="sub" style={{ margin: 0 }}>{titles[L.main_chart]}</p></div>
+                <div><h2>Allocation</h2>{!phoneUi() && <p className="sub" style={{ margin: 0 }}>{titles[L.main_chart]}</p>}</div>
                 <div className="seg">
                   {(["holdings", "sector", "kind"] as const).map((k) => (
                     <button key={k} className={L.main_chart === k ? "on" : ""}
@@ -119,7 +120,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
               </div>
               <Suspense fallback={<ChartSlot h={300} />}><Donut slices={bySlices[L.main_chart]} currency={cur} centerLabel="Total"
                      onSelect={L.main_chart === "holdings" ? onOpenStock : L.main_chart === "sector" ? onOpenSector : undefined} /></Suspense>
-              {L.main_chart !== "kind" && <p className="muted small" style={{ margin: "8px 0 0" }}>
+              {L.main_chart !== "kind" && !phoneUi() && <p className="muted small" style={{ margin: "8px 0 0" }}>
                 {L.main_chart === "holdings" ? "Tap a stock for details." : "Tap a sector for its index, news and big companies."}</p>}
             </div>
             {L.show_sector_chart && !phoneUi() && (      /* phone: the main chart already switches holdings / sector / type */
@@ -174,7 +175,7 @@ function ExtMovers({ snap, onOpen }: { snap: Snapshot; onOpen?: (t: string) => v
     <div className="card sec-ext">
       <div className="card-head">
         <div><h2>{label}</h2>
-          <p className="sub" style={{ margin: 0 }}>Each stock vs its last close.{snap.ext_change != null ? <> Total <b className={tone(snap.ext_change)}>{signedMoney(snap.ext_change, cur)}</b>.</> : ""}</p></div>
+          <p className="sub" style={{ margin: 0 }}>{phoneUi() ? "" : "Each stock vs its last close."}{snap.ext_change != null ? <> Total <b className={tone(snap.ext_change)}>{signedMoney(snap.ext_change, cur)}</b>{phoneUi() ? "" : "."}</> : ""}</p></div>
       </div>
       <div className="movers">
         {traded.map((h) => (

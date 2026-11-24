@@ -717,9 +717,20 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 @media (prefers-reduced-motion: reduce) { .wk-pop { animation: none; } }
 /* ⓘ explanations (components/Info.tsx) */
 .info-pc { display: block; font-size: 13px; font-weight: 400; margin-top: 4px; }
-.info-btn { display: inline-grid; place-items: center; width: 19px; height: 19px; margin-left: 7px; vertical-align: 2px; border-radius: 50%; padding: 0;
+.i-btn { position: relative; display: inline-grid; place-items: center; width: 19px; height: 19px; margin-left: 7px; vertical-align: 2px; border-radius: 50%; padding: 0;
   border: 1px solid var(--muted); background: none; color: var(--muted); font: italic 700 11px/1 Georgia, serif; cursor: pointer; }
-.info-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.i-btn::after { content: ""; position: absolute; inset: -11px; }      /* a 40px tap area around the small circle */
+.i-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .info-text { display: block; margin-top: 6px; font-size: 13px; font-weight: 400; line-height: 1.45; color: var(--text-2); letter-spacing: 0; text-transform: none;
   animation: ws-pop 0.18s ease-out; }
 .info-line { margin-top: 6px; }
+
+@media (prefers-reduced-motion: reduce) { .info-text { animation: none; } }
+/* phone: the bottom bar with 7 tabs (Alerts on) shows the label of the open tab only, so nothing is clipped at 360px */
+.bottom-nav.many button:not(.on) span { display: none; }
+/* phone: tap targets of at least 36px */
+body.phone-ui .btn.sm, body.phone-ui .chip, body.phone-ui .seg button { min-height: 36px; }
+.hold-item .tot { opacity: 0.85; }
+
+.chips.facts .chip { cursor: default; font-size: 12px; opacity: 0.85; }
+.warn-chip { display: inline-block; margin: 2px 0 8px; border-color: rgba(250, 178, 25, 0.5); color: #f5d68f; text-decoration: none; }

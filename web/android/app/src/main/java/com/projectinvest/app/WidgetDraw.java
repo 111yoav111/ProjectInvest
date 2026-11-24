@@ -26,6 +26,7 @@ import java.util.Locale;
 /** Draws the home-screen widget into a bitmap: a line-by-line port of web/src/widget/draw.ts (change both together). */
 final class WidgetDraw {
     private WidgetDraw() {}
+    static final long STALE_MS = 2 * 3600_000L;
 
     static final class Ink { int text, muted, up, down, faint; }
     /** Relative brightness of a color (0 black .. 1 white). */
@@ -133,7 +134,10 @@ final class WidgetDraw {
         JSONObject quotes = d != null ? d.optJSONObject("quotes") : null;
         switch (b.kind) {
             case "value": {
-                text(g, new String[]{"Portfolio"}, x, y + 0.55 * u, w, 0.48 * u, false, ink.muted, false);
+                // numbers older than 2 hours say when they are from
+                long at = d != null ? d.optLong("at") : 0;
+                String old = d != null && System.currentTimeMillis() - at > STALE_MS ? " · " + clock(at, System.currentTimeMillis()) : "";
+                text(g, new String[]{"Portfolio" + old, "Portfolio"}, x, y + 0.55 * u, w, 0.48 * u, false, ink.muted, false);
                 String[] v = d == null ? new String[]{"—"} : c.hide ? new String[]{"••••••"}
                     : new String[]{WidgetModel.money(d.optDouble("value"), cur, false, false), WidgetModel.money(d.optDouble("value"), cur, true, false)};
                 text(g, v, x, y + 1.85 * u, w, 1.15 * u, true, ink.text, false);

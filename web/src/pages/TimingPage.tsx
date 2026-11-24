@@ -71,7 +71,6 @@ export function TimingPage({ ticker, holdings, onPick, onOpenStock }: {
         <form className="row" style={{ alignItems: "flex-start" }} onSubmit={(e) => e.preventDefault()}>
           <TickerInput value={typed} onChange={setTyped} onPick={(t) => { setTyped(""); onPick(t); }} />
         </form>
-        <div className="info-line"><Info>Type a company or symbol and press Enter, or tap a result.{ticker ? <> Showing: <b style={{ color: "var(--text)" }}>{ticker}</b>.</> : null}</Info></div>
         {holdings.length > 0 && (
           <div className="chips" style={{ marginTop: 10 }}>
             {holdings.map((h) => <button key={h.ticker} className={`chip ${h.ticker === ticker ? "on" : ""}`} onClick={() => onPick(h.ticker)}>{h.ticker}</button>)}
@@ -340,6 +339,7 @@ function DayGrid({ r, rows, compact }: { r: Timing; rows: number; compact: boole
     <div className="card">
       <h2>Day by day <Info>Each row is one day, newest first. <span style={{ color: LOW }}>Blue</span> = cheaper than that day's average, <span style={{ color: HIGH }}>orange</span> = pricier; stronger colour = further away.
         {" "}<b>L</b> marks the day's low, <b>H</b> its high. A real pattern shows as a column of L's.</Info></h2>
+      <Legend items={[[LOW, "Cheaper"], [HIGH, "Pricier"], ["var(--text-2)", "L low · H high"]]} />
       <div className="daygrid" style={{ gridTemplateColumns: compact ? `36px repeat(${r.n_slots}, minmax(0, 1fr))` : `52px repeat(${r.n_slots}, minmax(0, 1fr)) 44px` }} role="img"
            aria-label={`Price against the daily average for the last ${days.length} days`}>
         <span />{r.labels.map((l, i) => <span key={l} className="dg-head">{i % every === 0 ? l : ""}</span>)}{!compact && <span className="dg-head">range</span>}

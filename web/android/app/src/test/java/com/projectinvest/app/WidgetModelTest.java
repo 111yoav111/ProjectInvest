@@ -67,6 +67,11 @@ public class WidgetModelTest {
             JSONObject x = m.getJSONObject(i);
             assertEquals(x.getString("out"), WidgetModel.money(x.getDouble("n"), x.getString("cur"), x.getBoolean("short"), x.getBoolean("sign")));
         }
+        JSONArray pr = f.getJSONArray("price");
+        for (int i = 0; i < pr.length(); i++) {
+            JSONObject x = pr.getJSONObject(i);
+            assertEquals(x.getString("out"), WidgetModel.priceText(x.getDouble("n")));
+        }
         JSONArray p = f.getJSONArray("pct");
         for (int i = 0; i < p.length(); i++) {
             JSONObject x = p.getJSONObject(i);

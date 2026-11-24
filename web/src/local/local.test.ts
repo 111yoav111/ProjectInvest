@@ -490,7 +490,7 @@ describe("value over time goes back past a recent IPO (same rule as the PC)", ()
 
 import { parseCalendar } from "./yahoo";
 describe("stock calendar", () => {
-  const today = new Date(Date.UTC(2020, 4, 1));
+  const today = new Date(2020, 4, 1, 12);                    // local noon: the phone's own calendar day
   const at = (d: string) => ({ raw: Date.parse(`${d}T00:00:00Z`) / 1000 });
   it("takes the next earnings day and the dividend, in major units", () => {
     const c = parseCalendar("X.L", {

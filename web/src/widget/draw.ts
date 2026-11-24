@@ -15,7 +15,7 @@ export const inkOf = (ink: "light" | "dark", bg?: string, bg2?: string | null): 
   : { text: "#f4f4f2", muted: "rgba(244,244,242,0.62)", faint: "rgba(244,244,242,0.16)",
       ...(bg && Math.max(lum(bg), bg2 ? lum(bg2) : 0) > 0.3 ? { up: "#c4ffd6", down: "#ffd1d1" } : { up: "#2bd46a", down: "#ff6b6b" }) };
 
-const font = (size: number, bold: boolean) => `${bold ? "700" : "500"} ${size.toFixed(1)}px system-ui, sans-serif`;
+const font = (size: number, bold: boolean) => `${bold ? "700" : "400"} ${size.toFixed(1)}px system-ui, sans-serif`;
 /** The first of the texts that fits `max` px at `size` (shrinking to 75% if none does), ellipsized as a last resort. */
 function fit(g: CanvasRenderingContext2D, texts: string[], max: number, size: number, bold: boolean): { t: string; size: number } {
   for (const t of texts) { g.font = font(size, bold); if (g.measureText(t).width <= max) return { t, size }; }
@@ -59,10 +59,11 @@ function spark(g: CanvasRenderingContext2D, xs: number[], x: number, y: number, 
   }
   g.strokeStyle = color; g.lineWidth = 2 * s; g.lineJoin = "round"; g.lineCap = "round"; g.stroke();
 }
+export const STALE_MS = 2 * 3600_000;
 const signColor = (ink: Ink, v: number | null | undefined) => (v == null ? ink.muted : v >= 0 ? ink.up : ink.down);
 export function clock(at: number, now = Date.now()): string {
   const d = new Date(at), n = new Date(now);
-  if (d.toDateString() !== n.toDateString()) return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  if (d.toDateString() !== n.toDateString()) return `${d.getDate()} ${d.toLocaleDateString(undefined, { month: "short" })}`;
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
@@ -70,7 +71,9 @@ function block(g: CanvasRenderingContext2D, b: Block, r: Placed, u: number, s: n
   const { x, y, w, h } = r, cur = d?.base ?? "USD";
   switch (b.kind) {
     case "value": {
-      text(g, ["Portfolio"], x, y + 0.55 * u, w, 0.48 * u, false, ink.muted);
+      // numbers older than 2 hours say when they are from
+      const old = d && Date.now() - d.at > STALE_MS ? ` · ${clock(d.at)}` : "";
+      text(g, [`Portfolio${old}`, "Portfolio"], x, y + 0.55 * u, w, 0.48 * u, false, ink.muted);
       const v = !d ? ["—"] : c.hide ? ["••••••"] : [money(d.value, cur), money(d.value, cur, true)];
       text(g, v, x, y + 1.85 * u, w, 1.15 * u, true, ink.text);
       break;

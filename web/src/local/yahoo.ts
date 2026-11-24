@@ -493,7 +493,8 @@ type CalSummary = { calendarEvents?: { earnings?: { earningsDate?: Raw[] }; exDi
 const isoDay = (s?: number) => (s ? new Date(s * 1000).toISOString().slice(0, 10) : null);
 /** Yahoo's calendar modules -> the stock page's calendar (amounts in major units: agorot and pence divided by 100). */
 export function parseCalendar(ticker: string, r: CalSummary, today = new Date()): StockCalendar {
-  const day = today.toISOString().slice(0, 10), e = r.calendarEvents ?? {}, sd = r.summaryDetail ?? {}, ks = r.defaultKeyStatistics ?? {};
+  // today on the phone's own calendar (Yahoo's dates are calendar days, given as midnight UTC)
+  const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`, e = r.calendarEvents ?? {}, sd = r.summaryDetail ?? {}, ks = r.defaultKeyStatistics ?? {};
   const next = (e.earnings?.earningsDate ?? []).map((d) => isoDay(d.raw)).filter((d): d is string => !!d && d >= day).sort()[0] ?? null;
   const minor = ["ILA", "GBp", "GBX", "ZAc"].includes(r.price?.currency ?? "") ? 100 : 1;
   const rate = sd.dividendRate?.raw, yld = sd.dividendYield?.raw, last = ks.lastDividendValue?.raw;
@@ -509,10 +510,14 @@ export function parseCalendar(ticker: string, r: CalSummary, today = new Date())
 }
 /** The next earnings day and the dividend, from Yahoo's calendar (inside the visitor session the insiders use too). */
 export async function stockCalendar(ticker: string): Promise<StockCalendar> {
-  const { open } = await import("./insiders/company");
-  const s = await open();
-  const r = await getRaw(`${HOSTS[1]}/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=calendarEvents,summaryDetail,defaultKeyStatistics,price&crumb=${encodeURIComponent(s.crumb)}`,
-    s.cookie ? { Cookie: s.cookie } : undefined);
+  const { open, dropSession } = await import("./insiders/company");
+  const ask = async () => {
+    const s = await open();
+    return getRaw(`${HOSTS[1]}/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=calendarEvents,summaryDetail,defaultKeyStatistics,price&crumb=${encodeURIComponent(s.crumb)}`,
+      s.cookie ? { Cookie: s.cookie } : undefined);
+  };
+  let r = await ask();
+  if (r.status === 401 || r.status === 403) { dropSession(); r = await ask(); }     // a refused session: once with a new one
   const res = (r.data as { quoteSummary?: { result?: CalSummary[] } } | undefined)?.quoteSummary?.result?.[0];
   if (r.status !== 200 || !res) throw new Error(`Yahoo's calendar for ${ticker}: HTTP ${r.status}`);
   return parseCalendar(ticker, res);

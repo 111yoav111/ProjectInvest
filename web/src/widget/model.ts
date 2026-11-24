@@ -73,19 +73,20 @@ export const SWATCHES = ["#0a0a0c", "#1a1a19", "#ffffff", "#f6f3ea", "#3987e5", 
 
 let seq = 0;
 export const newId = () => `b${Date.now().toString(36)}${(seq++).toString(36)}`;
-export function defaultConfig(accent = "blue"): WidgetConfig {
-  return { v: 1, hide: false, theme: appTheme(accent), blocks: [
-    { id: "b1", kind: "value" }, { id: "b2", kind: "day" }, { id: "b3", kind: "line" }, { id: "b4", kind: "movers", n: 3 },
+export function defaultConfig(accent = "blue", hide = false): WidgetConfig {
+  return { v: 1, hide, theme: appTheme(accent), blocks: [
+    { id: "b1", kind: "value" }, { id: "b2", kind: "day" }, { id: "b3", kind: "line" }, { id: "b4", kind: "movers", n: 3 }, { id: "b5", kind: "time" },
   ] };
 }
+export const MAX_BLOCKS = 12;
 /** A stored config, checked: unknown blocks and bad values are dropped (a widget never fails to draw). */
-export function cleanConfig(x: unknown, accent = "blue"): WidgetConfig {
-  const d = defaultConfig(accent);
+export function cleanConfig(x: unknown, accent = "blue", hide = false): WidgetConfig {
+  const d = defaultConfig(accent, hide);
   if (!x || typeof x !== "object") return d;
   const o = x as Partial<WidgetConfig>, t = (o.theme ?? {}) as Partial<WidgetTheme>;
   const hex = (v: unknown, f: string | null) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : f);
   const kinds = new Set(BLOCKS.map((b) => b.kind));
-  const blocks = (Array.isArray(o.blocks) ? o.blocks : []).filter((b): b is Block => !!b && kinds.has((b as Block).kind)).slice(0, 12)
+  const blocks = (Array.isArray(o.blocks) ? o.blocks : []).filter((b): b is Block => !!b && kinds.has((b as Block).kind)).slice(0, MAX_BLOCKS)
     .map((b) => ({ id: String(b.id || newId()), kind: b.kind, ...(b.half ? { half: true } : {}),
       ...(b.kind === "stock" ? { ticker: String(b.ticker ?? "").toUpperCase().slice(0, 20) || "AAPL" } : {}),
       ...(b.kind === "label" ? { text: String(b.text ?? "").slice(0, 40) } : {}),

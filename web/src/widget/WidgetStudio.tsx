@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Snapshot } from "../api";
 import { drawWidget } from "./draw";
-import { BLOCKS, cleanConfig, MARKETS, newId, PRESETS, SIZES, SWATCHES, type Block, type BlockKind, type SizeKey, type WidgetConfig, type WidgetData, type WidgetTheme } from "./model";
-import { dataOf, enableWidget, loadConfig, pinWidget, refreshWidget, saveWidget, widgetHere, widgetState, type WidgetState } from "./client";
+import { BLOCKS, cleanConfig, MARKETS, MAX_BLOCKS, newId, PRESETS, SIZES, SWATCHES, type Block, type BlockKind, type SizeKey, type WidgetConfig, type WidgetData, type WidgetTheme } from "./model";
+import { appHides, dataOf, enableWidget, loadConfig, pinWidget, refreshWidget, saveWidget, widgetHere, widgetState, type WidgetState } from "./client";
 
 const ACCENT = () => document.documentElement.dataset.accent ?? "blue";
 
@@ -58,6 +58,15 @@ function Swatches({ value, onPick, none }: { value: string | null; onPick: (v: s
   );
 }
 
+/** A stock block's ticker: saved when typing ends (Enter or leaving the field), not at every letter. */
+function TickerField({ b, onChange }: { b: Block; onChange: (b: Block) => void }) {
+  const [t, setT] = useState(b.ticker ?? "");
+  useEffect(() => setT(b.ticker ?? ""), [b.id, b.ticker]);
+  const done = () => { if (t && t !== b.ticker) onChange({ ...b, ticker: t }); };
+  return <input className="ws-input" value={t} placeholder="Ticker" maxLength={20} autoCapitalize="characters" enterKeyHint="done"
+                onChange={(e) => setT(e.target.value.toUpperCase().replace(/\s/g, ""))} onBlur={done} onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()} />;
+}
+
 /** What a selected block can do: move, half width, remove, and its own options. */
 function BlockTools({ b, i, n, onChange, onMove, onRemove }: { b: Block; i: number; n: number; onChange: (b: Block) => void; onMove: (d: -1 | 1) => void; onRemove: () => void }) {
   const meta = BLOCKS.find((x) => x.kind === b.kind)!;
@@ -71,10 +80,7 @@ function BlockTools({ b, i, n, onChange, onMove, onRemove }: { b: Block; i: numb
         <button type="button" className={`btn sm ${b.half ? "primary" : ""}`} onClick={() => onChange({ ...b, half: !b.half })} aria-label="Half width">½</button>
         <button type="button" className="btn sm" onClick={onRemove} aria-label="Remove">✕</button>
       </div>
-      {b.kind === "stock" && (
-        <input className="ws-input" value={b.ticker ?? ""} placeholder="Ticker" maxLength={20} autoCapitalize="characters"
-               onChange={(e) => onChange({ ...b, ticker: e.target.value.toUpperCase().replace(/\s/g, "") })} />
-      )}
+      {b.kind === "stock" && <TickerField b={b} onChange={onChange} />}
       {b.kind === "label" && (
         <input className="ws-input" value={b.text ?? ""} placeholder="My portfolio 🚀" maxLength={40} onChange={(e) => onChange({ ...b, text: e.target.value })} />
       )}
@@ -101,7 +107,9 @@ export function WidgetStudio({ snap, onBack }: { snap: Snapshot; onBack: () => v
   const [sel, setSel] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [appHide, setAppHide] = useState(false);
   const native = widgetHere();
+  useEffect(() => { appHides().then(setAppHide); }, []);
   useEffect(() => {
     loadConfig(ACCENT()).then(setC);
     widgetState().then((s) => { setSt(s); if (s?.enabled) void refreshWidget(); });
@@ -146,11 +154,13 @@ export function WidgetStudio({ snap, onBack }: { snap: Snapshot; onBack: () => v
   };
   const surprise = () => {
     const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
-    const a = pick(SWATCHES), b = pick(SWATCHES.filter((x) => x !== a));
-    const dark = (hex: string) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 150; };
-    theme({ bg: a, bg2: Math.random() < 0.6 ? b : null, glow: null, alpha: 1, radius: pick([12, 18, 24, 30]), ink: dark(a) ? "light" : "dark" });
+    const a = pick(SWATCHES), b = Math.random() < 0.6 ? pick(SWATCHES.filter((x) => x !== a)) : null;
+    const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11; };
+    // the text color for both ends of the gradient (their average brightness)
+    theme({ bg: a, bg2: b, glow: null, alpha: 1, radius: pick([12, 18, 24, 30]), ink: (lum(a) + (b ? lum(b) : lum(a))) / 2 < 150 ? "light" : "dark" });
   };
   const turn = async (on: boolean) => {
+    if (!on && st?.count && !window.confirm("Turn the widget off? It leaves your home screen.")) return;
     const s = await enableWidget(on);
     if (s) setSt(s);
     if (on) { await saveWidget(c, snap); setNote(s?.canPin ? null : "Long-press your home screen › Widgets › ProjectInvest"); }
@@ -175,7 +185,7 @@ export function WidgetStudio({ snap, onBack }: { snap: Snapshot; onBack: () => v
         )}
       </div>
 
-      <Preview c={c} d={data} size={size} sel={sel} onPick={setSel} />
+      <Preview c={appHide ? { ...c, hide: true } : c} d={data} size={size} sel={sel} onPick={setSel} />
 
       <div className="ws-row">
         <div className="seg">{(Object.keys(SIZES) as SizeKey[]).map((k) => <button key={k} type="button" className={size === k ? "on" : ""} onClick={() => setSize(k)}>{SIZES[k].name}</button>)}</div>
@@ -184,6 +194,7 @@ export function WidgetStudio({ snap, onBack }: { snap: Snapshot; onBack: () => v
         {native && st?.enabled && st.count > 0 && <span className="muted small">On your home screen ✓</span>}
       </div>
       {note && <div className="note" onClick={() => setNote(null)}>{note}</div>}
+      {appHide && <span className="chip" style={{ alignSelf: "flex-start" }}>••• hidden, like the app</span>}
 
       {sb ? (
         <BlockTools b={sb} i={si} n={c.blocks.length} onMove={move}
@@ -192,7 +203,7 @@ export function WidgetStudio({ snap, onBack }: { snap: Snapshot; onBack: () => v
       ) : (
         <div className="ws-tray" role="list" aria-label="Add to the widget">
           {BLOCKS.map((b) => (
-            <button key={b.kind} type="button" className="ws-tile" role="listitem" onClick={() => add(b.kind)}>
+            <button key={b.kind} type="button" className="ws-tile" role="listitem" disabled={c.blocks.length >= MAX_BLOCKS} onClick={() => add(b.kind)}>
               <span className="ws-tile-ico">{b.icon}</span><span>{b.name}</span>
             </button>
           ))}

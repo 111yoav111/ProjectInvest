@@ -26,8 +26,16 @@ export function setCookieOf(headers: Record<string, string | string[]>): string 
  * from fc.yahoo.com (read without following a redirect, which would drop it); if the phone's network stack keeps
  * cookies itself and shows none, the token is asked for without one, and works when that stack sends it.
  */
+let opening: Promise<{ cookie: string; crumb: string }> | null = null;
 export async function open(): Promise<{ cookie: string; crumb: string }> {
   if (session && Date.now() - session.at < 30 * 60 * 1000) return session;
+  // several parts of the app asking at once (calendar tiles, insiders, the weekly recap) share one new session
+  opening ??= openNow().finally(() => { opening = null; });
+  return opening;
+}
+/** A refused session (HTTP 401/403): forgotten, so the next open() starts a new one. */
+export function dropSession() { session = null; }
+async function openNow(): Promise<{ cookie: string; crumb: string }> {
   let cookie = "";
   for (const url of ["https://fc.yahoo.com/", "https://finance.yahoo.com/"]) {
     try { cookie = setCookieOf((await getRaw(url, undefined, { noRedirect: true })).headers); } catch { /* the next one */ }
