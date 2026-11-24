@@ -37,7 +37,9 @@ ProjectInvest does neither. It is a **local investing workstation in two parts**
 2. **Advisor.** A Claude Code skill that runs a deep, sourced scan of a stock or of the market: pattern
    history, company, ratings, insiders, government, financials, news and competitors. It runs on your
    Claude Code subscription, with no API key and no per-call cost. Use it from the terminal (`/invest`)
-   or from the chat box in the web app.
+   or from the chat box in the web app. The chat box can also run on ChatGPT (OpenAI's Codex CLI) or
+   Gemini (Gemini CLI) with your own account and no API key, on a local Ollama model, or with an API key:
+   see [The advisor's AI](#the-advisors-ai).
 
 > **You are the judge.** The advisor shows the full picture with its sources first. Its own opinion
 > stays hidden behind a button. Not financial advice.
@@ -81,7 +83,8 @@ You need:
 - **Node.js 20+** from [nodejs.org](https://nodejs.org/) (the LTS installer).
 - **Git** from [git-scm.com](https://git-scm.com/download/win), to clone the project. It also brings Git Bash,
   which Claude Code uses on Windows for the advisor's tools.
-- For the advisor: [Claude Code](https://code.claude.com/docs), logged in.
+- For the advisor: an AI to run it. `start.py` offers to connect one the first time (Claude Code, ChatGPT,
+  Gemini, Ollama or an API key) and does the install and sign-in for you.
 
 `start.bat --dev` adds the Vite dev server with hot reload. No PowerShell scripts are involved, so no execution
 policy gets in the way. Everything else works as on Linux: the data folder is `data\` in the project (or `%INVEST_DATA_DIR%`), and the
@@ -269,8 +272,28 @@ while the app runs.
 claude            # in this folder, then:  /invest analyze NVDA
 ```
 
-The **Advisor** tab has a chat box that runs `claude -p` (headless Claude Code) on your machine and
-streams the answer back. Every analysis is saved as a report you can reopen later. Chats are saved on
+### The advisor's AI
+
+| Choice | Runs | Account | Web search |
+|---|---|---|---|
+| Claude (default) | Claude Code CLI | your Claude subscription, no API key | yes |
+| ChatGPT | OpenAI Codex CLI | your ChatGPT subscription, no API key | when the CLI offers it |
+| Gemini | Gemini CLI | your Google account, no API key | yes |
+| Ollama | a model on your PC | none, free and private | no |
+| OpenAI / Gemini / Anthropic API | the app's own tool loop | an API key (pay per use; Gemini has a free tier) | no |
+
+Connecting takes one step. The first time you run `start.py`, it asks which one to use and installs it and signs
+you in right in the terminal: a browser page for ChatGPT, the CLI's own sign-in for Claude and Gemini, a model
+download for Ollama, or a hidden prompt for a key. Or later, on the Advisor page or in Settings > Advisor, press a
+tile: ChatGPT's sign-in opens in the browser by itself, and Ollama's model downloads. Claude and Gemini show the one
+command to run, and the API choices show their key link and a paste box. Every choice gets the same advisor
+instructions and data tools. Claude Code is limited by its permission list. Codex and Gemini run in their own sandbox
+in the project folder. The tool loop can only run the data tools, read the advisor's files, write report drafts and
+open https pages. API keys are kept in your data folder (or read from `OPENAI_API_KEY` / `GEMINI_API_KEY` /
+`ANTHROPIC_API_KEY`) and are never shown back in full.
+
+The **Advisor** tab has a chat box that runs the chosen AI (by default `claude -p`, headless Claude Code) on your
+machine and streams the answer back. Every analysis is saved as a report you can reopen later. Chats are saved on
 your PC the moment you send a message (Advisor > Chats): the advisor keeps working if you close the
 page, and any chat can be reopened and continued. On wide screens a **Quick ask** panel sits on the
 right of every page (a button on smaller ones): short answers with live data, in the same conversation

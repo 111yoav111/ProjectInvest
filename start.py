@@ -129,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--dev", action="store_true", help="also run the web dev server with hot reload on :5173")
     ap.add_argument("--port", type=int, default=int(os.environ.get("INVEST_PORT", "8765")))
     ap.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    ap.add_argument("--no-ai-setup", action="store_true", help="do not offer to connect the advisor's AI")
     a = ap.parse_args(argv)
     os.chdir(ROOT)
     if sys.version_info < (3, 10):
@@ -139,6 +140,9 @@ def main(argv: list[str] | None = None) -> int:
     if not npm:
         fail("npm not found. Install Node.js 20+ (https://nodejs.org/, or your system's package manager), then open a new terminal.")
     web(npm)
+    # the advisor's AI: when none is ready, pick one and sign in right here (once; it can be told not to ask again)
+    if sys.stdin.isatty() and not a.no_ai_setup:
+        run([py, "-m", "invest", "ai", "setup"], check=False)
     made = write_launcher()
     if made:
         say(f"made {made.name}: next time start ProjectInvest with {'start.bat' if WINDOWS else './start.sh'}")

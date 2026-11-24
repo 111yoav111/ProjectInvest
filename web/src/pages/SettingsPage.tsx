@@ -1,3 +1,4 @@
+import { AiConnect } from "../components/AiConnect";
 import { useState } from "react";
 import type { Settings } from "../api";
 import { ExportModal } from "../components/ExportModal";
@@ -101,7 +102,8 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
           <select value={s.agent.allow_portfolio_edits} onChange={(e) => setS({ ...s, agent: { ...s.agent, allow_portfolio_edits: e.target.value as "never" | "on_request" } })}>
             <option value="on_request">Only when I explicitly ask (“add 10 NVDA”)</option><option value="never">Never — read-only</option>
           </select></div>
-        <label className="check"><input type="checkbox" checked={s.agent.web_chat} onChange={(e) => setS({ ...s, agent: { ...s.agent, web_chat: e.target.checked } })} /> Enable chat box in the web app (runs Claude Code on this machine)</label>
+        <label className="check"><input type="checkbox" checked={s.agent.web_chat} onChange={(e) => setS({ ...s, agent: { ...s.agent, web_chat: e.target.checked } })} /> Enable chat box in the web app (runs the AI below on this machine)</label>
+        {!phoneUi() && <div style={{ marginTop: 12 }}><div className="small muted" style={{ marginBottom: 6 }}>The advisor's AI</div><AiConnect /></div>}
       </div>
 
       <div className="card">

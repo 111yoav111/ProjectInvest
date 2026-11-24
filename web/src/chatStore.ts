@@ -10,7 +10,7 @@ export type ChatMeta = { id: string; title: string; mode: ChatMode; status: "idl
 export type ChatState = {
   chatId: string | null;                      // null = a new chat that has no message yet
   msgs: Msg[]; busy: boolean;
-  status: { available: boolean; reason?: string } | null;
+  status: { available: boolean; reason?: string; provider?: string; provider_name?: string } | null;
   started: number | null;                     // when the running request began (for the elapsed timer)
   chats: ChatMeta[];                          // saved chats, newest first
 };

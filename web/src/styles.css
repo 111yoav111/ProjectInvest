@@ -711,3 +711,20 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 
 /* stock chart: the change over the range shown */
 .range-change { display: inline-flex; align-items: baseline; gap: 6px; font-size: 16px; }
+
+/* the advisor's AI (PC): pick and connect (components/AiConnect.tsx) */
+.ai-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.ai-tile { position: relative; display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 10px 12px 10px 28px; border-radius: 12px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+.ai-tile.on { border-color: var(--accent); background: rgba(var(--accent-rgb), 0.12); }
+.ai-dot { position: absolute; left: 11px; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.ai-dot.ok { background: var(--up); }
+.ai-state { margin-top: 10px; font-size: 14px; }
+.ai-cmd { display: flex; gap: 8px; align-items: center; margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); }
+.ai-cmd code { flex: 1; overflow-x: auto; white-space: nowrap; font-size: 13px; }
+.ai-log { max-height: 140px; overflow: auto; white-space: pre-wrap; }
+.ai-connect.compact .ai-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.ai-card { margin-bottom: 10px; }
+.ai-keyrow { display: flex; gap: 8px; align-items: center; }
+.ai-keyrow input { flex: 1; min-width: 0; }
+.ai-keyrow .btn { flex: none; text-decoration: none; }

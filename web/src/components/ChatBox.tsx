@@ -1,5 +1,6 @@
 // The advisor conversation (shared state in chatStore): used full-size in the
 // Advisor tab and compact in the quick-ask panel.
+import { AiConnect } from "./AiConnect";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { bootChats, checkChatStatus, newChat, sendChat, stopChat, useChat, type ChatMode } from "../chatStore";
 import { parseAnswer, questionOf } from "../chart/session";
@@ -37,7 +38,9 @@ export function ChatBox({ mode, context, chips, initial = "", placeholder, compa
 
   return (
     <div className={`chat ${compact ? "compact" : ""}`}>
-      {off && <div className="note" style={{ marginBottom: 10 }}>{chat.status?.reason}</div>}
+      {off && (chat.status?.provider
+        ? <div className="card ai-card"><h2>Connect the advisor's AI</h2><AiConnect compact /></div>   /* one click, no guide to read */
+        : <div className="note" style={{ marginBottom: 10 }}>{chat.status?.reason}</div>)}
       <div className="chat-log" ref={logRef} aria-live="polite">
         {chat.msgs.length === 0 && (
           <div className="chips" style={{ marginTop: 4 }}>

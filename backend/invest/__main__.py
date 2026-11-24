@@ -4,6 +4,8 @@
   python -m invest serve --host 0.0.0.0 --token TOKEN     # reachable by the phone app (PC mode)
   python -m invest portfolio            # JSON snapshot (used by the Claude Code advisor)
   python -m invest settings             # JSON settings incl. the investor profile
+  python -m invest ai setup             # connect the advisor's AI (start.py runs it; asks only when none is ready)
+  python -m invest ai status            # which AI providers are ready
 """
 from __future__ import annotations
 
@@ -23,6 +25,8 @@ def main(argv=None) -> int:
                                    "or set INVEST_API_TOKEN")
     sub.add_parser("portfolio", help="print the valued portfolio as JSON")
     sub.add_parser("settings", help="print settings as JSON")
+    ai = sub.add_parser("ai", help="the advisor's AI provider")
+    ai.add_argument("action", choices=["setup", "status"])
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     # yfinance logs every failed download ("possibly delisted") although the app then gets the price another way,
@@ -48,9 +52,18 @@ def main(argv=None) -> int:
     from . import config
     from .db import DB
     db = DB(config.db_path())
-    if a.cmd == "settings":
+    if a.cmd == "ai":
+        from . import agents, ai_setup
         from .settings import get_settings
-        print(json.dumps(get_settings(db), indent=2))
+        if a.action == "setup":
+            if not sys.stdin.isatty():
+                return 0
+            return ai_setup.setup(db)
+        print(json.dumps({"active": agents.active(get_settings(db)), "providers": agents.all_status(get_settings(db))}, indent=2))
+        return 0
+    if a.cmd == "settings":
+        from .settings import get_settings, public_settings
+        print(json.dumps(public_settings(get_settings(db)), indent=2))
     elif a.cmd == "portfolio":
         from .portfolio import Portfolio
         from .prices import QuoteCache, YFinanceProvider

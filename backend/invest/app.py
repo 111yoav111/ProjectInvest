@@ -25,7 +25,7 @@ from .db import DB
 from .portfolio import Portfolio
 from .prices import PriceProvider, QuoteCache, YFinanceProvider
 from .reports import Reports
-from .settings import get_settings, update_settings
+from .settings import get_settings, update_settings, public_settings
 
 log = logging.getLogger("invest")
 
@@ -412,7 +412,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     # ---------------------------------------------------------------- settings
     @app.get("/api/settings")
     async def settings():
-        return get_settings(db)
+        return public_settings(get_settings(db))
 
     @app.patch("/api/settings")
     async def patch_settings(patch: dict):
@@ -421,7 +421,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         except ValueError as e:
             bad(e)
         cache.ttl = float(s["refresh_seconds"])
-        return s
+        return public_settings(s)
 
     # ---------------------------------------------------------------- reports (from the AI advisor)
     @app.get("/api/reports")
@@ -447,11 +447,31 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     # ---------------------------------------------------------------- web chat → Claude Code
     @app.get("/api/chat/status")
     async def chat_status_ep():
-        st = chat_status()
+        st = chat_status(get_settings(db))
         if st["available"] and not get_settings(db)["agent"]["web_chat"]:
             st = {"available": False, "reason": "Web chat is turned off in Settings."}
         st["busy"] = runner.lock.locked()
         return st
+
+    # ---------------------------------------------------------------- the advisor's AI provider (agents.py)
+    @app.get("/api/agents")
+    async def agents_list():
+        from . import agents
+        s = get_settings(db)
+        return {"active": agents.active(s), "providers": await run(agents.all_status, s)}
+
+    @app.post("/api/agents/{pid}/connect")
+    async def agents_connect(pid: str):
+        from . import ai_setup
+        try:
+            return await run(ai_setup.connect, db, pid)
+        except ValueError as e:
+            bad(e)
+
+    @app.get("/api/agents/{pid}/connect")
+    async def agents_connect_state(pid: str):
+        from . import ai_setup
+        return ai_setup.job_state(pid)
 
     @app.post("/api/chat")
     async def chat(c: ChatIn):

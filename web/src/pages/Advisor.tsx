@@ -82,7 +82,7 @@ export function Advisor({ settings, initialQuestion = "", openReport = null }: {
             : (
               <>
                 <div className="card-head">
-                  <div><h2>{chat.chatId ? chat.chats.find((c) => c.id === chat.chatId)?.title ?? "Chat" : "Ask the advisor"}</h2><p className="sub" style={{ margin: 0 }}>Runs Claude Code on this machine with live data. Full scans take a few minutes and save a report.</p></div>
+                  <div><h2>{chat.chatId ? chat.chats.find((c) => c.id === chat.chatId)?.title ?? "Chat" : "Ask the advisor"}</h2><p className="sub" style={{ margin: 0 }}>Runs {chat.status?.provider_name ?? "Claude"} on this machine with live data. Full scans take a few minutes and save a report.</p></div>
                 </div>
                 <ChatBox mode="full" chips={QUICK} initial={initialQuestion} onOpenReport={open} placeholder="e.g. Should I add to AMD now, or wait?" />
               </>

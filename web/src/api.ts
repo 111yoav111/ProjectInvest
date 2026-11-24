@@ -235,7 +235,7 @@ export type Settings = {
   profile: Profile;
   scans: { daily_report: { enabled: boolean; time: string; scope: string };
            alerts: { enabled: boolean; move_pct: number; news: boolean }; default_universe: string };
-  agent: { allow_portfolio_edits: "never" | "on_request"; web_chat: boolean };
+  agent: { allow_portfolio_edits: "never" | "on_request"; web_chat: boolean; provider?: string; models?: Record<string, string>; keys?: Record<string, string> };
   sources?: { senate_terms_accepted: boolean; sec_contact_name: string; sec_contact_email: string };
 };
 
