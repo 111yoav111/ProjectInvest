@@ -498,7 +498,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
           ? add(c.addSeries(HistogramSeries, { color: o.color, priceLineVisible: false, lastValueVisible: false }, at))
           : add(c.addSeries(LineSeries, { color: o.color, lineWidth: o.kind === "dots" ? 1 : 1, priceLineVisible: false, lastValueVisible: !def.overlay,
                                           crosshairMarkerVisible: false, lineStyle: o.dashed ? LineStyle.Dashed : LineStyle.Solid,
-                                          lineVisible: o.kind !== "dots", pointMarkersVisible: o.kind === "dots", pointMarkersRadius: 1.5 }, at));
+                                          lineVisible: o.kind !== "dots", pointMarkersVisible: o.kind === "dots", pointMarkersRadius: def.id === "waves" ? 3.5 : 1.5 }, at));   // the waves' cross dots stand out
         s.setData(pts);
         first ??= s as unknown as ISeriesApi<SeriesType>;
       }
@@ -685,6 +685,11 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
   const addIndicator = (d: Def) => {
     if (prefs.indicators.length >= MAX_INDICATORS) return;
     set({ indicators: [...prefs.indicators, { uid: uid(), id: d.id, params: defaults(d) }] });
+    setPicker(false);
+  };
+  /** A ready-made set of indicators (replaces the current ones), with volume on. */
+  const applySetup = (ids: [string, Record<string, number>?][]) => {
+    set({ volume: true, indicators: ids.flatMap(([id, p]) => { const d = defOf(id); return d ? [{ uid: uid(), id, params: { ...defaults(d), ...(p ?? {}) } }] : []; }) });
     setPicker(false);
   };
   const patchInd = (u: string, p: Partial<Instance>) => set({ indicators: prefs.indicators.map((x) => (x.uid === u ? { ...x, ...p } : x)) });
@@ -1049,7 +1054,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
         </div>)}
       </div>
 
-      {picker && <IndicatorPicker onPick={addIndicator} onClose={() => setPicker(false)} full={prefs.indicators.length >= MAX_INDICATORS} />}
+      {picker && <IndicatorPicker onPick={addIndicator} onSetup={applySetup} onClose={() => setPicker(false)} full={prefs.indicators.length >= MAX_INDICATORS} />}
     </div>
   );
 }
@@ -1075,7 +1080,15 @@ function TimingNote({ t }: { t: Timing }) {
   );
 }
 
-function IndicatorPicker({ onPick, onClose, full }: { onPick: (d: Def) => void; onClose: () => void; full: boolean }) {
+/** Ready-made sets: one click instead of adding indicators one by one. */
+const SETUPS: { name: string; about: string; ids: [string, Record<string, number>?][] }[] = [
+  { name: "Trend + momentum", about: "EMA 21, SMA 50 and 200 on the price, volume, momentum waves and MACD below",
+    ids: [["ema", { n: 21 }], ["sma", { n: 50 }], ["sma", { n: 200 }], ["waves"], ["macd"]] },
+  { name: "Classic", about: "SMA 50 and 200, volume, RSI", ids: [["sma", { n: 50 }], ["sma", { n: 200 }], ["rsi"]] },
+];
+
+function IndicatorPicker({ onPick, onSetup, onClose, full }: { onPick: (d: Def) => void; onSetup: (ids: [string, Record<string, number>?][]) => void;
+                                                               onClose: () => void; full: boolean }) {
   const [q, setQ] = useState("");
   const ql = q.trim().toLowerCase();
   const byName = DEFS.filter((d) => !ql || `${d.name} ${d.id}`.toLowerCase().includes(ql));
@@ -1084,6 +1097,12 @@ function IndicatorPicker({ onPick, onClose, full }: { onPick: (d: Def) => void; 
   return (
     <Modal title="Indicators" onClose={onClose} wide>
       <input autoFocus className="pro-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: RSI, moving average, volume…" aria-label="Search indicators" />
+      {!ql && <div className="pro-setups">
+        {SETUPS.map((x) => (
+          <button key={x.name} className="pro-pick" onClick={() => onSetup(x.ids)}>
+            <b>{x.name}</b> <small className="muted">replaces the current ones</small><span className="muted small">{x.about}</span>
+          </button>))}
+      </div>}
       {full && <p className="note">Up to {MAX_INDICATORS} indicators at once: remove one first.</p>}
       <div className="pro-picker">
         {groups.map((g) => (

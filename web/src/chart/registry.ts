@@ -88,6 +88,26 @@ export const DEFS: Def[] = [
   { id: "roc", name: "Rate of change", group: "Momentum", overlay: false, params: [P("n", "Length", 12)], levels: [0],
     about: "Percent change over the last N bars.",
     calc: (b, p) => [{ name: `ROC ${p.n}`, data: I.roc(closes(b), p.n), color: C.blue }] },
+  { id: "waves", name: "Momentum waves (WaveTrend + money flow)", group: "Momentum", overlay: false,
+    params: [P("channel", "Channel length", 10, 2, 100), P("avg", "Average length", 21, 2, 100), P("mfi", "Money flow length", 14, 2, 100)],
+    levels: [-60, -53, 0, 53, 60],
+    about: "Our own momentum panel from public formulas. Green/red wave: money flow (MFI centred on 0, x2). Lines: the "
+      + "WaveTrend oscillator (formula published by LazyBear, 2014). Dots: the fast line crossing the slow one, green up and "
+      + "red down; bigger past ±53, the zones often read as oversold / overbought. A description of momentum, not a signal to trade.",
+    calc: (b, p) => {
+      const w = I.waveTrend(b, p.channel, p.avg), x = I.crosses(w.wt1, w.wt2);
+      const flow = I.mfi(b, p.mfi).map((v) => (v == null ? null : (v - 50) * 2));
+      const big = (i: number) => Math.abs(w.wt2[i] ?? 0) >= 53;
+      return [
+        { name: "Money flow", data: flow, color: C.green, kind: "hist" as const, colors: flow.map((v) => (v == null ? null : v >= 0 ? "#2f9e8f" : "#c2556e")) },
+        { name: "Wave fast", data: w.wt1, color: "#5ec8e5" },
+        { name: "Wave slow", data: w.wt2, color: "#3a63d8", dashed: true },
+        { name: "Cross up", data: w.wt2.map((v, i) => (x[i] === 1 ? v : null)), color: UP, kind: "dots" as const,
+          colors: x.map((c, i) => (c === 1 ? (big(i) ? "#26d07c" : UP) : null)) },
+        { name: "Cross down", data: w.wt2.map((v, i) => (x[i] === -1 ? v : null)), color: DOWN, kind: "dots" as const,
+          colors: x.map((c, i) => (c === -1 ? (big(i) ? "#ff5a5a" : DOWN) : null)) },
+      ];
+    } },
   { id: "obv", name: "On-balance volume", group: "Volume", overlay: false, params: [],
     about: "Running total of volume: added on up days, taken away on down days.",
     calc: (b) => [{ name: "OBV", data: I.obv(b), color: C.blue }] },
@@ -105,7 +125,7 @@ export const DEFS: Def[] = [
 export const defOf = (id: string) => DEFS.find((d) => d.id === id);
 export const defaults = (d: Def) => Object.fromEntries(d.params.map((p) => [p.key, p.def]));
 export const label = (d: Def, p: Record<string, number>) => {
-  const short = d.id === "bb" ? "BB" : d.id === "psar" ? "SAR" : d.id === "willr" ? "%R" : d.id.toUpperCase();
+  const short = d.id === "bb" ? "BB" : d.id === "psar" ? "SAR" : d.id === "willr" ? "%R" : d.id === "waves" ? "Waves" : d.id.toUpperCase();
   return d.params.length ? `${short} ${d.params.map((x) => p[x.key] ?? x.def).join(" ")}` : short;
 };
 /** A parameter as typed -> a valid value (clamped to its range). */

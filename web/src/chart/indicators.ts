@@ -333,3 +333,38 @@ export function supertrend(bars: Bar[], n = 10, mult = 3): { line: Line; up: boo
   }
   return { line, up };
 }
+
+/** An average over a series with a warm-up of nulls: the defined part only, aligned back to the full length. */
+function onDefined(line: Line, f: (v: number[]) => Line): Line {
+  const start = line.findIndex((v) => v != null);
+  const out = nulls(line.length);
+  if (start < 0) return out;
+  const part = f(line.slice(start).map((v) => v ?? 0));
+  part.forEach((v, i) => { out[start + i] = v; });
+  return out;
+}
+
+/**
+ * WaveTrend oscillator, from its published formula (LazyBear, 2014), written for this app: the typical price's
+ * distance from its EMA, in units of its average distance (like CCI), smoothed (wt1) and averaged again (wt2).
+ * wt1 crossing above wt2 low down (below about -53) is the classic oversold turn; crossing below high up, overbought.
+ */
+export function waveTrend(bars: Bar[], channel = 10, avg = 21, signal = 4): { wt1: Line; wt2: Line } {
+  const hlc3 = bars.map(typical);
+  const esa = ema(hlc3, channel);
+  const dist = esa.map((e, i) => (e == null ? null : Math.abs(hlc3[i] - e)));
+  const d = onDefined(dist, (v) => ema(v, channel));
+  const ci = hlc3.map((x, i) => { const e = esa[i], dd = d[i]; return e == null || dd == null || dd === 0 ? null : (x - e) / (0.015 * dd); });
+  const wt1 = onDefined(ci, (v) => ema(v, avg));
+  const wt2 = onDefined(wt1, (v) => sma(v, signal));
+  return { wt1, wt2 };
+}
+
+/** Where wt1 crosses wt2: +1 up, -1 down, 0 no cross (index of the bar where it happened). */
+export function crosses(a: Line, b: Line): number[] {
+  return a.map((v, i) => {
+    const pa = a[i - 1], pb = b[i - 1], w = b[i];
+    if (i === 0 || v == null || w == null || pa == null || pb == null) return 0;
+    return pa <= pb && v > w ? 1 : pa >= pb && v < w ? -1 : 0;
+  });
+}

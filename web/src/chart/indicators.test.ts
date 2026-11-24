@@ -196,3 +196,25 @@ describe("heikinAshi", () => {
     expect(heikinAshi([])).toEqual([]);
   });
 });
+
+import { crosses, waveTrend } from "./indicators";
+describe("momentum waves", () => {
+  const bar = (c: number, i: number) => ({ t: i * 86400, o: c, h: c + 1, l: c - 1, c, v: 1000 });
+  it("WaveTrend: flat prices give no reading, a rise turns it up, a fall down", () => {
+    const flat = waveTrend(Array.from({ length: 60 }, (_, i) => bar(100, i)));
+    expect(flat.wt1.every((v) => v == null)).toBe(true);                     // no distance to measure: never divides by 0
+    const wave = Array.from({ length: 120 }, (_, i) => bar(100 + 10 * Math.sin(i / 8), i));
+    const w = waveTrend(wave);
+    const at = (i: number) => w.wt1[i]!;
+    expect(w.wt1.slice(0, 25).every((v) => v == null)).toBe(true);          // warm-up: channel + average - 1 bars
+    expect(at(54) - at(50)).toBeGreaterThan(0);                              // prices rising (sin(i/8) climbs around i = 16π ≈ 50)
+    expect(at(80) - at(76)).toBeLessThan(0);                                 // and falling around i = 24π ≈ 75
+    expect(w.wt2[50]).toBeCloseTo((w.wt1[47]! + w.wt1[48]! + w.wt1[49]! + w.wt1[50]!) / 4, 9);   // wt2 = SMA(wt1, 4)
+    expect(w.wt2.findIndex((v) => v != null)).toBe(41);                     // 9 + 9 (two EMAs of 10) + 20 + 3
+    expect(Math.max(...w.wt1.filter((v): v is number => v != null))).toBeGreaterThan(30);
+  });
+  it("crosses: +1 when the first line goes above the second, -1 below", () => {
+    expect(crosses([1, 2, 3, 2, 1], [2, 2, 2, 2, 2])).toEqual([0, 0, 1, 0, -1]);
+    expect(crosses([null, 1, 3], [2, 2, 2])).toEqual([0, 0, 1]);
+  });
+});
