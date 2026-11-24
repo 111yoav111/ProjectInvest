@@ -734,3 +734,7 @@ body.phone-ui .btn.sm, body.phone-ui .chip, body.phone-ui .seg button { min-heig
 
 .chips.facts .chip { cursor: default; font-size: 12px; opacity: 0.85; }
 .warn-chip { display: inline-block; margin: 2px 0 8px; border-color: rgba(250, 178, 25, 0.5); color: #f5d68f; text-decoration: none; }
+
+/* stock chart: the change over the range shown */
+.range-change { display: inline-flex; align-items: baseline; gap: 6px; font-size: 16px; }
+.chart-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }

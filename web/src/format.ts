@@ -141,3 +141,14 @@ export function axisDate(t: number | string, span: number): string {
 export function tipDate(t: number | string, intraday = false): string {
   return day(t).toLocaleString("en-US", { dateStyle: "medium", ...(intraday ? { timeStyle: "short" } : {}) });
 }
+
+/**
+ * A price chart's change over its range: from the close before it (1D: the previous close) or the first price, to the
+ * newest regular-session price (pre/after-hours bars are left out, as the chart's main line). Fraction, or null.
+ */
+export function seriesChange(s: { range: string; prev_close: number | null; points: { p: number; ext?: boolean }[] } | null): number | null {
+  const reg = (s?.points ?? []).filter((x) => !x.ext && Number.isFinite(x.p));
+  if (!s || !reg.length) return null;
+  const base = s.range === "1D" && s.prev_close ? s.prev_close : reg[0].p, end = reg[reg.length - 1].p;
+  return base > 0 && reg.length + (s.range === "1D" && s.prev_close ? 1 : 0) > 1 ? end / base - 1 : null;
+}

@@ -14,3 +14,13 @@ describe("chart ranges and date labels", () => {
     expect(axisDate(Date.UTC(2026, 10, 18, 15, 30), 1)).toMatch(/\d{1,2}:\d{2}/);
   });
 });
+
+import { seriesChange } from "./format";
+describe("seriesChange", () => {
+  it("measures the range from its first price, or 1D from the previous close", () => {
+    expect(seriesChange({ range: "1Y", prev_close: 50, points: [{ p: 100 }, { p: 90 }, { p: 125 }, { p: 130, ext: true }] })).toBeCloseTo(0.25, 12);
+    expect(seriesChange({ range: "1D", prev_close: 100, points: [{ p: 99, ext: true }, { p: 102 }] })).toBeCloseTo(0.02, 12);
+    expect(seriesChange({ range: "1M", prev_close: null, points: [{ p: 100 }] })).toBeNull();
+    expect(seriesChange(null)).toBeNull();
+  });
+});

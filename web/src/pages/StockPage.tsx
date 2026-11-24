@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries } from "../api";
 import { HoldingModal, Modal, TradesModal } from "../components/Modals";
-import { axisDate, money, pct, price, shares, signedMoney, signedPrice, tipDate, tone } from "../format";
+import { axisDate, money, pct, price, seriesChange, shares, signedMoney, signedPrice, tipDate, tone } from "../format";
 import { RangePicker } from "../components/RangePicker";
 
 const SESSION = { pre: "Pre-market", post: "After hours" } as const;
@@ -131,6 +131,10 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
       <div className="card">
         <div style={{ marginBottom: 10 }}>
           <RangePicker ranges={STOCK_RANGES} value={range} onChange={setRange} />
+          {(() => {        /* the change over the range shown, as on the portfolio chart */
+            const c = series && series.range === range ? seriesChange(series) : null;
+            return c != null && <span className="range-change"><b className={tone(c)}>{pct(c)}</b> <span className="muted small">{range}</span></span>;
+          })()}
         </div>
         {serr ? <div className="err">{serr}</div> : <PriceChart s={series} range={range} marks={shown} />}
         {canMark && (
