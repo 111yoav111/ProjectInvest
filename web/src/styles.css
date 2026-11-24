@@ -708,3 +708,6 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 .cal-tiles { display: flex; gap: 10px; margin: 4px 0 12px; flex-wrap: wrap; }
 .cal-tile { flex: 1 1 140px; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
 .cal-tile b { font-size: 17px; }
+
+/* stock chart: the change over the range shown */
+.range-change { display: inline-flex; align-items: baseline; gap: 6px; font-size: 16px; }
