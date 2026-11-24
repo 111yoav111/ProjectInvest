@@ -279,6 +279,17 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
         <>
           <Tiles items={[["Trades reported in " + period, o.totals.trades.toLocaleString()], ["Members trading", o.totals.members], ["Buys", o.totals.buys.toLocaleString(), "up"],
             ["Sells", o.totals.sells.toLocaleString(), "down"], ["Reported late (over 45 days)", o.totals.late]]} />
+          {/* the latest reports first: the newest news, then what stands out and the largest trades */}
+          <div className="card">
+            <div className="card-head">
+              <div><h2>Just reported</h2><p className="sub" style={{ margin: 0 }}>Newest reports first: this is the order they became public. The law gives members 45 days to report a trade, so the trade itself is older.</p></div>
+              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                <label className="check small" style={{ margin: 0 }} title="Hide bonds, funds, treasuries and other non-stock assets"><input type="checkbox" checked={stocks} onChange={(e) => setStocks(e.target.checked)} /> Stocks only</label>
+                <div className="seg">{(["all", "buy", "sell"] as const).map((k) => <button key={k} className={only === k ? "on" : ""} onClick={() => setOnly(k)}>{k === "all" ? "All" : k === "buy" ? "Buys" : "Sells"}</button>)}</div>
+              </div>
+            </div>
+            <TradesTable rows={latest} onPerson={onPerson} onCompany={onCompany} limit={40} reportedFirst />
+          </div>
           <div className="card">
             <h2>What stands out</h2>
             <p className="sub">Stocks traded in the last {o.signals.window_days} days. Several members making the same move says more than one trade does; it is still not proof of anything.</p>
@@ -290,16 +301,6 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
               <h3 className="small" style={{ margin: "14px 0 4px" }}>Largest stock trades of {period}</h3>
               <TradesTable rows={o.signals.largest} onPerson={onPerson} onCompany={onCompany} limit={6} />
             </>}
-          </div>
-          <div className="card">
-            <div className="card-head">
-              <div><h2>Just reported</h2><p className="sub" style={{ margin: 0 }}>Newest reports first: this is the order they became public. The law gives members 45 days to report a trade, so the trade itself is older.</p></div>
-              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <label className="check small" style={{ margin: 0 }} title="Hide bonds, funds, treasuries and other non-stock assets"><input type="checkbox" checked={stocks} onChange={(e) => setStocks(e.target.checked)} /> Stocks only</label>
-                <div className="seg">{(["all", "buy", "sell"] as const).map((k) => <button key={k} className={only === k ? "on" : ""} onClick={() => setOnly(k)}>{k === "all" ? "All" : k === "buy" ? "Buys" : "Sells"}</button>)}</div>
-              </div>
-            </div>
-            <TradesTable rows={latest} onPerson={onPerson} onCompany={onCompany} limit={40} reportedFirst />
           </div>
           <div className="grid grid-2">
             <div className="card">
