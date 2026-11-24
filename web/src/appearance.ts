@@ -30,7 +30,7 @@ export const PRESETS: { id: string; name: string; accent: string | null; pal: Pa
   { id: "paper", name: "Paper", accent: "#2f6fd0", pal: { page: "#f3f1ec", surface: "#ffffff", surface2: "#f1efe9", surface3: "#e7e4dd",
     text: "#1c1c1a", text2: "#3e3d39", muted: "#6d6b64", border: "rgba(0, 0, 0, 0.11)", light: true } },
 ];
-export const ACCENTS = ["#3987e5", "#1fae7a", "#8f7cf0", "#6c8cff", "#13b5c9", "#ff7a59", "#d55181", "#c98500", "#e5484d", "#f5f5f5"];
+export const ACCENTS = ["#3987e5", "#1fae7a", "#8f7cf0", "#6c8cff", "#13b5c9", "#ff7a59", "#d55181", "#c98500", "#e5484d"];
 
 const KEY = "appearance";
 const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`; };
