@@ -86,7 +86,7 @@ export function WeeklyStudio({ snap, onBack, onOpenStock }: { snap: Snapshot; on
             <b className="wk-hour">{String(p.hour).padStart(2, "0")}:00</b></label>
         </div>
         <div className="ws-row">
-          <button type="button" className={`chip ${p.notify ? "on" : ""}`} aria-pressed={p.notify} aria-label="Notify me when it is ready" onClick={bell}>{p.notify ? "🔔" : "🔕"}</button>
+          <button type="button" className={`chip ${p.notify ? "on" : ""}`} aria-pressed={p.notify} aria-label="Notify me when it is ready" onClick={bell}>Notify</button>
           {p.on && <span className="muted small">Next: {next}, {String(p.hour).padStart(2, "0")}:00</span>}
           <span className="spacer" />
           <button type="button" className="btn sm" onClick={() => setShow(true)}>▶ Preview</button>
@@ -99,7 +99,7 @@ export function WeeklyStudio({ snap, onBack, onOpenStock }: { snap: Snapshot; on
           return (
             <div key={s.k} className={`wk-sec ${s.on ? "on" : ""}`}>
               <button type="button" className="wk-sec-main" aria-pressed={s.on} onClick={() => update({ ...p, sections: p.sections.map((x) => (x.k === s.k ? { ...x, on: !x.on } : x)) })}>
-                <span className="ws-tile-ico">{m.icon}</span>{m.name}
+                {m.name}
               </button>
               <button type="button" className="btn sm ghost" disabled={i === 0} onClick={() => moveSec(i, -1)} aria-label="Move up">↑</button>
               <button type="button" className="btn sm ghost" disabled={i === p.sections.length - 1} onClick={() => moveSec(i, 1)} aria-label="Move down">↓</button>
@@ -122,13 +122,13 @@ export function WeeklyStudio({ snap, onBack, onOpenStock }: { snap: Snapshot; on
         <div className="ws-label">Color</div>
         <div className="ws-swatches">
           {SWATCHES.map((s) => <button key={s} type="button" className={`ws-sw ${p.look.bg === s ? "on" : ""}`} style={{ background: s }} onClick={() => look({ bg: s })} aria-label={s} />)}
-          <label className="ws-sw custom" aria-label="Any color"><input type="color" value={p.look.bg} onChange={(e) => look({ bg: e.target.value })} />🎨</label>
+          <label className="ws-sw custom" aria-label="Any color"><input type="color" value={p.look.bg} onChange={(e) => look({ bg: e.target.value })} />+</label>
         </div>
         <div className="ws-label">Blend into</div>
         <div className="ws-swatches">
           <button type="button" className={`ws-sw none ${p.look.bg2 == null ? "on" : ""}`} onClick={() => look({ bg2: null })} aria-label="None">∅</button>
           {SWATCHES.map((s) => <button key={s} type="button" className={`ws-sw ${p.look.bg2 === s ? "on" : ""}`} style={{ background: s }} onClick={() => look({ bg2: s })} aria-label={s} />)}
-          <label className="ws-sw custom" aria-label="Any color"><input type="color" value={p.look.bg2 ?? "#3987e5"} onChange={(e) => look({ bg2: e.target.value })} />🎨</label>
+          <label className="ws-sw custom" aria-label="Any color"><input type="color" value={p.look.bg2 ?? "#3987e5"} onChange={(e) => look({ bg2: e.target.value })} />+</label>
         </div>
         <div className="ws-row" style={{ marginTop: 12 }}>
           <div className="seg">

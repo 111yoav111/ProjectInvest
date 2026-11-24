@@ -52,7 +52,7 @@ function Swatches({ value, onPick, none }: { value: string | null; onPick: (v: s
       {none && <button type="button" className={`ws-sw none ${value == null ? "on" : ""}`} onClick={() => onPick(null)} aria-label="None">∅</button>}
       {SWATCHES.map((s) => <button key={s} type="button" className={`ws-sw ${value === s ? "on" : ""}`} style={{ background: s }} onClick={() => onPick(s)} aria-label={s} />)}
       <label className="ws-sw custom" aria-label="Any color">
-        <input type="color" value={value ?? "#3987e5"} onChange={(e) => onPick(e.target.value)} />🎨
+        <input type="color" value={value ?? "#3987e5"} onChange={(e) => onPick(e.target.value)} />+
       </label>
     </div>
   );
@@ -82,7 +82,7 @@ function BlockTools({ b, i, n, onChange, onMove, onRemove }: { b: Block; i: numb
       </div>
       {b.kind === "stock" && <TickerField b={b} onChange={onChange} />}
       {b.kind === "label" && (
-        <input className="ws-input" value={b.text ?? ""} placeholder="My portfolio 🚀" maxLength={40} onChange={(e) => onChange({ ...b, text: e.target.value })} />
+        <input className="ws-input" value={b.text ?? ""} placeholder="My portfolio" maxLength={40} onChange={(e) => onChange({ ...b, text: e.target.value })} />
       )}
       {b.kind === "movers" && (
         <div className="seg">{[2, 3, 4].map((k) => <button key={k} type="button" className={(b.n ?? 3) === k ? "on" : ""} onClick={() => onChange({ ...b, n: k })}>{k}</button>)}</div>
@@ -221,7 +221,7 @@ export function WidgetStudio({ snap, onBack }: { snap: Snapshot; onBack: () => v
               </button>
             );
           })}
-          <button type="button" className="ws-preset" onClick={surprise}><span className="dice">🎲</span>Surprise</button>
+          <button type="button" className="ws-preset" onClick={surprise}><span className="dice">?</span>Surprise</button>
         </div>
         <div className="ws-label">Color</div>
         <Swatches value={c.theme.bg} onPick={(v) => theme({ bg: v ?? c.theme.bg })} />

@@ -84,9 +84,9 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
           <button className={`chip${custom ? " on" : ""}`} onClick={() => own({})}>Custom</button>
         </div>
         {!custom && <div className="chips facts" aria-label="What Big things only means">
-          <span className="chip">≥ $10B</span><span className="chip">≤ 3 a day</span><span className="chip">🌙 22–07</span><span className="chip">Summary 18:00</span>
+          <span className="chip">≥ $10B</span><span className="chip">≤ 3 a day</span><span className="chip">Quiet 22–07</span><span className="chip">Summary 18:00</span>
         </div>}
-        {!secOk && <a className="chip warn-chip" href="#/settings">⚠ Add the SEC contact (Data sources)</a>}
+        {!secOk && <a className="chip warn-chip" href="#/settings">Add the SEC contact (Data sources)</a>}
         {!custom && <div className="info-line"><Info>Companies over $10B (US: their public float; most foreign companies report none to the SEC, so
           they count only at "any size"). Notifies right away only for urgent news (a move of 10% or more in a day with the headline behind it, a
           CEO leaving, coming or coming back, bankruptcy, a debt default, a restatement, a cyber attack, criminal charges), at most 3 a day and never 10 pm to 7 am; the notable rest in one summary at 6 pm, and everything is listed here.

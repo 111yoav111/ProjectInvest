@@ -72,7 +72,7 @@ export function NotificationsCard() {
         <label className="check"><input type="checkbox" checked={p.officials} onChange={(e) => change({ officials: e.target.checked })} /> Officials' trades</label>
         <label className="check"><input type="checkbox" checked={p.insiders} onChange={(e) => change({ insiders: e.target.checked })} /> Insider trades</label>
         <label className="check"><input type="checkbox" checked={p.news} onChange={(e) => change({ news: e.target.checked })} /> Major news</label>
-        <label className="check"><input type="checkbox" checked={!!p.fast} onChange={(e) => change({ fast: e.target.checked })} /> ⚡ Faster checks (US hours)</label>
+        <label className="check"><input type="checkbox" checked={!!p.fast} onChange={(e) => change({ fast: e.target.checked })} /> Faster checks (US hours)</label>
         {clock && !clock.exempt && <div className="note small" style={{ margin: "6px 0" }}>Alerts come on time only if Android lets ProjectInvest check while
           the phone sleeps (about 1% battery a day on Wi-Fi, 2-3% on mobile data). <button className="btn sm primary" onClick={() => askExemption().then(() => setTimeout(() => clockStatus().then(setClock), 1500))}>Allow</button></div>}
         <div className="info-line"><Info>

@@ -56,7 +56,7 @@ public final class WeeklyBell {
         Intent open = new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(c, 4713, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         NotificationCompat.Builder b = new NotificationCompat.Builder(c, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_alert).setContentTitle("Your week is ready 📊").setContentText("One card: how your portfolio did")
+            .setSmallIcon(R.drawable.ic_stat_alert).setContentTitle("Your week is ready").setContentText("One card: how your portfolio did")
             .setAutoCancel(true).setContentIntent(pi);
         try { nm.notify(4714, b.build()); } catch (SecurityException ignored) { /* notifications not allowed: the pop-up still comes */ }
     }

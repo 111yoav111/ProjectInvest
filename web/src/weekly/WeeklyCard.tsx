@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { money, signedMoney } from "../format";
 import { pct } from "../widget/model";
 import { inkOf } from "../widget/draw";
-import { mood, type Look, type Recap, type WeeklyPrefs } from "./model";
+import { type Look, type Recap, type WeeklyPrefs } from "./model";
 
 const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 const wday = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
@@ -67,21 +67,21 @@ export function WeeklyCard({ r, p, onOpenStock }: { r: Recap; p: WeeklyPrefs; on
       }
       case "best": return r.best ? (
         <div className="wk-pills" key={k}>
-          <button type="button" className="wk-pill" style={{ borderColor: ink.faint }} onClick={() => onOpenStock?.(r.best!.t)}>🏆 {r.best.t} <b style={{ color: tone(r.best.pct) }}>{pct(r.best.pct)}</b></button>
-          {r.worst && <button type="button" className="wk-pill" style={{ borderColor: ink.faint }} onClick={() => onOpenStock?.(r.worst!.t)}>🥶 {r.worst.t} <b style={{ color: tone(r.worst.pct) }}>{pct(r.worst.pct)}</b></button>}
+          <button type="button" className="wk-pill" style={{ borderColor: ink.faint }} onClick={() => onOpenStock?.(r.best!.t)}><span style={{ color: ink.muted }}>Best</span> {r.best.t} <b style={{ color: tone(r.best.pct) }}>{pct(r.best.pct)}</b></button>
+          {r.worst && <button type="button" className="wk-pill" style={{ borderColor: ink.faint }} onClick={() => onOpenStock?.(r.worst!.t)}><span style={{ color: ink.muted }}>Worst</span> {r.worst.t} <b style={{ color: tone(r.worst.pct) }}>{pct(r.worst.pct)}</b></button>}
         </div>) : null;
       case "ahead": return r.ahead.length ? (
         <div className="wk-pills" key={k}>
-          {r.ahead.map((a) => <button type="button" key={a.t} className="wk-pill" style={{ borderColor: ink.faint }} onClick={() => onOpenStock?.(a.t)}>📅 {a.t} <span style={{ color: ink.muted }}>{wday(a.date)}</span></button>)}
+          {r.ahead.map((a) => <button type="button" key={a.t} className="wk-pill" style={{ borderColor: ink.faint }} onClick={() => onOpenStock?.(a.t)}><span style={{ color: ink.muted }}>Earnings</span> {a.t} <span style={{ color: ink.muted }}>{wday(a.date)}</span></button>)}
         </div>) : null;
       case "alerts": return r.alerts.n ? (
-        <div className="wk-row wk-alert" key={k}><span>🔔 {r.alerts.n}</span>{r.alerts.top && <span className="wk-clip" style={{ color: ink.muted }}>{r.alerts.top}</span>}</div>) : null;
+        <div className="wk-row wk-alert" key={k}><span>{r.alerts.n} {r.alerts.n === 1 ? "alert" : "alerts"}</span>{r.alerts.top && <span className="wk-clip" style={{ color: ink.muted }}>{r.alerts.top}</span>}</div>) : null;
       default: return null;
     }
   };
   return (
     <div className="wk-card" style={{ background: bg, color: ink.text }}>
-      <div className="wk-top"><span style={{ color: ink.muted }}>{short(r.from)} – {short(r.to)}</span><span className="wk-mood">{mood(r.pct)}</span></div>
+      <div className="wk-top"><span style={{ color: ink.muted }}>{short(r.from)} – {short(r.to)}</span></div>
       {p.sections.filter((s) => s.on).map((s) => part(s.k))}
     </div>
   );

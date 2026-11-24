@@ -3,10 +3,9 @@
 import type { History } from "../api";
 
 export type SectionKind = "headline" | "chart" | "streak" | "market" | "best" | "ahead" | "alerts";
-export const SECTIONS: { k: SectionKind; name: string; icon: string }[] = [
-  { k: "headline", name: "The week", icon: "◉" }, { k: "chart", name: "Graph", icon: "〰" }, { k: "streak", name: "Up / down days", icon: "●○" },
-  { k: "market", name: "vs S&P 500", icon: "⚖" }, { k: "best", name: "Best & worst", icon: "🏆" }, { k: "ahead", name: "Earnings ahead", icon: "📅" },
-  { k: "alerts", name: "Alerts", icon: "🔔" },
+export const SECTIONS: { k: SectionKind; name: string }[] = [
+  { k: "headline", name: "The week" }, { k: "chart", name: "Graph" }, { k: "streak", name: "Up / down days" }, { k: "market", name: "vs S&P 500" },
+  { k: "best", name: "Best & worst" }, { k: "ahead", name: "Earnings ahead" }, { k: "alerts", name: "Alerts" },
 ];
 export type Look = { bg: string; bg2: string | null; ink: "light" | "dark"; chart: "area" | "line" | "bars" };
 export const LOOKS: { name: string; look: (accent: string) => Look }[] = [
@@ -118,8 +117,6 @@ export function summarize(h: History, week: { from: string; to: string }, moves:
     alerts,
   };
 }
-/** One look at the week, as an emoji. */
-export const mood = (pct: number | null) => (pct == null ? "🗓" : pct >= 3 ? "🚀" : pct > 0.25 ? "📈" : pct > -0.25 ? "😐" : pct > -3 ? "📉" : "🧊");
 /** A series' change from its first to its last point (%). */
 export function seriesPct(points: { p: number; ext?: boolean }[]): number | null {
   const ps = points.filter((x) => !x.ext && Number.isFinite(x.p));

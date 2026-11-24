@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { History } from "../api";
-import { cleanPrefs, defaultPrefs, due, lastDue, mood, nextDue, seriesPct, summarize, weekMove, weekOf } from "./model";
+import { cleanPrefs, defaultPrefs, due, lastDue, nextDue, seriesPct, summarize, weekMove, weekOf } from "./model";
 
 // Local-time dates built from parts, so the tests do not depend on the machine's time zone or today's date.
 const at = (y: number, m: number, d: number, h = 0, mi = 0) => new Date(y, m - 1, d, h, mi).getTime();
@@ -54,8 +54,7 @@ describe("weekly recap: the summary", () => {
     expect(weekMove([pt("2026-11-12", 90), pt("2026-11-13", 100), pt("2026-11-16", 104), pt("2026-11-20", 110), pt("2026-11-20", 999, true), pt("2026-11-23", 120)], w)).toBeCloseTo(10, 9);
     expect(weekMove([pt("2026-11-16", 104)], w)).toBeNull();
   });
-  it("moods and series", () => {
-    expect([mood(5), mood(1), mood(0), mood(-1), mood(-5), mood(null)]).toEqual(["🚀", "📈", "😐", "📉", "🧊", "🗓"]);
+  it("series", () => {
     expect(seriesPct([{ p: 100 }, { p: 90, ext: true }, { p: 110 }])).toBeCloseTo(10, 9);
     expect(seriesPct([{ p: 100 }])).toBeNull();
   });
