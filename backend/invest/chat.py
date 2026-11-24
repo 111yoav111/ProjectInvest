@@ -465,7 +465,7 @@ class ChatRunner:
                          context: Optional[str], history: list[dict]) -> AsyncIterator[dict]:
         """ChatGPT (Codex CLI), Gemini CLI, Ollama or an API key: the same brief, tools and events as Claude Code."""
         from . import agents
-        st = agents.provider_status(pid, settings, quick=True)
+        st = await asyncio.to_thread(agents.provider_status, pid, settings, True)
         if not st["ready"]:
             how = f" Run: {st['connect']}" if st.get("connect") and not str(st["connect"]).startswith("key:") else \
                 f" Get a key at {st.get('signup')} and paste it in Settings > Advisor." if st.get("connect") else ""
@@ -483,10 +483,12 @@ class ChatRunner:
                 async for ev in agents.loop(pid, settings, brief, history, message, self._env()):
                     yield ev
             else:
-                cmd = agents.codex_cmd(message, own, brief) if pid == "codex" else agents.gemini_cmd(message, own, brief)
+                # (their --help is read once to know their options: off the event loop)
+                build = agents.codex_cmd if pid == "codex" else agents.gemini_cmd
+                cmd = await asyncio.to_thread(build, message, own, brief)
                 state: Any = set() if pid == "codex" else []
                 parse = agents.parse_codex if pid == "codex" else agents.parse_gemini
-                proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(config.REPO_ROOT), env=self._env(),
+                proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(config.REPO_ROOT), env=agents.cli_env(pid, self._env()),
                                                             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
                                                             stderr=asyncio.subprocess.PIPE, limit=16 * 1024 * 1024)
                 err_task = asyncio.create_task(_tail(proc.stderr))

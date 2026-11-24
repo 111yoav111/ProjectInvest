@@ -447,7 +447,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     # ---------------------------------------------------------------- web chat → Claude Code
     @app.get("/api/chat/status")
     async def chat_status_ep():
-        st = chat_status(get_settings(db))
+        st = await run(chat_status, get_settings(db))       # it may ask a CLI whether it is signed in: off the event loop
         if st["available"] and not get_settings(db)["agent"]["web_chat"]:
             st = {"available": False, "reason": "Web chat is turned off in Settings."}
         st["busy"] = runner.lock.locked()

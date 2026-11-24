@@ -54,7 +54,14 @@ PROVIDERS: dict[str, dict[str, Any]] = {
                       "signup": "https://console.anthropic.com/settings/keys"},
 }
 ORDER = ["claude", "codex", "gemini", "ollama", "openai_api", "gemini_api", "anthropic_api"]
-OLLAMA = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
+def _ollama_url(v: Optional[str]) -> str:
+    """Ollama's own OLLAMA_HOST is often written without a scheme ("0.0.0.0:11434"): a URL to reach it on this PC."""
+    v = (v or "").strip() or "127.0.0.1:11434"
+    v = v if "://" in v else "http://" + v
+    return v.replace("://0.0.0.0", "://127.0.0.1").rstrip("/")
+
+
+OLLAMA = _ollama_url(os.environ.get("OLLAMA_HOST"))
 
 
 def _windows() -> bool:
@@ -121,8 +128,13 @@ def _signed_in(pid: str) -> Optional[bool]:
     return None
 
 
+MODEL_RE = re.compile(r"^[\w.:/-]{1,80}$")
+
+
 def model_of(pid: str, settings: dict) -> str:
-    return str((settings.get("agent", {}).get("models") or {}).get(pid) or PROVIDERS[pid].get("model") or "")
+    """The model to use; a saved name that is not a plain model name (it can reach a command line) is ignored."""
+    m = str((settings.get("agent", {}).get("models") or {}).get(pid) or "")
+    return m if MODEL_RE.match(m) else str(PROVIDERS[pid].get("model") or "")
 
 
 def provider_status(pid: str, settings: dict, quick: bool = False) -> dict:
@@ -176,6 +188,16 @@ def _help_of(pid: str, *sub: str) -> str:
 
 def _has(pid: str, option: str, *sub: str) -> bool:
     return re.search(rf"(^|[\s,]){re.escape(option)}([\s,=]|$)", _help_of(pid, *sub), re.M) is not None
+
+
+# API keys a provider's program must not see (it runs shell commands): only its own sign-in stays
+KEY_ENV = ("OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
+OWN_ENV = {"codex": ("OPENAI_API_KEY", "CODEX_API_KEY"), "gemini": ("GEMINI_API_KEY", "GOOGLE_API_KEY")}
+
+
+def cli_env(pid: str, env: dict) -> dict:
+    keep = OWN_ENV.get(pid, ())
+    return {k: v for k, v in env.items() if k not in KEY_ENV or k in keep}
 
 
 def first_prompt(brief: str, message: str) -> str:

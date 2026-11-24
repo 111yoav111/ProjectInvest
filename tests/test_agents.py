@@ -153,3 +153,18 @@ def test_connect_button_for_a_key_gives_the_link(db, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     assert ai_setup.connect(db, "anthropic_api") == {"state": "key", "link": "https://console.anthropic.com/settings/keys"}
     assert get_settings(db)["agent"]["provider"] == "anthropic_api"
+
+
+def test_a_saved_model_name_never_reaches_a_command_line(db):
+    update_settings(db, {"agent": {"models": {"ollama": "qwen3; rm -rf ~"}}})
+    assert agents.model_of("ollama", get_settings(db)) == "qwen3"
+    update_settings(db, {"agent": {"models": {"ollama": "llama3.1:8b"}}})
+    assert agents.model_of("ollama", get_settings(db)) == "llama3.1:8b"
+
+
+def test_other_keys_stay_away_from_a_cli_and_ollama_host_forms():
+    env = {"OPENAI_API_KEY": "a", "GEMINI_API_KEY": "b", "ANTHROPIC_API_KEY": "c", "PATH": "/bin"}
+    assert agents.cli_env("gemini", env) == {"GEMINI_API_KEY": "b", "PATH": "/bin"}
+    assert agents.cli_env("codex", env) == {"OPENAI_API_KEY": "a", "PATH": "/bin"}
+    assert agents._ollama_url("0.0.0.0:11434") == "http://127.0.0.1:11434"
+    assert agents._ollama_url("https://box:1/") == "https://box:1" and agents._ollama_url(None) == "http://127.0.0.1:11434"
