@@ -783,3 +783,9 @@ button.mine-tile { font: inherit; text-align: left; cursor: pointer; }
 .mine-tile.look .mine-art { background: conic-gradient(from 210deg, var(--accent), #ff7a59, #1fae7a, #8f7cf0, var(--accent)); justify-content: center; align-items: center; gap: 4px; }
 .mine-tile.look .mine-art i { width: 14px; height: 14px; border-radius: 50%; background: rgba(255, 255, 255, 0.85); }
 :root[data-scheme="light"] .warn-chip { color: #7a5200; }
+
+/* pop-ups taller than the screen (the About sheet, the Look studio, any dialog): they scroll inside the dimmed
+   layer, and the page behind stays still */
+.overlay { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+.overlay > .modal, .overlay > .wk-pop { flex: none; margin-bottom: max(16px, env(safe-area-inset-bottom)); }
+body:has(.overlay) { overflow: hidden; }
