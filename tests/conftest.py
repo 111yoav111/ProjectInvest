@@ -88,3 +88,12 @@ def _test_today():
     import time_machine
     with time_machine.travel(f"{day} 15:00:00+00:00", tick=True):
         yield
+
+
+@pytest.fixture(autouse=True)
+def _yfinance_route_open():
+    """Each test starts with yfinance's route open (prices.YF pauses it after repeated failures)."""
+    from invest import prices
+    prices.YF.n, prices.YF.until = 0, 0.0
+    yield
+    prices.YF.n, prices.YF.until = 0, 0.0

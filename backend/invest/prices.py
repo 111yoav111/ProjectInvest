@@ -99,6 +99,38 @@ def _direct_closes(t: str, start: str) -> Optional[pd.Series]:
     return s[s.index >= pd.Timestamp(start)]
 
 
+class _Breaker:
+    """yfinance's route, paused for a while after it keeps failing.
+
+    On some machines yfinance gets no answer from Yahoo at all (its own HTTP stack cannot connect, or Yahoo answers
+    it with empty charts) while plain requests work. Then every refresh first waited for yfinance to fail, the
+    terminal filled with its "possibly delisted" errors, and search (yfinance only) found nothing. After FAILS
+    failures in a row the app goes straight to the direct route for PAUSE seconds, then gives yfinance another try.
+    """
+    FAILS, PAUSE = 3, 600.0
+
+    def __init__(self) -> None:
+        self.n, self.until = 0, 0.0
+        self._lock = threading.Lock()
+
+    def ok(self) -> bool:
+        return time.time() >= self.until
+
+    def worked(self) -> None:
+        self.n = 0
+
+    def failed(self) -> None:
+        with self._lock:
+            self.n += 1
+            if self.n >= self.FAILS and self.ok():
+                self.n, self.until = 0, time.time() + self.PAUSE
+                log.warning("yfinance is getting no answers from Yahoo on this machine: using the direct route for %d minutes",
+                            int(self.PAUSE // 60))
+
+
+YF = _Breaker()
+
+
 class YFinanceProvider:
     name = "yfinance"
 
@@ -107,6 +139,16 @@ class YFinanceProvider:
         self.errors: dict[str, str] = {}       # last failure per symbol, cleared when it works again
 
     def _one(self, t: str) -> Optional[Quote]:
+        first = "paused"
+        if YF.ok():
+            q = self._yf_one(t)
+            if isinstance(q, Quote):
+                return q
+            first = q
+        return self._direct_one(t, first)
+
+    def _yf_one(self, t: str) -> "Quote | str":
+        """The quote through yfinance, or why it failed."""
         import yfinance as yf
         try:
             fi = yf.Ticker(t).fast_info
@@ -124,9 +166,13 @@ class YFinanceProvider:
             if price is None or price != price:  # NaN
                 raise ValueError("no price in the answer")
             self.errors.pop(t, None)
+            YF.worked()
             return Quote(t, float(price), float(prev) if prev else None, cur, time.time())
         except Exception as e:  # network, rate limit, or yfinance's "possibly delisted" for a failed download
-            first = f"{type(e).__name__}: {str(e)[:100]}"
+            YF.failed()
+            return f"{type(e).__name__}: {str(e)[:100]}"
+
+    def _direct_one(self, t: str, first: str) -> Optional[Quote]:
         # Second route: plain requests to either Yahoo server (yfinance pins some calls to one of them).
         from . import yahoo_direct
         try:
@@ -135,7 +181,7 @@ class YFinanceProvider:
             _, prev = normalize_currency(d["currency"], d["prev_close"])
             self._cur_cache[t] = d["currency"]          # the currency that came with this answer
             self.errors.pop(t, None)
-            log.info("quote for %s via the direct route (yfinance: %s)", t, first)
+            log.debug("quote for %s via the direct route (yfinance: %s)", t, first)
             return Quote(t, float(price), float(prev) if prev else None, cur, time.time())
         except KeyError:
             self.errors[t] = "Yahoo has no such symbol (check it: Tel Aviv .TA, London .L, crypto -USD)"
@@ -156,14 +202,20 @@ class YFinanceProvider:
         import yfinance as yf
         if not tickers:
             return pd.DataFrame()
-        try:
-            df = yf.download(tickers, start=start, auto_adjust=False, progress=False, threads=True)["Close"]
-            if isinstance(df, pd.Series):
-                df = df.to_frame(tickers[0])
-            df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
-        except Exception as e:
-            log.info("history download failed (%s): trying the direct route", e)
-            df = pd.DataFrame()
+        df = pd.DataFrame()
+        if YF.ok():
+            try:
+                df = yf.download(tickers, start=start, auto_adjust=False, progress=False, threads=True)["Close"]
+                if isinstance(df, pd.Series):
+                    df = df.to_frame(tickers[0])
+                df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
+            except Exception as e:
+                log.info("history download failed (%s): trying the direct route", e)
+                df = pd.DataFrame()
+            if df.empty or not df.notna().any().any():
+                YF.failed()
+            else:
+                YF.worked()
         # Second route for the tickers the bulk download left empty (it fails as a whole when Yahoo
         # refuses that endpoint): one plain chart request each, side by side.
         empty = [t for t in tickers if t not in df.columns or not df[t].notna().any()]
@@ -195,10 +247,12 @@ class YFinanceProvider:
             return self._cur_cache[t]
         import yfinance as yf
         cur = None
-        try:
-            cur = yf.Ticker(t).fast_info["currency"]
-        except Exception as e:
-            log.info("currency lookup via yfinance failed for %s: %s", t, e)
+        if YF.ok():
+            try:
+                cur = yf.Ticker(t).fast_info["currency"]
+            except Exception as e:
+                YF.failed()
+                log.debug("currency lookup via yfinance failed for %s: %s", t, e)
         if not cur:
             from . import yahoo_direct
             try:
@@ -219,13 +273,22 @@ class YFinanceProvider:
         return yf_search(query)
 
     def extended(self, tickers: list[str]) -> dict[str, pd.Series]:
-        """Today's 5-minute closes incl. pre/after hours, all tickers in one request."""
+        """Today's 5-minute closes incl. pre/after hours, all tickers in one request (one each on the direct route)."""
         import yfinance as yf
-        df = yf.download(tickers, period="1d", interval="5m", prepost=True, progress=False,
-                         auto_adjust=False, threads=True)["Close"]
-        if isinstance(df, pd.Series):
-            df = df.to_frame(tickers[0])
-        return {t: df[t] for t in tickers if t in df}
+        if YF.ok():
+            try:
+                df = yf.download(tickers, period="1d", interval="5m", prepost=True, progress=False,
+                                 auto_adjust=False, threads=True)["Close"]
+                if isinstance(df, pd.Series):
+                    df = df.to_frame(tickers[0])
+                out = {t: df[t] for t in tickers if t in df and df[t].notna().any()}
+                if out:
+                    return out
+            except Exception as e:
+                log.info("extended-hours download failed (%s): trying the direct route", e)
+        with ThreadPoolExecutor(min(self.workers, len(tickers))) as ex:
+            got = dict(zip(tickers, ex.map(_direct_ext, tickers)))
+        return {t: s for t, s in got.items() if s is not None}
 
     def meta(self, ticker: str) -> dict:
         import yfinance as yf
@@ -249,14 +312,38 @@ class YFinanceProvider:
         }
 
 
-def yf_search(query: str, limit: int = 8) -> list[dict]:
-    """Symbol lookup ("apple" -> AAPL). Used by the add-holding form."""
-    import yfinance as yf
+def _direct_ext(t: str) -> Optional[pd.Series]:
+    """Today's 5-minute closes incl. pre/after hours from one plain chart request (UTC times)."""
+    from . import yahoo_direct
     try:
-        res = yf.Search(query, max_results=limit, news_count=0).quotes
-    except Exception as e:
-        log.warning("search failed: %s", e)
-        return []
+        r = yahoo_direct.chart(t, "1d", "5m", prepost=True)
+        ts, cl = r.get("timestamp") or [], ((r.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
+        n = min(len(ts), len(cl))
+        if not n:
+            return None
+        return pd.Series([float("nan") if c is None else float(c) for c in cl[:n]], index=pd.to_datetime(ts[:n], unit="s", utc=True))
+    except Exception:
+        return None
+
+
+def yf_search(query: str, limit: int = 8) -> list[dict]:
+    """Symbol lookup ("apple" -> AAPL). Used by the add-holding form. yfinance first, then Yahoo's search directly."""
+    import yfinance as yf
+    res = None
+    if YF.ok():
+        try:
+            res = yf.Search(query, max_results=limit, news_count=0).quotes
+            YF.worked()
+        except Exception as e:
+            YF.failed()
+            log.info("search via yfinance failed (%s): trying the direct route", str(e)[:120])
+    if not res:
+        from . import yahoo_direct
+        try:
+            res = yahoo_direct.search(query, limit)
+        except Exception as e:
+            log.warning("search failed: %s", str(e)[:160])
+            return []
     return [{"ticker": r.get("symbol"), "name": r.get("shortname") or r.get("longname"),
              "exchange": r.get("exchDisp") or r.get("exchange"),
              "kind": KIND_MAP.get(r.get("quoteType", ""), "other")} for r in res if r.get("symbol")]

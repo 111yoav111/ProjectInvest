@@ -76,6 +76,12 @@ def quote(ticker: str) -> dict:
             "day_high": m.get("regularMarketDayHigh"), "day_low": m.get("regularMarketDayLow"), "volume": m.get("regularMarketVolume")}
 
 
+def search(query: str, limit: int = 8) -> list[dict[str, Any]]:
+    """Symbols matching a name or a symbol (Yahoo's search endpoint), in yfinance's shape (symbol, shortname, ...)."""
+    j = _get("/v1/finance/search", {"q": query, "quotesCount": limit, "newsCount": 0, "listsCount": 0})
+    return [q for q in j.get("quotes") or [] if q.get("symbol")][:limit]
+
+
 def news(ticker: str, limit: int = 8) -> list[dict[str, Any]]:
     """Headlines from Yahoo's search endpoint, newest first, each with its publish time (epoch seconds).
     News keeps coming on weekends and holidays, so this never depends on the market being open."""

@@ -25,6 +25,10 @@ def main(argv=None) -> int:
     sub.add_parser("settings", help="print settings as JSON")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    # yfinance logs every failed download ("possibly delisted") although the app then gets the price another way,
+    # and httpx logs every request: both only drown the app's own messages.
+    logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
     if a.cmd == "serve":
         import uvicorn

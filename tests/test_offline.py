@@ -62,6 +62,37 @@ def test_quote_falls_back_to_the_direct_route(monkeypatch):
     assert p.quotes(["GD"]) == {} and "did not answer" in p.errors["GD"]
 
 
+def test_yfinance_is_paused_after_it_keeps_failing(monkeypatch):
+    """A machine where yfinance gets no answers: after 3 failures the app stops asking it for a while."""
+    import yfinance as yf
+    calls = []
+
+    class Broken:
+        @property
+        def fast_info(self):
+            calls.append(1)
+            raise KeyError("currency")
+    monkeypatch.setattr(yf, "Ticker", lambda t: Broken())
+    monkeypatch.setattr(yahoo_direct, "quote", lambda t: {"price": 10.0, "prev_close": 9.0, "currency": "USD"})
+    p = prices.YFinanceProvider(workers=1)
+    for t in ["A", "B", "C", "D", "E"]:
+        assert p.quotes([t])[t].price == 10.0
+    assert len(calls) == 3 and not prices.YF.ok()
+    prices.YF.until = 0.0                                   # the pause is over: yfinance is asked again
+    p.quotes(["F"])
+    assert len(calls) == 4
+
+
+def test_search_falls_back_to_the_direct_route(monkeypatch):
+    import yfinance as yf
+
+    def broken(*a, **k):
+        raise RuntimeError("curl: (7) Failed to connect to query2.finance.yahoo.com:443")
+    monkeypatch.setattr(yf, "Search", broken)
+    monkeypatch.setattr(yahoo_direct, "search", lambda q, n=8: [{"symbol": "AAPL", "shortname": "Apple Inc.", "exchDisp": "NASDAQ", "quoteType": "EQUITY"}])
+    assert prices.yf_search("apple") == [{"ticker": "AAPL", "name": "Apple Inc.", "exchange": "NASDAQ", "kind": "stock"}]
+
+
 def test_stock_page_is_built_from_what_loads(monkeypatch, db, provider):
     import yfinance as yf
 
