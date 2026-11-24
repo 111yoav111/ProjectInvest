@@ -1,5 +1,6 @@
 // "This phone" settings: updates, data source, lock, backup.
 // Stored on this device only.
+import { AppearanceStudio } from "../components/AppearanceStudio";
 import { Info } from "../components/Info";
 import { useEffect, useState } from "react";
 import { Clipboard } from "@capacitor/clipboard";
@@ -17,6 +18,7 @@ export const unencrypted = (url: string) => /^http:\/\//i.test(url)
   && !/^http:\/\/(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|[\w.-]+\.ts\.net|localhost|127\.0\.0\.1)(:\d+)?$/i.test(url);
 
 export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void }) {
+  const [look, setLook] = useState(false);
   const [d, setD] = useState<Device | null>(null);
   const [srvToken, setSrvToken] = useState("");
   const [ghToken, setGhToken] = useState("");
@@ -120,7 +122,9 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
       <div className="mine-tiles">
         <a className="mine-tile widget" href="#/widget"><span className="mine-art" aria-hidden><i /><i /><i /></span>Widget</a>
         <a className="mine-tile weekly" href="#/weekly"><span className="mine-art" aria-hidden><b>+2.1%</b></span>Weekly recap</a>
+        <button type="button" className="mine-tile look" onClick={() => setLook(true)}><span className="mine-art" aria-hidden><i /><i /><i /></span>Look</button>
       </div>
+      {look && <AppearanceStudio onClose={() => setLook(false)} />}
       {isNative() && <NotificationsCard />}
       <div className="card">
         <h2>Privacy & backup</h2>
