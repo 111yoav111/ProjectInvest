@@ -1,6 +1,7 @@
 import { AiConnect } from "../components/AiConnect";
 import { useState } from "react";
 import type { Settings } from "../api";
+import { AppearanceStudio } from "../components/AppearanceStudio";
 import { ExportModal } from "../components/ExportModal";
 import { phoneUi } from "../device";
 
@@ -13,6 +14,7 @@ const SECTORS = ["Technology", "Healthcare", "Financial Services", "Energy", "In
 
 export function SettingsPage({ settings, onSave }: { settings: Settings; onSave: (p: Record<string, unknown>) => Promise<void> }) {
   const [s, setS] = useState<Settings>(settings);
+  const [look, setLook] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const P = s.profile;
@@ -139,6 +141,9 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
                 <span className="swatch" style={{ background: c }} />{l}</button>
             ))}
           </div></div>
+        <div className="field"><label>Appearance</label>
+          <button type="button" className="btn" style={{ alignSelf: "flex-start" }} onClick={() => setLook(true)}>Customize the look…</button></div>
+        {look && <AppearanceStudio onClose={() => setLook(false)} />}
         <label className="check"><input type="checkbox" checked={s.layout.show_sector_chart} onChange={(e) => setS({ ...s, layout: { ...s.layout, show_sector_chart: e.target.checked } })} /> Second allocation chart</label>
         <label className="check"><input type="checkbox" checked={s.layout.show_history} onChange={(e) => setS({ ...s, layout: { ...s.layout, show_history: e.target.checked } })} /> Value over time</label>
         <label className="check"><input type="checkbox" checked={s.layout.show_table} onChange={(e) => setS({ ...s, layout: { ...s.layout, show_table: e.target.checked } })} /> Holdings table</label>
