@@ -37,6 +37,7 @@ export type WidgetSpec = {
   base: string; cash: number;
   holdings: { t: string; sh: number; fx: number; cost: number | null; p: number; pc: number | null }[];
   extra: string[];                // the symbols the "stock" and "markets" blocks show
+  xq?: Record<string, { p: number; pc: number | null }>;   // the app's own prices for those (used when Android reads none)
 };
 /** One symbol's day, as Yahoo's chart gives it (prices already in major units). */
 export type WChart = { p: number; pc: number | null; t: number[]; c: (number | null)[] };
@@ -146,9 +147,9 @@ export function compute(spec: WidgetSpec, charts: Record<string, WChart>, now: n
   line.push(r2(value));
   const quotes: Record<string, WQuote> = {};
   for (const s of [...spec.holdings.map((h) => h.t), ...spec.extra]) {
-    const c = charts[s], h = spec.holdings.find((x) => x.t === s);
-    if (!c && !h) continue;
-    const p = c ? c.p : h!.p, pc = c ? c.pc : h!.pc;
+    const c = charts[s], h = spec.holdings.find((x) => x.t === s), x = spec.xq?.[s];
+    if (!c && !h && !x) continue;
+    const p = c ? c.p : h ? h.p : x!.p, pc = c ? c.pc : h ? h.pc : x!.pc;
     const ql = c ? [pc ?? p, ...c.c.filter((x): x is number => x != null), p] : [pc ?? p, p];
     quotes[s] = { p, pct: pc ? r2(((p - pc) / pc) * 100) : null, line: thin(ql, MAX_QLINE) };
   }

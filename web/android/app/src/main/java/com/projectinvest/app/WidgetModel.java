@@ -140,16 +140,18 @@ public final class WidgetModel {
         LinkedHashSet<String> syms = new LinkedHashSet<>(ts);
         JSONArray ex = spec.optJSONArray("extra");
         for (int i = 0; ex != null && i < ex.length(); i++) syms.add(ex.getString(i));
+        JSONObject xq = spec.optJSONObject("xq");             // the app's own prices for the extra symbols
         for (String s : syms) {
             Chart c = charts.get(s);
             JSONObject h = null;
             for (int i = 0; i < hs.length(); i++) if (hs.getJSONObject(i).getString("t").equals(s)) { h = hs.getJSONObject(i); break; }
-            if (c == null && h == null) continue;
-            double p = c != null ? c.p : h.getDouble("p");
-            Double pc = c != null ? c.pc : optD(h, "pc");
+            JSONObject x = xq != null ? xq.optJSONObject(s) : null;
+            if (c == null && h == null && x == null) continue;
+            double p = c != null ? c.p : h != null ? h.getDouble("p") : x.getDouble("p");
+            Double pc = c != null ? c.pc : h != null ? optD(h, "pc") : optD(x, "pc");
             List<Double> ql = new ArrayList<>();
             ql.add(pc != null ? pc : p);
-            if (c != null) for (Double x : c.c) if (x != null) ql.add(x);
+            if (c != null) for (Double v : c.c) if (v != null) ql.add(v);
             ql.add(p);
             JSONObject q = new JSONObject();
             q.put("p", p);

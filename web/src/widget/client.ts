@@ -52,10 +52,18 @@ export function specOf(snap: Snapshot, c: WidgetConfig): WidgetSpec {
 /** What makes Android read Yahoo at once: new holdings, shares or symbols (not prices, rates or costs, which move all day). */
 const keyOf = (s: WidgetSpec) => JSON.stringify([s.base, s.holdings.map((h) => [h.t, h.sh]), s.extra]);
 
+/** The app's own prices for the stocks and markets the blocks show beyond the holdings (Android may read none). */
+export async function extraQuotes(syms: string[]): Promise<WidgetSpec["xq"]> {
+  if (!syms.length) return {};
+  try {
+    const { quotes } = await import("../local/yahoo");
+    const r = await quotes(syms);
+    return Object.fromEntries(Object.entries(r.quotes).map(([s, q]) => [s, { p: q.price, pc: q.prev_close }]));
+  } catch { return {}; }
+}
+
 let last: Snapshot | null = null;
 let synced = { key: "", at: 0 };
-/** The app's own numbers for the widget, from the snapshot on screen (no lines until Android reads the day). */
-export const dataOf = (snap: Snapshot, c: WidgetConfig): WidgetData => compute(specOf(snap, c), {}, Date.now());
 
 /** Called with every new snapshot (App.tsx): hands the widget its holdings when it is on. Cheap: no request here. */
 export async function syncWidget(snap: Snapshot, accent?: string): Promise<void> {
@@ -67,7 +75,8 @@ export async function syncWidget(snap: Snapshot, accent?: string): Promise<void>
     if (key === synced.key && Date.now() - synced.at < 5 * 60_000) return;
     const st = await Plugin.status();
     if (!st.enabled) return;
-    await Plugin.save({ config: JSON.stringify(await shown(c)), spec: JSON.stringify(spec), data: JSON.stringify(dataOf(snap, c)), key });
+    spec.xq = await extraQuotes(spec.extra);
+    await Plugin.save({ config: JSON.stringify(await shown(c)), spec: JSON.stringify(spec), data: JSON.stringify(compute(spec, {}, Date.now())), key });
     synced = { key, at: Date.now() };
   } catch { /* the widget keeps its last picture */ }
 }
@@ -79,7 +88,8 @@ export async function saveWidget(c: WidgetConfig, snap: Snapshot | null = last):
     const on = (await Plugin.status()).enabled;
     // the holdings go to Android only while the widget is on
     const spec = on && snap ? specOf(snap, c) : null;
-    return parse(await Plugin.save({ config: JSON.stringify(await shown(c)), ...(spec && snap ? { spec: JSON.stringify(spec), data: JSON.stringify(dataOf(snap, c)), key: keyOf(spec) } : {}) }));
+    if (spec) spec.xq = await extraQuotes(spec.extra);
+    return parse(await Plugin.save({ config: JSON.stringify(await shown(c)), ...(spec && snap ? { spec: JSON.stringify(spec), data: JSON.stringify(compute(spec, {}, Date.now())), key: keyOf(spec) } : {}) }));
   } catch { return null; }
 }
 export async function enableWidget(on: boolean): Promise<WidgetState | null> {

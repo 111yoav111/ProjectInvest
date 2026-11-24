@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Snapshot } from "../api";
 import { drawWidget } from "./draw";
-import { BLOCKS, cleanConfig, MARKETS, MAX_BLOCKS, newId, PRESETS, SIZES, SWATCHES, type Block, type BlockKind, type SizeKey, type WidgetConfig, type WidgetData, type WidgetTheme } from "./model";
-import { appHides, dataOf, enableWidget, loadConfig, pinWidget, refreshWidget, saveWidget, widgetHere, widgetState, type WidgetState } from "./client";
+import { BLOCKS, cleanConfig, compute, extraSymbols, MARKETS, MAX_BLOCKS, newId, PRESETS, SIZES, SWATCHES, type Block, type BlockKind, type SizeKey, type WidgetConfig, type WidgetData, type WidgetSpec, type WidgetTheme } from "./model";
+import { appHides, enableWidget, extraQuotes, specOf, loadConfig, pinWidget, refreshWidget, saveWidget, widgetHere, widgetState, type WidgetState } from "./client";
 
 const ACCENT = () => document.documentElement.dataset.accent ?? "blue";
 
@@ -114,13 +114,22 @@ export function WidgetStudio({ snap, onBack }: { snap: Snapshot; onBack: () => v
     loadConfig(ACCENT()).then(setC);
     widgetState().then((s) => { setSt(s); if (s?.enabled) void refreshWidget(); });
   }, []);
+  // the stocks and markets the blocks show beyond the holdings: their prices, read by the app
+  const [xq, setXq] = useState<WidgetSpec["xq"]>({});
+  const extraKey = c ? extraSymbols(c).join(",") : "";
+  useEffect(() => {
+    if (!extraKey) return;
+    let live = true;
+    extraQuotes(extraKey.split(",")).then((q) => { if (live) setXq(q ?? {}); });
+    return () => { live = false; };
+  }, [extraKey]);
   // the widget's own numbers when fresh (they have the day's line), else the ones on screen
   const data = useMemo<WidgetData | null>(() => {
     if (!c) return null;
-    const own = st?.data, mine = dataOf(snap, c);
+    const own = st?.data, mine = compute({ ...specOf(snap, c), xq }, {}, Date.now());
     if (own && Date.now() - own.at < 3 * 3600_000) return { ...mine, line: own.line.length > 2 ? own.line : mine.line, quotes: { ...mine.quotes, ...own.quotes } };
     return mine;
-  }, [c, st, snap]);
+  }, [c, st, snap, xq]);
   // saved a moment after the last change
   const timer = useRef<number | undefined>(undefined);
   const update = useCallback((next: WidgetConfig) => {

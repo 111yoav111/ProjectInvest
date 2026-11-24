@@ -131,7 +131,7 @@ public final class HomeWidget {
     static void stop(Context c) {
         WorkManager.getInstance(c).cancelUniqueWork(WORK);
         WorkManager.getInstance(c).cancelUniqueWork(WORK + ".tick");
-        prefs(c).edit().remove("spec").remove("data").remove("key").remove("fetchedAt").apply();
+        prefs(c).edit().remove("spec").remove("data").remove("key").remove("fetchedAt").remove("okAt").apply();
     }
 
     static final class HttpStatus extends Exception { final int code; HttpStatus(int code) { super("HTTP " + code); this.code = code; } }
@@ -178,7 +178,15 @@ public final class HomeWidget {
             pool.awaitTermination(40, TimeUnit.SECONDS);
         } finally { pool.shutdownNow(); }
         long now = System.currentTimeMillis();
-        if (!charts.isEmpty()) p.edit().putString("data", WidgetModel.compute(spec, charts, now).toString()).putLong("fetchedAt", now).apply();
+        if (!charts.isEmpty()) {
+            JSONObject d = WidgetModel.compute(spec, charts, now);
+            // a symbol with no answer this time keeps its last price (never a blank block)
+            try {
+                JSONObject old = new JSONObject(p.getString("data", "{}")).optJSONObject("quotes"), q = d.getJSONObject("quotes");
+                for (String s : syms) if (!q.has(s) && old != null && old.has(s)) q.put(s, old.get(s));
+            } catch (Exception ignored) { /* the new numbers only */ }
+            p.edit().putString("data", d.toString()).putLong("fetchedAt", now).putLong("okAt", now).apply();
+        }
         else p.edit().putLong("fetchedAt", now - FRESH_MS / 2).apply();     // offline: try again in a while, not at once
         renderAll(c);
     }
@@ -248,8 +256,10 @@ public final class HomeWidget {
             if (config != null) e.putString("config", config);
             if (spec != null) e.putString("spec", spec);
             if (key != null) e.putString("key", key);
-            // the app's numbers (no day line) replace the widget's own only for new holdings, or when it has none
-            if (data != null && (changed || p.getString("data", "").isEmpty())) e.putString("data", data);
+            // the app's numbers (no day line) replace the widget's own for new holdings, when it has none, or when its own
+            // reads have not worked for a while (then the app's are the newest there are)
+            boolean ownOld = System.currentTimeMillis() - p.getLong("okAt", 0) > 2 * FRESH_MS;
+            if (data != null && (changed || ownOld || p.getString("data", "").isEmpty())) e.putString("data", data);
             e.apply();
             renderAll(c);
             if (ids(c).length > 0) keepTicking(c);

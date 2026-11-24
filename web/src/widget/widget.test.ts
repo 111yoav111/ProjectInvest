@@ -10,7 +10,8 @@ const spec: WidgetSpec = {
     { t: "BBB.L", sh: 100, fx: 1.25, cost: null, p: 4.2, pc: 4.1 },
     { t: "CCC", sh: 5, fx: 1, cost: 400, p: 90, pc: 92 },
   ],
-  extra: ["^GSPC"],
+  extra: ["^GSPC", "^IXIC"],
+  xq: { "^IXIC": { p: 18000, pc: 18180 } },          // no chart from Android: the app's own price
 };
 const T0 = 1_700_000_000 - (1_700_000_000 % 900);
 const charts: Record<string, WChart> = {
@@ -36,6 +37,7 @@ describe("widget numbers", () => {
   it("quotes holdings and the extra symbols; weights largest first", () => {
     expect(d.quotes["^GSPC"]).toEqual({ p: 5100, pct: 2, line: [5000, 5050, 5100] });
     expect(d.quotes.CCC).toEqual({ p: 90, pct: -2.17, line: [92, 90] });
+    expect(d.quotes["^IXIC"]).toEqual({ p: 18000, pct: -0.99, line: [18180, 18000] });
     expect(d.weights.map((w) => w.t)).toEqual(["AAA", "BBB.L", "CCC"]);
     expect(d.weights.reduce((a, w) => a + w.w, 0)).toBeCloseTo(100, 1);
   });
