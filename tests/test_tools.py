@@ -18,6 +18,14 @@ def test_util_formatting():
         {"d": 1.2346, "e": "2026-01-02"}
 
 
+def test_gov_lens_follows_the_company_country():
+    il = gov.lens("Israel", "Banks - Regional")
+    assert il["home"] == "Israel" and "Israel government" in il["look_for"][0]
+    assert any("US units" in x for x in il["look_for"])          # US money only through US units
+    us = gov.lens("United States")
+    assert not any("US units" in x for x in us["look_for"])
+
+
 def test_gov_name_matching():
     assert gov.core_name("NVIDIA Corporation") == "nvidia"
     assert gov.core_name("Lockheed Martin Corp.") == "lockheed martin"

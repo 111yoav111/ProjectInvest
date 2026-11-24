@@ -284,7 +284,7 @@ as the Advisor tab.
 | 2 | Company | Profile, valuation, margins, balance sheet (Yahoo) |
 | 3 | Ratings | Analyst mix, price targets, up/downgrades, ESG. Credit ratings come from web search |
 | 4 | Insiders & funds | Open-market buys vs sales (grants excluded), 13F top holders and their changes |
-| 5 | Government | US federal contracts (USAspending.gov). Congress trades, policy/subsidies and the political agenda come from the web |
+| 5 | Government | Money from the governments that matter for the company: its home government first (stakes, grants, subsidies, contracts), then others where it builds or sells (e.g. US CHIPS Act grants to a foreign chip maker). US federal contracts from USAspending.gov; the rest, Congress trades, policy and the political agenda from the web |
 | 6 | Reported data | Annual + quarterly revenue, margins, FCF, EPS surprises, next earnings |
 | 7 | News | Company headlines, plus web search for **world** (rates, tariffs, wars), **country** and **sector** |
 | 8 | Competitors | Auto peers (Yahoo industry leaders, editable) side by side, plus their recent moves from the web |

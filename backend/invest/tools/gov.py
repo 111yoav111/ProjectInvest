@@ -100,3 +100,23 @@ def name_matches(core: str, recipient: str) -> bool:
     """Every word of the core name must appear as a word in the recipient name."""
     words = set(re.findall(r"[a-z0-9]+", recipient.lower()))
     return all(w in words for w in re.findall(r"[a-z0-9]+", core))
+
+
+def lens(country: str | None, industry: str | None = None) -> dict:
+    """Which governments' money to look for (scan area 5). Not only the US: the company's home government first
+    (stakes, state funds, grants, subsidies, contracts, bailouts, a golden share), then any other government that
+    funds or buys from it where it builds or sells (e.g. US CHIPS Act grants to a foreign chip maker's US fabs, EU or
+    Japanese subsidies for a plant there). gov_contracts covers US federal prime contracts only."""
+    home = country or "the company's home country"
+    us = country in (None, "United States")
+    return {
+        "home": home,
+        "look_for": [
+            f"{home} government: ownership stakes or state/sovereign funds among the holders, grants, subsidies, tax breaks, "
+            "loans or guarantees, government contracts, bailouts, a special (golden) share, state-set prices or licences",
+            "other governments where the company builds, sells or raises money: subsidies for its plants (e.g. US CHIPS Act, "
+            "EU Chips Act, Japan), defence or infrastructure contracts, export-credit financing, and sanctions or export controls",
+        ] + ([] if us else [f"US federal money only if it has US units (gov_contracts above lists US prime contracts by name)"]),
+        "note": "Say which government, how much, since when and for what; no government money found is a valid answer (signal n/a or neutral).",
+        **({"industry": industry} if industry else {}),
+    }

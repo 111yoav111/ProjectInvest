@@ -99,14 +99,17 @@ def cmd_brief(ticker: str, skip: set[str]) -> dict:
         "financials": lambda: yahoo.financials(ticker),
         "news": lambda: yahoo.news(ticker, 5),
         "peers": lambda: peers.compare(ticker),
-        "gov_contracts": (lambda: gov.contracts(name)) if name and (co.get("country") in (None, "United States")) else
-        (lambda: {"skipped": "non-US company: US federal contracts not applicable; search local government spending on the web"}),
+        # US federal money also reaches foreign companies' US units (e.g. CHIPS Act grants to a chip maker's US fabs),
+        # so it is checked for every company; the home country's own government money is a web task (gov_lens)
+        "gov_contracts": (lambda: gov.contracts(name)) if name else (lambda: {"skipped": "no company name to search"}),
         "patterns": lambda: patterns.search(ticker),
     }
     jobs = {k: v for k, v in jobs.items() if k not in skip or k == "quote"}
     with ThreadPoolExecutor(len(jobs)) as ex:
         futs = {k: ex.submit(safe, fn, k) for k, fn in jobs.items()}
         res = {k: f.result() for k, f in futs.items()}
+    home = co.get("country") if isinstance(co, dict) else None
+    res["gov_lens"] = gov.lens(home, co.get("industry") if isinstance(co, dict) else None)
     full = {"ticker": ticker, "company": co, **res}
     return {"as_of": fresh.now(), "ticker": ticker, "freshness": fresh.freshness(full), "company": co, **res,
             "still_needed_from_web": [
