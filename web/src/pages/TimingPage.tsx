@@ -2,7 +2,7 @@
 // Numbers come from packages/intraday_timing (PC) or its on-phone port. This page
 // only words them. Rule for the wording: a share of days is never shown without
 // what chance alone would give, so a busy opening hour cannot pass for a cheap one.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, ServerBackend, type Holding, type Overnight, type PatternPage, type Timing, type TimingView } from "../api";
 import { TickerInput } from "../components/Modals";
@@ -54,6 +54,7 @@ export function TimingPage({ ticker, holdings, onPick, onOpenStock }: {
   }, [ticker, view]);
 
   const shown = res && res.ticker === ticker && res.view === view ? res : null;
+  const patterns = ticker && !phone && getBackend() instanceof ServerBackend ? <Patterns ticker={ticker} /> : null;
   return (
     <div className="stack timing">
       <div className="card">
@@ -83,14 +84,15 @@ export function TimingPage({ ticker, holdings, onPick, onOpenStock }: {
       {!ticker && !holdings.length && <div className="card empty"><h2>Pick a stock</h2><p>Type a company name or symbol above.</p></div>}
       {ticker && loading && !shown && <div className="skeleton" style={{ height: 260 }} />}
       {ticker && shown && (shown.verdict.level === "insufficient"
-        ? <div className="card empty"><h2>Not enough history for {ticker}</h2><p>{shown.verdict.reason}. Try another bar size.</p></div>
-        : <Results r={shown} ticker={ticker} phone={phone} dim={loading} onOpenStock={onOpenStock} />)}
-      {ticker && !phone && getBackend() instanceof ServerBackend && <Patterns ticker={ticker} />}
+        ? <><div className="card empty"><h2>Not enough history for {ticker}</h2><p>{shown.verdict.reason}. Try another bar size.</p></div>{patterns}</>
+        : <Results r={shown} ticker={ticker} phone={phone} dim={loading} onOpenStock={onOpenStock} after={patterns} />)}
+      {ticker && !shown && !loading && patterns}
     </div>
   );
 }
 
-function Results({ r, ticker, phone, dim, onOpenStock }: { r: Timing; ticker: string; phone: boolean; dim: boolean; onOpenStock: (t: string) => void }) {
+function Results({ r, ticker, phone, dim, onOpenStock, after }: { r: Timing; ticker: string; phone: boolean; dim: boolean; onOpenStock: (t: string) => void;
+                   after?: ReactNode }) {
   const mc = r.most_common, h = r.headline, v = r.verdict, ho = r.holdout;
   const tend = v.level === "tendency", weak = v.level === "weak";
   // The window the page talks about: the one that beat chance when there is a tendency, else the most common one.
@@ -136,6 +138,8 @@ function Results({ r, ticker, phone, dim, onOpenStock }: { r: Timing; ticker: st
         </p>
       </div>
 
+      {/* pattern history (PC): what followed periods shaped like this one, right after the answer */}
+      {after}
       {r.overnight && r.overnight.level !== "insufficient" && <OvernightCard o={r.overnight} ticker={ticker} phone={phone} />}
 
       {/* ---------- when lows and highs happened ---------- */}
