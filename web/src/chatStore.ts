@@ -136,7 +136,7 @@ export async function sendChat(text: string, mode: ChatMode, context?: string) {
         else if (ev.type === "text") push({ role: "assistant", text: ev.text });
         else if (ev.type === "tool") push({ role: "tool", text: ev.label });
         else if (ev.type === "report") push({ role: "tool", text: "Report saved", report: ev.id });
-        else if (ev.type === "error") push({ role: "assistant", text: `Error: ${ev.message}` });
+        else if (ev.type === "error") { push({ role: "assistant", text: `Error: ${ev.message}` }); if (ev.auth) void checkChatStatus(); }   // a sign-in that expired: the Connect card
       }
     }
   } catch (e) {

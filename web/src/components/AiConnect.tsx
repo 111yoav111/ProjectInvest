@@ -6,8 +6,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getBackend, ServerBackend } from "../api";
 import { checkChatStatus } from "../chatStore";
 
-type Prov = { id: string; name: string; via: string; ready: boolean; installed?: boolean; web_search: boolean; model?: string; signup?: string };
-type Conn = { state: "ready" | "running" | "done" | "failed" | "terminal" | "manual" | "key" | "none"; command?: string; link?: string; log?: string };
+type Prov = { id: string; name: string; via: string; ready: boolean; reason?: string; installed?: boolean; web_search: boolean; model?: string; signup?: string };
+type Conn = { state: "ready" | "running" | "done" | "failed" | "terminal" | "manual" | "key" | "none"; command?: string; link?: string; log?: string; then?: string | null };
 const srv = () => getBackend() as ServerBackend;
 
 function Copy({ text }: { text: string }) {
@@ -85,10 +85,12 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
         <div className="ai-state">
           {cur.ready && (!conn || conn.state === "ready" || conn.state === "done") ? (
             <span className="up">{cur.name} is connected{cur.web_search ? "" : " (no web search: data tools and pages it opens)"}.</span>
+          ) : cur.reason && !conn ? (
+            <span className="down">{cur.name}: {cur.reason}. <button type="button" className="link" onClick={() => connect(cur.id)}>Reconnect</button></span>
           ) : conn?.state === "running" ? (
             <span><span className="spinner" /> Connecting {cur.name}…{link && <> <a href={link} target="_blank" rel="noreferrer">Open the sign-in page</a></>}</span>
           ) : conn?.state === "terminal" ? (
-            <>Run this once in a terminal, then come back:<Copy text={conn.command ?? ""} /></>
+            <>Run this once in a terminal{conn.then ? <>, then <b>{conn.then}</b></> : ""}, and come back:<Copy text={conn.command ?? ""} /></>
           ) : conn?.state === "manual" ? (
             <>Install it: <a href={conn.link} target="_blank" rel="noreferrer">{conn.link}</a>{conn.command && <Copy text={conn.command} />}</>
           ) : conn?.state === "key" || (!cur.ready && cur.id.endsWith("_api")) ? (

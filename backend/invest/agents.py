@@ -53,6 +53,9 @@ PROVIDERS: dict[str, dict[str, Any]] = {
                       "env": "ANTHROPIC_API_KEY", "base": "https://api.anthropic.com/v1", "model": "claude-sonnet-4-5",
                       "signup": "https://console.anthropic.com/settings/keys"},
 }
+# what to do in the program the login command opens (CLIs that sign in inside their own screen)
+LOGIN_HINT = {"claude": "type /login, sign in in the browser, then /exit", "gemini": "choose Sign in with Google, then /quit",
+              "codex": None}
 ORDER = ["claude", "codex", "gemini", "ollama", "openai_api", "gemini_api", "anthropic_api"]
 def _ollama_url(v: Optional[str]) -> str:
     """Ollama's own OLLAMA_HOST is often written without a scheme ("0.0.0.0:11434"): a URL to reach it on this PC."""
@@ -107,8 +110,46 @@ def _ollama_models(timeout: float = 1.5) -> Optional[list[str]]:
         return None
 
 
+# A sign-in that failed in a real run (expired, revoked): the provider is not "connected" until its sign-in files change
+# (the user signed in again) or a run works. In memory: a restart asks the CLI afresh.
+AUTH_FAILED: dict[str, float] = {}
+AUTH_RE = re.compile(r"authenticat|auth session|session expired|log ?in again|please run /login|not logged in|"
+                     r"invalid api key|unauthori[sz]ed|\b401\b|oauth token|credentials? (?:expired|invalid)", re.I)
+
+
+def auth_error(text: str) -> bool:
+    """Does an error say the sign-in failed (not a network or usage problem)?"""
+    return bool(AUTH_RE.search(text or ""))
+
+
+def _cred_files(pid: str) -> list[Path]:
+    home = Path.home()
+    return {"claude": [home / ".claude" / ".credentials.json", home / ".claude.json"],
+            "codex": [home / ".codex" / "auth.json"], "gemini": [home / ".gemini" / "oauth_creds.json"]}.get(pid, [])
+
+
+def mark_auth(pid: str, failed: bool) -> None:
+    import time
+    if failed:
+        AUTH_FAILED[pid] = time.time()
+    else:
+        AUTH_FAILED.pop(pid, None)
+
+
+def _auth_failed(pid: str) -> bool:
+    at = AUTH_FAILED.get(pid)
+    if at is None:
+        return False
+    newer = any(f.is_file() and f.stat().st_mtime > at for f in _cred_files(pid))
+    if newer:                                   # signed in again since: try it
+        AUTH_FAILED.pop(pid, None)
+    return not newer
+
+
 def _signed_in(pid: str) -> Optional[bool]:
     """Best effort: True / False when it can be told, None when unknown (then the first question says)."""
+    if _auth_failed(pid):
+        return False
     home = Path.home()
     if pid == "codex":
         try:
@@ -144,9 +185,11 @@ def provider_status(pid: str, settings: dict, quick: bool = False) -> dict:
     out: dict[str, Any] = {"id": pid, "name": p["name"], "via": p["via"], "web_search": p["web"], "signup": p.get("signup")}
     if p["kind"] == "cli":
         found = bool(cli_bin(pid))
-        signed = None if quick or not found else _signed_in(pid)
+        signed = (False if _auth_failed(pid) else None) if quick or not found else _signed_in(pid)
         out.update(installed=found, signed_in=signed, ready=found and signed is not False,
-                   connect=None if found and signed else (f"{p['install']} && {p['login']}" if not found else p["login"]))
+                   connect=None if found and signed else (f"{p['install']} && {p['login']}" if not found else p["login"]),
+                   **({"reason": "sign-in expired"} if found and signed is False else {}),
+                   then=LOGIN_HINT.get(pid))
     elif pid == "ollama":
         models = _ollama_models()
         m = model_of(pid, settings)

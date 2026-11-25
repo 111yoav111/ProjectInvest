@@ -444,13 +444,22 @@ class ChatRunner:
             err_task = asyncio.create_task(_tail(proc.stderr))
             try:
                 assert proc.stdout is not None
+                auth_failed = False
                 async for raw in proc.stdout:
                     for ev in parse_line(raw.decode("utf-8", "replace")):
+                        if ev["type"] == "error" and agents.auth_error(ev["message"]):
+                            auth_failed = True        # said once, plainly, at the end (not the raw message twice)
+                            continue
                         yield ev
                 code = await proc.wait()
-                if code != 0:
-                    err = (await err_task).decode("utf-8", "replace")[-400:]
+                err = (await err_task).decode("utf-8", "replace")[-400:] if code != 0 else ""
+                auth_failed = auth_failed or agents.auth_error(err)
+                if code != 0 and not auth_failed:
                     yield {"type": "error", "message": f"Claude Code exited with {code}. {err}".strip()}
+                agents.mark_auth("claude", auth_failed)
+                if auth_failed:
+                    yield {"type": "error", "auth": True, "message": "Claude's sign-in has expired. Reconnect: open a terminal, run `claude`, "
+                                                                     "type /login and sign in, then /exit. Then ask again here."}
                 for r in self.db.all("SELECT id FROM reports WHERE id > ? ORDER BY id", (before,)):
                     yield {"type": "report", "id": r["id"]}
                 yield {"type": "done"}
@@ -494,14 +503,23 @@ class ChatRunner:
                 err_task = asyncio.create_task(_tail(proc.stderr))
                 try:
                     assert proc.stdout is not None
+                    auth_failed = False
                     async for raw in proc.stdout:
                         for ev in parse(raw.decode("utf-8", "replace"), state):
                             if ev["type"] == "session":
                                 ev = {**ev, "session_id": f"{pid}:{ev['session_id']}"}
+                            if ev["type"] == "error" and agents.auth_error(ev["message"]):
+                                auth_failed = True
+                                continue
                             yield ev
                     code = await proc.wait()
-                    if code != 0:
-                        err = (await err_task).decode("utf-8", "replace")[-400:]
+                    err = (await err_task).decode("utf-8", "replace")[-400:] if code != 0 else ""
+                    auth_failed = auth_failed or agents.auth_error(err)
+                    agents.mark_auth(pid, auth_failed)
+                    if auth_failed:
+                        how = agents.PROVIDERS[pid]["login"] + (f" ({agents.LOGIN_HINT[pid]})" if agents.LOGIN_HINT.get(pid) else "")
+                        yield {"type": "error", "auth": True, "message": f"{st['name']}'s sign-in has expired. Reconnect: run `{how}` in a terminal, then ask again here."}
+                    elif code != 0:
                         yield {"type": "error", "message": f"{st['name']} exited with {code}. {err}".strip()}
                 finally:
                     if proc.returncode is None:

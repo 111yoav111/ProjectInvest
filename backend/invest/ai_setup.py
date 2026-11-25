@@ -106,7 +106,7 @@ def connect(db: DB, pid: str) -> dict:
     p = agents.PROVIDERS[pid]
     update_settings(db, {"agent": {"provider": pid}})
     st = agents.provider_status(pid, s)
-    if st["ready"]:
+    if st["ready"] and st.get("signed_in") is not False:
         return {"state": "ready"}
     if p["kind"] == "loop" and pid != "ollama":
         return {"state": "key", "link": p["signup"]}
@@ -117,7 +117,7 @@ def connect(db: DB, pid: str) -> dict:
                 return {"state": "manual", "link": "https://nodejs.org/", "command": install_cmd(pid)}
             steps.append(install_cmd(pid) or "")
         if pid != "codex":          # Claude Code and Gemini CLI sign in inside their own screen: the terminal
-            return {"state": "terminal", "command": " && ".join(steps + [p["login"]])}
+            return {"state": "terminal", "command": " && ".join(steps + [p["login"]]), "then": agents.LOGIN_HINT.get(pid)}
         steps.append("codex login")             # opens the browser by itself
     else:
         if not shutil.which("ollama") and st.get("running") is not True:
