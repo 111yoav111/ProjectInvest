@@ -35,7 +35,8 @@ project (`web/android`, Capacitor), the APK workflow (`.github/workflows/android
 
 ## Rules for working on the code
 - **Before every push run `scripts/check.sh`** (privacy check, web tests, strict build; CI runs the same script and
-  every failed CI run emails the owner). Push only when it ends with "All checks passed." It also runs the web tests
+  every failed CI run emails the owner). Push only when it ends with "All checks passed." The `.githooks/pre-push` hook enforces it: it runs the script and refuses a push that does not pass
+  (turn it on once per clone: `git config core.hooksPath .githooks`; never skip it with `--no-verify`). The script also runs the web tests
   as if today were each day of a week, a year end and a leap day (`INVEST_TEST_TODAY`, `web/src/testToday.ts`): a
   test must never depend on today's date or weekday.
 - Web: `cd web && npm test && npm run build` (strict tsc). `npm run dev` and `?phone` show the phone UI in a browser.

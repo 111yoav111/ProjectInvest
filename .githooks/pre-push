@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Runs the same checks as CI before every push and stops the push unless they all pass, so a failing CI run (and
+# its email) never comes from a push. Turn it on once per clone:  git config core.hooksPath .githooks
+# Windows: Git for Windows runs it with its own bash.
+root="$(git rev-parse --show-toplevel)"
+echo "pre-push: running scripts/check.sh (the same checks as CI)..."
+out="$(mktemp)"
+if ! bash "$root/scripts/check.sh" > "$out" 2>&1 || ! tail -n 3 "$out" | grep -q "All checks passed."; then
+  tail -n 40 "$out"
+  echo
+  echo "pre-push: the checks failed, so nothing was pushed. Fix them and push again. (Full output: $out)"
+  exit 1
+fi
+rm -f "$out"
+echo "pre-push: All checks passed."
