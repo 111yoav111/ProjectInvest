@@ -789,3 +789,6 @@ button.mine-tile { font: inherit; text-align: left; cursor: pointer; }
 .overlay { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
 .overlay > .modal, .overlay > .wk-pop { flex: none; margin-bottom: max(16px, env(safe-area-inset-bottom)); }
 body:has(.overlay) { overflow: hidden; }
+/* stock chart: the touched point's date, price and change, above the chart */
+.range-change.hovering { gap: 10px; flex-wrap: wrap; }
+.range-change.hovering b { font-size: 17px; }
