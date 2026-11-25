@@ -111,8 +111,9 @@ def _ollama_models(timeout: float = 1.5) -> Optional[list[str]]:
 
 
 # A sign-in that failed in a real run (expired, revoked): the provider is not "connected" until its sign-in files change
-# (the user signed in again) or a run works. In memory: a restart asks the CLI afresh.
-AUTH_FAILED: dict[str, float] = {}
+# (the user signed in again) or a run works. Kept as the files' state at the failure, not a time, so a shifted clock
+# cannot hide a new sign-in. In memory: a restart asks the CLI afresh.
+AUTH_FAILED: dict[str, tuple] = {}
 AUTH_RE = re.compile(r"authenticat|auth session|session expired|log ?in again|please run /login|not logged in|"
                      r"invalid api key|unauthori[sz]ed|\b401\b|oauth token|credentials? (?:expired|invalid)", re.I)
 
@@ -128,22 +129,24 @@ def _cred_files(pid: str) -> list[Path]:
             "codex": [home / ".codex" / "auth.json"], "gemini": [home / ".gemini" / "oauth_creds.json"]}.get(pid, [])
 
 
+def _cred_state(pid: str) -> tuple:
+    return tuple((f.stat().st_mtime_ns, f.stat().st_size) if f.is_file() else None for f in _cred_files(pid))
+
+
 def mark_auth(pid: str, failed: bool) -> None:
-    import time
     if failed:
-        AUTH_FAILED[pid] = time.time()
+        AUTH_FAILED[pid] = _cred_state(pid)
     else:
         AUTH_FAILED.pop(pid, None)
 
 
 def _auth_failed(pid: str) -> bool:
-    at = AUTH_FAILED.get(pid)
-    if at is None:
+    if pid not in AUTH_FAILED:
         return False
-    newer = any(f.is_file() and f.stat().st_mtime > at for f in _cred_files(pid))
-    if newer:                                   # signed in again since: try it
+    if _cred_state(pid) != AUTH_FAILED[pid]:      # the sign-in files changed: signed in again, try it
         AUTH_FAILED.pop(pid, None)
-    return not newer
+        return False
+    return True
 
 
 def _signed_in(pid: str) -> Optional[bool]:

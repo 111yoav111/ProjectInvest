@@ -50,7 +50,8 @@ This branch, `ProjectInvest-PC`, is the **PC app only**. The Android app is on `
 - Tests must run offline: `pytest -q tests`, `(cd packages/pattern_engine && pytest -q)` and
   `(cd packages/intraday_timing && pytest -q)`.
 - **Before every push run `scripts/check.sh`** (CI runs the same script; every failed CI run emails the owner).
-  Push only when it ends with "All checks passed." It also runs the suites as if today were each day of a week,
+  Push only when it ends with "All checks passed." The `.githooks/pre-push` hook enforces it: it runs the script and refuses a push that does not pass
+  (turn it on once per clone: `git config core.hooksPath .githooks`; never skip it with `--no-verify`). The script also runs the suites as if today were each day of a week,
   a year end and a leap day (`INVEST_TEST_TODAY`): a test must never depend on today's date or weekday. Build
   expected values from the test's own data, or pin the clock with `time_machine` when the data is from a fixed year.
 - Timing page: the algorithm is `packages/intraday_timing` (Python, PC) and its line-by-line port

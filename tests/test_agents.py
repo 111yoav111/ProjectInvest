@@ -173,14 +173,10 @@ def test_other_keys_stay_away_from_a_cli_and_ollama_host_forms():
 def test_an_expired_claude_sign_in_says_how_to_reconnect(db, tmp_path, monkeypatch):
     """The error seen on a Windows PC: Claude Code's sign-in expired. One plain message, and Settings no longer
     says "connected" until the user signs in again (the sign-in file changes)."""
-    import os
-    import time
     home = tmp_path / "home"
     (home / ".claude").mkdir(parents=True)
     creds = home / ".claude" / ".credentials.json"
     creds.write_text("{}", encoding="utf-8")
-    old = time.time() - 3600
-    os.utime(creds, (old, old))
     monkeypatch.setattr(agents.Path, "home", lambda: home)
     fake = tmp_path / "claude.py"
     fake.write_text("import json, sys\n"
