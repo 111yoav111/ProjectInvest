@@ -427,6 +427,36 @@ On Windows, run it from Git Bash: `bash scripts/check.sh` (it finds `.venv\Scrip
 CI runs this same script on every push, on Ubuntu and on Windows, so a green run here means a green CI.
 Both jobs also run `start.py` and check that the server answers and that it made only that system's start file.
 
+### Rules for changes
+
+The same rules the project's own AI assistant follows (`CLAUDE.md`):
+
+- **Checks before every push.** Run `scripts/check.sh` and push only when it ends with "All checks passed."
+  A pre-push hook does it for you and refuses a push that fails. Turn it on once per clone:
+  `git config core.hooksPath .githooks`. Never skip it with `--no-verify`. CI runs the same script, and a
+  failed run emails the owner.
+- **Tests run offline** with fake data, and never depend on today's date or weekday: the checks also run them as
+  if today were every weekday, a year end and a leap day (`INVEST_TEST_TODAY`).
+- **Privacy.** No names, emails, usernames, real portfolio numbers, API keys, tokens or absolute local paths in
+  the repo, commits or release notes (`scripts/privacy_check.py` enforces it). Private data lives in `data/`,
+  which is git-ignored.
+- **Two apps, two branches.** `ProjectInvest-PC` is the PC app only and `ProjectInvest-Phone` the Android app
+  only. Code both apps use is committed on one branch and cherry-picked to the other, never by merging one branch
+  into the other. Before adding something, ask whether the other app runs it. A phone build runs only for a commit
+  with `[apk]` in its message.
+- **Windows too.** Text files are read and written as UTF-8, paths are built with `pathlib`, and tests use no
+  POSIX-only tools. CI has a Windows job.
+- **Legal.** Indicators and statistics are written for this app from published formulas, and code is never
+  copied from other charting products or paid indicators. Their names are not used either: "Momentum waves" is
+  our own panel. Sites are read as themselves (no pretending to be a browser to get past a refusal), the Senate
+  only after its terms are accepted, and the SEC only with the user's own contact. Licences of bundled code are
+  kept (see Third-party notices).
+- **Kept in step.** The timing statistics (Python and the phone's TypeScript port) and the home-screen widget
+  (TypeScript and Java) are line-by-line ports, each pinned to the same numbers by a shared fixture: change both
+  sides together.
+- **Honest numbers.** A share of days is always shown with its chance baseline, nothing below the "tendency"
+  level is called a pattern, a trade is never called illegal, and disclosure amounts are ranges.
+
 <br>
 
 ## Third-party notices
