@@ -20,6 +20,8 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
   const [d, setD] = useState<StockDetail | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [range, setRange] = useState<string>("1D");
+  const [hover, setHover] = useState<Hover | null>(null);         // the point under the finger / mouse on the chart
+  useEffect(() => setHover(null), [range, ticker]);
   // Optional chart markers (PC only): off by default, remembered per browser.
   const canMark = getBackend() instanceof ServerBackend;
   const intraday = range === "1D" || range === "5D";
@@ -131,10 +133,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
       <div className="card">
         <div className="chart-top">
           <RangePicker ranges={STOCK_RANGES} value={range} onChange={setRange} />
-          {(() => {        /* the change over the range shown, as on the portfolio chart */
-            const c = series && series.range === range ? seriesChange(series) : null;
-            return c != null && <span className="range-change"><b className={tone(c)}>{pct(c)}</b> <span className="muted small">{range}</span></span>;
-          })()}
+          {series && series.range === range && <ChartReadout s={series} range={range} hover={hover} />}
           {canMark && (
             <button className="btn sm full-chart-btn" onClick={() => { window.location.hash = `#/chart/${encodeURIComponent(ticker)}`; }}
                     title="Open the full chart: candles, indicators, drawings, compare">
@@ -143,7 +142,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
             </button>
           )}
         </div>
-        {serr ? <div className="err">{serr}</div> : <PriceChart s={series} range={range} marks={shown} />}
+        {serr ? <div className="err">{serr}</div> : <PriceChart s={series} range={range} marks={shown} onHover={setHover} />}
         {canMark && (
           <div className="chart-marks">
             <span className="muted small">Show on the chart:</span>
@@ -429,6 +428,28 @@ function markText(m: ChartMark): string {
 }
 
 type Row = { t: number; reg: number | null; ext: number | null; p: number; marks?: ChartMark[] };
+type Hover = { t: number; p: number };
+
+/**
+ * Above the chart: the change over the range shown; while a point is touched or hovered, that point instead: its
+ * date, price and change since the range began ("16 Jun 2026 · $382.81 · +157.18% +$233.96").
+ */
+function ChartReadout({ s, range, hover }: { s: StockSeries; range: string; hover: Hover | null }) {
+  const reg = s.points.filter((x) => !x.ext);
+  const base = range === "1D" && s.prev_close ? s.prev_close : reg[0]?.p;
+  if (!hover || !base) {
+    const c = seriesChange(s);
+    return c == null ? null : <span className="range-change"><b className={tone(c)}>{pct(c)}</b> <span className="muted small">{range}</span></span>;
+  }
+  const d = hover.p - base, intraday = s.points.length > 1 && s.points[1].t - s.points[0].t < 43200;
+  return (
+    <span className="range-change hovering" aria-live="polite">
+      <span className="muted small">{tipDate(hover.t * 1000, intraday)}</span>
+      <b>{price(hover.p, s.currency)}</b>
+      <span className={tone(d)}>{pct(d / base)} {signedPrice(d, s.currency)}</span>
+    </span>
+  );
+}
 /** Triangle marker: up = bought (below the line), down = sold (above it); filled = officials, outline = insiders. */
 function MarkShape({ cx, cy, side, group, n }: { cx?: number; cy?: number; side: "buy" | "sell"; group: string; n: number }) {
   if (cx == null || cy == null) return null;
@@ -438,7 +459,8 @@ function MarkShape({ cx, cy, side, group, n }: { cx?: number; cy?: number; side:
   return <polygon points={pts} fill={group === "officials" ? col : "var(--surface)"} stroke={col} strokeWidth={1.5} opacity={0.95} />;
 }
 
-export function PriceChart({ s, range, marks = [] }: { s: StockSeries | null; range: string; marks?: ChartMark[] }) {
+export function PriceChart({ s, range, marks = [], onHover }: { s: StockSeries | null; range: string; marks?: ChartMark[];
+                                                                 onHover?: (h: Hover | null) => void }) {
   const data = useMemo(() => {
     const rows: Row[] = (s?.points ?? []).map((x) => ({ t: x.t, reg: x.ext ? null : x.p, ext: x.ext ? x.p : null as number | null, p: x.p }));
     // Bridge regular and extended-hours segments so the line is continuous.
@@ -478,11 +500,22 @@ export function PriceChart({ s, range, marks = [] }: { s: StockSeries | null; ra
   const span = data.length > 1 ? (data[data.length - 1].t - data[0].t) / 86400 : 0;
   const intraday = data.length > 1 && (data[1].t - data[0].t) < 86400 / 2;
   const fmt = (t: number) => axisDate(t * 1000, span);
+  // the range's high and low, labelled small at their points (regular session only)
+  let hi: Row | null = null, lo: Row | null = null;
+  for (const r of data) if (r.reg != null) { if (!hi || r.p > hi.p) hi = r; if (!lo || r.p < lo.p) lo = r; }
+  const tag = (v: number) => (Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(2));
+  const pick = (st: unknown) => {
+    const x = st as { activeTooltipIndex?: number | string | null; activeLabel?: number | string } | null;
+    const i = x?.activeTooltipIndex != null ? Number(x.activeTooltipIndex) : -1;
+    const r = i >= 0 && i < data.length ? data[i] : data.find((d) => d.t === Number(x?.activeLabel));
+    onHover?.(r ? { t: r.t, p: r.p } : null);
+  };
   return (
     <>
     <div style={{ height: 220 }}>
       <ResponsiveContainer>
-        <AreaChart data={data} margin={{ top: 6, right: 4, bottom: 0, left: 0 }}>
+        <AreaChart data={data} margin={{ top: 18, right: 4, bottom: 4, left: 0 }} onMouseMove={pick} onMouseLeave={() => onHover?.(null)}
+                   onTouchMove={pick} onTouchEnd={() => onHover?.(null)}>
           <defs>
             <linearGradient id="sp" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={color} stopOpacity={0.16} /><stop offset="100%" stopColor={color} stopOpacity={0.01} />
@@ -492,10 +525,17 @@ export function PriceChart({ s, range, marks = [] }: { s: StockSeries | null; ra
                  tickLine={false} axisLine={{ stroke: "var(--axis)" }} minTickGap={50} scale="time" />
           <YAxis domain={["auto", "auto"]} tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} width={56}
                  tickFormatter={(v: number) => (Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(2))} />
-          {range === "1D" && s.prev_close != null && <ReferenceLine y={s.prev_close} stroke="var(--axis)" strokeDasharray="3 3" />}
-          <Tooltip cursor={{ stroke: "var(--axis)" }} content={({ active, payload }) => {
+          {/* where the range began (1D: the previous close), dotted */}
+          <ReferenceLine y={first} stroke="var(--muted)" strokeOpacity={0.6} strokeDasharray="2 4" />
+          {hi && lo && hi !== lo && <>
+            <ReferenceDot x={hi.t} y={hi.p} r={0} label={{ value: tag(hi.p), position: "top", fill: "var(--text-2)", fontSize: 11 }} />
+            <ReferenceDot x={lo.t} y={lo.p} r={0} label={{ value: tag(lo.p), position: "bottom", fill: "var(--text-2)", fontSize: 11 }} />
+          </>}
+          {/* the point's numbers are above the chart: the box only explains insider / official marks */}
+          <Tooltip cursor={{ stroke: "var(--text-2)", strokeWidth: 1 }} content={({ active, payload }) => {
             if (!active || !payload?.length) return null;
             const row = payload[0].payload as Row;
+            if (!row.marks?.length) return null;
             return (
               <div className="chart-tip">
                 <div className="t">{tipDate(row.t * 1000, intraday)}{!intraday && data.length > 1 && data[1].t - data[0].t > 5 * 86400 ? <span className="muted"> (week)</span> : null}
@@ -507,7 +547,8 @@ export function PriceChart({ s, range, marks = [] }: { s: StockSeries | null; ra
               </div>
             );
           }} />
-          <Area type="monotone" dataKey="reg" stroke={color} strokeWidth={2} fill="url(#sp)" dot={false} connectNulls={false} isAnimationActive={false} />
+          <Area type="monotone" dataKey="reg" stroke={color} strokeWidth={2} fill="url(#sp)" dot={false} connectNulls={false} isAnimationActive={false}
+                activeDot={{ r: 4.5, fill: color, stroke: "var(--page)", strokeWidth: 2 }} />
           <Area type="monotone" dataKey="ext" stroke={color} strokeOpacity={0.45} strokeWidth={2} fill="none" dot={false} connectNulls={false} isAnimationActive={false} />
           {dots.map((d) => <ReferenceDot key={`${d.t}${d.group}${d.side}`} x={d.t} y={d.p} ifOverflow="extendDomain"
             shape={(p: { cx?: number; cy?: number }) => <MarkShape cx={p.cx} cy={p.cy} side={d.side} group={d.group} n={d.n} />} />)}

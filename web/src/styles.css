@@ -767,3 +767,6 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 :root[data-scheme="light"] input, :root[data-scheme="light"] select, :root[data-scheme="light"] textarea, :root[data-scheme="light"] .seg { background: #ffffff; }
 :root[data-scheme="light"] .seg button.on { background: rgba(var(--accent-rgb), 0.14); }
 .pro-setups { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin: 10px 0 4px; }
+/* stock chart: the touched point's date, price and change, above the chart */
+.range-change.hovering { gap: 10px; flex-wrap: wrap; }
+.range-change.hovering b { font-size: 17px; }
