@@ -216,10 +216,11 @@ class Portfolio:
 
     def _txs(self, ticker: Optional[str] = None, extra: Optional[list[dict]] = None) -> list[dict]:
         """The trades all the math uses: as entered, converted to today's share units where a stock split
-        came after them. Only tickers with a row older than yesterday are looked up (a split cannot be newer)."""
+        came after them. Only tickers with a row from before today are looked up (a row from today is already in
+        today's units). A row from yesterday is looked up too: a split whose ex-date is today applies to it."""
         rows = self._raw(ticker) + (extra or [])
-        recent = (dt.date.today() - dt.timedelta(days=1)).isoformat()
-        old = sorted({t["ticker"] for t in rows if as_of(t) < recent})
+        today = dt.date.today().isoformat()
+        old = sorted({t["ticker"] for t in rows if as_of(t) < today})
         return split_adjust(rows, self.quotes.splits(old)) if old else rows
 
     def transactions(self, ticker: Optional[str] = None) -> list[dict]:
@@ -362,6 +363,9 @@ class Portfolio:
         ok = pd.Series(True, index=idx)
         gaps: dict[str, pd.Series] = {}       # per ticker: days it is held but has no price (they push the start)
         vals: dict[str, pd.Series] = {}       # per ticker: its value each day, NaN where it has no price
+        by_ticker: dict[str, list[dict]] = {}
+        for r in txs:
+            by_ticker.setdefault(r["ticker"], []).append(r)
         for t in tickers:
             if t not in px or not px[t].notna().any():
                 continue
@@ -372,13 +376,7 @@ class Portfolio:
             if mode == "current":
                 shares = pd.Series(pos[t].shares, index=idx)
             else:
-                d = pd.Series(0.0, index=idx)
-                for r in txs:
-                    if r["ticker"] != t:
-                        continue
-                    when = max(pd.Timestamp(r["date"]), idx[0])
-                    d.loc[d.index >= when] += r["shares"] if r["side"] == "buy" else -r["shares"]
-                shares = d
+                shares = _held(idx, by_ticker.get(t, []))
             priced = px[t].notna() if cur == base else px[t].notna() & rate.notna()
             gaps[t] = (shares > EPS) & ~priced
             ok &= ~gaps[t]
@@ -399,7 +397,18 @@ class Portfolio:
         return {"base_currency": base, "mode": mode, "points": thin(pts), "started_by": started_by}
 
 
-MAX_POINTS = 1500       # a chart is ~1,000 px wide: more points only slow it down
+def _held(idx: pd.DatetimeIndex, rows: list[dict]) -> pd.Series:
+    """Shares held at the end of each day of `idx` (sorted): each trade counts from its own date on (one before
+    the range counts from its first day). One pass over the trades and a running sum, not a pass over every
+    day per trade."""
+    delta = np.zeros(len(idx) + 1)
+    if rows:
+        at = idx.searchsorted(pd.DatetimeIndex([r["date"] for r in rows]), side="left")
+        np.add.at(delta, at, [r["shares"] if r["side"] == "buy" else -r["shares"] for r in rows])
+    return pd.Series(np.cumsum(delta[:-1]), index=idx)
+
+
+MAX_POINTS = 1500      # a chart is ~1,000 px wide: more points only slow it down
 
 
 def thin(pts: list[dict]) -> list[dict]:

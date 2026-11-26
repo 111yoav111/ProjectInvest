@@ -25,11 +25,15 @@ class YahooUnavailable(ConnectionError):
 def _get(path: str, params: dict) -> dict:
     import httpx
     last: Optional[Exception] = None
+    down: set[str] = set()                      # servers that did not answer at all: another User-Agent will not help
     for host, ua in ((h, u) for u in UAS for h in HOSTS):
+        if host in down:
+            continue
         try:
             r = httpx.get(host + path, params=params, headers={"User-Agent": ua}, timeout=TIMEOUT, follow_redirects=True)
         except httpx.HTTPError as e:            # connect / read timeout, DNS, TLS: try the other server
             last = e
+            down.add(host)
             continue
         if r.status_code == 404:
             try:

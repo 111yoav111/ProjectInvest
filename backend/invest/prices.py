@@ -5,6 +5,7 @@ Only tickers the user actually holds or watches are ever fetched.
 """
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import threading
 import time
@@ -394,7 +395,7 @@ class QuoteCache:
         self._lock = threading.Lock()
         self._fetch_lock = threading.Lock()
         self._ext: dict[str, tuple[float, Optional[dict]]] = {}     # last pre/after-hours trade per ticker
-        self._splits: dict[str, tuple[float, list[tuple[str, float]]]] = {}   # in memory; splits are rare: asked once a day
+        self._splits: dict[str, tuple[float, str, list[tuple[str, float]]]] = {}   # (until, day asked, splits): asked once a day
 
     def get(self, tickers: list[str], force: bool = False) -> dict[str, Quote]:
         tickers = list(dict.fromkeys(tickers))
@@ -416,14 +417,17 @@ class QuoteCache:
 
     def splits(self, tickers: list[str]) -> dict[str, list[tuple[str, float]]]:
         """Split dates and ratios per ticker (kept in memory for a day; a failed lookup is retried after
-        10 minutes and counts as "no splits" meanwhile). Crypto and FX have none and are not asked."""
+        10 minutes and counts as "no splits" meanwhile). Crypto and FX have none and are not asked.
+        A list asked on an earlier day is asked again: a split takes effect on its ex-date, and a list from
+        yesterday cannot hold today's split while today's prices already count it (shares would be off by its ratio)."""
         fetch = getattr(self.provider, "splits", None)
         now, out, need = time.time(), {}, []
+        day = dt.date.today().isoformat()
         with self._lock:
             for t in tickers:
                 hit = self._splits.get(t)
-                if hit and now < hit[0]:
-                    out[t] = hit[1]
+                if hit and now < hit[0] and hit[1] == day:
+                    out[t] = hit[2]
                 elif fetch is None or t.endswith("-USD") or "=" in t:
                     out[t] = []
                 else:
@@ -438,7 +442,7 @@ class QuoteCache:
                 for t, sp, ttl in ex.map(one, need):
                     out[t] = sp
                     with self._lock:
-                        self._splits[t] = (now + ttl, sp)
+                        self._splits[t] = (now + ttl, day, sp)
         return out
 
     def errors(self, tickers: list[str]) -> dict[str, str]:
