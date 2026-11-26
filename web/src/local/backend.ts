@@ -86,20 +86,21 @@ export class LocalBackend implements Backend {
   // ---------------------------------------------------------------- prices
   private ttl = async () => (await this.settings()).refresh_seconds * 1000;
   private qerrors = new Map<string, string>();
-  private splitCache = new Map<string, { until: number; list: Split[] }>();     // in memory; asked once a day
+  private splitCache = new Map<string, { until: number; day: string; list: Split[] }>();     // in memory; asked again on a new day
 
   /** The trades all the math uses: as entered, in today's share units where a split came after them.
-   *  Only tickers with a row older than yesterday are looked up; a failed lookup means "as entered" for 10 minutes. */
+   *  Only tickers with a row dated before today are looked up (a split whose ex-date is today applies to yesterday's
+   *  trades: today's price is already split); a failed lookup means "as entered" for 10 minutes. Same rule as the PC. */
   private async adjusted(txs: Tx[]): Promise<Tx[]> {
-    const y = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-    const old = [...new Set(txs.filter((t) => asOf(t) < y).map((t) => t.ticker))].filter((t) => !t.endsWith("-USD") && !t.includes("="));
+    const d = today();
+    const old = [...new Set(txs.filter((t) => asOf(t) < d).map((t) => t.ticker))].filter((t) => !t.endsWith("-USD") && !t.includes("="));
     if (!old.length) return txs;
     const now = Date.now(), by: Record<string, Split[]> = {};
     await Promise.all(old.map(async (t) => {
       const hit = this.splitCache.get(t);
-      if (hit && now < hit.until) { by[t] = hit.list; return; }
-      try { by[t] = await yahoo.splits(t); this.splitCache.set(t, { until: now + 86400000, list: by[t] }); }
-      catch { by[t] = []; this.splitCache.set(t, { until: now + 600000, list: [] }); }
+      if (hit && now < hit.until && hit.day === d) { by[t] = hit.list; return; }
+      try { by[t] = await yahoo.splits(t); this.splitCache.set(t, { until: now + 86400000, day: d, list: by[t] }); }
+      catch { by[t] = []; this.splitCache.set(t, { until: now + 600000, day: d, list: [] }); }
     }));
     return splitAdjust(txs, by);
   }
