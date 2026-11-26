@@ -295,6 +295,32 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         service.exec_data()                    # and the executive branch's reports (~1 min)
         return service.status(year)
 
+    # whale alerts and big investors: the SEC's own filings, with the user's contact (whales.py)
+    def _sec(fn, *args):
+        from .disclosures import sec
+        try:
+            return fn(*args, get_settings(db))
+        except sec.NeedsContact as e:
+            return {"needs_contact": str(e)}
+
+    @app.get("/api/insiders/whales")
+    async def insiders_whales():
+        from .disclosures import whales
+        return await run(_sec, whales.whales)
+
+    @app.get("/api/insiders/funds")
+    async def insiders_funds(q: str = Query(min_length=2, max_length=80)):
+        from .disclosures import whales
+        return await run(_sec, whales.fund_search, q)
+
+    @app.get("/api/insiders/fund/{cik}")
+    async def insiders_fund(cik: int):
+        from .disclosures import whales
+        try:
+            return await run(_sec, whales.fund, cik)
+        except KeyError as e:
+            raise HTTPException(404, str(e).strip("'\""))
+
     @app.get("/api/insiders/overview")
     async def insiders_overview(year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=dt.date.today().year + 1)):
         from .disclosures import service
