@@ -825,6 +825,17 @@ body:has(.overlay) { overflow: hidden; }
   .ins-tiles.fund-tiles { grid-template-columns: 1fr 1fr; }
   .fund-change-tile { grid-column: 1 / -1; }
 }
+.investor-grid { list-style: none; margin: 12px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.investor-card { width: 100%; min-height: 56px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 12px;
+  border-radius: 12px; border: 1px solid var(--border); background: var(--bg-2, rgba(255, 255, 255, 0.03)); color: var(--text); cursor: pointer; }
+.investor-card:hover, .investor-card:focus-visible { border-color: var(--accent); }
+.investor-card .muted.small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.investor-hint { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; padding: 12px 16px;
+  color: var(--text); text-decoration: none; border-color: rgba(var(--accent-rgb), 0.45); }
+.investor-note { color: var(--warn); }
+.fund-found { font-size: 14px; margin: 14px 0 0; }
+.fund-of { font-weight: 400; margin-left: 6px; }
+@media (max-width: 600px) { .investor-grid { grid-template-columns: 1fr 1fr; } }
 .fund-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .fund-pick { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border);
   background: var(--surface); color: var(--text); cursor: pointer; }
