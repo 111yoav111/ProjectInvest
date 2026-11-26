@@ -14,6 +14,7 @@ memory for this run only.
 from __future__ import annotations
 
 import datetime as dt
+import html
 import re
 import threading
 import time
@@ -30,12 +31,13 @@ MIN_VALUE = 1_000_000                       # a whale: at least $1M in one filin
 STAKE_FORMS = ["SC 13D", "SC 13D/A", "SC 13G", "SC 13G/A", "SCHEDULE 13D", "SCHEDULE 13D/A", "SCHEDULE 13G", "SCHEDULE 13G/A"]
 REFRESH = 180                               # seconds between reads of the newest filings
 # Well-known investors and funds, by the names they file under: highlighted, never the only ones shown.
-FAMOUS = ["berkshire hathaway", "buffett", "icahn", "pershing square", "ackman", "elliott investment", "elliott associates",
-          "third point", "trian", "valueact", "starboard value", "scion asset", "burry", "duquesne", "druckenmiller",
-          "appaloosa", "tepper", "soros fund", "bridgewater", "baupost", "greenlight capital", "einhorn", "tiger global",
-          "coatue", "ark investment", "saba capital", "jana partners", "cevian", "carl c. icahn", "carl icahn",
-          "ken griffin", "citadel advisors", "renaissance technologies", "d. e. shaw", "two sigma", "point72", "cohen steven",
-          "loeb daniel", "peltz", "dalio", "gates foundation", "melinda", "bezos", "musk elon", "zuckerberg", "huang jen"]
+FAMOUS = ["berkshire hathaway", "buffett warren", "pershing square", "ackman william", "elliott investment", "elliott associates", "elliott management",
+          "third point", "trian fund", "trian partners", "valueact", "starboard value", "scion asset", "burry michael", "duquesne", "druckenmiller",
+          "appaloosa", "tepper david", "soros fund", "bridgewater", "baupost", "greenlight capital", "einhorn david", "tiger global",
+          "coatue", "ark investment", "saba capital", "jana partners", "cevian", "icahn carl", "icahn enterprises",
+          "griffin kenneth", "citadel advisors", "renaissance technologies", "d. e. shaw", "two sigma", "point72", "cohen steven a",
+          "loeb daniel s", "peltz nelson", "dalio ray", "gates foundation", "french gates melinda", "bezos jeffrey", "musk elon",
+          "zuckerberg mark", "huang jen hsun"]
 # Suggestions for the big-investor search (what to type: the name they file 13F under).
 SUGGEST = ["Berkshire Hathaway", "Pershing Square", "Scion Asset Management", "Duquesne Family Office", "Appaloosa",
            "Bridgewater Associates", "Baupost Group", "Third Point", "Tiger Global", "ARK Investment Management",
@@ -44,12 +46,33 @@ SUGGEST = ["Berkshire Hathaway", "Pershing Square", "Scion Asset Management", "D
 _lock = threading.Lock()
 _f4: dict[str, list[dict]] = {}              # whale rows per Form 4 accession number (a filing never changes)
 _feed = Feed("whales")
-_13f: dict[str, list[dict]] = {}             # 13F holdings per accession number
+_13f: dict[str, dict] = {}                   # 13F reports per accession number
+_days: dict[str, list[dict]] = {}            # rows of past days read in full (a past day's filings are final)
+
+
+_UPPER = {"LLC", "LP", "LLP", "LTD", "PLC", "NV", "SA", "AG", "SE", "II", "III", "IV", "USA", "US", "UK", "ETF", "REIT", "ADR", "NA"}
+
+
+def nice_name(name: str) -> str:
+    """An all-caps filer name for reading: words title-cased, but words with "&", an inner ".", a digit or an apostrophe, and
+    legal forms (LLC, LP, PLC ...), kept exactly as filed. A name already in mixed case is left as filed."""
+    if not name.isupper():
+        return name
+    out = []
+    for w in name.split(" "):
+        core = w.strip(",()")
+        if not core or any(c in core for c in "&'0123456789") or "." in core.rstrip(".") or core.rstrip(".") in _UPPER:
+            out.append(w)
+        else:
+            i = next((k for k, c in enumerate(w) if c.isalpha()), 0)
+            out.append(w[:i] + w[i].upper() + w[i + 1:].lower())
+    return " ".join(out)
 
 
 def famous(name: str) -> bool:
-    n = name.lower()
-    return any(f in n for f in FAMOUS)
+    """Whole words of a well-known name, in the order filed ("Buffett Warren E", not any "Warren")."""
+    n = " " + re.sub(r"[^a-z0-9]+", " ", name.lower()).strip() + " "
+    return any(f" {re.sub(r'[^a-z0-9]+', ' ', f).strip()} " in n for f in FAMOUS)
 
 
 def ny_today(now: Optional[dt.datetime] = None) -> dt.date:
@@ -90,21 +113,30 @@ def _issuer(xml: str) -> tuple[str, str]:
 
 
 def whale_rows(xml: str, url: str, filed: str, min_value: float = MIN_VALUE) -> list[dict]:
-    """One Form 4 -> its open-market buys and its open-market sells (code P / S), each summed into one row, when worth
-    at least `min_value`. Awards, option exercises, gifts and tax withholding are not trades and are left out."""
+    """One Form 4 -> its buys and its sells (code P / S: open market or private), summed per side and per class of
+    security, when worth at least `min_value`. Awards, option exercises, gifts and tax withholding are not trades.
+    Joint filings (several owners, one trade) name every owner; the trade counts once."""
     rows = sec.parse_form4(xml, url)
+    root = ET.fromstring(xml)
+    owners = sec.form4_owners(root)
+    names = [nice_name(o["name"]) for o in owners]
+    who = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    roles = list(dict.fromkeys(r for o in owners for r in (o["role"] or "").split(", ") if r))
     ticker, company = _issuer(xml)
     out = []
     for side, code in (("buy", "P"), ("sell", "S")):
         txs = [r for r in rows if r["code"] == code and r["value"]]
-        value = sum(r["value"] for r in txs)
-        if not txs or value < min_value:
-            continue
-        shares = sum(r["shares"] or 0 for r in txs)
-        out.append({"kind": "trade", "side": side, "who": txs[0]["name"], "role": txs[0]["role"], "famous": famous(txs[0]["name"]),
-                    "ticker": ticker, "company": company, "value": round(value, 2), "shares": shares,
-                    "price": round(value / shares, 4) if shares else None, "date": max(r["date"] for r in txs), "filed": filed,
-                    "plan": any(r["planned_10b5_1"] for r in txs), "url": url})
+        for sec_title in dict.fromkeys(r["security"] or "" for r in txs):       # Class A and Class C are not one price
+            part = [r for r in txs if (r["security"] or "") == sec_title]
+            value = sum(r["value"] for r in part)
+            if value < min_value:
+                continue
+            shares = sum(r["shares"] or 0 for r in part)
+            out.append({"kind": "trade", "side": side, "who": who, "joint": len(names) > 1, "role": ", ".join(roles) or None,
+                        "famous": any(famous(n) for n in names), "ticker": ticker or None, "company": nice_name(company),
+                        "security": sec_title or None, "value": round(value, 2), "shares": shares,
+                        "price": round(value / shares, 4) if shares else None, "date": max(r["date"] for r in part),
+                        "filed": filed, "plan": any(r["planned_10b5_1"] for r in part), "url": url})
     return out
 
 
@@ -120,89 +152,156 @@ def split_name(display: str) -> tuple[str, Optional[str], Optional[int]]:
     return m.group(1).strip(), tick, int(m.group(3))
 
 
-def stake_row(h: dict) -> Optional[dict]:
-    """A Schedule 13D / 13G hit -> who filed, about which listed company. The company is the name with a ticker."""
+_SUBJECT = re.compile(r"<SUBJECT-COMPANY>.*?<CIK>\s*(\d+)", re.S)
+
+
+def subject_cik(header: str) -> Optional[int]:
+    """The filing header's SUBJECT COMPANY (the company the 5% stake is in, as the filing itself labels it)."""
+    m = _SUBJECT.search(html.unescape(header))
+    return int(m.group(1)) if m else None
+
+
+def stake_row(h: dict, subject: Optional[int]) -> Optional[dict]:
+    """A Schedule 13D / 13G hit -> who filed, about which listed company. The company is the one the filing's header
+    names as SUBJECT COMPANY (`subject`, its CIK): never guessed from the names, since a listed fund (Berkshire,
+    BlackRock) files these too. No subject, or a subject without a ticker: no row."""
     s = h.get("_source") or {}
     form = str(s.get("form") or "")
     names = [split_name(x) for x in s.get("display_names") or []]
-    co = next((n for n in names if n[1]), None)
-    if not co:
+    co = next((n for n in names if subject and n[2] == subject), None)
+    if not co or not co[1]:
         return None
     filers = [n[0] for n in names if n is not co]
     if not filers:
         return None
     adsh = s.get("adsh") or str(h.get("_id", "")).split(":")[0]
-    who = ", ".join(f.title() for f in filers[:3]) + (f" and {len(filers) - 3} more" if len(filers) > 3 else "")
+    who = ", ".join(nice_name(f) for f in filers[:3]) + (f" and {len(filers) - 3} more" if len(filers) > 3 else "")
     return {"kind": "stake", "form": "13D" if "13D" in form else "13G", "amended": form.endswith("/A"), "who": who,
-            "famous": any(famous(f) for f in filers), "ticker": co[1], "company": co[0].title(), "filed": s.get("file_date") or "",
+            "famous": any(famous(f) for f in filers), "ticker": co[1], "company": nice_name(co[0]), "filed": s.get("file_date") or "",
             "date": s.get("file_date") or "", "url": _index_url(co[2] or 0, adsh)}
 
 
+def _header_url(cik: int, adsh: str) -> str:
+    return f"https://www.sec.gov/Archives/edgar/data/{cik}/{adsh.replace('-', '')}/{adsh}-index-headers.html"
+
+
+def _pages(ua: str, forms: list[str], day: str):
+    start, total = 0, 1
+    while start < total:
+        total, hs = _search(ua, forms, day, start)
+        yield hs
+        start += len(hs) or total
+
+
 def _read(feed: Feed, ua: str, days: list[str]) -> None:
-    """Newest first: each day's 5% stakes (no file to open), then its Form 4s (each opened once per run; a refresh
-    opens only the filings that are new since the last read)."""
+    """Newest first: each day's 5% stakes, then its Form 4s. Every filing is opened once per run (any CIK of the
+    filing works in the archive path); a refresh opens only the filings that are new since the last read. A filing
+    that cannot be read is counted and shown, never quietly left out."""
     keep: set[str] = set()
-    for day in days:
+    failed = [0]
+    feed.note(failed=0)
+
+    def opened(key: str, fn):
+        with _lock:
+            hit = _f4.get(key)
+        if hit is None:
+            try:
+                hit = fn()
+            except sec.NeedsContact:
+                raise
+            except Exception:
+                with _lock:
+                    failed[0] += 1
+                feed.note(failed=failed[0])
+                return []                       # asked again on the next read
+            with _lock:
+                _f4[key] = hit
+        return hit
+
+    for n, day in enumerate(days):
+        if n and day in _days:                      # a past day already read in full: no new search
+            feed.add(_days[day], 0)
+            continue
+        got: list[dict] = []
+        fails = failed[0]
         seen: set[str] = set()
-        start, total = 0, 1
-        while start < total:
-            total, hs = _search(ua, STAKE_FORMS, day, start)
-            rows = []
+        for hs in _pages(ua, STAKE_FORMS, day):
+            todo = []
             for h in hs:
-                adsh = (h.get("_source") or {}).get("adsh") or str(h.get("_id", "")).split(":")[0]
-                if adsh in seen:
+                s = h.get("_source") or {}
+                adsh = s.get("adsh") or str(h.get("_id", "")).split(":")[0]
+                ciks = s.get("ciks") or []
+                if adsh in seen or not ciks:
                     continue
                 seen.add(adsh)
-                r = stake_row(h)
-                if r:
-                    rows.append(r)
-            feed.add(rows, 0)
-            start += len(hs) or total
-        start, total = 0, 1
-        while start < total:
-            total, hs = _search(ua, ["4"], day, start)
+                todo.append((h, adsh, int(ciks[0])))
+            keep.update("s:" + t[1] for t in todo)
+            feed.expect(feed.total + len(todo))
+
+            def stake(t):
+                h, adsh, cik = t
+                return opened("s:" + adsh, lambda: [r for r in [stake_row(h, subject_cik(sec._get(_header_url(cik, adsh), ua, "text")))] if r])
+            with ThreadPoolExecutor(6) as ex:
+                for rows in ex.map(stake, todo):
+                    feed.add(rows)
+                    got += rows
+        for hs in _pages(ua, ["4"], day):
             todo = []
             for h in hs:
                 s, file = h.get("_source") or {}, str(h.get("_id", ""))
-                adsh, name = file.split(":")[0], file.split(":", 1)[-1]
+                adsh, name = file.split(":")[0], file.split(":", 1)[-1].rsplit("/", 1)[-1]
                 ciks = s.get("ciks") or []
                 if s.get("form") != "4" or not name.lower().endswith(".xml") or not ciks or adsh in seen:
                     continue
                 seen.add(adsh)
-                todo.append((adsh, name, int(ciks[-1]), s.get("file_date") or day))     # the company is the last filer
+                todo.append((adsh, name, int(ciks[0]), s.get("file_date") or day))
             keep.update(t[0] for t in todo)
             feed.expect(feed.total + len(todo))
 
             def one(t):
                 adsh, name, cik, filed = t
-                with _lock:
-                    hit = _f4.get(adsh)
-                if hit is None:
-                    try:
-                        xml = sec._get(f"https://www.sec.gov/Archives/edgar/data/{cik}/{adsh.replace('-', '')}/{name}", ua, "text")
-                        hit = whale_rows(xml, _index_url(cik, adsh), filed)
-                    except sec.NeedsContact:
-                        raise
-                    except Exception:
-                        return []                   # one unreadable filing never stops the rest (it is asked again next read)
-                    with _lock:
-                        _f4[adsh] = hit
-                return hit
+                return opened(adsh, lambda: whale_rows(sec._get(f"https://www.sec.gov/Archives/edgar/data/{cik}/{adsh.replace('-', '')}/{name}", ua, "text"),
+                                                       _index_url(cik, adsh), filed))
             with ThreadPoolExecutor(6) as ex:
                 for rows in ex.map(one, todo):
                     feed.add(rows)
-            start += len(hs) or total
-    with _lock:                                     # forget filings that left the window (memory stays small)
+                    got += rows
+        if n and failed[0] == fails:
+            with _lock:
+                _days[day] = got
+    with _lock:
+        for d in [d for d in _days if d not in days]:
+            del _days[d]                                     # forget filings that left the window (memory stays small)
         for k in [k for k in _f4 if k not in keep]:
             del _f4[k]
 
 
 def warm(settings: dict) -> None:
-    """Start reading the whale filings early (when the Insiders page opens), so the tab is filled when it is shown."""
+    """Start reading the whale filings early (when the Insiders page opens), so the tab is filled when it is shown.
+    Only with the user's own SEC contact; without it nothing is asked."""
     try:
         whales(settings)
     except sec.NeedsContact:
         pass
+
+
+def merged(rows: list[dict]) -> list[dict]:
+    """One trade filed twice (a fund and its owner each file their own Form 4 for it): one row naming both."""
+    out: dict[tuple, dict] = {}
+    for r in rows:
+        if r["kind"] != "trade":
+            out[("s", r["url"])] = r
+            continue
+        k = (r["ticker"], r["side"], r["date"], r["shares"], r["price"], r.get("security"))
+        if k in out:
+            o = out[k] = dict(out[k])
+            if r["who"] not in o["who"]:
+                o["who"] = f"{o['who']}, {r['who']}"
+                o["joint"] = True
+            o["famous"] = o["famous"] or r["famous"]
+        else:
+            out[k] = r
+    return list(out.values())
 
 
 def whales(settings: dict, days: int = 2) -> dict:
@@ -212,10 +311,10 @@ def whales(settings: dict, days: int = 2) -> dict:
     if stale:
         _feed.start(lambda f: _read(f, ua, business_days(ny_today(), days)))
     with _feed.lock:
-        rows = list(_feed.rows)
-        st = {"state": _feed.state, "done": _feed.done, "total": _feed.total, "error": _feed.error, "loaded_at": _feed.loaded_at}
-    key = lambda r: (r["filed"], r.get("value") or 0)
-    rows.sort(key=key, reverse=True)
+        rows = merged(list(_feed.rows))
+        st = {"state": _feed.state, "done": _feed.done, "total": _feed.total, "error": _feed.error, "loaded_at": _feed.loaded_at,
+              "failed": _feed.info.get("failed", 0)}
+    rows.sort(key=lambda r: (r["filed"], r.get("value") or 0), reverse=True)
     return {"rows": rows, "partial": st["state"] == "loading", "progress": st, "min_value": MIN_VALUE,
             "source": "https://www.sec.gov/edgar/search/", "famous": FAMOUS}
 
@@ -242,11 +341,25 @@ def parse_13f(xml: str, dollars: bool = True) -> list[dict]:
             shares = float(sh.get("sshPrnamt") or 0)
         except ValueError:
             continue
-        r = agg.setdefault((cusip, pc), {"name": text("nameOfIssuer").title(), "class": text("titleOfClass"), "cusip": cusip,
+        r = agg.setdefault((cusip, pc), {"name": nice_name(text("nameOfIssuer")), "class": text("titleOfClass"), "cusip": cusip,
                                          "value": 0.0, "shares": 0.0, "unit": sh.get("sshPrnamtType") or "SH", "put_call": pc or None})
         r["value"] += value
         r["shares"] += shares
     return list(agg.values())
+
+
+def split_of(r: dict, p: dict) -> Optional[str]:
+    """"4:1" (or "1:4") when the share count moved by a whole split ratio while the value stayed about the same: a stock
+    split between the two quarters, not a buy or a sale."""
+    import math
+    if not (r["shares"] and p["shares"] and r["value"] and p["value"]) or r["shares"] == p["shares"]:
+        return None
+    ratio, vr = r["shares"] / p["shares"], r["value"] / p["value"]
+    for k in (2, 3, 4, 5, 8, 10, 15, 20, 25, 50):
+        for want, label in ((k, f"{k}:1"), (1 / k, f"1:{k}")):
+            if abs(ratio / want - 1) < 0.005 and abs(math.log(vr)) < abs(math.log(ratio)) / 2:
+                return label
+    return None
 
 
 def changes(now: list[dict], before: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -260,14 +373,17 @@ def changes(now: list[dict], before: list[dict]) -> tuple[list[dict], list[dict]
             kind = None
         elif p is None:
             kind = "new"
+        elif split_of(r, p):
+            kind = "same"
         elif r["shares"] > p["shares"]:
             kind = "added"
         elif r["shares"] < p["shares"]:
             kind = "reduced"
         else:
             kind = "same"
-        out.append({**r, "change": kind, "shares_before": p["shares"] if p else None,
-                    "change_pct": round((r["shares"] / p["shares"] - 1) * 100, 1) if p and p["shares"] else None})
+        sp = split_of(r, p) if p else None
+        out.append({**r, "change": kind, "shares_before": p["shares"] if p else None, "split": sp,
+                    "change_pct": round((r["shares"] / p["shares"] - 1) * 100, 1) if p and p["shares"] and not sp else None})
     held = {r["cusip"] for r in now if not r["put_call"]}
     gone = [{**p, "change": "sold out"} for c, p in prev.items() if c not in held]
     return out, sorted(gone, key=lambda x: -x["value"])
@@ -290,42 +406,133 @@ def fund_search(q: str, settings: dict) -> dict:
     return {"query": q, "matches": rows[:12], "suggest": SUGGEST}
 
 
-def _holdings(cik: int, adsh: str, filed: str, ua: str) -> list[dict]:
+def _xml(base: str, name: str, ua: str) -> ET.Element:
+    return ET.fromstring(sec._get(f"{base}/{name}", ua, "text"))
+
+
+def _report(cik: int, adsh: str, filed: str, ua: str) -> dict:
+    """One 13F filing: its cover page (amendment type, declared row count and total) and its information table (the
+    XML whose root is informationTable, whatever its file name). Kept per accession (a filing never changes)."""
     with _lock:
         if adsh in _13f:
             return _13f[adsh]
     base = f"https://www.sec.gov/Archives/edgar/data/{cik}/{adsh.replace('-', '')}"
     items = sec._get(f"{base}/index.json", ua)["directory"]["item"]
-    xmls = [i["name"] for i in items if i["name"].lower().endswith(".xml") and i["name"].lower() != "primary_doc.xml"]
-    if not xmls:
+    names = sorted((i["name"] for i in items if i["name"].lower().endswith(".xml")), key=lambda n: n.lower() != "primary_doc.xml")
+    cover: dict[str, Any] = {}
+    table = None
+    for n in names:
+        root = _xml(base, n, ua)
+        tag = _strip(root.tag)
+        if tag == "edgarSubmission":
+            for el in root.iter():
+                t = _strip(el.tag)
+                if t in ("amendmentType", "tableEntryTotal", "tableValueTotal", "isAmendment") and el.text:
+                    cover[t] = el.text.strip()
+        elif tag == "informationTable":
+            table = root
+            break
+    if table is None:
         raise RuntimeError("this 13F has no information table")
-    rows = parse_13f(sec._get(f"{base}/{xmls[0]}", ua, "text"), dollars=filed >= "2023-01-03")
+    dollars = filed >= "2023-01-03"
+    entries = sum(1 for el in table.iter() if _strip(el.tag) == "infoTable")
+    rows = parse_13f(ET.tostring(table, encoding="unicode"), dollars)
+    warn = []
+    if cover.get("tableEntryTotal") and str(entries) != cover["tableEntryTotal"].split(".")[0]:
+        warn.append(f"the {filed} filing says {cover['tableEntryTotal']} rows but its table has {entries}")
+    raw = sum(r["value"] for r in rows) / (1 if dollars else 1000)
+    try:
+        declared = float(cover.get("tableValueTotal") or 0)
+    except ValueError:
+        declared = 0
+    if declared and abs(raw - declared) > max(declared * 0.005, 1000):
+        warn.append(f"the {filed} filing's stated total differs from its table's sum")
+    prices = sorted(r["value"] / r["shares"] for r in rows if r["unit"] == "SH" and r["shares"] and not r["put_call"])
+    if prices and not 0.05 <= prices[len(prices) // 2] <= 100_000:
+        warn.append(f"the {filed} filing's values look off by a factor of 1,000 (a filer's units mistake): check it")
+    rep = {"rows": rows, "entries": entries, "warnings": warn,
+           "type": (cover.get("amendmentType") or "").upper(), "declared_rows": cover.get("tableEntryTotal"),
+           "declared_value": cover.get("tableValueTotal"), "dollars": dollars}
     with _lock:
-        _13f[adsh] = rows
-    return rows
+        _13f[adsh] = rep
+    return rep
+
+
+def _merge(a: list[dict], b: list[dict]) -> list[dict]:
+    """A NEW HOLDINGS amendment adds positions to the report it amends."""
+    out = {(r["cusip"], r["put_call"]): dict(r) for r in a}
+    for r in b:
+        k = (r["cusip"], r["put_call"])
+        if k in out:
+            out[k]["value"] += r["value"]
+            out[k]["shares"] += r["shares"]
+        else:
+            out[k] = dict(r)
+    return list(out.values())
+
+
+def _quarter(cik: int, filings: list[tuple], period: str, ua: str) -> tuple[list[dict], list[str], list[str]]:
+    """The holdings at one quarter's end: its 13F-HR, then its amendments in filing order (a RESTATEMENT replaces the
+    report, NEW HOLDINGS adds to it). Returns (rows, amendments applied, warnings)."""
+    mine = sorted((f for f in filings if f[3] == period), key=lambda f: f[2])
+    base = [f for f in mine if f[0] == "13F-HR"][-1:]
+    if not base:
+        return [], [], []
+    rows, applied, warn = [], [], []
+    for form, adsh, filed, _ in base + [f for f in mine if f[0] == "13F-HR/A" and f[2] >= base[0][2]]:
+        rep = _report(cik, adsh, filed, ua)
+        warn += rep["warnings"]
+        if form == "13F-HR":
+            rows = rep["rows"]
+        elif rep["type"].startswith("RESTATEMENT"):
+            rows = rep["rows"]
+            applied.append(f"{filed} (restatement)")
+        elif rep["type"].startswith("NEW HOLDINGS"):
+            rows = _merge(rows, rep["rows"])
+            applied.append(f"{filed} (new holdings)")
+        else:
+            warn.append(f"an amendment filed {filed} could not be applied: check the filing")
+    return rows, applied, warn
+
+
+def _filings(cik: int, ua: str) -> tuple[str, list[tuple]]:
+    """All of a filer's 13F-HR and 13F-HR/A filings as (form, accession, filed, period): the recent list, plus the
+    older pages when the recent list has fewer than two quarters (it holds about a year of a busy filer's filings)."""
+    sub = sec._cached(f"sub:{cik}", lambda: sec._get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", ua))
+    if not isinstance(sub, dict) or "filings" not in sub:
+        raise RuntimeError("the SEC sent no filing list")
+
+    def take(r: dict) -> list[tuple]:
+        return [(r["form"][i], r["accessionNumber"][i], r["filingDate"][i], r["reportDate"][i])
+                for i in range(len(r["form"])) if r["form"][i] in ("13F-HR", "13F-HR/A")]
+    out = take(sub["filings"]["recent"])
+    for f in sub["filings"].get("files") or []:
+        if len({x[3] for x in out if x[0] == "13F-HR"}) >= 2:
+            break
+        out += take(sec._cached(f"subf:{f['name']}", lambda n=f["name"]: sec._get(f"https://data.sec.gov/submissions/{n}", ua)))
+    return nice_name(sub.get("name") or ""), out
 
 
 def fund(cik: int, settings: dict) -> dict:
-    """A filer's latest 13F holdings (by value, with weights) and the changes since its previous 13F."""
+    """A filer's holdings at the latest quarter's end (by value, with weights, amendments applied) and the changes
+    since the quarter before."""
     ua = sec.user_agent(settings)
-    sub = sec._cached(f"sub:{cik}", lambda: sec._get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", ua))
-    r = sub["filings"]["recent"]
-    reports = [(r["accessionNumber"][i], r["filingDate"][i], r["reportDate"][i]) for i in range(len(r["form"])) if r["form"][i] == "13F-HR"]
-    amended = [r["filingDate"][i] for i in range(len(r["form"])) if r["form"][i] == "13F-HR/A"]
-    if not reports:
-        raise KeyError(f"{sub.get('name') or cik} has no 13F holdings report")
-    latest = reports[0]
+    name, filings = _filings(cik, ua)
+    periods = sorted({f[3] for f in filings if f[0] == "13F-HR"}, reverse=True)
+    if not periods:
+        raise KeyError(f"{name or cik} has no 13F holdings report")
     with ThreadPoolExecutor(2) as ex:
-        futs = [ex.submit(_holdings, cik, a, f, ua) for a, f, _ in reports[:2]]
-        now = futs[0].result()
-        before = futs[1].result() if len(futs) > 1 else []
+        futs = [ex.submit(_quarter, cik, filings, p, ua) for p in periods[:2]]
+        now, applied, warn = futs[0].result()
+        before = futs[1].result()[0] if len(futs) > 1 else []
     rows, gone = changes(now, before)
     total = sum(x["value"] for x in rows if not x["put_call"])
     for x in rows:
         x["weight"] = round(x["value"] / total * 100, 2) if total and not x["put_call"] else None
     rows.sort(key=lambda x: (x["put_call"] is not None, -x["value"]))
-    return {"cik": cik, "name": (sub.get("name") or "").title(), "period": latest[2], "filed": latest[1],
-            "previous_period": reports[1][2] if len(reports) > 1 else None, "total": total,
-            "holdings": rows, "sold_out": gone, "amended_since": [d for d in amended if d > latest[1]],
-            "url": _index_url(cik, latest[0]),
-            "note": "Form 13F: US-listed holdings at the quarter's end, filed up to 45 days later. Long positions; options listed apart."}
+    first = max((f for f in filings if f[0] == "13F-HR" and f[3] == periods[0]), key=lambda f: f[2])
+    return {"cik": cik, "name": name, "period": periods[0], "filed": first[2],
+            "previous_period": periods[1] if len(periods) > 1 else None, "total": total,
+            "holdings": rows, "sold_out": gone, "amended_since": applied, "warnings": warn,
+            "url": _index_url(cik, first[1]),
+            "note": "Form 13F: US-listed holdings at the quarter's end, filed up to 45 days later. Long positions; options listed apart. Positions given confidential treatment are left out until the SEC releases them."}

@@ -246,6 +246,15 @@ Who with power or inside knowledge bought or sold what, from official disclosure
   a contact name and email in Settings > Data sources they come straight from the SEC (the SEC requires
   a contact on automated requests; it stays in your local settings); without one, from Yahoo Finance's
   shorter list. Plus the biggest funds with their latest change.
+- **Whales** (needs your SEC contact in Settings): big buys and sells by company insiders and 10% owners
+  ($1M and up, Form 4) and 5% filings (Schedules 13D/13G), today and the business day before, a few
+  minutes after they are filed. Only what the filings say: the company of a 5% filing is the one its
+  header names, each share class is its own row, and filings that could not be read are counted on the
+  page. Well-known investors are starred. Reading starts when the Insiders page opens.
+- **Funds**: search a fund (Berkshire Hathaway, Pershing Square ...) and see its latest Form 13F as a pie:
+  holdings at the quarter's end with amendments applied, what is new, added, cut or sold since the
+  quarter before (stock splits are not counted as buys), and a warning when the filing's own totals do
+  not add up. An official's page also has a pie of what they bought or sold (low end of the ranges).
 - **Reports the app cannot read itself** are filled in, and marked as such: scanned paper House
   reports, the President's scanned reports, and the Senate when its site refuses your network come from
   [kadoa's open dataset](https://github.com/kadoa-org/congress-trading-monitor) of the same official

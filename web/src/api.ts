@@ -135,15 +135,17 @@ export type PatternPage = {
 export type WhaleRow = {
   kind: "trade" | "stake"; who: string; famous: boolean; ticker: string | null; company: string; filed: string; date: string; url: string;
   side?: "buy" | "sell"; role?: string | null; value?: number; shares?: number; price?: number | null; plan?: boolean;   // trades
+  security?: string | null; joint?: boolean;
   form?: "13D" | "13G"; amended?: boolean;                                                                                  // stakes
 };
-export type WhalesAnswer = { rows: WhaleRow[]; partial: boolean; progress: { state: string; done: number; total: number; error: string | null; loaded_at: number };
+export type WhalesAnswer = { rows: WhaleRow[]; partial: boolean; progress: { state: string; done: number; total: number; error: string | null; loaded_at: number; failed?: number };
   min_value: number; source: string; needs_contact?: string };
 /** Big investors: a fund's latest Form 13F (holdings at the quarter's end) and the changes since the one before. */
 export type FundHolding = { name: string; class: string; cusip: string; value: number; shares: number; unit: string; put_call: string | null;
-  weight?: number | null; change?: "new" | "added" | "reduced" | "same" | "sold out" | null; shares_before?: number | null; change_pct?: number | null };
+  weight?: number | null; change?: "new" | "added" | "reduced" | "same" | "sold out" | null; shares_before?: number | null; change_pct?: number | null;
+  split?: string | null };
 export type FundAnswer = { cik: number; name: string; period: string; filed: string; previous_period: string | null; total: number;
-  holdings: FundHolding[]; sold_out: FundHolding[]; amended_since: string[]; url: string; note: string; needs_contact?: string };
+  holdings: FundHolding[]; sold_out: FundHolding[]; amended_since: string[]; warnings?: string[]; url: string; note: string; needs_contact?: string };
 export type FundSearch = { query: string; matches: { cik: number; name: string; last_filed?: string }[]; suggest: string[]; needs_contact?: string };
 
 /** Insiders tab (PC): official disclosures, read live by the server. */

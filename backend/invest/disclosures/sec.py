@@ -98,9 +98,8 @@ def _num(s: Optional[str]) -> Optional[float]:
         return None
 
 
-def parse_form4(xml: str, source: str = "") -> list[dict]:
-    """One Form 4 (ownershipDocument XML) -> its non-derivative transactions (shares, not options)."""
-    root = ET.fromstring(xml)
+def form4_owners(root: ET.Element) -> list[dict]:
+    """Every reporting owner of a Form 4 (joint filings list several) with their roles, as filed."""
     owners = []
     for o in root.findall("reportingOwner"):
         rel = o.find("reportingOwnerRelationship")
@@ -114,6 +113,13 @@ def parse_form4(xml: str, source: str = "") -> list[dict]:
         if _text(rel, "isOther") in ("1", "true"):
             roles.append(_text(rel, "otherText") or "Other")
         owners.append({"name": _text(o, "reportingOwnerId/rptOwnerName") or "?", "role": ", ".join(roles) or None})
+    return owners
+
+
+def parse_form4(xml: str, source: str = "") -> list[dict]:
+    """One Form 4 (ownershipDocument XML) -> its non-derivative transactions (shares, not options)."""
+    root = ET.fromstring(xml)
+    owners = form4_owners(root)
     box = root.find("aff10b5One")                            # filings since 2023 tick this box for planned trades
     if box is not None:
         plan = _text(root, "aff10b5One") in ("1", "true")

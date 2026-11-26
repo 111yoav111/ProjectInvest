@@ -68,6 +68,11 @@ This branch, `ProjectInvest-PC`, is the **PC app only**. The Android app is on `
   marked `via`; on the PC the AI can read a scan on request (`ai_read.py`: rows checked, unclear rows dropped). EU: `eu.py` (open-data
   MEP list + declaration holdings text as written). Senate (`senate.py`) runs only after the user ticks its terms in Settings; SEC Form 4 (`sec.py`) only with the
   user's own contact in Settings (never a made-up one, never in the repo). Never call a trade illegal; amounts are ranges; spouse/joint trades say whose account it was.
+- Whales and Funds tabs: `whales.py` (PC) and its port `web/src/local/insiders/whales.ts` (phone) give the same rows (tests mirror
+  each other). SEC filings only, never news or social posts: Form 4 buys/sells (codes P/S, per share class, joint filers all named)
+  of $1M+, Schedules 13D/13G (the company is the header's SUBJECT COMPANY, never guessed), Form 13F by reportDate with
+  amendments applied and its totals checked against the cover page. The user's own contact, one gate of at most 8 SEC requests
+  a second, memory only; a filing that cannot be read is counted and shown, never quietly left out.
 - Insiders on the phone: `web/src/local/insiders/` reads the same sources in the app (pdf.js text as table lines,
   so its parsers are simpler than the Python ones but must give the same rows; `insiders.test.ts`). It reads a
   window of months (4, "load more" adds 4), never a whole year at once, and keeps everything in memory.

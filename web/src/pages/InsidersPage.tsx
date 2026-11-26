@@ -73,7 +73,7 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk?: (q: string
             {hasSec() && <button className={section === "whales" ? "on" : ""} onClick={() => go("/whales")}>Whales</button>}
             <button className={section === "officials" ? "on" : ""} onClick={() => go("")}>Officials</button>
             <button className={section === "companies" ? "on" : ""} onClick={() => go("/companies")}>Companies</button>
-            {hasSec() && <button className={section === "investors" ? "on" : ""} onClick={() => go("/investors")}>Investors</button>}
+            {hasSec() && <button className={section === "investors" ? "on" : ""} onClick={() => go("/investors")}>Funds</button>}
             <button className={section === "executive" ? "on" : ""} onClick={() => go("/executive")}>Executive</button>
             <button className={section === "uk" ? "on" : ""} onClick={() => go("/uk")}>UK MPs</button>
             <button className={section === "eu" ? "on" : ""} onClick={() => go("/eu")}>EU</button>

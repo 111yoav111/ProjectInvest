@@ -1,11 +1,13 @@
-// Whale alerts, big investors and an official's pie (Insiders tab). Everything here comes from filed reports:
+// Big trades and 5% filings ("Whales"), funds' holdings and an official's pie (Insiders tab). Everything here comes from filed reports:
 // SEC Form 4 / Schedules 13D-13G / Form 13F, and the officials' own trade reports. Nothing is guessed or estimated.
 import { useEffect, useMemo, useState } from "react";
 import { api, type FundAnswer, type FundHolding, type FundSearch, type OfficialTrade, type WhaleRow, type WhalesAnswer } from "../api";
 import { Donut, type Slice } from "../components/Donut";
 
-const money = (v: number | null | undefined) => v == null ? "—" : Math.abs(v) >= 1e9 ? `$${(v / 1e9).toFixed(2)}B`
-  : Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : Math.abs(v) >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v)}`;
+const short = (x: number, unit: string) => `$${x >= 100 ? Math.round(x) : x.toFixed(1).replace(/\.0$/, "")}${unit}`;
+const money = (v: number | null | undefined) => v == null ? "—" : Math.abs(v) >= 1e9 ? short(v / 1e9, "B")
+  : Math.abs(v) >= 1e6 ? short(v / 1e6, "M") : Math.abs(v) >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v)}`;
+const clock = (s: number) => new Date(s * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 const day = (d: string) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "");
 const isTicker = (t: string | null | undefined): t is string => !!t && /^[A-Z][A-Z0-9.\-]{0,6}$/.test(t);
 const SUGGEST = ["Berkshire Hathaway", "Pershing Square", "Scion Asset Management", "Duquesne Family Office", "Appaloosa",
@@ -30,6 +32,7 @@ export function Whales({ onCompany }: { onCompany: (t: string) => void }) {
   const [only, setOnly] = useState<Only>("all");
   const [min, setMin] = useState(1e6);
   const [star, setStar] = useState(false);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     let alive = true, timer = 0;
     const tick = () => api.insidersWhales!().then((r) => {
@@ -39,7 +42,7 @@ export function Whales({ onCompany }: { onCompany: (t: string) => void }) {
     }).catch((e) => { if (alive) { setErr((e as Error).message); timer = window.setTimeout(tick, 30000); } });
     tick();
     return () => { alive = false; window.clearTimeout(timer); };
-  }, []);
+  }, [retry]);
   const rows = useMemo(() => (d?.rows ?? []).filter((r) =>
     (only === "all" || (only === "stake" ? r.kind === "stake" : r.side === only))
     && (r.kind === "stake" || (r.value ?? 0) >= min) && (!star || r.famous)), [d, only, min, star]);
@@ -49,36 +52,39 @@ export function Whales({ onCompany }: { onCompany: (t: string) => void }) {
     <div className="card">
       <div className="card-head">
         <div>
-          <h2><span className={`live-dot ${d?.partial ? "busy" : ""}`} aria-hidden /> Whale alerts</h2>
-          <p className="sub" style={{ margin: 0 }}>Straight from SEC filings, minutes after they are filed · today and the business day before
-            {p && p.total > 0 ? ` · ${p.done.toLocaleString()} of ${p.total.toLocaleString()} filings read` : ""}</p>
+          <h2><span className={`live-dot ${d?.partial ? "busy" : ""}`} aria-hidden /> Big trades &amp; 5% filings</h2>
+          <p className="sub" style={{ margin: 0 }}>SEC filings, today and the business day before
+            {d?.partial && p && p.total > 0 ? ` · reading ${p.done.toLocaleString()} of ${p.total.toLocaleString()}` : p?.loaded_at ? ` · checked ${clock(p.loaded_at)}` : ""}</p>
         </div>
         <a className="btn sm" href={d?.source ?? "https://www.sec.gov/edgar/search/"} target="_blank" rel="noreferrer noopener">SEC ↗</a>
       </div>
       <div className="whale-filters">
         <div className="seg">{(["all", "buy", "sell", "stake"] as Only[]).map((k) => (
-          <button key={k} className={only === k ? "on" : ""} onClick={() => setOnly(k)}>{k === "all" ? "All" : k === "buy" ? "Buys" : k === "sell" ? "Sells" : "5%+ stakes"}</button>))}</div>
+          <button key={k} className={only === k ? "on" : ""} onClick={() => setOnly(k)}>{k === "all" ? "All" : k === "buy" ? "Buys" : k === "sell" ? "Sells" : "5% filings"}</button>))}</div>
         {only !== "stake" && <div className="seg">{SIZES.map((s) => <button key={s} className={min === s ? "on" : ""} onClick={() => setMin(s)}>${s / 1e6}M+</button>)}</div>}
         <button className={`chip ${star ? "on" : ""}`} aria-pressed={star} onClick={() => setStar(!star)}>★ Well-known</button>
       </div>
-      {err && <div className="err">{err}</div>}
+      {err && <div className="err">{err} <button className="btn sm" onClick={() => { setErr(null); setRetry((n) => n + 1); }}>Retry</button></div>}
+      {p?.failed ? <div className="warn-box">{p.failed} filing{p.failed === 1 ? "" : "s"} could not be read; they are asked again on the next check.</div> : null}
+      {p?.error && d?.rows.length ? <div className="warn-box">The last check stopped early ({p.error}); showing the one before.</div> : null}
       {!d && !err && <div className="skeleton" style={{ height: 160 }} />}
       {d && !rows.length && <p className="muted">{d.partial ? "Reading today's filings…" : "Nothing this size filed today or the business day before."}</p>}
       <ul className="whale-list">
         {rows.slice(0, 120).map((r, i) => <WhaleItem key={`${r.url}${r.side ?? ""}${i}`} r={r} onCompany={onCompany} />)}
       </ul>
-      <p className="small muted" style={{ marginBottom: 0 }}>Form 4: a company's officers, directors and 10% owners must report a trade within 2 business days.
-        13D / 13G: anyone passing 5% of a company (13D: may seek influence; 13G: passive). Open-market trades only: awards, gifts and option exercises are left out.</p>
+      <p className="small muted" style={{ marginBottom: 0 }}>Form 4: officers, directors and 10% owners report their buys and sells (open market or private) within
+        2 business days; awards, gifts and option exercises are left out. 13D / 13G: filed on passing 5% of a company, and again when the stake
+        changes (an update can be a cut or an exit). 13D: may seek influence; 13G: passive.</p>
     </div>
   );
 }
 
 function WhaleItem({ r, onCompany }: { r: WhaleRow; onCompany: (t: string) => void }) {
-  const tag = r.kind === "stake" ? (r.amended ? `${r.form} update` : `new ${r.form}`) : r.side === "buy" ? "Buy" : "Sell";
+  const tag = r.kind === "stake" ? (r.amended ? "5% update" : "5% filing") : r.side === "buy" ? "Buy" : "Sell";
   const cls = r.kind === "stake" ? "stake" : r.side === "buy" ? "up" : "down";
   return (
     <li className={`whale ${r.famous ? "famous" : ""}`}>
-      <span className={`whale-tag ${cls}`}>{tag}</span>
+      <span className={`whale-tag ${cls}`} title={r.kind === "stake" ? `Schedule ${r.form}${r.amended ? " amendment" : ""}` : "Form 4"}>{tag}</span>
       <div className="whale-main">
         <div className="whale-top">
           {r.kind === "trade" && <b className={`whale-value ${cls}`}>{money(r.value)}</b>}
@@ -87,14 +93,16 @@ function WhaleItem({ r, onCompany }: { r: WhaleRow; onCompany: (t: string) => vo
         </div>
         <div className="whale-sub">
           {r.famous && <b className="whale-star" title="A well-known investor">★</b>} {r.who}{r.role ? <span className="muted"> · {r.role}</span> : null}
+          {r.kind === "stake" && <span className="muted"> · {r.form}{r.form === "13G" ? " (passive)" : ""}</span>}
           {r.kind === "trade" && r.price ? <span className="muted"> · {Math.round(r.shares ?? 0).toLocaleString()} sh @ ${r.price.toFixed(2)}</span> : null}
-          {r.plan && <span className="muted" title="Sold under a pre-arranged 10b5-1 plan"> · planned</span>}
+          {r.security && !/^common/i.test(r.security) ? <span className="muted"> · {r.security}</span> : null}
+          {r.plan && <span className="muted" title="Planned in advance (10b5-1 plan)"> · planned</span>}
         </div>
       </div>
       <div className="whale-when">
         <span>{day(r.filed)}</span>
         {r.kind === "trade" && r.date !== r.filed && <span className="muted small">traded {day(r.date)}</span>}
-        <a className="small" href={r.url} target="_blank" rel="noreferrer noopener">filing ↗</a>
+        <a className="small whale-link" href={r.url} target="_blank" rel="noreferrer noopener">filing ↗</a>
       </div>
     </li>
   );
@@ -114,10 +122,10 @@ export function Investors({ onInvestor }: { onInvestor: (cik: number) => void })
   if (d?.needs_contact) return <NeedsContact text={d.needs_contact} />;
   return (
     <div className="card">
-      <h2>Big investors</h2>
+      <h2>Funds</h2>
       <p className="sub">What a fund held at the end of the last quarter, from its Form 13F (every manager over $100M files one).</p>
       <form className="row" onSubmit={(e) => { e.preventDefault(); find(q); }}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="A fund or an investor: Berkshire Hathaway, Pershing Square…" aria-label="Search big investors" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="A fund or an investor: Berkshire Hathaway, Pershing Square…" aria-label="Search funds" />
         <button className="btn primary" style={{ flex: "none" }} disabled={busy || q.trim().length < 2}>{busy ? "…" : "Find"}</button>
       </form>
       <div className="chips" style={{ marginTop: 10 }}>{(d?.suggest ?? SUGGEST).map((s) => <button key={s} className="chip" onClick={() => find(s)}>{s}</button>)}</div>
@@ -154,33 +162,33 @@ export function Investor({ cik, onBack }: { cik: number; onBack: () => void }) {
   return (
     <>
       <div className="card ins-bar">
-        <button className="btn sm" onClick={onBack}>← Big investors</button>
+        <button className="btn sm" onClick={onBack}>← Funds</button>
         <h2 style={{ margin: 0 }}>{d?.name ?? "…"}</h2>
         {d && <a className="btn sm" style={{ marginLeft: "auto" }} href={d.url} target="_blank" rel="noreferrer noopener">13F ↗</a>}
       </div>
       {err && <div className="err">{err}</div>}
       {!d && !err && <div className="skeleton" style={{ height: 300 }} />}
       {d && <>
-        <div className="ins-tiles">
+        <div className="ins-tiles fund-tiles">
           <div className="tile"><div className="label">Holdings on {day(d.period)} {d.period.slice(0, 4)}</div><div className="value">{money(d.total)}</div></div>
           <div className="tile"><div className="label">Stocks</div><div className="value">{longs.length}</div></div>
-          <div className="tile"><div className="label">New</div><div className="value up">{n("new")}</div></div>
-          <div className="tile"><div className="label">Added · cut</div><div className="value"><span className="up">{n("added")}</span> · <span className="down">{n("reduced")}</span></div></div>
-          <div className="tile"><div className="label">Sold out</div><div className="value down">{d.sold_out.length}</div></div>
+          <div className="tile fund-change-tile"><div className="label">Changes{d.previous_period ? ` since ${day(d.previous_period)}` : ""}</div><div className="value fund-changes">
+            <span className="up">{n("new")} new</span> · <span className="up">{n("added")} up</span> · <span className="down">{n("reduced")} down</span> · <span className="down">{d.sold_out.length} out</span></div></div>
         </div>
+        {d.warnings?.map((w) => <div key={w} className="warn-box">Check the filing: {w}.</div>)}
         <div className="grid grid-2">
           <div className="card">
             <h2>By value</h2>
             <Donut slices={slices} currency="USD" centerLabel="13F total" />
             <p className="small muted" style={{ marginBottom: 0 }}>Filed {day(d.filed)} {d.filed.slice(0, 4)}{d.previous_period ? ` · changes since ${day(d.previous_period)} ${d.previous_period.slice(0, 4)}` : ""}
-              {d.amended_since.length ? ` · amended on ${d.amended_since.map(day).join(", ")}: check the filing` : ""}. {d.note}</p>
+              {d.amended_since.length ? ` · includes amendment ${d.amended_since.join(", ")}` : ""}. {d.note}</p>
           </div>
           <div className="card">
             <div className="card-head"><h2>Holdings</h2>
               <div className="seg">{(["all", "new", "added", "reduced"] as Show[]).map((k) => (
                 <button key={k} className={show === k ? "on" : ""} onClick={() => setShow(k)}>{k === "all" ? "All" : k[0].toUpperCase() + k.slice(1)}</button>))}</div></div>
             <div className="table-wrap"><table className="compact-table">
-              <thead><tr><th>Company</th><th>Weight</th><th>Value</th><th>Change</th></tr></thead>
+              <thead><tr><th>Company</th><th className="hide-sm">Weight</th><th>Value</th><th>Change</th></tr></thead>
               <tbody>{list.slice(0, 80).map((h) => <HoldingRow key={h.cusip} h={h} />)}</tbody>
             </table></div>
             {d.sold_out.length > 0 && show === "all" && <p className="small" style={{ marginBottom: 0 }}><b className="down">Sold out:</b> {d.sold_out.slice(0, 12).map((h) => h.name).join(" · ")}
@@ -195,8 +203,9 @@ export function Investor({ cik, onBack }: { cik: number; onBack: () => void }) {
 function HoldingRow({ h }: { h: FundHolding }) {
   const ch = h.change === "new" ? <span className="badge up">NEW</span>
     : h.change === "added" ? <span className="up">+{h.change_pct}%</span>
-    : h.change === "reduced" ? <span className="down">{h.change_pct}%</span> : <span className="muted">—</span>;
-  return <tr><td><b>{h.name}</b> <span className="muted small">{h.class}</span></td><td>{h.weight?.toFixed(1)}%</td><td>{money(h.value)}</td><td>{ch}</td></tr>;
+    : h.change === "reduced" ? <span className="down">{h.change_pct}%</span>
+    : h.split ? <span className="muted" title="The share count changed by a stock split, not a trade">split {h.split}</span> : <span className="muted">—</span>;
+  return <tr><td><b>{h.name}</b> <span className="muted small hide-sm">{h.class}</span></td><td className="hide-sm">{h.weight?.toFixed(1)}%</td><td>{money(h.value)}</td><td>{ch}</td></tr>;
 }
 
 // ---------------------------------------------------------------- an official's pie (from their trade reports)
@@ -224,8 +233,7 @@ export function PersonPie({ trades, onCompany }: { trades: OfficialTrade[]; onCo
       </div>
       {slices.length ? <Donut slices={slices} currency="USD" centerLabel="at least" onSelect={(k) => isTicker(k) && onCompany(k)} />
         : <p className="muted">No {which === "buy" ? "buys" : "sells"} in these reports.</p>}
-      <p className="small muted" style={{ marginBottom: 0 }}>From their filed trade reports, by stock. Amounts are filed as ranges, so each slice is the low
-        end ("at least"). Trades only: officials report their full holdings once a year, so this is not a portfolio.</p>
+      <p className="small muted" style={{ marginBottom: 0 }}>Trades, not holdings. Each slice adds the low end of the filed ranges.</p>
     </div>
   );
 }
