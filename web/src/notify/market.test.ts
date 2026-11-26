@@ -248,7 +248,9 @@ describe("company insiders across the market (SEC Form 4, read by day)", () => {
   });
   it("reads a Form 4's roles and plan box", () => {
     const x = parseForm4(form4({ name: "SMITH A &amp; B", officer: "EVP &amp; General Counsel", director: true, plan: true, trades: [["S", "2026-03-01", 5, 10]] }));
-    expect(x).toEqual({ issuer: 0, name: "Smith A & B", role: "EVP & General Counsel, Director", plan: true, trades: [{ code: "S", day: "2026-03-01", shares: 5, price: 10, acquired: false, direct: true }] });
+    expect(x).toEqual({ issuer: 0, name: "Smith A & B", role: "Director, EVP & General Counsel", plan: true, owners: [{ name: "Smith A & B", role: "Director, EVP & General Counsel" }],
+      trades: [{ code: "S", day: "2026-03-01", shares: 5, price: 10, acquired: false, direct: true, security: expect.any(String) }] });
+    expect(parseForm4("<ownershipDocument><aff10b5One/><footnote>Sold under a 10b5-1 plan</footnote></ownershipDocument>").plan).toBe(false);
   });
 });
 

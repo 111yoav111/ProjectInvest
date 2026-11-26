@@ -294,21 +294,28 @@ const block = (x: string, tag: string) => [...x.matchAll(new RegExp(`<${tag}(?:\
 const val = (x: string, tag: string) => x.match(new RegExp(`<${tag}>\\s*(?:<value>)?\\s*([^<]*)`))?.[1].trim() ?? "";
 const yes = (v: string) => v === "1" || v.toLowerCase() === "true";
 const unxml = (s: string) => s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&apos;/g, "'").replace(/&quot;/g, '"');
-export type F4 = { issuer: number; name: string; role: string; plan: boolean;
-  trades: { code: string; day: string; shares: number; price: number; acquired: boolean; direct: boolean }[] };
-export function parseForm4(xml: string): F4 {
-  const owner = block(xml, "reportingOwner")[0] ?? "";
+export type F4 = { issuer: number; name: string; role: string; plan: boolean; owners: { name: string; role: string }[];
+  trades: { code: string; day: string; shares: number; price: number; acquired: boolean; direct: boolean; security: string }[] };
+/** A reporting owner's roles in the PC's order (backend sec.form4_owners): Director, officer title, 10% owner, other. */
+function rolesOf(owner: string): string {
   const roles: string[] = [];
-  if (yes(val(owner, "isOfficer"))) roles.push(unxml(val(owner, "officerTitle")) || "Officer");
   if (yes(val(owner, "isDirector"))) roles.push("Director");
+  if (yes(val(owner, "isOfficer"))) roles.push(unxml(val(owner, "officerTitle")) || "Officer");
   if (yes(val(owner, "isTenPercentOwner"))) roles.push("10% owner");
+  if (yes(val(owner, "isOther"))) roles.push(unxml(val(owner, "otherText")) || "Other");
+  return roles.join(", ");
+}
+export function parseForm4(xml: string): F4 {
+  const owners = block(xml, "reportingOwner").map((o) => ({ name: titleCase(unxml(val(o, "rptOwnerName")) || "?"), role: rolesOf(o) }));
   const foot = block(xml, "footnote").join(" ").toLowerCase();
-  const box = val(xml, "aff10b5One");
-  const plan = box ? yes(box) : foot.includes("10b5-1") && !/\bnot\b[^.]{0,60}10b5-1/.test(foot);
+  const hasBox = /<aff10b5One[\s/>]/.test(xml);                 // an empty box means "no", as on the PC
+  const plan = hasBox ? yes(val(xml, "aff10b5One")) : foot.includes("10b5-1") && !/\bnot\b[^.]{0,60}10b5-1/.test(foot);
   const trades = block(xml, "nonDerivativeTransaction").map((t) => ({ code: val(t, "transactionCode"), day: val(t, "transactionDate").slice(0, 10),
     shares: Number(val(t, "transactionShares")) || 0, price: Number(val(t, "transactionPricePerShare")) || 0,
-    acquired: val(t, "transactionAcquiredDisposedCode") === "A", direct: val(t, "directOrIndirectOwnership") !== "I" }));
-  return { issuer: Number(val(xml, "issuerCik")) || 0, name: titleCase(unxml(val(owner, "rptOwnerName")) || "?"), role: roles.join(", "), plan, trades };
+    acquired: val(t, "transactionAcquiredDisposedCode") === "A", direct: val(t, "directOrIndirectOwnership") !== "I",
+    security: unxml(val(t, "securityTitle")) }));
+  const first = owners[0] ?? { name: "?", role: "" };
+  return { issuer: Number(val(xml, "issuerCik")) || 0, name: first.name, role: first.role, plan, owners, trades };
 }
 const shortRole = (r: string) => (/chief executive|\bceo\b/i.test(r) ? "CEO" : /chief financial|\bcfo\b/i.test(r) ? "CFO" : r.split(",")[0] || "Insider");
 /** One Form 4 -> its alerts (open-market buys and sells over the user's amounts) and the buys it adds to the cluster count. */

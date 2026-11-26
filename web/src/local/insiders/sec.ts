@@ -17,15 +17,50 @@ export function contactOf(src?: { sec_contact_name?: string; sec_contact_email?:
   return name && EMAIL.test(mail) ? `${name} ${mail}` : "";
 }
 export const secHeaders = (contact: string, accept = "application/json") => ({ "User-Agent": `ProjectInvest-phone/1.0 ${contact}`, Accept: accept });
-const refused = (e: unknown) => e instanceof HttpError && e.status === 403
-  ? new Error("The SEC refused the request (403): check the contact name and email in Settings > Data sources.") : e;
+/** The SEC said no (403): the contact is missing or refused. Every reader stops on it. */
+export class SecRefused extends Error {
+  constructor() { super("The SEC refused the request (403): check the contact name and email in Settings > Data sources."); }
+}
+const refused = (e: unknown) => e instanceof HttpError && e.status === 403 ? new SecRefused() : e;
+
+// One gate for every SEC request the app makes (company insiders, whales, funds): at most 8 a second (the SEC allows 10),
+// and a pause when the SEC asks to slow down (429) or stumbles (5xx).
+let next = 0;
+export async function secSlot(): Promise<void> {
+  const at = Math.max(Date.now(), next);
+  next = at + 125;
+  if (at > Date.now()) await new Promise((r) => setTimeout(r, at - Date.now()));
+}
+const backoff = (ms: number) => { next = Math.max(next, Date.now() + ms); };
+/** A JSON answer from the SEC through the gate (one retry after a 429 / 5xx). */
+export async function secJson<T>(url: string, contact: string): Promise<T> {
+  for (let i = 0; ; i++) {
+    await secSlot();
+    try { return await getJson<T>(url, secHeaders(contact)); }
+    catch (e) {
+      if (e instanceof HttpError && (e.status === 429 || e.status >= 500) && i === 0) { backoff(e.status === 429 ? 10_000 : 2_000); continue; }
+      throw refused(e);
+    }
+  }
+}
+/** A text file from the SEC through the gate; null when it is not there. Throws on 403 and on a second 429 / 5xx. */
+export async function secText(url: string, contact: string): Promise<string | null> {
+  for (let i = 0; ; i++) {
+    await secSlot();
+    const x = await getRaw(url, secHeaders(contact, "application/xml,text/xml,text/html"));
+    if (x.status === 403) throw new SecRefused();
+    if ((x.status === 429 || x.status >= 500) && i === 0) { backoff(x.status === 429 ? 10_000 : 2_000); continue; }
+    if (x.status === 429 || x.status >= 500) throw new Error(`The SEC did not answer (${x.status})`);
+    return x.status === 200 && typeof x.data === "string" ? x.data : null;
+  }
+}
 
 let tickers: Map<string, number> | null = null;
 const filings = new Map<string, InsiderTrade[]>();         // accession -> its rows (a filed Form 4 never changes)
 const norm = (t: string) => t.trim().toUpperCase().replace(/[./]/g, "-");
 async function cik(ticker: string, contact: string): Promise<number> {
   if (!tickers) {
-    const j = await getJson<Record<string, { cik_str: number; ticker: string }>>("https://www.sec.gov/files/company_tickers.json", secHeaders(contact));
+    const j = await secJson<Record<string, { cik_str: number; ticker: string }>>("https://www.sec.gov/files/company_tickers.json", contact);
     tickers = new Map(Object.values(j).map((x) => [norm(x.ticker), x.cik_str]));
   }
   const c = tickers.get(norm(ticker));
@@ -43,7 +78,7 @@ type Recent = { form: string[]; accessionNumber: string[]; primaryDocument: stri
 export async function secInsiderTrades(ticker: string, contact: string, limit = 40): Promise<{ rows: InsiderTrade[]; source: string }> {
   try {
     const c = await cik(ticker, contact);
-    const sub = await getJson<{ filings?: { recent?: Recent } }>(`https://data.sec.gov/submissions/CIK${String(c).padStart(10, "0")}.json`, secHeaders(contact));
+    const sub = await secJson<{ filings?: { recent?: Recent } }>(`https://data.sec.gov/submissions/CIK${String(c).padStart(10, "0")}.json`, contact);
     const r = sub.filings?.recent;
     const docs = r ? r.form.map((f, i) => ({ f, acc: r.accessionNumber[i], doc: r.primaryDocument[i] })).filter((x) => x.f === "4").slice(0, limit) : [];
     const per = await pool(docs, 3, async ({ acc, doc }) => {
@@ -51,13 +86,12 @@ export async function secInsiderTrades(ticker: string, contact: string, limit = 
       if (hit) return hit;
       const dir = `https://www.sec.gov/Archives/edgar/data/${c}/${acc.replace(/-/g, "")}`;
       try {
-        const x = await getRaw(`${dir}/${doc.split("/").pop()}`, secHeaders(contact, "application/xml,text/xml"));
-        if (x.status === 403) throw refused(new HttpError(403, "www.sec.gov", "refused"));
-        if (x.status !== 200 || typeof x.data !== "string") return [];
-        const rows = rowsOf(x.data, `${dir}/${acc}-index.htm`);
+        const x = await secText(`${dir}/${doc.split("/").pop()}`, contact);
+        if (x == null) return [];
+        const rows = rowsOf(x, `${dir}/${acc}-index.htm`);
         filings.set(acc, rows);
         return rows;
-      } catch (e) { if (e instanceof Error && e.message.startsWith("The SEC refused")) throw e; return []; }
+      } catch (e) { if (e instanceof SecRefused) throw e; return []; }
     });
     return { rows: per.flat().sort((a, b) => (a.date < b.date ? 1 : -1)),
              source: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c}&type=4&owner=include&count=40` };

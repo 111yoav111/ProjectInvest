@@ -49,6 +49,12 @@ The Insiders tab works on the phone without the PC. The phone reads the official
 - **UK MPs** and **EU** work as on the PC.
 - **Companies**: officials who traded the stock, plus the company's own insiders (open-market buys and sells
   separated from awards and gifts) and its biggest holders, from Yahoo Finance.
+- **Whales** and **Funds** (with your SEC contact in Settings → Data sources, as on the PC): big buys and sells by
+  insiders and 10% owners ($1M+, Form 4) and 5% filings (13D/13G) from today and the business day before, and any
+  fund's latest 13F as a pie with what changed since the quarter before. Same rules and rows as the PC
+  (`local/insiders/whales.ts`). Every SEC request on the phone goes through one gate of at most 8 a second. The first
+  read of a day's filings takes a few minutes and shows rows as they arrive; it stops soon after you leave the page and
+  goes on from there next time, and past days are not read again.
 - **Senate** and **scanned reports** (paper House reports, the President's scanned reports): the phone cannot
   read these itself, so they come from kadoa's open dataset of the same filings (the latest ~3 months), marked as such.
 - Not on the phone: the AI (deep check, reading other scanned reports). With the data source set to **My PC server**, the tab shows the PC's full version.
