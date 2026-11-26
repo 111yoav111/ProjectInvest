@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Local investor dashboard + data tools for a Claude Code advisor"
 requires-python = ">=3.10"
 dependencies = [
-    "fastapi>=0.110",
+    "fastapi>=0.165",  # max_body_size (the server's 4 MiB limit) is enforced from here
     "uvicorn>=0.30",      # on Windows: an event loop that can start the advisor (subprocesses)
     "pydantic>=2",
     "pandas>=2.0",

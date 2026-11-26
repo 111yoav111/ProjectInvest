@@ -128,7 +128,8 @@ DENY_TOOLS = [
     "Glob", "Grep", "NotebookEdit", "Task",
     # private files: the portfolio database, keys, git credentials, other programs' sign-ins
     "Read(./data/**)", "Read(./.env)", "Read(./.env.*)", "Read(./.git/**)",
-    *[f"Read(~/{p})" for p in (".ssh/**", ".aws/**", ".azure/**", ".config/**", ".gnupg/**", ".claude/**", ".codex/**",
+    # (Claude Code's own folder: only its sign-in is blocked; it saves long tool outputs there and reads them back)
+    *[f"Read(~/{p})" for p in (".ssh/**", ".aws/**", ".azure/**", ".config/**", ".gnupg/**", ".claude/.credentials.json", ".claude.json", ".codex/**",
                                ".gemini/**", ".docker/**", ".kube/**", ".netrc", ".git-credentials", ".npmrc", ".pypirc")],
     # code and settings that would run later: never written by the advisor
     *[f"Edit(./{p})" for p in ("backend/**", "web/**", "packages/**", "scripts/**", "tests/**", ".claude/**", ".git/**",

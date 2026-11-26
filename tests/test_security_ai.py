@@ -37,7 +37,7 @@ def test_every_claude_run_is_locked_down(new_cli, mode):
     deny = s["permissions"]["deny"]
     assert s["permissions"]["defaultMode"] == "default" and s["permissions"]["disableBypassPermissionsMode"] == "disable"
     assert cmd[cmd.index("--permission-mode") + 1] == "default" and "--strict-mcp-config" in cmd
-    for rule in ("Read(./data/**)", "Read(./.env)", "Read(~/.ssh/**)", "Read(~/.claude/**)", "Bash(curl:*)", "Bash(cat:*)",
+    for rule in ("Read(./data/**)", "Read(./.env)", "Read(~/.ssh/**)", "Read(~/.claude/.credentials.json)", "Bash(curl:*)", "Bash(cat:*)",
                  "Edit(./backend/**)", "Edit(./.claude/**)", "WebFetch(domain:127.0.0.1)", "WebFetch(domain:localhost)", "Grep"):
         assert rule in deny, rule
     # the data folder is denied wherever it is (INVEST_DATA_DIR), as an absolute rule
