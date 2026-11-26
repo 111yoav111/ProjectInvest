@@ -6,6 +6,7 @@ import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type Char
 import { HoldingModal, Modal, TradesModal } from "../components/Modals";
 import { axisDate, money, pct, price, seriesChange, shares, signedMoney, signedPrice, tipDate, tone } from "../format";
 import { RangePicker } from "../components/RangePicker";
+import { extLink } from "../safe";
 
 const SESSION = { pre: "Pre-market", post: "After hours" } as const;
 const STATE = { open: "Market open", pre: "Pre-market", post: "After hours", closed: "Market closed", "24h": "Trades 24/7" } as const;
@@ -217,7 +218,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
           <h2>Latest news</h2>
           <div className="news">
             {d.news.map((n, i) => (
-              <a key={i} href={n.url} target="_blank" rel="noreferrer noopener">
+              <a key={i} {...extLink(n.url)}>
                 <div>{n.title}</div>
                 <div className="muted small">{[n.publisher, n.time ? timeOf(n.time) : null].filter(Boolean).join(" · ")} ↗</div>
               </a>
@@ -256,10 +257,10 @@ function AboutSheet({ d, onClose }: { d: StockDetail; onClose: () => void }) {
           {p.country && <KV k="Country" v={p.country} />}
           {p.employees != null && <KV k="Employees" v={p.employees.toLocaleString()} />}
           {p.website && /^https?:\/\//.test(p.website) && <div className="kv-item"><div className="muted small">Website</div>
-            <a href={p.website} target="_blank" rel="noreferrer noopener">{p.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")} ↗</a></div>}
+            <a {...extLink(p.website)}>{p.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")} ↗</a></div>}
         </div>
       )}
-      {d.about?.url && <p className="small muted" style={{ marginTop: 12 }}>Source: <a href={d.about.url} target="_blank" rel="noreferrer noopener">{d.about.source} ↗</a></p>}
+      {d.about?.url && <p className="small muted" style={{ marginTop: 12 }}>Source: <a {...extLink(d.about.url)}>{d.about.source} ↗</a></p>}
       <div className="modal-foot"><button className="btn" onClick={onClose}>Close</button></div>
     </Modal>
   );
@@ -620,7 +621,7 @@ function InsidersBox({ ticker }: { ticker: string }) {
                     <td><span className={`side ${n.side}`}>{n.side === "buy" ? "bought" : "sold"}</span>{n.n > 1 ? <span className="muted small"> ×{n.n}</span> : null}</td>
                     <td className="small">{!n.amount ? "" : n.group === "official" && n.amount_max && n.amount_max > n.amount ? `${compactUsd(n.amount)}–${compactUsd(n.amount_max)}${n.open_ended ? "+" : ""}` : n.group === "official" ? `over ${compactUsd(n.amount)}` : compactUsd(n.amount)}</td>
                     <td className="muted small">{[n.owner ? `${n.owner}'s account` : "", n.planned ? "pre-planned" : "", n.reported ? `reported ${n.reported}` : "", n.late_days ? `${n.late_days} days late` : ""].filter(Boolean).join(" · ")}</td>
-                    <td>{n.source ? <a href={n.source} target="_blank" rel="noreferrer noopener" title="The filing">↗</a> : null}</td>
+                    <td>{n.source ? <a {...extLink(n.source)} title="The filing">↗</a> : null}</td>
                   </tr>))}</tbody>
               </table></div>
             </>

@@ -4,6 +4,7 @@
 // other device. Works the same on the PC server and on the phone (no network needed).
 import { api, getBackend } from "./api";
 import { guessCurrency, LocalBackend, type Data } from "./local/backend";
+import { MAX_IMPORT_CHARS, parseJsonSafe } from "./safe";
 
 export const CODE_PREFIX = "PIT1:";
 
@@ -47,6 +48,24 @@ async function pipe(bytes: Uint8Array, stream: CompressionStream | Decompression
   return new Uint8Array(await new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(stream)).arrayBuffer());
 }
 
+/** Inflates at most `max` bytes: a tiny code can expand to gigabytes (a "zip bomb"), so stop early. */
+export async function inflateLimited(bytes: Uint8Array, max = MAX_IMPORT_CHARS): Promise<Uint8Array> {
+  const reader = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const parts: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { await reader.cancel().catch(() => undefined); throw new RangeError("too large"); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+
 export async function encodeTransfer(d: Data): Promise<string> {
   return CODE_PREFIX + toB64url(await pipe(new TextEncoder().encode(JSON.stringify(d)), new CompressionStream("deflate-raw")));
 }
@@ -57,13 +76,15 @@ export async function decodeTransfer(text: string): Promise<string | null> {
   if (!m) return null;
   let json: string;
   try {
-    json = new TextDecoder().decode(await pipe(fromB64url(m[1]), new DecompressionStream("deflate-raw")));
-  } catch {
+    json = new TextDecoder().decode(await inflateLimited(fromB64url(m[1])));
+  } catch (e) {
+    if (e instanceof RangeError) throw new Error("This transfer code unpacks to more than a portfolio backup can be.");
     throw new Error("The transfer code is cut off or damaged. Copy the whole code again (it starts with PIT1:).");
   }
-  const d = JSON.parse(json) as Partial<Data>;
+  let d: Partial<Data>;
+  try { d = parseJsonSafe<Partial<Data>>(json); } catch { throw new Error("This code is not a ProjectInvest portfolio."); }
   if (d?.v !== 1 || !Array.isArray(d.txs)) throw new Error("This code is not a ProjectInvest portfolio.");
-  return json;
+  return JSON.stringify(d);                              // re-serialized: no __proto__ / constructor keys survive
 }
 
 export function downloadText(name: string, text: string, type: string) {

@@ -21,6 +21,7 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 export function mergeSettings<T>(base: T, over: Partial<T> | undefined): T {
   const out: Obj = JSON.parse(JSON.stringify(base ?? {}));
   for (const [k, v] of Object.entries((over ?? {}) as Obj)) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;   // never from stored/imported JSON
     out[k] = isObj(v) && isObj(out[k]) ? mergeSettings(out[k], v as Obj) : v;
   }
   return out as T;

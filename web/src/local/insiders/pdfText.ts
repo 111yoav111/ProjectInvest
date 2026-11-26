@@ -41,7 +41,9 @@ export function pdfLines(bytes: Uint8Array): Promise<string[]> {
   const job = chain.then(async () => {
     const m = await pdfjs();
     // (pdf.js 5.7+ never evaluates code from a PDF, so the old isEvalSupported: false switch is gone with it)
-    const task = m.getDocument({ data: bytes, verbosity: 0 });
+    // Text only, from PDFs off the internet: no fonts loaded into the page, no XFA forms, no image decoding.
+    const task = m.getDocument({ data: bytes, verbosity: 0, disableFontFace: true, enableXfa: false,
+                                 isImageDecoderSupported: false, isOffscreenCanvasSupported: false });
     const doc = await task.promise;
     try {
       const out: string[] = [];

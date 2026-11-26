@@ -9,6 +9,7 @@ import { api, getBackend, ServerBackend, type FilingLink, type InsidersCompany, 
 import { TickerInput } from "../components/Modals";
 import { Investor, Investors, PersonPie, Whales } from "./InsidersWhales";
 import { pct } from "../format";
+import { extLink } from "../safe";
 
 type View = { kind: "officials" | "companies" | "uk" | "executive" | "eu" | "whales" | "investors" } | { kind: "person"; name: string } | { kind: "company"; ticker: string }
   | { kind: "investor"; cik: number };
@@ -199,7 +200,7 @@ function TradesTable({ rows, onPerson, onCompany, showName = true, limit = 60, r
               <span className={`side ${side(t.tx)}`}>{t.tx}</span>
               {t.ticker && onCompany ? <button className="link tk" onClick={() => onCompany(t.ticker!)}>{t.ticker}</button> : <span className="tk">{t.ticker ?? t.asset.slice(0, 28)}</span>}
               <span className="amt">{range(t)}</span>
-              <a href={t.source} target="_blank" rel="noreferrer noopener" aria-label="The official filing">↗</a>
+              <a {...extLink(t.source)} aria-label="The official filing">↗</a>
             </div>
             {t.via && <div className="via small">{viaText(t.via)}</div>}
             <div className="l2 muted small">
@@ -231,7 +232,7 @@ function TradesTable({ rows, onPerson, onCompany, showName = true, limit = 60, r
                 <td className="muted small">{t.owner === "self" ? "" : t.owner}</td>
                 <td className="small">{reportedFirst ? gap(t) : t.notified}{t.late_days ? <span className="late" title="The STOCK Act gives 45 days"> {t.late_days} days late</span>
                   : t.late_notice ? <span className="late" title="Reported more than 30 days after the official was told of the trade"> late</span> : null}</td>
-                <td><a href={t.source} target="_blank" rel="noreferrer noopener" title="The official filing (PDF)">filing ↗</a>
+                <td><a {...extLink(t.source)} title="The official filing (PDF)">filing ↗</a>
                   {t.via && <div className="via small" title={viaTitle(t.via)}>{viaText(t.via)}</div>}</td>
               </tr>
             ))}
@@ -391,7 +392,7 @@ function Person({ name, year, setYear, onCompany, onAsk, onBack }: {
                 <li>Amounts are filed as ranges ($1,001–$15,000, …); “at least” adds the lower ends.</li>
                 <li>“Spouse” and “joint” trades are in accounts the member reports but may not run.</li>
                 <li>Trades must be reported within 45 days; late ones are marked.</li>
-                {p.scanned_paper.length > 0 && <li>{p.scanned_paper.length} report(s) were filed on paper and can only be read as the scanned PDF: {p.scanned_paper.slice(0, 3).map((s, i) => <a key={i} href={s.source} target="_blank" rel="noreferrer noopener"> {s.filed} ↗</a>)}</li>}
+                {p.scanned_paper.length > 0 && <li>{p.scanned_paper.length} report(s) were filed on paper and can only be read as the scanned PDF: {p.scanned_paper.slice(0, 3).map((s, i) => <a key={i} {...extLink(s.source)}> {s.filed} ↗</a>)}</li>}
               </ul>
             </div>
           </div>
@@ -478,10 +479,10 @@ function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; ye
                   <tbody>{ins.slice(0, 40).map((r, i) => (
                     <tr key={i} title={r.text ?? ""}><td>{r.date}</td><td>{r.name}{onPhone() && r.role ? <div className="muted small">{r.role}</div> : null}</td><td className="small wide-only">{(r.role ?? "").replace("Chief Executive Officer", "CEO").replace("Chief Financial Officer", "CFO").replace("Chief Operating Officer", "COO").replace("Chief Technology Officer", "CTO")}</td>
                       <td><span className={`side ${r.kind === "buy" ? "buy" : r.kind === "sell" ? "sell" : "other"}`}>{r.kind}</span>{r.planned_10b5_1 && <span className="muted small" title="Made under a pre-arranged 10b5-1 trading plan: scheduled in advance, a weaker signal"> plan</span>}</td>
-                      <td className="wide-only">{r.shares != null ? r.shares.toLocaleString() : "—"}</td><td>{usd(r.value)}{r.source && <> <a href={r.source} target="_blank" rel="noreferrer noopener" title="The Form 4 filing">↗</a></>}</td></tr>))}</tbody>
+                      <td className="wide-only">{r.shares != null ? r.shares.toLocaleString() : "—"}</td><td>{usd(r.value)}{r.source && <> <a {...extLink(r.source)} title="The Form 4 filing">↗</a></>}</td></tr>))}</tbody>
                 </table></div>
               )}
-              <p className="small" style={{ marginBottom: 0 }}><a href={c.sources.sec} target="_blank" rel="noreferrer noopener">SEC filings ↗</a> · <a href={c.sources.insiders} target="_blank" rel="noreferrer noopener">Yahoo ↗</a></p>
+              <p className="small" style={{ marginBottom: 0 }}><a {...extLink(c.sources.sec)}>SEC filings ↗</a> · <a {...extLink(c.sources.insiders)}>Yahoo ↗</a></p>
             </div>
             <div className="card">
               <h2>Biggest holders <Info>Latest reported positions (13F for institutions, N-PORT for funds), and the change since their previous report.</Info></h2>
@@ -520,7 +521,7 @@ function UkTable({ rows }: { rows: UkHolding[] }) {
         <tr key={i}><td><b>{h.name}</b> <span className="muted small">{h.constituency}</span></td><td className="small">{h.party}</td>
           <td className="ins-uk-co" title={[h.company, h.business].filter(Boolean).join(" · ")}>{h.company.length > 60 ? `${h.company.slice(0, 58)}…` : h.company}{h.business ? <span className="muted small"> · {h.business.length > 44 ? `${h.business.slice(0, 42)}…` : h.business}</span> : null}</td>
           <td className="small">{h.since ?? "—"}{h.ended ? ` → ${h.ended}` : ""}</td><td className="muted small">{h.held_for ?? ""}</td>
-          <td><a href={h.source} target="_blank" rel="noreferrer noopener">register ↗</a></td></tr>))}</tbody>
+          <td><a {...extLink(h.source)}>register ↗</a></td></tr>))}</tbody>
     </table></div>
   );
 }
@@ -587,7 +588,7 @@ function Executive({ onCompany, onAsk }: { onCompany: (t: string) => void; onAsk
             <div className="card">
               <h2>Rows that could not be read</h2>
               <ul className="small">
-                {e.partial_reports.map((s, i) => <li key={`p${i}`}>{s.name}, filed {s.filed}: {s.unread_rows} row(s) could not be read. <a href={s.source} target="_blank" rel="noreferrer noopener">PDF ↗</a></li>)}
+                {e.partial_reports.map((s, i) => <li key={`p${i}`}>{s.name}, filed {s.filed}: {s.unread_rows} row(s) could not be read. <a {...extLink(s.source)}>PDF ↗</a></li>)}
               </ul>
             </div>
           )}
@@ -619,7 +620,7 @@ function ScannedCard({ rows, ai, title }: { rows: FilingLink[]; ai: boolean; tit
         {open.slice(0, 30).map((r) => {
           const st = r.ai?.state ?? asked[r.source];
           return (
-            <li key={r.source}>{r.name}{r.title ? ` (${r.title})` : ""}, filed {r.filed} · <a href={r.source} target="_blank" rel="noreferrer noopener">PDF ↗</a>
+            <li key={r.source}>{r.name}{r.title ? ` (${r.title})` : ""}, filed {r.filed} · <a {...extLink(r.source)}>PDF ↗</a>
               {ai && !onPhone() && (st === "reading" ? <span className="muted"> · the AI is reading it…</span>
                 : st === "error" || (st && st !== "done" && st !== "reading") ? <span className="late"> · {r.ai?.error ?? st}</span>
                 : st === "done" ? <span className="muted"> · read: {(r.ai?.rows ?? []).length} rows{r.ai?.unread ? `, ${r.ai.unread} unclear left out` : ""}</span>
@@ -658,8 +659,8 @@ function MepCard({ m }: { m: Mep }) {
                 .filter(([, r]) => Array.isArray(r) && r.length).map(([t, r]) => `${t}:\n${(r as string[]).map((x) => `- ${x}`).join("\n")}`).join("\n\n").slice(0, 4000))}`}
               target="_blank" rel="noreferrer noopener" title="Opens Google Translate in your browser with this public text">Translate to English ↗</a></p>
         </>}
-      <p className="small" style={{ marginBottom: 0 }}><a href={m.page} target="_blank" rel="noreferrer noopener">Declarations page ↗</a>
-        {(m.links ?? []).slice(0, 3).map((l, i) => <span key={i}> · <a href={l.url} target="_blank" rel="noreferrer noopener">{l.title.slice(0, 50)} ↗</a></span>)}</p>
+      <p className="small" style={{ marginBottom: 0 }}><a {...extLink(m.page)}>Declarations page ↗</a>
+        {(m.links ?? []).slice(0, 3).map((l, i) => <span key={i}> · <a {...extLink(l.url)}>{l.title.slice(0, 50)} ↗</a></span>)}</p>
     </div>
   );
 }

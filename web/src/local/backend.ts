@@ -7,6 +7,7 @@ import { asOf, historySeries, openPositions, snapshot, splitAdjust, type Asset, 
 import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as yahoo from "./yahoo";
 import { spanDays } from "../format";
+import { stripUnsafeKeys } from "../safe";
 
 const KEY = "pi.data.v1";
 
@@ -74,6 +75,7 @@ export class LocalBackend implements Backend {
   async exportData(): Promise<Data> { return JSON.parse(JSON.stringify(await this.load())); }
   async importData(d: Data): Promise<void> {
     if (d?.v !== 1 || !Array.isArray(d.txs)) throw new Error("Not a ProjectInvest phone backup");
+    stripUnsafeKeys(d);                       // a file from outside: Object.assign with a "__proto__" key would swap the prototype
     // A code from the PC carries no phone settings (`settings: {}`): keep this phone's own then.
     await this.mutate((cur) => {
       const settings = d.settings && Object.keys(d.settings).length ? d.settings : cur.settings;
