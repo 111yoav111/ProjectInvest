@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type FundAnswer, type FundHolding, type FundSearch, type OfficialTrade, type WhaleRow, type WhalesAnswer } from "../api";
 import { Donut, type Slice } from "../components/Donut";
+import { FAMOUS_INVESTORS, famousByCik, filerMatches, findInvestors, type Famous } from "../famousInvestors";
 import { extLink } from "../safe";
 
 const short = (x: number, unit: string) => `$${x >= 100 ? Math.round(x) : x.toFixed(1).replace(/\.0$/, "")}${unit}`;
@@ -11,8 +12,6 @@ const money = (v: number | null | undefined) => v == null ? "—" : Math.abs(v) 
 const clock = (s: number) => new Date(s * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 const day = (d: string) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "");
 const isTicker = (t: string | null | undefined): t is string => !!t && /^[A-Z][A-Z0-9.\-]{0,6}$/.test(t);
-const SUGGEST = ["Berkshire Hathaway", "Pershing Square", "Scion Asset Management", "Duquesne Family Office", "Appaloosa",
-  "Bridgewater Associates", "Third Point", "Tiger Global", "ARK Investment Management", "Soros Fund Management"];
 
 function NeedsContact({ text }: { text: string }) {
   return (
@@ -115,40 +114,59 @@ export function Investors({ onInvestor }: { onInvestor: (cik: number) => void })
   const [d, setD] = useState<FundSearch | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const find = (text: string) => {
+  const people = useMemo(() => (q.trim().length >= 2 ? findInvestors(q) : FAMOUS_INVESTORS), [q]);
+  const find = (text: string) => {                   // the SEC's full-text search, for funds not on the list
     if (text.trim().length < 2) return;
-    setQ(text); setBusy(true); setErr(null);
+    setBusy(true); setErr(null);
     api.insidersFunds!(text.trim()).then(setD).catch((e) => setErr((e as Error).message)).finally(() => setBusy(false));
   };
   if (d?.needs_contact) return <NeedsContact text={d.needs_contact} />;
   return (
     <div className="card">
-      <h2>Funds</h2>
-      <p className="sub">What a fund held at the end of the last quarter, from its Form 13F (every manager over $100M files one).</p>
-      <form className="row" onSubmit={(e) => { e.preventDefault(); find(q); }}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="A fund or an investor: Berkshire Hathaway, Pershing Square…" aria-label="Search funds" />
-        <button className="btn primary" style={{ flex: "none" }} disabled={busy || q.trim().length < 2}>{busy ? "…" : "Find"}</button>
+      <h2>Famous investors &amp; funds</h2>
+      <p className="sub">What their fund held at the last quarter's end, from its Form 13F.</p>
+      <form className="row" onSubmit={(e) => { e.preventDefault(); if (!findInvestors(q).length) find(q); }}>
+        <input value={q} onChange={(e) => { setQ(e.target.value); setD(null); }} placeholder="Warren Buffett, Michael Burry, Pershing Square…" aria-label="Search investors and funds" />
+        <button className="btn primary" style={{ flex: "none" }} disabled={busy || q.trim().length < 2} onClick={(e) => { e.preventDefault(); find(q); }}>{busy ? "…" : "Search the SEC"}</button>
       </form>
-      <div className="chips" style={{ marginTop: 10 }}>{(d?.suggest ?? SUGGEST).map((s) => <button key={s} className="chip" onClick={() => find(s)}>{s}</button>)}</div>
+      {people.length ? (
+        <ul className="investor-grid">{people.map((f) => <InvestorCard key={f.cik} f={f} onOpen={onInvestor} />)}</ul>
+      ) : <p className="muted" style={{ marginTop: 10 }}>Not on the list: search the SEC for the fund's name.</p>}
       {err && <div className="err" style={{ marginTop: 10 }}>{err}</div>}
-      {d && (d.matches.length ? (
+      {d && (d.matches.length ? (<>
+        <h3 className="fund-found">Funds at the SEC matching “{d.query}”</h3>
         <ul className="fund-list">{d.matches.map((m) => (
           <li key={m.cik}><button className="fund-pick" onClick={() => onInvestor(m.cik)}><b>{m.name}</b>
             {m.last_filed && <span className="muted small">last 13F {day(m.last_filed)}</span>}<span aria-hidden>›</span></button></li>))}</ul>
-      ) : <p className="muted" style={{ marginTop: 10 }}>No 13F filer matches “{d.query}”. Try the fund's name rather than the person's.</p>)}
+      </>) : <p className="muted" style={{ marginTop: 10 }}>No 13F filer matches “{d.query}”.</p>)}
+      <p className="small muted" style={{ marginBottom: 0 }}>Every manager of over $100M in US stocks files a 13F each quarter, up to 45 days after it ends.
+        It shows the fund's US-listed holdings, not the person's whole wealth.</p>
     </div>
   );
 }
 
+function InvestorCard({ f, onOpen }: { f: Famous; onOpen: (cik: number) => void }) {
+  return (
+    <li><button className="investor-card" onClick={() => onOpen(f.cik)}>
+      <b>{f.person}</b><span className="muted small">{f.fund}</span>
+      {f.note && <span className="small investor-note">{f.note}</span>}
+    </button></li>
+  );
+}
+
 type Show = "all" | "new" | "added" | "reduced";
+const opened = new Map<number, { at: number; d: FundAnswer }>();
 export function Investor({ cik, onBack }: { cik: number; onBack: () => void }) {
   const [d, setD] = useState<FundAnswer | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [show, setShow] = useState<Show>("all");
   useEffect(() => {
     let alive = true;
+    const hit = opened.get(cik);                       // back and forth between funds: no wait (a 13F changes once a quarter)
+    if (hit && Date.now() - hit.at < 600_000) { setD(hit.d); setErr(null); return; }
     setD(null); setErr(null);
-    api.insidersFund!(cik).then((r) => alive && setD(r)).catch((e) => alive && setErr((e as Error).message));
+    api.insidersFund!(cik).then((r) => { if (!r.needs_contact) opened.set(cik, { at: Date.now(), d: r }); if (alive) setD(r); })
+      .catch((e) => alive && setErr((e as Error).message));
     return () => { alive = false; };
   }, [cik]);
   const longs = useMemo(() => (d?.holdings ?? []).filter((h) => !h.put_call), [d]);
@@ -158,15 +176,20 @@ export function Investor({ cik, onBack }: { cik: number; onBack: () => void }) {
     return rest.length ? [...top, { key: "rest", label: `${rest.length} smaller holdings`, value: rest.reduce((a, h) => a + h.value, 0), order: 99 }] : top;
   }, [longs]);
   if (d?.needs_contact) return <NeedsContact text={d.needs_contact} />;
+  const fam = famousByCik(cik);
+  // the famous list names a filer number: the SEC's own name for it must match, or nothing is shown
+  if (d && fam && !filerMatches(fam, d.name))
+    return <div className="err">The SEC filer {cik} is “{d.name}”, not {fam.fund} ({fam.person}): not shown. Search the fund's name instead.</div>;
   const list = longs.filter((h) => show === "all" || h.change === show);
   const n = (k: string) => longs.filter((h) => h.change === k).length;
   return (
     <>
       <div className="card ins-bar">
         <button className="btn sm" onClick={onBack}>← Funds</button>
-        <h2 style={{ margin: 0 }}>{d?.name ?? "…"}</h2>
+        <h2 style={{ margin: 0 }}>{fam ? fam.person : d?.name ?? "…"}{fam && d && <span className="muted small fund-of"> {d.name}</span>}</h2>
         {d && <a className="btn sm" style={{ marginLeft: "auto" }} {...extLink(d.url)}>13F ↗</a>}
       </div>
+      {fam?.note && <p className="small investor-note" style={{ margin: "0 0 10px" }}>{fam.note}</p>}
       {err && <div className="err">{err}</div>}
       {!d && !err && <div className="skeleton" style={{ height: 300 }} />}
       {d && <>

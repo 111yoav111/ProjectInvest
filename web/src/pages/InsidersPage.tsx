@@ -7,6 +7,7 @@ import { api, getBackend, ServerBackend, type FilingLink, type InsidersCompany, 
   type InsidersPerson, type Mep, type OfficialTrade, type UkAnswer, type UkHolding } from "../api";
 import { TickerInput } from "../components/Modals";
 import { Investor, Investors, PersonPie, Whales } from "./InsidersWhales";
+import { findInvestors } from "../famousInvestors";
 import { pct } from "../format";
 import { extLink } from "../safe";
 
@@ -57,7 +58,12 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk?: (q: string
   const [year, setYearState] = useState(chosenYear);
   const setYear = (y: number) => { chosenYear = y; setYearState(y); };
   const go = (p: string) => { window.location.hash = `#/insiders${p}`; };
-  const openPerson = (n: string) => go(`/person/${encodeURIComponent(n)}`);
+  const openPerson = (n: string) => {
+    // a famous investor's full name ("Warren Buffett") opens their fund; a surname alone may also be an official's
+    // (Steve Cohen is both), so it opens the officials' page, which offers the investor at the top
+    const inv = hasSec() && n.trim().split(/\s+/).length >= 2 ? findInvestors(n) : [];
+    go(inv.length === 1 && !inv[0].official ? `/investor/${inv[0].cik}` : `/person/${encodeURIComponent(n)}`);
+  };
   const openCompany = (t: string) => go(`/company/${encodeURIComponent(t.toUpperCase())}`);
   const section = view.kind === "person" || view.kind === "officials" ? "officials" : view.kind === "company" ? "companies"
     : view.kind === "investor" ? "investors" : view.kind;
@@ -105,7 +111,7 @@ function Search({ onPerson, onCompany }: { onPerson: (n: string) => void; onComp
   return (
     <div className="ins-search">
       <form onSubmit={(e) => { e.preventDefault(); if (who.trim().length >= 2) onPerson(who.trim()); }}>
-        <input value={who} onChange={(e) => setWho(e.target.value)} placeholder="A person: Pelosi, McCaul, Khanna…" aria-label="Search a person" />
+        <input value={who} onChange={(e) => setWho(e.target.value)} placeholder="A person: Pelosi, Khanna, Buffett, Burry…" aria-label="Search a person" />
       </form>
       <TickerInput value={sym} onChange={setSym} onPick={(t) => { setSym(""); onCompany(t); }} />
     </div>
@@ -368,6 +374,10 @@ function Person({ name, year, setYear, onCompany, onAsk, onBack }: {
                 onClick={() => onAsk(`Insider & official deep check: ${p?.matches[0] ?? name}. All their disclosed trades (every year available), what stood out, timing against news and their committee work, and whether anything was reported late.`)}>
           ✦ Deep check with AI</button>}
       </div>
+      {hasSec() && findInvestors(name).slice(0, 3).map((f) => (
+        <a key={f.cik} className="card investor-hint" href={`#/insiders/investor/${f.cik}`}>
+          <span>Famous investor: <b>{f.person}</b> <span className="muted">· {f.fund}</span></span><span className="muted small">their fund's holdings ›</span>
+        </a>))}
       {err && <div className="err">{err}</div>}
       <Progress st={p?.progress} empty={!p?.matches.length} />
       {p && (p.matches.length === 0 ? (p.partial ? null :
