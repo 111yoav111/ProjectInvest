@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -99,3 +100,38 @@ def safe(fn: Callable[[], Any], what: str) -> Any:
 
 def yahoo_url(t: str, page: str = "") -> str:
     return f"https://finance.yahoo.com/quote/{t}/{page}".rstrip("/")
+
+
+# ---------------------------------------------------------------- untrusted text (prompt-injection hardening)
+# Tool output carries text the app does not control (news titles, company descriptions, filings). The advisor's
+# prompts mark data with tags (<chart>, <advisor_instructions>, <tool_output>, ...): a tag-like piece of fetched
+# text could pretend to close one of them and speak as the app. Every "<word" / "</word" is turned into "‹word", so
+# the text still reads the same but can never open or close a tag. "P/E < 15" (no letter after "<") is left alone.
+_TAG = re.compile(r"<(\s*/?\s*[A-Za-z!?])")
+
+
+def defang(text: str) -> str:
+    return _TAG.sub(lambda m: "‹" + m.group(1), text) if "<" in text else text
+
+
+def defang_all(obj: Any) -> Any:
+    """`defang` on every string in a JSON-like value (keys too)."""
+    if isinstance(obj, str):
+        return defang(obj)
+    if isinstance(obj, dict):
+        return {defang(str(k)): defang_all(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [defang_all(v) for v in obj]
+    return obj
+
+
+# A ticker as Yahoo writes it (BRK-B, VOD.L, BTC-USD, EURUSD=X, ^GSPC): the same characters the portfolio accepts.
+TICKER = re.compile(r"^(?=.*[A-Z0-9])[A-Z0-9.\-=^]{1,24}$")
+
+
+def ticker(t: str) -> str:
+    """A ticker from the command line, upper case; ValueError for anything else (it reaches URLs and file names)."""
+    s = str(t or "").strip().upper()
+    if not TICKER.match(s):
+        raise ValueError(f"Invalid ticker {str(t)[:30]!r}: letters, digits and . - = ^ only")
+    return s

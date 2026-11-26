@@ -28,7 +28,9 @@ export type AiCmd =
 const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^\d{2}:\d{2}$/;
 const INTERVALS = new Set(["1m", "5m", "15m", "30m", "1h", "1d", "1wk", "1mo"]);
 const RANGE = /^(1D|5D|1M|3M|6M|YTD|1Y|2Y|5Y|10Y|MAX|[1-9]\d{0,2}D|[1-9]\d?W|[1-9]\d{0,2}M|[1-9]\d?Y)$/i;
-const MAX_CMDS = 40, MAX_LABEL = 60, MAX_STEP = 120;
+const MAX_CMDS = 40, MAX_LABEL = 60, MAX_STEP = 120, MAX_LINE = 400;
+// Limits on what the advisor can put on the chart (its answer can carry text from web pages: never trust its size)
+const MAX_ABS = 1e9, MIN_YEAR = 1900, MAX_YEAR = 2100, MAX_PARAM = 1000;
 const DRAW_KINDS = new Set(["hline", "band", "invalid", "line", "zone", "mark", "note"]);
 
 /** "YYYY-MM-DD" (+ "HH:MM") on the exchange's clock -> chart time; null when not a real date. */
@@ -39,7 +41,11 @@ export function chartTime(date: string, time?: string): number | null {
 }
 /** A date with no time of day (chart time at midnight): on intraday bars it means "that day". */
 export const dateOnly = (t: number) => t % 86400 === 0;
-const num = (s: string | undefined): number | null => (s != null && /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null);
+const num = (s: string | undefined): number | null => {
+  if (s == null || !/^-?\d{1,12}(\.\d{1,10})?$/.test(s)) return null;
+  const x = Number(s);
+  return Number.isFinite(x) && Math.abs(x) <= MAX_ABS ? x : null;
+};
 const clip = (s: string | undefined, n = MAX_LABEL) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 
 /** Words of one line; "quoted text" is one word. */
@@ -53,13 +59,14 @@ function takeDate(w: string[]): number | null {
   const d = w.shift();
   if (!d) return null;
   const both = /^(\S+) (\d{2}:\d{2})$/.exec(d);
-  if (both) return chartTime(both[1], both[2]);
-  if (w[0] && TIME.test(w[0])) return chartTime(d, w.shift());
-  return chartTime(d);
+  const t = both ? chartTime(both[1], both[2]) : w[0] && TIME.test(w[0]) ? chartTime(d, w.shift()) : chartTime(d);
+  const y = t == null ? 0 : new Date(t * 1000).getUTCFullYear();
+  return t != null && y >= MIN_YEAR && y <= MAX_YEAR ? t : null;
 }
 
 /** One command line -> a command, or null (anything unknown or malformed is dropped). */
 export function parseCommand(line: string): AiCmd | null {
+  if (line.length > MAX_LINE) return null;
   const w = words(line.trim());
   const k = w.shift()?.toLowerCase();
   switch (k) {
@@ -89,7 +96,7 @@ export function parseCommand(line: string): AiCmd | null {
     case "note": { const t = takeDate(w), p = num(w.shift()); return t == null || p == null ? null : { k: "note", t, p, label: clip(w[0]) }; }
     case "ind": {
       const id = w.shift()?.toLowerCase();
-      const params = w.map(num).filter((x): x is number => x != null).slice(0, 4);
+      const params = w.map(num).filter((x): x is number => x != null && x > 0 && x <= MAX_PARAM).slice(0, 4);
       return id && /^[a-z]{2,12}$/.test(id) ? { k: "ind", id, params } : null;
     }
     case "noind": { const id = w[0]?.toLowerCase(); return id && /^[a-z]{2,12}$/.test(id) ? { k: "noind", id } : null; }
@@ -253,5 +260,8 @@ export function chartContext(s: ChartState, sent: Sent): { text: string; sent: S
       + (sw.length ? `\nswings: ${sw.map((x) => `${day(b[x.i].t, intraday)} ${x.kind} ${f2(x.p)}${r[x.i] != null ? ` RSI ${Math.round(r[x.i]!)}` : ""}`).join("; ")}` : "");
     part("series", "price summary", body);
   }
-  return { text: `<chart>\n${L.join("\n")}\n</chart>`, sent: next };
+  // The text inside comes partly from the user and the web (drawing labels, layer notes, the advisor's own labels):
+  // it can never close the <chart> block or open a tag of its own.
+  const body = L.join("\n").replace(/</g, "\u2039").replace(/>/g, "\u203a");
+  return { text: `<chart>\n${body}\n</chart>`, sent: next };
 }

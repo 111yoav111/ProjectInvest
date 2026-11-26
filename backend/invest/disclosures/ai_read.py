@@ -23,6 +23,9 @@ OK_HOSTS = ("https://disclosures-clerk.house.gov/", "https://extapps2.oge.gov/")
 UA = "ProjectInvest/1.0 (open-source personal portfolio app)"
 VIA = "read by AI from the scan"
 TIMEOUT = 15 * 60
+MAX_PDF = 40 * 1024 * 1024                       # a scanned report is a few MB; anything far bigger is not one
+MAX_ROWS = 400
+MAX_ASSET = 160
 AMOUNT = re.compile(r"^(?:\$[\d,]+ ?- ?\$[\d,]+|Over \$[\d,]+|\$[\d,]+(?:\.\d\d)?)$", re.I)
 TX = {"purchase": "buy", "sale": "sell", "sale (full)": "sell", "sale (partial)": "sell (partial)", "exchange": "exchange"}
 OWNER = {None: "self", "": "self", "self": "self", "sp": "spouse", "spouse": "spouse", "jt": "joint", "joint": "joint",
@@ -89,11 +92,21 @@ def _iso(d: Optional[str]) -> Optional[str]:
 def check(rows: list[dict], filed: str) -> tuple[list[dict], int]:
     """The rows the AI returned that pass every check, in the app's row format, and how many were dropped."""
     out, dropped = [], 0
-    for r in rows:
+    if not isinstance(rows, list):
+        return [], 0
+    for r in rows[:MAX_ROWS]:
+        if not isinstance(r, dict):
+            dropped += 1
+            continue
         date, amount = _iso(r.get("date")), " ".join(str(r.get("amount") or "").split())
         tx = TX.get(str(r.get("type") or "").lower())
         asset = " ".join(str(r.get("asset") or "").split())
-        if r.get("unclear") or not date or not tx or not asset or not AMOUNT.match(amount):
+        # an asset name is short plain text: anything that looks like markup, a link or a long passage was not
+        # copied from a form's asset column (a scan could carry text written to steer the reader)
+        if len(asset) > MAX_ASSET or re.search(r"[<>`{}]|https?:|www\.", asset, re.I):
+            dropped += 1
+            continue
+        if r.get("unclear") is not False or not date or not tx or not asset or not AMOUNT.match(amount):
             dropped += 1
             continue
         nums = [int(x.replace(",", "")) for x in re.findall(r"\$([\d,]+)", amount)]
@@ -115,13 +128,23 @@ def _run(url: str, meta: dict) -> None:
     try:
         r = httpx.get(url, headers={"User-Agent": UA}, timeout=60, follow_redirects=True)
         r.raise_for_status()
+        if not str(r.url).startswith(OK_HOSTS):            # a redirect elsewhere is not the official report
+            raise ValueError("the report link led away from the official site")
+        if len(r.content) > MAX_PDF or not r.content.startswith(b"%PDF"):
+            raise ValueError("not a PDF report (or far too big for one)")
         (tmp / "report.pdf").write_bytes(r.content)
-        from ..chat import claude_argv
+        from .. import agents
+        from ..chat import claude_argv, guard_settings
+        # The reader sees one image file and nothing else: the Read tool only, that one file, no MCP servers, normal
+        # permissions whatever the user's default is, no secret in its environment but Claude's own sign-in.
         cmd = [*claude_argv(), "-p", PROMPT, "--output-format", "json", "--json-schema", json.dumps(SCHEMA),
-               "--tools", "Read", "--allowedTools", "Read(./report.pdf)", "--no-session-persistence", "--strict-mcp-config"]
-        if os.environ.get("INVEST_AI_MODEL"):               # optional: a model for this job (default: Claude Code's own)
-            cmd += ["--model", os.environ["INVEST_AI_MODEL"]]
-        p = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+               "--tools", "Read", "--allowedTools", "Read(./report.pdf)", "--no-session-persistence", "--strict-mcp-config",
+               "--permission-mode", "default", "--settings", guard_settings()]
+        model = os.environ.get("INVEST_AI_MODEL") or ""     # optional: a model for this job (default: Claude Code's own)
+        if agents.MODEL_RE.match(model):
+            cmd += ["--model", model]
+        p = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT,
+                           stdin=subprocess.DEVNULL, env=agents.cli_env("claude", dict(os.environ)))
         try:
             res = json.loads(p.stdout)
         except ValueError:
@@ -131,6 +154,8 @@ def _run(url: str, meta: dict) -> None:
         data = res.get("structured_output") or res.get("result")
         if isinstance(data, str):
             data = json.loads(re.search(r"\{[\s\S]*\}", data)[0])
+        if not isinstance(data, dict):
+            raise ValueError("the AI's answer was not the rows asked for")
         rows, dropped = check(data.get("rows") or [], meta["filed"])
         rows = [{**x, "name": meta["name"], "last": meta.get("last") or meta["name"].split()[-1], "district": meta.get("district"),
                  "agency": meta.get("agency"), "source": url, "doc_id": url, "chamber": meta["chamber"]} for x in rows]

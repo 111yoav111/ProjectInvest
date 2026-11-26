@@ -35,7 +35,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from ._util import clean, safe
+from ._util import clean, defang_all, safe, ticker as valid_ticker
 
 
 for _stream in (sys.stdout, sys.stderr):          # Windows consoles default to a legacy code page: print UTF-8
@@ -47,7 +47,23 @@ _REAL_STDOUT = sys.stdout
 
 
 def out(obj) -> None:
-    _REAL_STDOUT.write(json.dumps(clean(obj), separators=(",", ":"), ensure_ascii=False, default=str) + "\n")
+    # defang_all: text from the web or filings can never open or close a tag in the advisor's prompt
+    _REAL_STDOUT.write(json.dumps(defang_all(clean(obj)), separators=(",", ":"), ensure_ascii=False, default=str) + "\n")
+
+
+MAX_DRAFT = 4 * 1024 * 1024
+
+
+def _draft(path: str) -> str:
+    """A report draft's text. Only a .json file in an .inbox folder (where the advisor writes drafts), so a web page
+    that talks the advisor into `report save ~/.ssh/...` or another program's sign-in file gets nothing."""
+    from pathlib import Path
+    p = Path(path).expanduser().resolve()           # resolved: a link inside .inbox to a file elsewhere is refused
+    if p.parent.name != ".inbox" or p.suffix.lower() != ".json":
+        raise ValueError("report save reads only a .json draft in the .inbox folder (or - for stdin)")
+    if not p.is_file() or p.stat().st_size > MAX_DRAFT:
+        raise ValueError(f"no report draft at {path} (or it is over 4 MB)")
+    return p.read_text(encoding="utf-8")
 
 
 def _db():
@@ -197,7 +213,9 @@ def cmd_report(a) -> dict:
     if a.action == "list":
         from ..reports import Reports
         return {"reports": [{k: x[k] for k in ("id", "created_at", "title", "kind", "tickers")} for x in Reports(_db()).list(20)]}
-    body = json.loads(Path(a.file).read_text(encoding="utf-8") if a.file != "-" else sys.stdin.read())
+    body = json.loads(_draft(a.file) if a.file != "-" else sys.stdin.read(MAX_DRAFT + 1))
+    if not isinstance(body, dict):
+        raise ValueError("a report is one JSON object")
     title = a.title or body.get("title") or "Advisor report"
     from ..reports import Reports, validate_body
     from . import fresh
@@ -244,9 +262,14 @@ def main(argv=None) -> int:
     sys.stdout = sys.stderr
     from . import fresh, gov, patterns, peers, scan, universe, yahoo
     t = getattr(a, "ticker", None)
-    if t and a.cmd != "edit":
-        t = a.ticker = t.strip().upper()
     try:
+        # every symbol from the command line is checked once, here (they reach URLs, cache keys and the advisor's text)
+        if t and a.cmd != "edit":
+            t = a.ticker = valid_ticker(t)
+        if a.cmd == "quote":
+            a.tickers = [valid_ticker(x) for x in a.tickers][:200]
+        if a.cmd == "peers-set":
+            a.add, a.remove = [valid_ticker(x) for x in a.add], [valid_ticker(x) for x in a.remove]
         if a.cmd == "portfolio":
             out(cmd_portfolio())
         elif a.cmd == "now":
