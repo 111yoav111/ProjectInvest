@@ -139,7 +139,9 @@ def stake_row(h: dict) -> Optional[dict]:
 
 
 def _read(feed: Feed, ua: str, days: list[str]) -> None:
-    """Newest first: each day's 5% stakes (no file to open), then its Form 4s (each opened once per run)."""
+    """Newest first: each day's 5% stakes (no file to open), then its Form 4s (each opened once per run; a refresh
+    opens only the filings that are new since the last read)."""
+    keep: set[str] = set()
     for day in days:
         seen: set[str] = set()
         start, total = 0, 1
@@ -168,6 +170,7 @@ def _read(feed: Feed, ua: str, days: list[str]) -> None:
                     continue
                 seen.add(adsh)
                 todo.append((adsh, name, int(ciks[-1]), s.get("file_date") or day))     # the company is the last filer
+            keep.update(t[0] for t in todo)
             feed.expect(feed.total + len(todo))
 
             def one(t):
@@ -189,6 +192,17 @@ def _read(feed: Feed, ua: str, days: list[str]) -> None:
                 for rows in ex.map(one, todo):
                     feed.add(rows)
             start += len(hs) or total
+    with _lock:                                     # forget filings that left the window (memory stays small)
+        for k in [k for k in _f4 if k not in keep]:
+            del _f4[k]
+
+
+def warm(settings: dict) -> None:
+    """Start reading the whale filings early (when the Insiders page opens), so the tab is filled when it is shown."""
+    try:
+        whales(settings)
+    except sec.NeedsContact:
+        pass
 
 
 def whales(settings: dict, days: int = 2) -> dict:

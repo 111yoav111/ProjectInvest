@@ -293,6 +293,8 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         service.house_year(year)               # starts reading in the background if needed
         service.warm_uk()                      # the UK register is slow (~40 s): start it while the House loads
         service.exec_data()                    # and the executive branch's reports (~1 min)
+        from .disclosures import whales
+        whales.warm(get_settings(db))          # and the newest SEC filings (whale alerts)
         return service.status(year)
 
     # whale alerts and big investors: the SEC's own filings, with the user's contact (whales.py)

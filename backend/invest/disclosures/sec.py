@@ -26,6 +26,7 @@ _lock = threading.Lock()
 _cache: dict[str, tuple[float, Any]] = {}
 _f4: dict[str, list[dict]] = {}          # parsed Form 4s by accession number (filings never change), this run only
 _last = [0.0]
+_client: list = []                       # one kept-alive connection pool: no new TLS handshake per filing
 TTL = 3600
 
 
@@ -48,7 +49,11 @@ def _get(url: str, ua: str, kind: str = "json") -> Any:
         if wait > 0:
             time.sleep(wait)
         _last[0] = time.time()
-    r = httpx.get(url, headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"}, timeout=30, follow_redirects=True)
+    with _lock:
+        if not _client:
+            _client.append(httpx.Client(timeout=30, follow_redirects=True, limits=httpx.Limits(max_connections=8)))
+        client = _client[0]
+    r = client.get(url, headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"})
     if r.status_code == 403:
         raise NeedsContact("The SEC refused the request (403): check the contact name and email in Settings > Data sources.")
     r.raise_for_status()

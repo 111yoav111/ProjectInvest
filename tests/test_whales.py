@@ -103,3 +103,26 @@ def test_whales_need_the_users_own_contact():
     from invest.disclosures import sec
     with pytest.raises(sec.NeedsContact):
         whales.whales({"sources": {}})
+
+
+def test_a_refresh_opens_only_new_filings_and_forgets_old_ones(monkeypatch):
+    from invest.disclosures import sec
+    from invest.disclosures.feed import Feed
+    day = {"n": ["a1"]}
+
+    def search(ua, forms, d, start):
+        if forms != ["4"]:
+            return 0, []
+        hs = [{"_id": f"{a}:f.xml", "_source": {"form": "4", "ciks": ["1", "797468"], "file_date": d}} for a in day["n"]]
+        return len(hs), hs
+    opened = []
+    monkeypatch.setattr(whales, "_search", search)
+    monkeypatch.setattr(sec, "_get", lambda url, ua, kind="json": opened.append(url) or FORM4)
+    monkeypatch.setattr(whales, "_f4", {})
+    whales._read(Feed("t"), "ua", ["2026-11-26"])
+    day["n"] = ["a1", "a2"]
+    whales._read(Feed("t"), "ua", ["2026-11-26"])
+    assert [u.split("/")[-2] for u in opened] == ["a1", "a2"]              # a1 was opened once
+    day["n"] = ["a3"]
+    whales._read(Feed("t"), "ua", ["2026-11-26"])
+    assert set(whales._f4) == {"a3"}                                         # left the window: forgotten
