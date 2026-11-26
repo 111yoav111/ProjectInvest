@@ -770,3 +770,32 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 /* stock chart: the touched point's date, price and change, above the chart */
 .range-change.hovering { gap: 10px; flex-wrap: wrap; }
 .range-change.hovering b { font-size: 17px; }
+
+/* ---------------------------------------------------------------- whale alerts and big investors (InsidersWhales.tsx) */
+.live-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--up); margin-right: 6px; vertical-align: 2px; }
+.live-dot.busy { animation: live-pulse 1.2s ease-in-out infinite; }
+@keyframes live-pulse { 50% { opacity: 0.25; } }
+.whale-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 12px; }
+.whale-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.whale { display: grid; grid-template-columns: 76px 1fr auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--border); background: var(--surface); }
+.whale.famous { border-color: rgba(var(--accent-rgb), 0.45); background: rgba(var(--accent-rgb), 0.07); }
+.whale-tag { text-align: center; font-size: 12px; font-weight: 700; padding: 4px 6px; border-radius: 8px; text-transform: uppercase; letter-spacing: 0.03em; }
+.whale-tag.up { background: rgba(12, 163, 12, 0.16); color: var(--up); }
+.whale-tag.down { background: rgba(230, 103, 103, 0.16); color: var(--down); }
+.whale-tag.stake { background: rgba(var(--accent-rgb), 0.16); color: var(--accent); }
+.whale-main { min-width: 0; }
+.whale-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.whale-value { font-size: 17px; font-variant-numeric: tabular-nums; }
+.whale-co { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.whale-sub { font-size: 13px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.whale-star { color: var(--warn); }
+.whale-when { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 13px; white-space: nowrap; }
+@media (max-width: 600px) { .whale { grid-template-columns: 1fr auto; } .whale-tag { grid-column: 1 / -1; justify-self: start; } }
+.fund-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fund-pick { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); cursor: pointer; }
+.fund-pick b { flex: 1; }
+.badge { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: rgba(12, 163, 12, 0.16); }
+.ticker-chip { border: 1px solid var(--accent); color: var(--text); background: rgba(var(--accent-rgb), 0.14); border-radius: 999px; padding: 2px 9px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.02em; cursor: pointer; }

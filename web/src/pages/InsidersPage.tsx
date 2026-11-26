@@ -6,9 +6,13 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, getBackend, ServerBackend, type FilingLink, type InsidersCompany, type InsidersEu, type FeedStatus, type InsidersExecutive, type InsidersOverview, type InsidersStatus,
   type InsidersPerson, type Mep, type OfficialTrade, type UkAnswer, type UkHolding } from "../api";
 import { TickerInput } from "../components/Modals";
+import { Investor, Investors, PersonPie, Whales } from "./InsidersWhales";
 import { pct } from "../format";
 
-type View = { kind: "officials" | "companies" | "uk" | "executive" | "eu" } | { kind: "person"; name: string } | { kind: "company"; ticker: string };
+type View = { kind: "officials" | "companies" | "uk" | "executive" | "eu" | "whales" | "investors" } | { kind: "person"; name: string } | { kind: "company"; ticker: string }
+  | { kind: "investor"; cik: number };
+/** Whale alerts and big investors need the SEC reader (the PC server; the phone when it has one). */
+const hasSec = () => !!getBackend().insidersWhales;
 const srv = () => api;                                   // the PC server, or the phone's own reader
 const onPhone = () => getBackend().kind === "phone";    // the phone reads a window of recent months and has no AI
 const THIS_YEAR = new Date().getFullYear();
@@ -32,7 +36,8 @@ export function insidersRoute(path: string): View {
   try { arg = decodeURIComponent(arg); } catch { /* a stray "%": keep the raw text */ }
   if (kind === "person" && arg) return { kind: "person", name: arg };
   if (kind === "company" && arg) return { kind: "company", ticker: arg.toUpperCase() };
-  if (kind === "companies" || kind === "uk" || kind === "executive" || kind === "eu") return { kind };
+  if (kind === "investor" && /^\d+$/.test(arg)) return { kind: "investor", cik: Number(arg) };
+  if (kind === "companies" || kind === "uk" || kind === "executive" || kind === "eu" || kind === "whales" || kind === "investors") return { kind };
   return { kind: "officials" };
 }
 
@@ -53,7 +58,8 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk?: (q: string
   const go = (p: string) => { window.location.hash = `#/insiders${p}`; };
   const openPerson = (n: string) => go(`/person/${encodeURIComponent(n)}`);
   const openCompany = (t: string) => go(`/company/${encodeURIComponent(t.toUpperCase())}`);
-  const section = view.kind === "person" || view.kind === "officials" ? "officials" : view.kind === "company" ? "companies" : view.kind;
+  const section = view.kind === "person" || view.kind === "officials" ? "officials" : view.kind === "company" ? "companies"
+    : view.kind === "investor" ? "investors" : view.kind;
 
   return (
     <div className="stack insiders">
@@ -64,8 +70,10 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk?: (q: string
             <p className="sub" style={{ margin: 0 }}>{onPhone() ? "What politicians, senior officials and company insiders bought and sold, read on this phone from their disclosures." : "What politicians, company insiders and the biggest funds bought and sold, from their official disclosures."}</p>
           </div>
           <div className="seg">
+            {hasSec() && <button className={section === "whales" ? "on" : ""} onClick={() => go("/whales")}>Whales</button>}
             <button className={section === "officials" ? "on" : ""} onClick={() => go("")}>Officials</button>
             <button className={section === "companies" ? "on" : ""} onClick={() => go("/companies")}>Companies</button>
+            {hasSec() && <button className={section === "investors" ? "on" : ""} onClick={() => go("/investors")}>Investors</button>}
             <button className={section === "executive" ? "on" : ""} onClick={() => go("/executive")}>Executive</button>
             <button className={section === "uk" ? "on" : ""} onClick={() => go("/uk")}>UK MPs</button>
             <button className={section === "eu" ? "on" : ""} onClick={() => go("/eu")}>EU</button>
@@ -82,6 +90,9 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk?: (q: string
       {view.kind === "uk" && <Uk onCompany={openCompany} />}
       {view.kind === "executive" && <Executive onCompany={openCompany} onAsk={onAsk} />}
       {view.kind === "eu" && <Eu onAsk={onAsk} />}
+      {view.kind === "whales" && <Whales onCompany={openCompany} />}
+      {view.kind === "investors" && <Investors onInvestor={(c) => go(`/investor/${c}`)} />}
+      {view.kind === "investor" && <Investor cik={view.cik} onBack={() => go("/investors")} />}
     </div>
   );
 }
@@ -366,6 +377,7 @@ function Person({ name, year, setYear, onCompany, onAsk, onBack }: {
           <Tiles items={[[onPhone() ? "Trades in the months read" : "Trades reported in " + year, p.trades.length], ["Buys", buys, "up"], ["Sells", sells, "down"],
             ["Reported late", p.trades.filter((t) => t.late_days).length], ["Scanned paper reports", p.scanned_paper.length]]} />
           <div className="grid grid-2">
+            <PersonPie trades={p.trades} onCompany={onCompany} />
             <div className="card">
               <h2>By stock</h2>
               <div className="table-wrap"><table className="compact-table">
@@ -375,6 +387,8 @@ function Person({ name, year, setYear, onCompany, onAsk, onBack }: {
                     <td className="tk">{b.stock}</td><td className="up">{b.buys}</td><td className="down">{b.sells}</td><td>{usd(b.min_total)}</td></tr>))}</tbody>
               </table></div>
             </div>
+          </div>
+          <div>
             <div className="card">
               <h2>Good to know</h2>
               <ul className="small" style={{ color: "var(--text-2)", lineHeight: 1.6, paddingLeft: 18, margin: 0 }}>
