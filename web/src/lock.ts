@@ -1,7 +1,17 @@
 // Optional app lock: fingerprint/face, with the phone's own PIN/pattern as fallback.
 // Off by default; the user turns it on in Settings > This phone.
 import { BiometricAuth } from "@aparajita/capacitor-biometric-auth";
+import { registerPlugin } from "@capacitor/core";
 import { isNative } from "./device";
+
+// AppPrivacy.java: with the lock on, the recent-apps picture leaves the app out (the app also reads the setting at start).
+const AppPrivacy = registerPlugin<{ setLocked(o: { on: boolean }): Promise<void> }>("AppPrivacy");
+
+/** Tell Android the lock was turned on or off (best effort: an older app shell without the plugin just skips it). */
+export async function guardRecents(on: boolean): Promise<void> {
+  if (!isNative()) return;
+  try { await AppPrivacy.setLocked({ on }); } catch { /* not in this build */ }
+}
 
 export async function lockAvailable(): Promise<{ ok: boolean; reason: string }> {
   if (!isNative()) return { ok: false, reason: "Only available in the Android app." };

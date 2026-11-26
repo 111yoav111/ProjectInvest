@@ -43,6 +43,20 @@ export function parseReleases(list: { tag_name: string; html_url: string; publis
   return rel[0] ?? null;
 }
 
+/**
+ * Is this the release's own APK on GitHub (the asset API or the download page of `repo`, over https)? Only such an
+ * address is handed to the installer, and the token only ever goes to GitHub's API (AppUpdatePlugin.java checks too).
+ */
+export function assetUrlOk(repo: string, url: string, kind: "api" | "download"): boolean {
+  let u: URL;
+  try { u = new URL(url); } catch { return false; }
+  if (u.protocol !== "https:" || u.username || u.password || u.port) return false;
+  const [owner, name] = repo.toLowerCase().split("/");
+  const path = u.pathname.toLowerCase();
+  if (kind === "api") return u.hostname === "api.github.com" && path.startsWith(`/repos/${owner}/${name}/releases/assets/`);
+  return u.hostname === "github.com" && path.startsWith(`/${owner}/${name}/releases/download/`) && /\.apk$/.test(path);
+}
+
 // ---------------------------------------------------------------- in-app install
 type Progress = { done: number; total: number };
 const AppUpdate = registerPlugin<{
@@ -85,8 +99,11 @@ export async function installRelease(r: Release, onProgress?: (p: Progress) => v
   if (!r.apk) throw new Error("This release has no app file yet (it is still being built): try again in a few minutes.");
   if (!(await AppUpdate.canInstall()).allowed) { await AppUpdate.openInstallSettings(); return "allow-first"; }
   const token = (await secrets.githubToken()) ?? "";
+  const repo = await updateRepo();
+  const url = token ? r.apk.api : r.apk.download;
+  if (!assetUrlOk(repo, url, token ? "api" : "download")) throw new Error("This release's app file is not on the app's own GitHub page, so it was not downloaded.");
   const sub = onProgress ? await AppUpdate.addListener("progress", onProgress) : null;
-  try { await AppUpdate.install(token ? { url: r.apk.api, token } : { url: r.apk.download }); }
+  try { await AppUpdate.install(token ? { url, token } : { url }); }
   finally { await sub?.remove(); }
   return "installing";
 }

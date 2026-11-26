@@ -11,11 +11,9 @@ import { NotificationsCard } from "../notify/NotificationsCard";
 import { probe, userAgentInUse } from "../local/http";
 import { setHideAmounts } from "../format";
 import { decodeTransfer, encodeTransfer } from "../transfer";
-import { lockAvailable, unlock } from "../lock";
+import { guardRecents, lockAvailable, unlock } from "../lock";
+import { checkServerAddress } from "../phoneNet";
 
-/** Plain http is fine over Tailscale (its 100.64-127.x addresses and .ts.net names are encrypted by Tailscale) and on this device. */
-export const unencrypted = (url: string) => /^http:\/\//i.test(url)
-  && !/^http:\/\/(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|[\w.-]+\.ts\.net|localhost|127\.0\.0\.1)(:\d+)?$/i.test(url);
 
 export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void }) {
   const [look, setLook] = useState(false);
@@ -37,9 +35,10 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
   const set = async (p: Partial<Device>) => setD(await patchDevice(p));
 
   async function saveSource(mode: Device["mode"]) {
+    const addr = checkServerAddress(d!.server_url);
     if (mode === "server") {
-      const url = d!.server_url.trim().replace(/\/+$/, "");
-      if (!/^https?:\/\/[^/]+$/.test(url)) return note("src", "Enter your PC's address, e.g. http://100.101.102.103:8765");
+      const url = addr.url;
+      if (addr.error) return note("src", addr.error);      // before the token is sent anywhere
       try {
         await new ServerBackend(url, srvToken.trim()).settings();
       } catch (e) {
@@ -51,7 +50,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
     await initBackend();
     onSourceChanged();
     note("src", mode !== "server" ? "Using this phone's data."
-      : unencrypted(d!.server_url.trim()) ? "Connected, but this address is not encrypted: others on the same Wi-Fi could read your portfolio. Tailscale (an address starting with 100.) is safer."
+      : addr.warn ? `Connected, but: ${addr.warn}`
       : "Connected to your PC.");
   }
 
@@ -62,6 +61,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
       if (!(await unlock())) return note("lock", "Not enabled: unlock was cancelled.");
     }
     await set({ lock: on });
+    await guardRecents(on);
     note("lock", on ? "The app will ask for your fingerprint or PIN when opened." : "");
   }
 

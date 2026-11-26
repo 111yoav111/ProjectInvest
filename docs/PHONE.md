@@ -33,6 +33,9 @@ nothing uploaded. To move to a new phone: **Settings → This phone → Copy bac
   [Tailscale](https://tailscale.com) (free) so the phone reaches the PC privately from
   anywhere, and the connection is encrypted. Without a token the server refuses to listen
   beyond your PC.
+  The app sends the token with every request, so it accepts plain `http://` only for Tailscale addresses
+  (`100.64–127.x`, `*.ts.net`) and home-network addresses (`192.168.x`, `10.x`, a PC name; with a warning that
+  others on the same Wi-Fi could read it). An internet address needs `https://`.
 
 ## 3. The advisor
 
@@ -157,6 +160,15 @@ Both are off until you turn them on.
 
 - **Lock with fingerprint / phone PIN**: off by default. When on, it asks on open and after
   1 minute in the background.
+  While it is on, the recent-apps picture leaves the app out (Android 13+; on older phones the app's screen
+  cannot be captured at all while the lock is on, screenshots included).
+- **What is kept where**: everything is in the app's private storage, which other apps cannot read, and is never
+  backed up to Google or copied to a new phone. The tokens (PC server, GitHub) are kept apart from the portfolio and
+  are never in a backup or transfer code. A backup code holds your portfolio and settings (your SEC contact
+  included): keep it private and clear the clipboard after pasting it.
+- **Updates** come only from the app's own GitHub Releases over https: the app checks that the file is this app,
+  signed with the same key, before Android's installer opens (and Android checks again). Nothing installs without
+  your tap.
 - **Hide money amounts**: shows `••••` instead of amounts; percentages stay.
 
 ## 5. Building a new APK (on demand)
