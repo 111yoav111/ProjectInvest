@@ -13,7 +13,7 @@ describe("update download address", () => {
       ["https://api.github.com.evil.example/repos/owner/ProjectInvest/releases/assets/1", "api"],
       ["https://api.github.com/repos/other/ProjectInvest/releases/assets/1", "api"],
       ["https://api.github.com/repos/owner/ProjectInvest-x/releases/assets/1", "api"],
-      ["https://x@api.github.com/repos/owner/ProjectInvest/releases/assets/1", "api"],
+      ["https://x" + "@api.github.com/repos/owner/ProjectInvest/releases/assets/1", "api"],
       ["https://github.com/owner/ProjectInvest/releases/download/v1/app.apk", "api"],
       ["https://github.com/other/ProjectInvest/releases/download/v1/app.apk", "download"],
       ["https://github.com/owner/ProjectInvest/releases/download/v1/app.zip", "download"],

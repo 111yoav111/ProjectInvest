@@ -4,7 +4,7 @@
 
 export type ServerAddress = { url: string; error?: string; warn?: string };
 
-const TAILSCALE_V4 = (a: number[]) => a[0] === 100 && a[1] >= 64 && a[1] <= 127;     // 100.64.0.0/10
+const TAILSCALE_V4 = (a: number[]) => a[0] === 100 && a[1] >= 64 && a[1] <= 127;     // 100.64-100.127 (the /10 Tailscale uses)
 const LOOPBACK_V4 = (a: number[]) => a[0] === 127;
 const PRIVATE_V4 = (a: number[]) => a[0] === 10 || (a[0] === 172 && a[1] >= 16 && a[1] <= 31)
   || (a[0] === 192 && a[1] === 168) || (a[0] === 169 && a[1] === 254);

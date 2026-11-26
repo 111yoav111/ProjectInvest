@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Browser } from "@capacitor/browser";
 import { isNative } from "../device";
+import { safeUrl } from "../safe";
 import { CATEGORIES, CATEGORY_LABEL, counts, dayOf, feedOf, search, summaryOf, type Category, type FeedItem } from "./feed";
 import { askExemption, clockStatus, follow, getPrefs, status, type ClockStatus, type MarketStatus } from "./client";
 import type { Alert, Status } from "./watch";
@@ -15,8 +16,9 @@ const dayLabel = (d: string, now: number) => {
   return new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
 };
 /** A story or filing, in the browser: web addresses only (a feed's link is never trusted to be one). */
-export const openStory = (url: string) => {
-  if (!/^https?:\/\//i.test(url)) return Promise.resolve();
+export const openStory = (link: string) => {
+  const url = safeUrl(link);
+  if (!url) return Promise.resolve();
   return isNative() ? Browser.open({ url }) : Promise.resolve(void window.open(url, "_blank", "noopener"));
 };
 const goStock = (t: string) => { window.location.hash = `#/stock/${encodeURIComponent(t)}`; };
