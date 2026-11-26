@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getBackend, ServerBackend } from "../api";
 import { checkChatStatus } from "../chatStore";
+import { extLink } from "../safe";
 
 type Prov = { id: string; name: string; via: string; ready: boolean; reason?: string; installed?: boolean; web_search: boolean; model?: string; signup?: string };
 type Conn = { state: "ready" | "running" | "done" | "failed" | "terminal" | "manual" | "key" | "none"; command?: string; link?: string; log?: string; then?: string | null };
@@ -88,14 +89,14 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
           ) : cur.reason && !conn ? (
             <span className="down">{cur.name}: {cur.reason}. <button type="button" className="link" onClick={() => connect(cur.id)}>Reconnect</button></span>
           ) : conn?.state === "running" ? (
-            <span><span className="spinner" /> Connecting {cur.name}…{link && <> <a href={link} target="_blank" rel="noreferrer">Open the sign-in page</a></>}</span>
+            <span><span className="spinner" /> Connecting {cur.name}…{link && <> <a {...extLink(link)}>Open the sign-in page</a></>}</span>
           ) : conn?.state === "terminal" ? (
             <>Run this once in a terminal{conn.then ? <>, then <b>{conn.then}</b></> : ""}, and come back:<Copy text={conn.command ?? ""} /></>
           ) : conn?.state === "manual" ? (
-            <>Install it: <a href={conn.link} target="_blank" rel="noreferrer">{conn.link}</a>{conn.command && <Copy text={conn.command} />}</>
+            <>Install it: <a {...extLink(conn.link)}>{conn.link}</a>{conn.command && <Copy text={conn.command} />}</>
           ) : conn?.state === "key" || (!cur.ready && cur.id.endsWith("_api")) ? (
             <div className="ai-keyrow">
-              <a className="btn sm" href={conn?.link ?? cur.signup} target="_blank" rel="noreferrer">Get a key ↗</a>
+              <a className="btn sm" {...extLink(conn?.link ?? cur.signup)}>Get a key ↗</a>
               <input type="password" value={key} placeholder="Paste the key" onChange={(e) => setKey(e.target.value)} />
               <button type="button" className="btn sm primary" disabled={!key.trim()} onClick={saveKey}>Save</button>
             </div>

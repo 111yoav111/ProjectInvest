@@ -5,6 +5,7 @@ import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, X
 import { api, type Holding, type SectorDetail, type SectorMember, type StockSeries } from "../api";
 import { money, pct, tone } from "../format";
 import { QuoteBlock, RangeBar, timeOf } from "./StockPage";
+import { extLink } from "../safe";
 
 const RANGES = ["1M", "6M", "1Y", "5Y"] as const;
 
@@ -106,7 +107,7 @@ export function SectorPage({ name, holdings, total, base, onBack, onOpenStock, o
           <h2>{name} news</h2>
           <div className="news">
             {d.news.map((n, i) => (
-              <a key={i} href={n.url} target="_blank" rel="noreferrer noopener">
+              <a key={i} {...extLink(n.url)}>
                 <div>{n.title}</div>
                 <div className="muted small">{[n.publisher, n.time ? timeOf(n.time) : null].filter(Boolean).join(" · ")} ↗</div>
               </a>

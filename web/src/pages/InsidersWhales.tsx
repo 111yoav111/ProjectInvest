@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type FundAnswer, type FundHolding, type FundSearch, type OfficialTrade, type WhaleRow, type WhalesAnswer } from "../api";
 import { Donut, type Slice } from "../components/Donut";
+import { extLink } from "../safe";
 
 const short = (x: number, unit: string) => `$${x >= 100 ? Math.round(x) : x.toFixed(1).replace(/\.0$/, "")}${unit}`;
 const money = (v: number | null | undefined) => v == null ? "—" : Math.abs(v) >= 1e9 ? short(v / 1e9, "B")
@@ -56,7 +57,7 @@ export function Whales({ onCompany }: { onCompany: (t: string) => void }) {
           <p className="sub" style={{ margin: 0 }}>SEC filings, today and the business day before
             {d?.partial && p && p.total > 0 ? ` · reading ${p.done.toLocaleString()} of ${p.total.toLocaleString()}` : p?.loaded_at ? ` · checked ${clock(p.loaded_at)}` : ""}</p>
         </div>
-        <a className="btn sm" href={d?.source ?? "https://www.sec.gov/edgar/search/"} target="_blank" rel="noreferrer noopener">SEC ↗</a>
+        <a className="btn sm" {...extLink(d?.source ?? "https://www.sec.gov/edgar/search/")}>SEC ↗</a>
       </div>
       <div className="whale-filters">
         <div className="seg">{(["all", "buy", "sell", "stake"] as Only[]).map((k) => (
@@ -102,7 +103,7 @@ function WhaleItem({ r, onCompany }: { r: WhaleRow; onCompany: (t: string) => vo
       <div className="whale-when">
         <span>{day(r.filed)}</span>
         {r.kind === "trade" && r.date !== r.filed && <span className="muted small">traded {day(r.date)}</span>}
-        <a className="small whale-link" href={r.url} target="_blank" rel="noreferrer noopener">filing ↗</a>
+        <a className="small whale-link" {...extLink(r.url)}>filing ↗</a>
       </div>
     </li>
   );
@@ -164,7 +165,7 @@ export function Investor({ cik, onBack }: { cik: number; onBack: () => void }) {
       <div className="card ins-bar">
         <button className="btn sm" onClick={onBack}>← Funds</button>
         <h2 style={{ margin: 0 }}>{d?.name ?? "…"}</h2>
-        {d && <a className="btn sm" style={{ marginLeft: "auto" }} href={d.url} target="_blank" rel="noreferrer noopener">13F ↗</a>}
+        {d && <a className="btn sm" style={{ marginLeft: "auto" }} {...extLink(d.url)}>13F ↗</a>}
       </div>
       {err && <div className="err">{err}</div>}
       {!d && !err && <div className="skeleton" style={{ height: 300 }} />}

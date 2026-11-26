@@ -2,6 +2,7 @@
 // plain typed lines, or a ProjectInvest backup) into holdings to add.
 // Pure functions, no network: the modal resolves names to symbols afterwards.
 import { buildPositions, type Position, type Tx } from "./local/portfolio";
+import { parseJsonSafe } from "./safe";
 
 export type ImportRow = {
   kind: "holding" | "cash" | "watch";
@@ -236,14 +237,31 @@ function parseLine(text: string, line: number, out: Parsed) {
   out.rows.push(row);
 }
 
+const num = (v: unknown, min = 0) => typeof v === "number" && Number.isFinite(v) && v >= min;
+/** A trade from a backup file has the shape the math expects (strings where strings go, finite numbers). */
+export function validTx(t: unknown): t is Tx {
+  if (!t || typeof t !== "object") return false;
+  const x = t as Partial<Tx>;
+  return typeof x.ticker === "string" && x.ticker.length > 0 && x.ticker.length <= 32
+    && (x.side === "buy" || x.side === "sell") && num(x.id) && num(x.shares) && (x.shares as number) > 0
+    && num(x.price) && (x.fee == null || num(x.fee)) && typeof x.date === "string" && /^\d{4}-\d{2}-\d{2}/.test(x.date)
+    && (x.note == null || typeof x.note === "string");
+}
+
 function parseBackup(text: string): Parsed | null {
   let d: { v?: number; txs?: Tx[]; cash?: Record<string, number>; watchlist?: { ticker: string }[]; assets?: Record<string, { name?: string }> };
-  try { d = JSON.parse(text); } catch { return null; }
-  if (!d || d.v !== 1 || !Array.isArray(d.txs)) return null;
+  try { d = parseJsonSafe(text); } catch { return null; }
+  if (!d || typeof d !== "object" || d.v !== 1 || !Array.isArray(d.txs)) return null;
   const out: Parsed = { format: "backup", rows: [], skipped: [] };
   let n = 0;
+  // A backup is a file from outside: trades with a missing or odd field are listed as skipped, never imported.
+  const good = d.txs.filter((t, i) => {
+    const ok = validTx(t);
+    if (!ok) out.skipped.push({ line: i + 1, text: String((t as Partial<Tx> | null)?.ticker ?? "?").slice(0, 40), why: "not a valid trade in this backup" });
+    return ok;
+  });
   // One row per stock, carrying all its trades (sold-out stocks too: their realized P/L is part of the history).
-  const sorted = [...d.txs].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+  const sorted = [...good].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
   for (const [ticker, txs] of byTicker(sorted)) {
     n++;
     let p: Position;
@@ -255,8 +273,9 @@ function parseBackup(text: string): Parsed | null {
     out.rows.push({ kind: "holding", ticker, shares: open ? +p.shares.toFixed(8) : 0, avg_cost: open && p.cost_known ? p.cost / p.shares : null,
                     date: p.first_date, line: n, label: d.assets?.[ticker]?.name, txs });
   }
-  for (const [currency, amount] of Object.entries(d.cash ?? {})) if (amount) out.rows.push({ kind: "cash", ticker: "", amount, currency, line: ++n });
-  for (const w of d.watchlist ?? []) if (w?.ticker) out.rows.push({ kind: "watch", ticker: String(w.ticker).toUpperCase(), line: ++n });
+  const cash = d.cash && typeof d.cash === "object" ? d.cash : {};
+  for (const [currency, amount] of Object.entries(cash)) if (typeof amount === "number" && Number.isFinite(amount) && amount && /^[A-Z]{3}$/.test(currency)) out.rows.push({ kind: "cash", ticker: "", amount, currency, line: ++n });
+  for (const w of Array.isArray(d.watchlist) ? d.watchlist : []) if (typeof w?.ticker === "string" && w.ticker.length <= 32) out.rows.push({ kind: "watch", ticker: String(w.ticker).toUpperCase(), line: ++n });
   return out;
 }
 

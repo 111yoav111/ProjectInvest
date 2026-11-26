@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Chart, Report } from "../api";
 import { SERIES } from "../format";
+import { extLink, hostOf, safeUrl } from "../safe";
 
 const SIGNAL_LABEL: Record<string, string> = { bullish: "Bullish", bearish: "Bearish", neutral: "Neutral", mixed: "Mixed", "n/a": "No data" };
 
@@ -53,8 +54,8 @@ export function ReportView({ report }: { report: Report }) {
           {s.chart && <ReportChart chart={s.chart} />}
           {s.sources && s.sources.length > 0 && (
             <div className="sources">
-              {s.sources.filter((x) => /^https?:\/\//.test(x.url)).map((x, j) => (
-                <a key={j} href={x.url} target="_blank" rel="noreferrer noopener">{x.title || new URL(x.url).hostname} ↗</a>
+              {s.sources.filter((x) => safeUrl(x?.url)).map((x, j) => (
+                <a key={j} {...extLink(x.url)}>{x.title || hostOf(x.url)} ↗</a>
               ))}
             </div>
           )}
@@ -90,9 +91,11 @@ function ReportChart({ chart }: { chart: Chart }) {
   const axis = { tick: { fill: "var(--muted)", fontSize: 11 }, tickLine: false };
   const tip = { contentStyle: { background: "var(--surface-2)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 },
                 labelStyle: { color: "var(--muted)" }, itemStyle: { color: "var(--text)" } };
-  const unit = chart.unit ?? "";
+  const unit = typeof chart.unit === "string" ? chart.unit : "";
+  // The chart comes from an AI report: a malformed one shows nothing instead of breaking the page.
   if (chart.type === "bar") {
-    const data = chart.labels.map((l, i) => ({ label: l, value: chart.values[i] }));
+    if (!Array.isArray(chart.labels) || !Array.isArray(chart.values)) return null;
+    const data = chart.labels.map((l, i) => ({ label: String(l), value: Number(chart.values[i]) }));
     return (
       <div style={{ height: 200, marginTop: 10 }}>
         {chart.title && <div className="muted small">{chart.title}</div>}
@@ -110,10 +113,13 @@ function ReportChart({ chart }: { chart: Chart }) {
       </div>
     );
   }
-  const dates = [...new Set(chart.series.flatMap((s) => s.points.map((p) => p[0])))].sort();
+  if (!Array.isArray(chart.series)) return null;
+  const series = chart.series.filter((s) => s && typeof s.name === "string" && Array.isArray(s.points))
+    .map((s) => ({ ...s, points: s.points.filter((p) => Array.isArray(p)) }));
+  const dates = [...new Set(series.flatMap((s) => s.points.map((p) => p[0])))].sort();
   const data = dates.map((d) => {
     const row: Record<string, string | number> = { d };
-    for (const s of chart.series) { const p = s.points.find((x) => x[0] === d); if (p) row[s.name] = p[1]; }
+    for (const s of series) { const p = s.points.find((x) => x[0] === d); if (p) row[s.name] = p[1]; }
     return row;
   });
   return (
@@ -125,8 +131,8 @@ function ReportChart({ chart }: { chart: Chart }) {
           <XAxis dataKey="d" {...axis} axisLine={{ stroke: "var(--axis)" }} minTickGap={40} />
           <YAxis {...axis} axisLine={false} width={48} tickFormatter={(v: number) => `${v}${unit}`} domain={["auto", "auto"]} />
           <Tooltip {...tip} formatter={(v) => `${v}${unit}`} />
-          {chart.series.length > 1 && <Legend wrapperStyle={{ fontSize: 12, color: "var(--text-2)" }} />}
-          {chart.series.slice(0, 8).map((s, i) => (
+          {series.length > 1 && <Legend wrapperStyle={{ fontSize: 12, color: "var(--text-2)" }} />}
+          {series.slice(0, 8).map((s, i) => (
             <Line key={s.name} dataKey={s.name} stroke={SERIES[i]} strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
           ))}
         </LineChart>
