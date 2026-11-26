@@ -10,14 +10,15 @@ import hmac
 import os
 import json
 import logging
+import time
 from contextlib import asynccontextmanager
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Path, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from . import config
 from .chat import ChatRunner, status as chat_status
@@ -32,35 +33,48 @@ log = logging.getLogger("invest")
 RANGES = {"1M": 31, "3M": 92, "6M": 183, "YTD": None, "1Y": 366, "3Y": 3 * 366, "5Y": 5 * 366, "MAX": 40 * 366}
 
 
+# Request bodies. Every text has a length cap and every number must be finite: Python's JSON reader accepts
+# NaN and Infinity, which would poison the portfolio math and then fail every later answer.
+_STRICT = ConfigDict(allow_inf_nan=False)
+Ticker = Annotated[str, Field(min_length=1, max_length=24)]
+Day = Annotated[str, Field(max_length=10)]
+Currency = Annotated[str, Field(min_length=1, max_length=10)]
+Note = Annotated[str, Field(max_length=1000)]
+
+
 class HoldingIn(BaseModel):
+    model_config = _STRICT
     mode: Literal["shares", "amount"]
-    ticker: str
+    ticker: Ticker
     shares: Optional[float] = Field(None, gt=0)
     avg_cost: Optional[float] = Field(None, ge=0)
     amount: Optional[float] = Field(None, gt=0)
-    currency: Optional[str] = None
+    currency: Optional[Currency] = None
     cost_basis: Optional[float] = Field(None, ge=0)
-    date: Optional[str] = None
+    date: Optional[Day] = None
 
 
 class TradeIn(BaseModel):
-    ticker: str
+    model_config = _STRICT
+    ticker: Ticker
     side: Literal["buy", "sell"]
     shares: float = Field(gt=0)
     price: float = Field(ge=0)
     fee: float = Field(0, ge=0)
-    date: Optional[str] = None
-    note: Optional[str] = None
+    date: Optional[Day] = None
+    note: Optional[Note] = None
 
 
 class CashIn(BaseModel):
-    currency: str
+    model_config = _STRICT
+    currency: Currency
     amount: float
 
 
 class WatchIn(BaseModel):
-    ticker: str
-    note: Optional[str] = None
+    model_config = _STRICT
+    ticker: Ticker
+    note: Optional[Note] = None
 
 
 class ChatIn(BaseModel):
@@ -72,15 +86,116 @@ class ChatIn(BaseModel):
 
 
 class ReportIn(BaseModel):
-    title: str
-    kind: str = "analysis"
-    tickers: list[str] = []
-    source: str = "terminal"
+    model_config = _STRICT
+    title: str = Field(max_length=300)
+    kind: str = Field("analysis", max_length=40)
+    tickers: list[Ticker] = Field([], max_length=200)
+    source: str = Field("terminal", max_length=40)
     body: dict
+
+
+class AiReadIn(BaseModel):
+    url: str = Field(min_length=1, max_length=600)
 
 
 # Origins of the Android app's WebView (Capacitor). Only allowed when a token is set.
 APP_ORIGINS = ["https://localhost", "http://localhost", "capacitor://localhost"]
+
+
+# Limits on what a request may send (bodies: reports and settings are the biggest, far below this).
+MAX_BODY = 4 * 1024 * 1024
+MAX_QUERY = 4096
+MAX_FAILS, FAIL_WINDOW = 10, 60.0          # wrong tokens per address per minute (token mode)
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1", "testserver")   # testserver: FastAPI's TestClient
+DEV_PORT = "5173"                          # `npm run dev` (vite); its proxy forwards the page's own Host
+UNSAFE = ("POST", "PUT", "PATCH", "DELETE")
+
+# The built web app loads only its own files: no external scripts, fonts or images. Charts set inline styles.
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+       "font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; "
+       "form-action 'self'; frame-ancestors 'none'")
+SECURITY_HEADERS = [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"no-referrer"),
+                    (b"x-frame-options", b"DENY"), (b"cross-origin-opener-policy", b"same-origin"),
+                    (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), payment=(), usb=()")]
+DOCS = ("/api/docs", "/api/redoc")         # FastAPI's API pages load their own scripts from a CDN
+
+
+def _split_host(h: str) -> tuple[str, str]:
+    """'Host'-style 'name:port' (or '[v6]:port') -> (lowercase name, port or '')."""
+    h = h.strip().lower()
+    if h.startswith("["):
+        name, _, rest = h[1:].partition("]")
+        return name, rest[1:] if rest.startswith(":") else ""
+    if h.count(":") == 1:
+        name, port = h.split(":")
+        return name, port
+    return h, ""
+
+
+def local_request(method: str, host: str, origin: Optional[str], fetch_site: Optional[str]) -> bool:
+    """Local mode: may this request reach the API? Only this computer's own page, or a program (no Origin)."""
+    name, _ = _split_host(host)
+    if name not in LOCAL_HOSTS:                              # DNS rebinding sends the attacker's name
+        return False
+    dev = False
+    if origin and origin != "null":
+        scheme, _, net = origin.partition("://")
+        o_name, o_port = _split_host(net)
+        if scheme not in ("http", "https") or o_name not in LOCAL_HOSTS:
+            return False
+        same = net.strip().lower() == host.strip().lower()
+        dev = o_port == DEV_PORT
+        if not (same or dev):                                # another local program's page
+            return False
+    elif origin == "null" and method not in ("GET", "HEAD"):  # sandboxed frames, file:// pages
+        return False
+    if fetch_site == "cross-site" or (fetch_site == "same-site" and not dev):
+        return False
+    return True
+
+
+class Guard:
+    """ASGI wrapper for every answer: refuses oversized query strings and form-encoded writes to the API,
+    and adds the security headers (and the page's CSP) to every response."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        path, api = scope.get("path", ""), scope.get("path", "").startswith("/api")
+        if len(scope.get("query_string") or b"") > MAX_QUERY:
+            return await self._refuse(send, 414, "The address is too long.")
+        if api and scope.get("method") in UNSAFE:
+            hs = {k.lower(): v for k, v in scope.get("headers") or []}
+            has_body = hs.get(b"content-length", b"0").strip() not in (b"", b"0") or b"transfer-encoding" in hs
+            ctype = hs.get(b"content-type", b"").split(b";")[0].strip().lower()
+            if has_body and ctype != b"application/json":   # forms and text/plain posts are what other sites can send
+                return await self._refuse(send, 415, "Send JSON (Content-Type: application/json).")
+
+        async def send_with_headers(msg):
+            if msg["type"] == "http.response.start":
+                headers = list(msg.get("headers") or [])
+                have = {k.lower() for k, _ in headers}
+                extra = list(SECURITY_HEADERS)
+                if not path.startswith(DOCS):
+                    extra.append((b"content-security-policy", CSP.encode()))
+                if api:
+                    extra += [(b"cross-origin-resource-policy", b"same-origin"), (b"cache-control", b"no-store")]
+                headers += [(k, v) for k, v in extra if k not in have]
+                msg = {**msg, "headers": headers}
+            await send(msg)
+
+        await self.app(scope, receive, send_with_headers)
+
+    @staticmethod
+    async def _refuse(send, status: int, detail: str):
+        body = json.dumps({"detail": detail}).encode()
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
+                                *SECURITY_HEADERS]})
+        await send({"type": "http.response.body", "body": body})
 
 
 def _is_network(e: BaseException) -> bool:
@@ -127,45 +242,66 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
             if task:
                 task.cancel()
 
-    app = FastAPI(title="ProjectInvest", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan)
+    app = FastAPI(title="ProjectInvest", docs_url="/api/docs", openapi_url="/api/openapi.json", lifespan=lifespan,
+                  max_body_size=MAX_BODY)
+    from fastapi.responses import JSONResponse
 
     if api_token:
         # Phone app ("PC mode") reaches this server over your network/Tailscale:
         # every /api call must carry the token; the app's WebView origin may call us.
         from fastapi.middleware.cors import CORSMiddleware
-        from fastapi.responses import JSONResponse
+        failures: dict[str, list[float]] = {}
 
         @app.middleware("http")
         async def require_token(request, call_next):
             if request.url.path.startswith("/api") and request.method != "OPTIONS":
+                ip = request.client.host if request.client else "?"
+                now = time.monotonic()
+                recent = [t for t in failures.get(ip, ()) if now - t < FAIL_WINDOW]
+                if len(recent) >= MAX_FAILS:       # guessing tokens: slow it down to a few tries a minute
+                    failures[ip] = recent
+                    return JSONResponse({"detail": "Too many wrong tokens: wait a minute."}, status_code=429)
                 given = request.headers.get("x-invest-token", "")
                 if not hmac.compare_digest(given.encode(), api_token.encode()):
+                    failures[ip] = [*recent, now]
+                    if len(failures) > 10_000:     # many addresses: forget the oldest
+                        failures.pop(next(iter(failures)))
                     return JSONResponse({"detail": "Missing or wrong access token"}, status_code=401)
+                failures.pop(ip, None)
             return await call_next(request)
 
-        app.add_middleware(CORSMiddleware, allow_origins=APP_ORIGINS, allow_methods=["*"],
-                           allow_headers=["Content-Type", "X-Invest-Token"])
+        app.add_middleware(CORSMiddleware, allow_origins=APP_ORIGINS, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                           allow_headers=["Content-Type", "X-Invest-Token"], allow_credentials=False, max_age=600)
     else:
         # Local mode has no token, so the browser is the only guard. Without these checks a web page you
         # happen to visit could reach this server: by pointing its own domain at 127.0.0.1 (DNS rebinding,
-        # which makes it "same-origin"), or with plain cross-site requests such as <img src=.../api/...>.
-        from fastapi.responses import JSONResponse
-
-        def _local(host: str) -> bool:
-            h = host.strip().lower()
-            h = h[1:h.index("]")] if h.startswith("[") and "]" in h else h.rsplit(":", 1)[0] if h.count(":") == 1 else h
-            return h in ("127.0.0.1", "localhost", "::1", "testserver")
-
+        # which makes it "same-origin"), with plain cross-site requests such as <img src=.../api/...> or a
+        # form post, or from another program's page on another local port (same-site, but not this app).
         @app.middleware("http")
         async def local_only(request, call_next):
-            if request.url.path.startswith("/api"):
-                origin = request.headers.get("origin")
-                if (not _local(request.headers.get("host", ""))
-                        or (origin and origin != "null" and not _local(origin.split("://", 1)[-1]))
-                        or (origin == "null" and request.method not in ("GET", "HEAD"))
-                        or request.headers.get("sec-fetch-site") == "cross-site"):
-                    return JSONResponse({"detail": "This server only answers its own page on this computer."}, status_code=403)
+            if request.url.path.startswith("/api") and not local_request(
+                    request.method, request.headers.get("host", ""), request.headers.get("origin"),
+                    request.headers.get("sec-fetch-site")):
+                return JSONResponse({"detail": "This server only answers its own page on this computer."}, status_code=403)
             return await call_next(request)
+
+    app.add_middleware(Guard)      # added last = runs first: limits and security headers on every answer
+
+    from fastapi.exceptions import RequestValidationError
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request, exc):
+        # where and what (the page turns it into a sentence: api.ts readableDetail), never the input echoed back:
+        # it can be large, private, or a NaN that JSON cannot even carry
+        return JSONResponse({"detail": [{"loc": list(e.get("loc", ())), "msg": str(e.get("msg", "")), "type": str(e.get("type", ""))}
+                                        for e in exc.errors()]}, status_code=422)
+
+    @app.exception_handler(Exception)
+    async def internal_error(request, exc):
+        # The console gets the details; the page gets no stack trace or local path.
+        log.error("%s %s failed", request.method, request.url.path, exc_info=exc)
+        return JSONResponse({"detail": "Internal error (details are in the server's console)."}, status_code=500)
+
     app.state.db, app.state.portfolio, app.state.reports, app.state.chat = db, pf, reports, runner
 
     def bad(e: Exception):
@@ -210,11 +346,11 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         return {"ok": True}
 
     @app.delete("/api/holdings/{ticker}")
-    async def delete_holding(ticker: str):
+    async def delete_holding(ticker: str = Path(max_length=64)):
         return {"deleted": await run(pf.delete_holding, ticker)}
 
     @app.get("/api/transactions")
-    async def transactions(ticker: Optional[str] = None):
+    async def transactions(ticker: Optional[str] = Query(None, max_length=64)):
         return pf.transactions(ticker)
 
     @app.post("/api/transactions")
@@ -238,8 +374,9 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         return await run(fn, q) if fn else []
 
     @app.get("/api/quotes")
-    async def quotes(tickers: str):
+    async def quotes(tickers: str = Query(max_length=2000)):
         ts = [t.strip().upper() for t in tickers.split(",") if t.strip()][:50]
+        ts = [_ticker(t) for t in ts]
         res = await run(cache.get, ts)
         return {t: q.to_dict() for t, q in res.items()}
 
@@ -371,11 +508,14 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         return await run(service.stock_summary, _ticker(ticker), get_settings(db))
 
     @app.post("/api/insiders/ai-read")
-    async def insiders_ai_read(body: dict):
-        """Have the AI read one scanned report (PC only). Rows appear on the pages when it is done."""
+    async def insiders_ai_read(body: AiReadIn):
+        """Have the AI read one scanned report (PC only). Rows appear on the pages when it is done.
+        Only a report the app itself listed, on an official host (service.ai_read_report / ai_read.start)."""
         from .disclosures import service
+        if not body.url.startswith("https://"):
+            bad(ValueError("only official https report links can be read"))
         try:
-            return await run(service.ai_read_report, str(body.get("url") or ""))
+            return await run(service.ai_read_report, body.url)
         except (KeyError, ValueError) as e:
             raise HTTPException(400, str(e).strip("'\""))
 
@@ -432,7 +572,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         return {"ticker": t}
 
     @app.delete("/api/watchlist/{ticker}")
-    async def unwatch(ticker: str):
+    async def unwatch(ticker: str = Path(max_length=64)):
         with db.tx() as c:
             c.execute("DELETE FROM watchlist WHERE ticker=?", (ticker.upper(),))
         return {"ok": True}
@@ -453,7 +593,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
 
     # ---------------------------------------------------------------- reports (from the AI advisor)
     @app.get("/api/reports")
-    async def list_reports(limit: int = 50, ticker: Optional[str] = None):
+    async def list_reports(limit: int = Query(50, ge=1, le=1000), ticker: Optional[str] = Query(None, max_length=64)):
         return reports.list(limit, ticker)
 
     @app.get("/api/reports/{rid}")
@@ -563,6 +703,8 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
 
         @app.get("/{path:path}", include_in_schema=False)
         async def spa(path: str):
+            if path == "api" or path.startswith("api/"):     # an unknown API address is an error, not the page
+                raise HTTPException(404, "Not found")
             f = dist / path
             if path and f.is_file() and dist in f.resolve().parents:
                 return FileResponse(f)

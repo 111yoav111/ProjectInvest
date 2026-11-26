@@ -14,6 +14,8 @@ import json
 import logging
 import sys
 
+MIN_TOKEN = 16
+
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="invest")
@@ -21,8 +23,8 @@ def main(argv=None) -> int:
     s = sub.add_parser("serve", help="run the local web app")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8765)
-    s.add_argument("--token", help="access token required for /api (needed when not on localhost); "
-                                   "or set INVEST_API_TOKEN")
+    s.add_argument("--token", help="access token required for /api (needed when not on localhost, 16+ characters); "
+                                   "or set INVEST_API_TOKEN (better: a command line is visible to other programs)")
     sub.add_parser("portfolio", help="print the valued portfolio as JSON")
     sub.add_parser("settings", help="print settings as JSON")
     ai = sub.add_parser("ai", help="the advisor's AI provider")
@@ -46,7 +48,13 @@ def main(argv=None) -> int:
                   f"  python -m invest serve --host {a.host} --port {a.port} --token {secrets.token_urlsafe(24)}\n"
                   "and paste the same token into the phone app (Settings > Data source).", file=sys.stderr)
             return 2
-        uvicorn.run(create_app(api_token=token), host=a.host, port=a.port, log_level="warning")
+        if token and len(token) < MIN_TOKEN:
+            print(f"The access token is too short (at least {MIN_TOKEN} characters, so it cannot be guessed). For example:\n"
+                  f"  --token {secrets.token_urlsafe(24)}", file=sys.stderr)
+            return 2
+        # proxy_headers off: the client's address is the real one (token mode limits wrong tries per address)
+        uvicorn.run(create_app(api_token=token), host=a.host, port=a.port, log_level="warning",
+                    proxy_headers=False, server_header=False)
         return 0
 
     from . import config

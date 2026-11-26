@@ -7,6 +7,7 @@ there is one source of truth and the math is the same for every user.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -93,10 +94,27 @@ DROP TABLE IF EXISTS last_quotes;
 """
 
 
+def _private(path: str) -> None:
+    """The database holds the portfolio and saved API keys: on Linux/macOS only this user may read it.
+    (SQLite gives its -wal/-shm files the database file's permissions.) Windows keeps the folder's own rules."""
+    if os.name == "nt" or path == ":memory:" or path.startswith("file:"):
+        return
+    try:
+        if not os.path.exists(path):
+            os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+        os.chmod(path, 0o600)
+        for side in (path + "-wal", path + "-shm"):
+            if os.path.exists(side):
+                os.chmod(side, 0o600)
+    except OSError:            # a read-only or foreign-owned file: SQLite reports what matters
+        pass
+
+
 class DB:
     def __init__(self, path: Path | str):
         self.path = str(path)
         self._lock = threading.RLock()
+        _private(self.path)
         self._conn = sqlite3.connect(self.path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
