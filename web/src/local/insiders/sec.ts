@@ -16,7 +16,7 @@ export function contactOf(src?: { sec_contact_name?: string; sec_contact_email?:
   const name = src?.sec_contact_name?.trim() ?? "", mail = src?.sec_contact_email?.trim() ?? "";
   return name && EMAIL.test(mail) ? `${name} ${mail}` : "";
 }
-const headers = (contact: string, accept = "application/json") => ({ "User-Agent": `ProjectInvest-phone/1.0 ${contact}`, Accept: accept });
+export const secHeaders = (contact: string, accept = "application/json") => ({ "User-Agent": `ProjectInvest-phone/1.0 ${contact}`, Accept: accept });
 const refused = (e: unknown) => e instanceof HttpError && e.status === 403
   ? new Error("The SEC refused the request (403): check the contact name and email in Settings > Data sources.") : e;
 
@@ -25,7 +25,7 @@ const filings = new Map<string, InsiderTrade[]>();         // accession -> its r
 const norm = (t: string) => t.trim().toUpperCase().replace(/[./]/g, "-");
 async function cik(ticker: string, contact: string): Promise<number> {
   if (!tickers) {
-    const j = await getJson<Record<string, { cik_str: number; ticker: string }>>("https://www.sec.gov/files/company_tickers.json", headers(contact));
+    const j = await getJson<Record<string, { cik_str: number; ticker: string }>>("https://www.sec.gov/files/company_tickers.json", secHeaders(contact));
     tickers = new Map(Object.values(j).map((x) => [norm(x.ticker), x.cik_str]));
   }
   const c = tickers.get(norm(ticker));
@@ -43,7 +43,7 @@ type Recent = { form: string[]; accessionNumber: string[]; primaryDocument: stri
 export async function secInsiderTrades(ticker: string, contact: string, limit = 40): Promise<{ rows: InsiderTrade[]; source: string }> {
   try {
     const c = await cik(ticker, contact);
-    const sub = await getJson<{ filings?: { recent?: Recent } }>(`https://data.sec.gov/submissions/CIK${String(c).padStart(10, "0")}.json`, headers(contact));
+    const sub = await getJson<{ filings?: { recent?: Recent } }>(`https://data.sec.gov/submissions/CIK${String(c).padStart(10, "0")}.json`, secHeaders(contact));
     const r = sub.filings?.recent;
     const docs = r ? r.form.map((f, i) => ({ f, acc: r.accessionNumber[i], doc: r.primaryDocument[i] })).filter((x) => x.f === "4").slice(0, limit) : [];
     const per = await pool(docs, 3, async ({ acc, doc }) => {
@@ -51,7 +51,7 @@ export async function secInsiderTrades(ticker: string, contact: string, limit = 
       if (hit) return hit;
       const dir = `https://www.sec.gov/Archives/edgar/data/${c}/${acc.replace(/-/g, "")}`;
       try {
-        const x = await getRaw(`${dir}/${doc.split("/").pop()}`, headers(contact, "application/xml,text/xml"));
+        const x = await getRaw(`${dir}/${doc.split("/").pop()}`, secHeaders(contact, "application/xml,text/xml"));
         if (x.status === 403) throw refused(new HttpError(403, "www.sec.gov", "refused"));
         if (x.status !== 200 || typeof x.data !== "string") return [];
         const rows = rowsOf(x.data, `${dir}/${acc}-index.htm`);

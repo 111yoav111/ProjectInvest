@@ -819,5 +819,3 @@ body:has(.overlay) { overflow: hidden; }
   background: var(--surface); color: var(--text); cursor: pointer; }
 .fund-pick b { flex: 1; }
 .badge { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: rgba(12, 163, 12, 0.16); }
-.ticker-chip { border: 1px solid var(--accent); color: var(--text); background: rgba(var(--accent-rgb), 0.14); border-radius: 999px; padding: 2px 9px;
-  font-size: 12px; font-weight: 700; letter-spacing: 0.02em; cursor: pointer; }

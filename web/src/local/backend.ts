@@ -336,6 +336,11 @@ export class LocalBackend implements Backend {
   insidersEu = async (name?: string) => (await this.ins()).eu(name);
   insidersDefaults = async () => ({ companies: (await this.ins()).DEFAULT_COMPANIES });
   insidersMore = async () => ({ months: (await this.ins()).loadMore() });
+  private contact = async () => (await import("./insiders/sec")).contactOf((await this.settings()).sources);
+  private whale = () => import("./insiders/whales");
+  insidersWhales = async () => (await this.whale()).whales(await this.contact());
+  insidersFunds = async (q: string) => (await this.whale()).fundSearch(q, await this.contact());
+  insidersFund = async (cik: number) => (await this.whale()).fund(cik, await this.contact());
   async insidersCompany(ticker: string, _year?: number, quick = false) {
     const t = validTicker(ticker);
     if (quick) return (await this.ins()).company(t, (await this.load()).assets[t]?.name ?? null, true);
