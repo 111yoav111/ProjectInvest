@@ -54,7 +54,8 @@ The Insiders tab works on the phone without the PC. The phone reads the official
   separated from awards and gifts) and its biggest holders, from Yahoo Finance.
 - **Whales** and **Funds** (with your SEC contact in Settings → Data sources, as on the PC): big buys and sells by
   insiders and 10% owners ($1M+, Form 4) and 5% filings (13D/13G) from today and the business day before, and any
-  fund's latest 13F as a pie with what changed since the quarter before. Same rules and rows as the PC
+  fund's latest 13F as a pie with what changed since the quarter before. Famous investors (Buffett, Burry, Ackman,
+  Wood ...) are one tap away, or type their name; the SEC's own name for the fund is checked before anything is shown. Same rules and rows as the PC
   (`local/insiders/whales.ts`). Every SEC request on the phone goes through one gate of at most 8 a second. The first
   read of a day's filings takes a few minutes and shows rows as they arrive; it stops soon after you leave the page and
   goes on from there next time, and past days are not read again.

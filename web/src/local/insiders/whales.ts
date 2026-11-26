@@ -255,7 +255,7 @@ export function whales(contact: string, n = 2, now = new Date()): WhalesAnswer {
 /** Tests: forget everything read. */
 export function resetWhales() {
   Object.assign(feed, { rows: [], pending: null, done: 0, total: 0, failed: 0, state: "idle", error: null, loadedAt: 0, run: feed.run + 1 });
-  opened = new Map(); days = new Map(); searches.clear(); reports.clear();
+  opened = new Map(); days = new Map(); searches.clear(); reports.clear(); subs.clear();
 }
 
 // ---------------------------------------------------------------- funds (Form 13F)
@@ -396,13 +396,17 @@ async function quarter(cik: number, filings: Filing[], period: string, contact: 
 
 type Recent = { form: string[]; accessionNumber: string[]; filingDate: string[]; reportDate: string[] };
 type Sub = { name?: string; filings?: { recent?: Recent; files?: { name: string }[] } };
+const subs = new Map<number, { at: number; sub: Sub }>();
 const take = (r: Recent | undefined): Filing[] => !r || !Array.isArray(r.form) ? [] : r.form.map((f, i) => [f, r.accessionNumber[i], r.filingDate[i], r.reportDate[i]] as Filing)
   .filter((x) => x[0] === "13F-HR" || x[0] === "13F-HR/A");
 
 /** A filer's holdings at the latest quarter's end (by value, with weights, amendments applied) and the changes since the quarter before. */
 export async function fund(cik: number, contact: string): Promise<FundAnswer> {
   if (!contact) throw new Error(NEEDS);
-  const sub = await secJson<Sub>(`https://data.sec.gov/submissions/CIK${String(cik).padStart(10, "0")}.json`, contact);
+  const hit = subs.get(cik);                                          // a filer's list, asked again after an hour
+  const sub = hit && Date.now() - hit.at < SEARCH_TTL ? hit.sub
+    : await secJson<Sub>(`https://data.sec.gov/submissions/CIK${String(cik).padStart(10, "0")}.json`, contact);
+  if (!hit || hit.sub !== sub) { if (subs.size > 40) subs.clear(); subs.set(cik, { at: Date.now(), sub }); }
   if (!sub?.filings?.recent) throw new Error("the SEC sent no filing list");
   const filings = take(sub.filings.recent);
   for (const f of sub.filings.files ?? []) {                         // older pages, when the recent list has fewer than two quarters
