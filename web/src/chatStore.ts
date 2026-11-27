@@ -3,6 +3,7 @@
 // run continues if the page is closed, and any chat can be reopened and continued.
 import { useSyncExternalStore } from "react";
 import { getBackend, ServerBackend } from "./api";
+import { sqlTime } from "./format";
 
 export type Msg = { role: "user" | "assistant" | "tool"; text: string; report?: number | null };
 export type ChatMode = "quick" | "full";
@@ -54,7 +55,7 @@ export async function openChat(id: string) {
     const c = await call<{ status: string; messages: Msg[]; updated_at: string }>("GET", `/api/chats/${id}`);
     if (my !== live) return;
     const running = c.status === "running";
-    set({ chatId: id, msgs: c.messages, busy: running, started: running ? Date.parse(c.updated_at.replace(" ", "T") + "Z") || Date.now() : null });
+    set({ chatId: id, msgs: c.messages, busy: running, started: running ? sqlTime(c.updated_at)?.getTime() ?? Date.now() : null });
     remember(id);
     if (running) {
       poll = window.setInterval(async () => {

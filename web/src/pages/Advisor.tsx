@@ -3,6 +3,7 @@ import { api, type Report, type ReportMeta, type Settings } from "../api";
 import { deleteChat, loadChats, newChat, onChatReport, openChat, useChat } from "../chatStore";
 import { ChatBox } from "../components/ChatBox";
 import { ReportView } from "../components/ReportView";
+import { sqlTime } from "../format";
 
 const QUICK = [
   "Analyze my portfolio: what needs my attention?",
@@ -18,7 +19,8 @@ export function Advisor({ settings, initialQuestion = "", openReport = null }: {
   const chat = useChat();
   useEffect(() => { loadChats(); }, []);
   const when = (t: string) => {
-    const d = new Date(t.replace(" ", "T") + "Z"), now = new Date();
+    const d = sqlTime(t), now = new Date();
+    if (!d) return t;
     return d.toDateString() === now.toDateString() ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   };
   const loadList = useCallback(() => api.reports().then(setList).catch(() => {}), []);
@@ -60,7 +62,7 @@ export function Advisor({ settings, initialQuestion = "", openReport = null }: {
               {list.map((r) => (
                 <button key={r.id} className={`report-item ${sel?.id === r.id && view === "report" ? "on" : ""}`} onClick={() => open(r.id)}>
                   <div className="ttl">{r.title}</div>
-                  <div className="meta">{new Date(r.created_at + "Z").toLocaleDateString()} · {r.kind}{r.tickers.length ? ` · ${r.tickers.slice(0, 4).join(", ")}` : ""}</div>
+                  <div className="meta">{sqlTime(r.created_at)?.toLocaleDateString() ?? r.created_at} · {r.kind}{r.tickers.length ? ` · ${r.tickers.slice(0, 4).join(", ")}` : ""}</div>
                 </button>
               ))}
             </div>

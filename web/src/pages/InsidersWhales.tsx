@@ -5,12 +5,14 @@ import { api, type FundAnswer, type FundHolding, type FundSearch, type OfficialT
 import { Donut, type Slice } from "../components/Donut";
 import { FAMOUS_INVESTORS, famousByCik, filerMatches, findInvestors, type Famous } from "../famousInvestors";
 import { extLink } from "../safe";
+import { num, shortDay } from "../format";
 
 const short = (x: number, unit: string) => `$${x >= 100 ? Math.round(x) : x.toFixed(1).replace(/\.0$/, "")}${unit}`;
 const money = (v: number | null | undefined) => v == null ? "—" : Math.abs(v) >= 1e9 ? short(v / 1e9, "B")
   : Math.abs(v) >= 1e6 ? short(v / 1e6, "M") : Math.abs(v) >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v)}`;
 const clock = (s: number) => new Date(s * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-const day = (d: string) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "");
+/** A filing day ("YYYY-MM-DD") as "Nov 5" in a <time> element, so the exact date stays machine-readable. */
+const Day = ({ d, year = false }: { d: string | null | undefined; year?: boolean }) => (d ? <time dateTime={d}>{shortDay(d, year)}</time> : null);
 const isTicker = (t: string | null | undefined): t is string => !!t && /^[A-Z][A-Z0-9.\-]{0,6}$/.test(t);
 
 function NeedsContact({ text }: { text: string }) {
@@ -54,7 +56,7 @@ export function Whales({ onCompany }: { onCompany: (t: string) => void }) {
         <div>
           <h2><span className={`live-dot ${d?.partial ? "busy" : ""}`} aria-hidden /> Big trades &amp; 5% filings</h2>
           <p className="sub" style={{ margin: 0 }}>SEC filings, today and the business day before
-            {d?.partial && p && p.total > 0 ? ` · reading ${p.done.toLocaleString()} of ${p.total.toLocaleString()}` : p?.loaded_at ? ` · checked ${clock(p.loaded_at)}` : ""}</p>
+            {d?.partial && p && p.total > 0 ? ` · reading ${num(p.done)} of ${num(p.total)}` : p?.loaded_at ? ` · checked ${clock(p.loaded_at)}` : ""}</p>
         </div>
         <a className="btn sm" {...extLink(d?.source ?? "https://www.sec.gov/edgar/search/")}>SEC ↗</a>
       </div>
@@ -94,14 +96,14 @@ function WhaleItem({ r, onCompany }: { r: WhaleRow; onCompany: (t: string) => vo
         <div className="whale-sub">
           {r.famous && <b className="whale-star" title="A well-known investor">★</b>} {r.who}{r.role ? <span className="muted"> · {r.role}</span> : null}
           {r.kind === "stake" && <span className="muted"> · {r.form}{r.form === "13G" ? " (passive)" : ""}</span>}
-          {r.kind === "trade" && r.price ? <span className="muted"> · {Math.round(r.shares ?? 0).toLocaleString()} sh @ ${r.price.toFixed(2)}</span> : null}
+          {r.kind === "trade" && r.price ? <span className="muted"> · {num(Math.round(r.shares ?? 0))} sh @ ${r.price.toFixed(2)}</span> : null}
           {r.security && !/^common/i.test(r.security) ? <span className="muted"> · {r.security}</span> : null}
           {r.plan && <span className="muted" title="Planned in advance (10b5-1 plan)"> · planned</span>}
         </div>
       </div>
       <div className="whale-when">
-        <span>{day(r.filed)}</span>
-        {r.kind === "trade" && r.date !== r.filed && <span className="muted small">traded {day(r.date)}</span>}
+        <span><Day d={r.filed} /></span>
+        {r.kind === "trade" && r.date !== r.filed && <span className="muted small">traded <Day d={r.date} /></span>}
         <a className="small whale-link" {...extLink(r.url)}>filing ↗</a>
       </div>
     </li>
@@ -137,7 +139,7 @@ export function Investors({ onInvestor }: { onInvestor: (cik: number) => void })
         <h3 className="fund-found">Funds at the SEC matching “{d.query}”</h3>
         <ul className="fund-list">{d.matches.map((m) => (
           <li key={m.cik}><button className="fund-pick" onClick={() => onInvestor(m.cik)}><b>{m.name}</b>
-            {m.last_filed && <span className="muted small">last 13F {day(m.last_filed)}</span>}<span aria-hidden>›</span></button></li>))}</ul>
+            {m.last_filed && <span className="muted small">last 13F <Day d={m.last_filed} /></span>}<span aria-hidden>›</span></button></li>))}</ul>
       </>) : <p className="muted" style={{ marginTop: 10 }}>No 13F filer matches “{d.query}”.</p>)}
       <p className="small muted" style={{ marginBottom: 0 }}>Every manager of over $100M in US stocks files a 13F each quarter, up to 45 days after it ends.
         It shows the fund's US-listed holdings, not the person's whole wealth.</p>
@@ -194,9 +196,9 @@ export function Investor({ cik, onBack }: { cik: number; onBack: () => void }) {
       {!d && !err && <div className="skeleton" style={{ height: 300 }} />}
       {d && <>
         <div className="ins-tiles fund-tiles">
-          <div className="tile"><div className="label">Holdings on {day(d.period)} {d.period.slice(0, 4)}</div><div className="value">{money(d.total)}</div></div>
+          <div className="tile"><div className="label">Holdings on <Day d={d.period} year /></div><div className="value">{money(d.total)}</div></div>
           <div className="tile"><div className="label">Stocks</div><div className="value">{longs.length}</div></div>
-          <div className="tile fund-change-tile"><div className="label">Changes{d.previous_period ? ` since ${day(d.previous_period)}` : ""}</div><div className="value fund-changes">
+          <div className="tile fund-change-tile"><div className="label">Changes{d.previous_period ? <> since <Day d={d.previous_period} /></> : ""}</div><div className="value fund-changes">
             <span className="up">{n("new")} new</span> · <span className="up">{n("added")} up</span> · <span className="down">{n("reduced")} down</span> · <span className="down">{d.sold_out.length} out</span></div></div>
         </div>
         {d.warnings?.map((w) => <div key={w} className="warn-box">Check the filing: {w}.</div>)}
@@ -204,7 +206,7 @@ export function Investor({ cik, onBack }: { cik: number; onBack: () => void }) {
           <div className="card">
             <h2>By value</h2>
             <Donut slices={slices} currency="USD" centerLabel="13F total" />
-            <p className="small muted" style={{ marginBottom: 0 }}>Filed {day(d.filed)} {d.filed.slice(0, 4)}{d.previous_period ? ` · changes since ${day(d.previous_period)} ${d.previous_period.slice(0, 4)}` : ""}
+            <p className="small muted" style={{ marginBottom: 0 }}>Filed <Day d={d.filed} year />{d.previous_period ? <> · changes since <Day d={d.previous_period} year /></> : ""}
               {d.amended_since.length ? ` · includes amendment ${d.amended_since.join(", ")}` : ""}. {d.note}</p>
           </div>
           <div className="card">

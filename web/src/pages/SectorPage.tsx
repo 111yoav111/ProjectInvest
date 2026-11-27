@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type Holding, type SectorDetail, type SectorMember, type StockSeries } from "../api";
-import { money, pct, tone } from "../format";
+import { axisDate, money, pct, tipDate, tone } from "../format";
 import { QuoteBlock, RangeBar, timeOf } from "./StockPage";
 import { extLink } from "../safe";
 
@@ -200,6 +200,7 @@ function CompareCard({ etf, bench }: { etf: string; bench: string }) {
     });
   }, [a, b]);
   const last = data[data.length - 1];
+  const span = data.length > 1 ? (last.t - data[0].t) / 86400 : 0;   // days shown: picks the axis label
   return (
     <div className="card">
       <div className="card-head">
@@ -216,12 +217,12 @@ function CompareCard({ etf, bench }: { etf: string; bench: string }) {
               <CartesianGrid vertical={false} stroke="var(--grid)" />
               <XAxis dataKey="t" type="number" scale="time" domain={["dataMin", "dataMax"]} tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false}
                      axisLine={{ stroke: "var(--axis)" }} minTickGap={50}
-                     tickFormatter={(t: number) => new Date(t * 1000).toLocaleDateString(undefined, { month: "short", year: "2-digit" })} />
+                     tickFormatter={(t: number) => axisDate(t * 1000, span)} />
               <YAxis tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} width={44}
                      tickFormatter={(v: number) => `${Math.round(v * 100)}%`} domain={["auto", "auto"]} />
               <Tooltip cursor={{ stroke: "var(--axis)" }} content={({ active, payload }) => active && payload?.length ? (
                 <div className="chart-tip">
-                  <div className="t">{new Date((payload[0].payload as { t: number }).t * 1000).toLocaleDateString(undefined, { dateStyle: "medium" })}</div>
+                  <div className="t">{tipDate((payload[0].payload as { t: number }).t * 1000)}</div>
                   {payload.map((x) => <div key={String(x.dataKey)} className="v">{x.dataKey === "s" ? etf : bench} {pct(x.value as number, true, 1)}</div>)}
                 </div>) : null} />
               <Legend formatter={(v) => (v === "s" ? `${etf} (sector)` : `${bench} (market)`)} wrapperStyle={{ fontSize: 12, color: "var(--text-2)" }} />
