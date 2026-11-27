@@ -49,7 +49,7 @@ a { color: var(--accent); }
 .grid { display: grid; gap: 16px; }
 .grid-main { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 .stack { display: flex; flex-direction: column; gap: 16px; }
-@media (max-width: 960px) { .grid-main { grid-template-columns: 1fr; } }
+@container page (max-width: 920px) { .grid-main { grid-template-columns: 1fr; } }
 
 /* ---------- hero ---------- */
 .hero { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-end; padding: 4px 0 20px; }
@@ -211,7 +211,7 @@ body.phone-ui .row-actions { opacity: 1; }
 .bottom-nav button .ico { width: 22px; height: 22px; }
 .bottom-nav button.on { color: var(--text); }
 .bottom-nav button.on .ico { color: var(--accent); }
-.lock-screen { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; }
+.lock-screen { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; }
 .big-mark { width: 64px; height: 64px; }
 
 /* holdings as a list on narrow screens (no sideways scrolling) */
@@ -338,8 +338,9 @@ body.phone-ui .topbar { position: sticky; top: 0; z-index: 30; margin: 0 -12px 1
             background-size: 640px 100%; animation: pi-shimmer 1.3s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
   .page-enter, .skeleton { animation: none; }
-  .btn, .seg button { transition: none; }
-  .btn:active, .chip:active, .mover:active, button.hold-item:active { transform: none; }
+  .btn { transition: background 0.15s ease, filter 0.15s ease; }
+  .btn:active, .chip:active, .mover:active, button.hold-item:active, .report-item:active, .legend li.pick:active,
+  .icon-btn:active, .result:active, .bottom-nav button:active { transform: none; }
 }
 
 .fact-head { flex-wrap: wrap; }
@@ -378,7 +379,7 @@ body.phone-ui .topbar { position: sticky; top: 0; z-index: 30; margin: 0 -12px 1
 .app.app-wide, .app.with-dock { max-width: 1720px; }
 .app.has-fab { padding-bottom: 92px; }
 .app.with-dock .shell { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 24vw, 420px); gap: 20px; align-items: start; }
-.dock { position: sticky; top: 16px; display: flex; flex-direction: column; height: calc(100vh - 108px); min-height: 420px;
+.dock { position: sticky; top: 16px; display: flex; flex-direction: column; height: calc(100vh - 108px); height: calc(100dvh - 108px); min-height: 420px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
 .dock-head { display: flex; align-items: flex-start; gap: 4px; margin-bottom: 10px; }
 .dock-head > div { flex: 1; min-width: 0; }
@@ -387,7 +388,7 @@ body.phone-ui .topbar { position: sticky; top: 0; z-index: 30; margin: 0 -12px 1
 .dock-foot { font-size: 11px; margin: 10px 0 0; line-height: 1.4; }
 .dock .chat { flex: 1; min-height: 0; height: auto; }
 .dock .chat-log { max-height: none; }
-.dock.drawer { position: fixed; top: auto; right: 16px; bottom: 16px; width: min(400px, calc(100vw - 32px)); height: min(640px, calc(100vh - 96px));
+.dock.drawer { position: fixed; top: auto; right: 16px; bottom: 16px; width: min(400px, calc(100vw - 32px)); height: min(640px, calc(100vh - 96px)); height: min(640px, calc(100dvh - 96px));
   z-index: 40; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55); animation: dock-in 0.16s ease-out; }
 @keyframes dock-in { from { opacity: 0; transform: translateY(8px); } }
 .ask-fab { position: fixed; right: 20px; bottom: 20px; z-index: 40; border: 1px solid var(--border); background: var(--accent); color: #fff; font-weight: 600;
@@ -423,7 +424,7 @@ body.phone-ui .topbar { position: sticky; top: 0; z-index: 30; margin: 0 -12px 1
 .ticker-input { min-width: 0; }
 .report-check { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin: 10px 0 0; }
 .report-check b { color: var(--text-2); font-weight: 600; }
-@media (prefers-reduced-motion: reduce) { .dock.drawer, .spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dock.drawer { animation: none; } .spinner { animation-duration: 2.4s; } }
 
 /* ---------- phone: floating bottom bar, centered ---------- */
 .app.phone { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
@@ -461,7 +462,7 @@ body.phone-ui .stock-head { flex-wrap: wrap; }
 
 /* ---------- timing page ---------- */
 .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+@container page (max-width: 920px) { .grid-2 { grid-template-columns: 1fr; } }
 .timing-answer { font-size: 22px; line-height: 1.35; margin: 4px 0 14px; letter-spacing: -0.2px; }
 .timing-answer b { color: var(--accent); }
 .timing-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
@@ -513,7 +514,7 @@ body.phone-ui .cell-input { width: 84px; }
 /* ---------- insiders ---------- */
 .ins-search { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .ins-search form { min-width: 0; }
-@media (max-width: 900px) { .ins-search { grid-template-columns: 1fr; } }
+@container page (max-width: 860px) { .ins-search { grid-template-columns: 1fr; } }
 .ins-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .src-chip { font-size: 11px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); cursor: help; }
 .src-chip.live { border-color: rgba(12, 163, 12, 0.45); }
@@ -525,7 +526,7 @@ body.phone-ui .cell-input { width: 84px; }
 .ins-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .ins-tiles .tile { background: var(--surface); border: 1px solid var(--glass-border, var(--border)); border-radius: 12px; padding: 10px 14px; }
 .ins-tiles .value { font-size: 20px; font-variant-numeric: tabular-nums; }
-@media (max-width: 900px) { .ins-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container page (max-width: 860px) { .ins-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .side { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
 .side.buy { color: var(--up); background: rgba(12, 163, 12, 0.12); }
 .side.sell { color: var(--down); background: rgba(230, 103, 103, 0.12); }
@@ -549,7 +550,7 @@ body.phone-ui .cell-input { width: 84px; }
 .insiders .compact-table th, .insiders .compact-table td { text-align: left; }
 .insiders .compact-table td.num, .insiders .compact-table th.num { text-align: right; }
 .ins-company-cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; }
-@media (max-width: 1400px) { .ins-company-cols { grid-template-columns: 1fr; } }
+@container page (max-width: 1360px) { .ins-company-cols { grid-template-columns: 1fr; } }
 .ins-uk-co { max-width: 520px; white-space: normal; }
 .ins-mep-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow: auto; margin-top: 8px; }
 .ins-progress { padding: 12px 16px; }
@@ -588,8 +589,8 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 /* ---------- full chart page (PC) ---------- */
 .chart-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .full-chart-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
-.pro { display: flex; flex-direction: column; height: calc(100vh - 108px); min-height: 520px; background: var(--page); }
-.pro:fullscreen { height: 100vh; padding: 8px; }
+.pro { display: flex; flex-direction: column; height: calc(100vh - 108px); height: calc(100dvh - 108px); min-height: 520px; background: var(--page); }
+.pro:fullscreen { height: 100vh; height: 100dvh; padding: 8px; }
 .pro-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 8px; }
 .pro-bar > * { flex: 0 0 auto; }
 .pro-bar .range-pick { margin: 0; width: auto; }
@@ -793,7 +794,7 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 .warn-box { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; font-size: 13px; background: rgba(250, 178, 25, 0.1); border: 1px solid rgba(250, 178, 25, 0.35); }
 .ins-tiles.fund-tiles { grid-template-columns: 1fr 1fr 2fr; }
 .tile .value.fund-changes { font-size: 17px; }
-@media (max-width: 600px) {
+@container page (max-width: 576px) {
   .whale { grid-template-columns: 1fr auto; }
   .whale-tag { grid-column: 1 / -1; justify-self: start; }
   .whale-sub { white-space: normal; }
@@ -813,7 +814,7 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 .investor-note { color: var(--warn); }
 .fund-found { font-size: 14px; margin: 14px 0 0; }
 .fund-of { font-weight: 400; margin-left: 6px; }
-@media (max-width: 600px) { .investor-grid { grid-template-columns: 1fr 1fr; } }
+@container page (max-width: 576px) { .investor-grid { grid-template-columns: 1fr 1fr; } }
 .fund-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .fund-pick { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border);
   background: var(--surface); color: var(--text); cursor: pointer; }
@@ -821,3 +822,74 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 .badge { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: rgba(12, 163, 12, 0.16); }
 .ticker-chip { border: 1px solid var(--accent); color: var(--text); background: rgba(var(--accent-rgb), 0.14); border-radius: 999px; padding: 2px 9px;
   font-size: 12px; font-weight: 700; letter-spacing: 0.02em; cursor: pointer; }
+
+/* data: the long Insiders trades table keeps its column headers in view while it scrolls (sticky thead) */
+.ins-scroll { max-block-size: min(720px, 75vh); overflow: auto; }
+.ins-scroll .ins-table thead th { position: sticky; inset-block-start: 0; z-index: 1; background: var(--surface);
+  border-bottom: 0; box-shadow: inset 0 -1px var(--grid); }
+
+/* ---------------------------------------------------------------- platform polish (no change to colours or layout)
+   Browser-drawn UI follows the theme; components size to the column they get; phones keep clear of system bars. */
+:root {
+  accent-color: var(--accent);                         /* native checkboxes, radios and sliders in the app's accent */
+  --scrollbar-thumb: var(--muted);                     /* >= 3:1 against the page and the cards, in both schemes */
+  --scrollbar-track: transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+@supports not (scrollbar-color: auto) {               /* older Safari: the legacy pseudo-elements */
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 6px; border: 3px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+}
+.shell > main { container: page / inline-size; min-width: 0; }   /* the queries above use this column's width */
+
+/* headings wrap in even lines; longer copy avoids one-word last lines */
+h1, h2, h3, .timing-answer { text-wrap: balance; }
+p, .about-text, .summary, .section li, .opinion, .note { text-wrap: pretty; }
+
+/* scroll areas keep the wheel/swipe to themselves at their ends; side-scrollers don't trigger "back" */
+.chat-log, .chat-list, .import-table, .pro-picker, .pro-side, .pro-session-log, .pro-ainotes, .ai-log, .ins-mep-list, .ins-scroll,
+.overlay { overscroll-behavior: contain; }
+.table-wrap, .tabs, .ai-cmd code { overscroll-behavior-x: contain; }
+.overlay { overflow-y: auto; }                         /* a dialog taller than the screen scrolls instead of being cut off */
+button, .chip, .tab, [role="button"] { touch-action: manipulation; }
+
+/* modals as native <dialog class="overlay">: the element itself is the full-screen dimmed layer */
+dialog.overlay { width: auto; height: auto; max-width: none; max-height: none; margin: 0; border: 0; color: inherit; }
+dialog.overlay:not([open]) { display: none; }
+dialog.overlay::backdrop { background: transparent; overflow: hidden; overscroll-behavior: contain; }
+.modal-title { margin: 0 0 14px; font-size: 16px; }
+
+/* keyboard focus: one visible ring in the accent (inputs keep their accent border + glow on any focus) */
+:where(button, a, summary, [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.suggest button:focus-visible, .tabs .tab:focus-visible { outline-offset: -2px; }
+@media (forced-colors: active) {                      /* box-shadow glows vanish in Windows high contrast */
+  input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid Highlight; }
+}
+
+/* phone: content and focused fields stay clear of the notch, the sticky top bar and the floating bottom bar */
+.app.phone { padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
+html:has(body.phone-ui) { scroll-padding-top: calc(66px + env(safe-area-inset-top, 0px)); scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+html { scrollbar-gutter: stable; }                     /* no sideways jump when a page grows a scrollbar */
+
+/* a11y: native modal <dialog>s, keyboard-reachable table controls, screen-reader-only text (no visual change) */
+dialog.overlay { width: auto; height: auto; max-width: none; max-height: none; margin: 0; border: 0; color: inherit; overflow: auto; }
+dialog.overlay:not([open]) { display: none; }
+dialog.overlay::backdrop { background: transparent; }
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
+.modal h1.modal-title { margin: 0 0 14px; font-size: 16px; }
+.th-sort, .cell-link { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important; clip-path: inset(50%) !important; overflow: hidden !important; width: 1px !important; height: 1px !important;
+  margin: -1px !important; padding: 0 !important; border: 0 !important; white-space: nowrap !important;
+}
+/* phone edge to edge (viewport-fit=cover): fixed and edge-anchored UI pads by the insets */
+.ask-fab { right: max(20px, env(safe-area-inset-right, 0px)); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
+.dock.drawer { right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+body.phone-ui .overlay { padding-top: calc(4vh + env(safe-area-inset-top, 0px)); padding-bottom: calc(4vh + env(safe-area-inset-bottom, 0px)); }
+/* touch: 44px targets on coarse pointers; the app's own pull-to-refresh, not the WebView's overscroll stretch */
+@media (pointer: coarse) { .check { min-block-size: 44px; } .switch { padding-block: 9px; box-sizing: content-box; } }
+.switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+html:has(body.phone-ui) { overscroll-behavior-y: none; }   /* on the root: overscroll-behavior on <body> is not used for the page */
+body.phone-ui { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
