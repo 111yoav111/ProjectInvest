@@ -16,7 +16,7 @@ import {
 import { api, getBackend, ServerBackend, type ChartMark, type Holding, type Ohlc, type PatternPage, type ReportMeta, type Timing, type Trade } from "../api";
 import { Modal } from "../components/Modals";
 import { RangePicker } from "../components/RangePicker";
-import { num, pct, price, signedMoney, spanDays } from "../format";
+import { localDay, num, pct, price, signedMoney, spanDays } from "../format";
 import { heikinAshi, type Bar } from "../chart/indicators";
 import { DEFS, clampParam, defOf, defaults, label, type Def, type Instance, type Out } from "../chart/registry";
 import { type Drawing, type Pt, type Prefs, loadDrawings, loadPrefs, saveDrawings, savePrefs, FIB_LEVELS } from "../chart/layout";
@@ -34,6 +34,7 @@ type Tool = (typeof TOOLS)[number][0];
 const UP = "#0ca30c", DOWN = "#e66767", ACCENT = "#3987e5";
 const COMPARE_COLORS = ["#c98500", "#d55181", "#199e70", "#9085e9", "#d95926"];
 const MAX_INDICATORS = 12;
+const FACTS_SPACE = 570;       // the usual 7-8 facts in the side panel (px, measured), held while the first bars load
 const ADVISOR = "#d55181";              // the advisor's drawings (chart sessions): one color for that entity
 const CONE = { p10: "rgba(144,133,233,0.55)", p25: "rgba(144,133,233,0.8)", p50: "#9085e9", p75: "rgba(144,133,233,0.8)", p90: "rgba(144,133,233,0.55)" };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -707,7 +708,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     const g = cv.getContext("2d");
     if (g) {
       const k = cv.width / Math.max(1, box.current?.clientWidth ?? cv.width);
-      const text = `ProjectInvest · ${ticker} · ${INTERVALS.find((x) => x[0] === iv)?.[1] ?? iv} · ${new Date().toISOString().slice(0, 10)} · data, not advice`;
+      const text = `ProjectInvest · ${ticker} · ${INTERVALS.find((x) => x[0] === iv)?.[1] ?? iv} · ${localDay()} · data, not advice`;
       g.font = `${Math.round(12 * k)}px system-ui, sans-serif`;
       const w = g.measureText(text).width;
       g.fillStyle = "rgba(18,18,17,0.8)";
@@ -914,6 +915,10 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
                 </ul>
                 <p className="muted small">Facts from the bars, not advice or a forecast.</p>
               </section>
+            )}
+            {/* first load: keep the facts' place, so the sections below do not jump down when the bars arrive */}
+            {!facts.length && !data && !err && (
+              <section aria-hidden><h4>What the chart shows</h4><div className="skeleton" style={{ height: FACTS_SPACE }} /></section>
             )}
             <section>
               <h4>ProjectInvest layers</h4>

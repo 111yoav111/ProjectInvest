@@ -6,15 +6,35 @@ import { ago, setHideAmounts } from "./format";
 import { Dashboard } from "./pages/Dashboard";
 
 // Pages other than the dashboard load when first opened: a smaller app to start (phone and PC).
-const Advisor = lazy(() => import("./pages/Advisor").then((m) => ({ default: m.Advisor })));
-const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
-const SearchPage = lazy(() => import("./pages/SearchPage").then((m) => ({ default: m.SearchPage })));
-const SectorPage = lazy(() => import("./pages/SectorPage").then((m) => ({ default: m.SectorPage })));
-const TimingPage = lazy(() => import("./pages/TimingPage").then((m) => ({ default: m.TimingPage })));
-const StockPage = lazy(() => import("./pages/StockPage").then((m) => ({ default: m.StockPage })));
-const InsidersPage = lazy(() => import("./pages/InsidersPage").then((m) => ({ default: m.InsidersPage })));
-const ChartPage = lazy(() => import("./pages/ChartPage").then((m) => ({ default: m.ChartPage })));
-const Watchlist = lazy(() => import("./pages/Watchlist").then((m) => ({ default: m.Watchlist })));
+const PAGES = {
+  advisor: () => import("./pages/Advisor"),
+  settings: () => import("./pages/SettingsPage"),
+  search: () => import("./pages/SearchPage"),
+  sector: () => import("./pages/SectorPage"),
+  timing: () => import("./pages/TimingPage"),
+  stock: () => import("./pages/StockPage"),
+  insiders: () => import("./pages/InsidersPage"),
+  chart: () => import("./pages/ChartPage"),
+  watchlist: () => import("./pages/Watchlist"),
+};
+const Advisor = lazy(() => PAGES.advisor().then((m) => ({ default: m.Advisor })));
+const SettingsPage = lazy(() => PAGES.settings().then((m) => ({ default: m.SettingsPage })));
+const SearchPage = lazy(() => PAGES.search().then((m) => ({ default: m.SearchPage })));
+const SectorPage = lazy(() => PAGES.sector().then((m) => ({ default: m.SectorPage })));
+const TimingPage = lazy(() => PAGES.timing().then((m) => ({ default: m.TimingPage })));
+const StockPage = lazy(() => PAGES.stock().then((m) => ({ default: m.StockPage })));
+const InsidersPage = lazy(() => PAGES.insiders().then((m) => ({ default: m.InsidersPage })));
+const ChartPage = lazy(() => PAGES.chart().then((m) => ({ default: m.ChartPage })));
+const Watchlist = lazy(() => PAGES.watchlist().then((m) => ({ default: m.Watchlist })));
+
+/** Start loading the opened page's code (and the dashboard's charts) at once, beside the settings and prices
+ *  it waits for, instead of after them. The same import() later resolves from the module map. */
+function preloadRoute(r: Route) {
+  const page = r.search ? PAGES.search : r.sector ? PAGES.sector : r.chart ? PAGES.chart : r.stock ? PAGES.stock
+    : r.tab === "portfolio" ? null : r.tab === "advisor" && !phoneUi() ? PAGES.advisor : r.tab === "advisor" ? PAGES.settings : PAGES[r.tab];
+  const load = page ?? (() => Promise.all([import("./components/Donut"), import("./components/HistoryChart")]));
+  load().catch(() => undefined);              // a failed load is retried (and shown) by the page's own lazy()
+}
 
 type Tab = "portfolio" | "watchlist" | "timing" | "insiders" | "advisor" | "settings";
 // Drawn icons (Unicode symbols render inconsistently across Android fonts).
@@ -60,7 +80,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const phone = phoneUi();
   const TABS = phone ? PHONE_TABS : ALL_TABS;
-  const [route, setRoute] = useState<Route>(() => parseHash(TABS));
+  const [route, setRoute] = useState<Route>(() => { const r = parseHash(TABS); preloadRoute(r); return r; });
   const tab = route.tab;
   const wide = useWide();
   const [dockOpen, setDockOpen] = useDockOpen(wide);
@@ -92,8 +112,9 @@ export default function App() {
     const dev = await initBackend();
     setHideAmounts(!!dev?.hide_amounts);
     setReady(true);
+    const prices = load();                    // settings and prices in parallel: neither waits for the other
     try { setSettings(await api.settings()); } catch (e) { setErr((e as Error).message); }
-    load();
+    await prices;
   }, [load]);
 
   useEffect(() => { boot(); }, [boot]);
@@ -131,8 +152,11 @@ export default function App() {
     };
     window.addEventListener("touchstart", start, { passive: true });
     window.addEventListener("touchmove", move, { passive: true });
+    // A cancelled touch (the system took it, e.g. a gesture or a call) never refreshes: just hide the indicator.
+    const cancel = () => { startY = null; dist = 0; setPull(0); };
     window.addEventListener("touchend", end);
-    return () => { window.removeEventListener("touchstart", start); window.removeEventListener("touchmove", move); window.removeEventListener("touchend", end); };
+    window.addEventListener("touchcancel", cancel);
+    return () => { window.removeEventListener("touchstart", start); window.removeEventListener("touchmove", move); window.removeEventListener("touchend", end); window.removeEventListener("touchcancel", cancel); };
   }, [phone, load]);
 
   // "/" opens search from anywhere (unless you are typing).
