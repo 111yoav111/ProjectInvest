@@ -1,6 +1,6 @@
 // The weekly recap card: big number, a graph, and a few pictures; no paragraphs. Used by the pop-up and the studio.
 import { createPortal } from "react-dom";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { money, signedMoney } from "../format";
 import { pct } from "../widget/model";
 import { inkOf } from "../widget/draw";
@@ -94,6 +94,9 @@ export function WeeklyPopup({ r, p, onClose, onEdit, onOpenStock }: { r: Recap; 
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
+  // ✓ takes focus on open; on close focus goes back where it was (e.g. Preview), not to the page start.
+  const [back] = useState(() => document.activeElement);
+  useEffect(() => () => { if (back instanceof HTMLElement && back.isConnected) back.focus(); }, [back]);
   return createPortal(
     <div className="overlay wk-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="wk-pop" role="dialog" aria-modal="true" aria-label="Your week">

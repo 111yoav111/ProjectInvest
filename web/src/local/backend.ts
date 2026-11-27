@@ -56,7 +56,10 @@ export class LocalBackend implements Backend {
 
   // ---------------------------------------------------------------- persistence
   async load(): Promise<Data> {
-    if (!this.data) this.data = { ...emptyData(), ...(await store.getJson<Partial<Data>>(KEY, {})) } as Data;
+    if (this.data) return this.data;
+    const got = await store.getJson<Partial<Data>>(KEY, {});
+    // Two first reads can overlap (settings and prices load together): never let a late one replace a newer write.
+    if (!this.data) this.data = { ...emptyData(), ...got } as Data;
     return this.data;
   }
   /** Serialize writes: read-modify-write under one queue. */

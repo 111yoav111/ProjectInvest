@@ -13,6 +13,9 @@ export function ModalShell({ label, labelledBy, className = "", onClose, childre
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  // The content mounts once the dialog is open: a field's autoFocus cannot focus inside a closed <dialog>, and
+  // showModal() would otherwise move focus to the first button. Both renders happen before the first paint.
+  const [shown, setShown] = useState(false);
   useLayoutEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -29,6 +32,7 @@ export function ModalShell({ label, labelledBy, className = "", onClose, childre
     d.addEventListener("cancel", cancel);
     d.addEventListener("close", closed);
     show();
+    setShown(true);
     return () => {
       d.removeEventListener("cancel", cancel);
       d.removeEventListener("close", closed);
@@ -39,7 +43,7 @@ export function ModalShell({ label, labelledBy, className = "", onClose, childre
   return createPortal(
     <dialog ref={ref} className="overlay" aria-label={labelledBy ? undefined : label} aria-labelledby={labelledBy}
             onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal ${className}`}>{children}</div>
+      {shown && <div className={`modal ${className}`}>{children}</div>}
     </dialog>,
     document.body,
   );

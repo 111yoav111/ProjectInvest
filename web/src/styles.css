@@ -877,6 +877,7 @@ button, .chip, .tab, [role="button"] { touch-action: manipulation; }
 /* modals as native <dialog class="overlay">: the element itself is the full-screen dimmed layer */
 dialog.overlay { width: auto; height: auto; max-width: none; max-height: none; margin: 0; border: 0; color: inherit; }
 dialog.overlay:not([open]) { display: none; }
+dialog.overlay:focus { outline: none; }               /* focused on open (no field asked for focus): the card is the cue */
 dialog.overlay::backdrop { background: transparent; overflow: hidden; overscroll-behavior: contain; }
 .modal-title { margin: 0 0 14px; font-size: 16px; }
 
@@ -892,13 +893,7 @@ dialog.overlay::backdrop { background: transparent; overflow: hidden; overscroll
 html:has(body.phone-ui) { scroll-padding-top: calc(66px + env(safe-area-inset-top, 0px)); scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
 html { scrollbar-gutter: stable; }                     /* no sideways jump when a page grows a scrollbar */
 
-/* a11y: native modal <dialog>s, keyboard-reachable table controls, screen-reader-only text (no visual change) */
-dialog.overlay { width: auto; height: auto; max-width: none; max-height: none; margin: 0; border: 0; color: inherit; overflow: auto; }
-dialog.overlay:not([open]) { display: none; }
-dialog.overlay::backdrop { background: transparent; }
-dialog:modal { overscroll-behavior: contain; }
-dialog::backdrop { overflow: hidden; overscroll-behavior: contain; }
-.modal h1.modal-title { margin: 0 0 14px; font-size: 16px; }
+/* a11y: keyboard-reachable table controls, screen-reader-only text (no visual change); dialogs are styled above */
 .th-sort, .cell-link { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
 .visually-hidden:where(:not(:focus-within, :active)) {
   position: absolute !important; clip-path: inset(50%) !important; overflow: hidden !important; width: 1px !important; height: 1px !important;

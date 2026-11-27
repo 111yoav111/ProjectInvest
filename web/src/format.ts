@@ -84,15 +84,15 @@ export function tone(v: number | null | undefined): "up" | "down" | "flat" {
   return v > 0 ? "up" : "down";
 }
 
-const rtf = new Intl.RelativeTimeFormat("en-US", { style: "narrow", numeric: "always" });
 /** "23s ago", "5m ago", "3h ago", "2d ago" (`ts` in epoch seconds). The unit is picked after rounding, so 59.5 minutes
- *  reads "1h ago", never "60m ago". */
+ *  reads "1h ago", never "60m ago". Built by hand: Intl.RelativeTimeFormat's narrow style differs between browser
+ *  versions ("5 min. ago" on older Android WebViews). */
 export function ago(ts: number, now = Date.now()): string {
   const s = Math.max(0, Math.round(now / 1000 - ts));
-  const [n, unit]: [number, Intl.RelativeTimeFormatUnit] = s < 60 ? [s, "second"]
-    : Math.round(s / 60) < 60 ? [Math.round(s / 60), "minute"]
-    : Math.round(s / 3600) < 48 ? [Math.round(s / 3600), "hour"] : [Math.round(s / 86400), "day"];
-  return rtf.format(-n, unit);
+  if (s < 60) return `${s}s ago`;
+  if (Math.round(s / 60) < 60) return `${Math.round(s / 60)}m ago`;
+  if (Math.round(s / 3600) < 48) return `${Math.round(s / 3600)}h ago`;
+  return `${Math.round(s / 86400)}d ago`;
 }
 
 // ---------------------------------------------------------------- calendar days and stored times
