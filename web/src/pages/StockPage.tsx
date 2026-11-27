@@ -127,7 +127,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
       <div className="card glow">
         {q ? (
           <QuoteBlock q={q} cur={cur} extNote={holding?.ext_change != null ? ` · your position ${signedMoney(holding.ext_change, base)}` : ""} />
-        ) : !err && <div className="skeleton" style={{ height: 96 }} />}
+        ) : !err && <div className="skeleton" style={{ height: holding?.ext_session ? 208 : 97 }} />}  {/* the quote's height (with the after-hours box when the portfolio says it is on): no jump */}
       </div>
 
       {/* ---------- chart ---------- */}

@@ -112,8 +112,8 @@ export default function App() {
     if (dev?.lock && !(await passLock())) { setLocked(true); setReady(true); return; }
     setLocked(false);
     setReady(true);
+    load();                                   // settings and prices in parallel: neither waits for the other
     try { setSettings(await api.settings()); } catch (e) { setErr((e as Error).message); }
-    load();
     alerts().then((n) => n.onAppOpen());           // stock alerts: a few seconds later, send the stocks and read due insiders
     if (phoneUi()) import("./weekly/client").then((w) => w.armBell()).catch(() => undefined);   // the recap's notification follows clock changes
   }, [load, passLock]);
@@ -250,8 +250,11 @@ export default function App() {
     };
     window.addEventListener("touchstart", start, { passive: true });
     window.addEventListener("touchmove", move, { passive: true });
+    // A cancelled touch (the system took it, e.g. a gesture or a call) never refreshes: just hide the indicator.
+    const cancel = () => { startY = null; dist = 0; setPull(0); };
     window.addEventListener("touchend", end);
-    return () => { window.removeEventListener("touchstart", start); window.removeEventListener("touchmove", move); window.removeEventListener("touchend", end); };
+    window.addEventListener("touchcancel", cancel);
+    return () => { window.removeEventListener("touchstart", start); window.removeEventListener("touchmove", move); window.removeEventListener("touchend", end); window.removeEventListener("touchcancel", cancel); };
   }, [phone, load]);
 
   // "/" opens search from anywhere (unless you are typing).
