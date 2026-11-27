@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Chart, Report } from "../api";
-import { SERIES } from "../format";
+import { SERIES, sqlTime } from "../format";
 import { extLink, hostOf, safeUrl } from "../safe";
 
 const SIGNAL_LABEL: Record<string, string> = { bullish: "Bullish", bearish: "Bearish", neutral: "Neutral", mixed: "Mixed", "n/a": "No data" };
@@ -14,7 +14,7 @@ export function ReportView({ report }: { report: Report }) {
       <div className="card-head">
         <div>
           <h2 style={{ fontSize: 18 }}>{report.title}</h2>
-          <div className="muted small">{new Date(report.created_at + "Z").toLocaleString()} · {report.kind} · via {report.source}</div>
+          <div className="muted small">{sqlTime(report.created_at)?.toLocaleString() ?? report.created_at} · {report.kind} · via {report.source}</div>
         </div>
       </div>
       <p className="summary">{b.summary}</p>
@@ -33,7 +33,7 @@ export function ReportView({ report }: { report: Report }) {
       {(b.sections ?? []).length > 0 && (
         <div className="table-wrap" style={{ marginBottom: 8 }}>
           <table>
-            <thead><tr><th>Area</th><th style={{ textAlign: "left" }}>Signal</th><th style={{ textAlign: "left" }}>Key point</th></tr></thead>
+            <thead><tr><th scope="col">Area</th><th scope="col" style={{ textAlign: "left" }}>Signal</th><th scope="col" style={{ textAlign: "left" }}>Key point</th></tr></thead>
             <tbody>
               {b.sections!.map((s, i) => (
                 <tr key={i}>

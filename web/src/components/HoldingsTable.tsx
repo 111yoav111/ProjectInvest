@@ -16,9 +16,10 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
   }), [holdings, sort]);
 
   const th = (k: Key, label: string) => (
-    <th onClick={() => setSort((s) => ({ k, dir: s.k === k ? (s.dir === 1 ? -1 : 1) : -1 }))}
+    <th scope="col" onClick={() => setSort((s) => ({ k, dir: s.k === k ? (s.dir === 1 ? -1 : 1) : -1 }))}
         aria-sort={sort.k === k ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
-      {label}{sort.k === k ? (sort.dir === 1 ? " ↑" : " ↓") : ""}
+      {/* a real button, so the sort works from the keyboard too (the click reaches the header) */}
+      <button type="button" className="th-sort">{label}<span aria-hidden>{sort.k === k ? (sort.dir === 1 ? " ↑" : " ↓") : ""}</span></button>
     </th>
   );
 
@@ -45,22 +46,22 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
         <thead>
           <tr>
             {th("ticker", "Holding")}
-            <th>Shares</th>
-            <th>Price</th>
+            <th scope="col">Shares</th>
+            <th scope="col">Price</th>
             {th("change_pct", "Today")}
             {th("value", `Value (${currency})`)}
             {th("weight", "Weight")}
             {th("day_change", "Day P/L")}
             {th("pl", "Total P/L")}
             {th("pl_pct", "Return")}
-            <th />
+            <th scope="col"><span className="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
           {rows.map((h) => (
             <tr key={h.ticker} className={onOpen ? "click" : ""} onClick={() => onOpen?.(h)}>
               <td>
-                <div className="tk">{h.ticker}</div>
+                <div className="tk">{onOpen ? <button type="button" className="cell-link" aria-label={`Open ${h.ticker}`}>{h.ticker}</button> : h.ticker}</div>
                 <div className="tk-name">{h.name}{h.sector ? ` · ${h.sector}` : ""}</div>
               </td>
               <td>{shares(h.shares)}</td>
@@ -81,8 +82,8 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
               <td className={tone(h.pl_pct)}>{pct(h.pl_pct)}</td>
               <td>
                 <span className="row-actions">
-                  <button className="btn sm ghost" onClick={(e) => { e.stopPropagation(); onEdit(h); }}>Edit</button>
-                  <button className="btn sm ghost" onClick={(e) => { e.stopPropagation(); onTrades(h); }}>Trades</button>
+                  <button type="button" className="btn sm ghost" onClick={(e) => { e.stopPropagation(); onEdit(h); }} aria-label={`Edit ${h.ticker}`}>Edit</button>
+                  <button type="button" className="btn sm ghost" onClick={(e) => { e.stopPropagation(); onTrades(h); }} aria-label={`Trades ${h.ticker}`}>Trades</button>
                   <button className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); onDelete(h); }} aria-label={`Delete ${h.ticker}`}>✕</button>
                 </span>
               </td>

@@ -41,7 +41,7 @@ export function ChatBox({ mode, context, chips, initial = "", placeholder, compa
       {off && (chat.status?.provider
         ? <div className="card ai-card"><h2>Connect the advisor's AI</h2><AiConnect compact /></div>   /* one click, no guide to read */
         : <div className="note" style={{ marginBottom: 10 }}>{chat.status?.reason}</div>)}
-      <div className="chat-log" ref={logRef} aria-live="polite">
+      <div className="chat-log" ref={logRef} role="log" aria-label="Conversation">
         {chat.msgs.length === 0 && (
           <div className="chips" style={{ marginTop: 4 }}>
             {chips.map((q) => <button key={q} className="chip" disabled={off} onClick={() => send(q)}>{q}</button>)}
@@ -54,11 +54,11 @@ export function ChatBox({ mode, context, chips, initial = "", placeholder, compa
               : <>· {m.text}</>}
           </div>
         ) : <div key={i} className={`msg ${m.role}`}>{m.role === "assistant" ? rich(parseAnswer(m.text).text || m.text) : questionOf(m.text)}</div>)}
-        {chat.busy && <div className="msg tool working"><span className="spinner" /> working · {chat.started && <Elapsed since={chat.started} />}</div>}
+        {chat.busy && <div className="msg tool working"><span className="spinner" /> working{chat.started && <span aria-hidden> · <Elapsed since={chat.started} /></span>}</div>}
       </div>
       <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-        <textarea value={input} placeholder={placeholder} rows={1} onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }} />
+        <textarea value={input} placeholder={placeholder} rows={1} aria-label="Your question" enterKeyHint="send" onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (e.nativeEvent.isComposing || e.keyCode === 229) return; send(input); } }} />
         {chat.busy ? <button type="button" className="btn" onClick={stopChat}>Stop</button>
                    : <button className="btn primary" disabled={!input.trim() || off}>Send</button>}
       </form>

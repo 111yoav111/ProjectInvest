@@ -174,7 +174,7 @@ export function ChartSession(props: {
         <textarea value={input} rows={2} disabled={off}
                   placeholder={pointing === "bar" ? "Click a bar on the chart…" : pointing === "span" ? "Click where the span starts, then where it ends…" : "Ask about this chart…"}
                   onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }} />
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (e.nativeEvent.isComposing || e.keyCode === 229) return; send(input); } }} />
         {busy ? <button type="button" className="btn" onClick={stop}>Stop</button>
               : <button className="btn primary" disabled={!input.trim() || off}>Ask</button>}
       </form>

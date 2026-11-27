@@ -1,10 +1,10 @@
 // Add many holdings at once: paste or drop anything (broker CSV, spreadsheet rows,
 // typed lines, a ProjectInvest backup), check the preview, import.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, type Snapshot } from "../api";
 import { importTrades, parseImport, type ImportRow } from "../importer";
 import { decodeTransfer } from "../transfer";
-import { num, price } from "../format";
+import { localDay, num, price } from "../format";
 import { Modal } from "./Modals";
 
 type Row = ImportRow & { name?: string | null; state: "new" | "checking" | "ok" | "unknown" | "saving" | "saved" | "error"; error?: string; skip?: boolean };
@@ -26,9 +26,9 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
   const [done, setDone] = useState<{ ok: number; failed: number } | null>(null);
   const [replaceAll, setReplaceAll] = useState(false);
   const [boughtOn, setBoughtOn] = useState("");          // for lines without their own date
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const today = localDay();
   const [drag, setDrag] = useState(false);
+  const f = useId();
   const file = useRef<HTMLInputElement>(null);
   // A transfer code (PIT1:…) from Export on another device is unpacked to its backup first.
   const [unpacked, setUnpacked] = useState<{ from: string; json: string } | null>(null);
@@ -119,10 +119,10 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
           <div className={`drop ${drag ? "over" : ""}`}
                onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
                onDrop={(e) => { e.preventDefault(); setDrag(false); readFile(e.dataTransfer.files[0]); }}>
-            <textarea className="import-text" autoFocus value={text} spellCheck={false} placeholder={EXAMPLE} onChange={(e) => setText(e.target.value)} />
+            <textarea className="import-text" autoFocus value={text} spellCheck={false} placeholder={EXAMPLE} aria-label="Holdings to import" autoComplete="off" onChange={(e) => setText(e.target.value)} />
           </div>
           <div className="import-bar">
-            <button className="btn sm" onClick={() => file.current?.click()}>Choose a file…</button>
+            <button type="button" className="btn sm" onClick={() => file.current?.click()}>Choose a file…</button>
             <input ref={file} type="file" accept=".csv,.tsv,.txt,.json,text/*" hidden onChange={(e) => readFile(e.target.files?.[0])} />
             <button className="btn sm ghost" onClick={async () => { try { setText(await navigator.clipboard.readText()); } catch { /* blocked: paste by hand */ } }}>Paste from clipboard</button>
             <span className="muted small" style={{ marginLeft: "auto" }}>
@@ -132,7 +132,7 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
                 {parsed.skipped.length ? `, ${parsed.skipped.length} skipped` : ""}</>}
             </span>
           </div>
-          {codeErr && <div className="err" style={{ marginTop: 8 }}>{codeErr}</div>}
+          {codeErr && <div className="err" role="alert" style={{ marginTop: 8 }}>{codeErr}</div>}
           {parsed.skipped.length > 0 && (
             <details className="small muted" style={{ marginTop: 8 }}>
               <summary>Skipped lines ({parsed.skipped.length})</summary>
@@ -149,13 +149,15 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
           <p className="sub" style={{ margin: "0 0 10px" }}>Check the list. You can fix a symbol or untick a line. A stock you already hold is replaced by the line here.</p>
           <div className="table-wrap import-table">
             <table>
-              <thead><tr><th /><th>Symbol</th><th>Company</th><th>Shares</th><th>Buy price</th><th>Status</th></tr></thead>
+              <thead><tr><th scope="col"><span className="visually-hidden">Include</span></th><th scope="col">Symbol</th><th scope="col">Company</th><th scope="col">Shares</th><th scope="col">Buy price</th><th scope="col">Status</th></tr></thead>
               <tbody>
                 {rows.map((r, i) => (
                   <tr key={i} className={r.skip ? "off" : ""}>
-                    <td><input type="checkbox" checked={!r.skip} disabled={busy || r.state === "saved"} onChange={(e) => patch(i, { skip: !e.target.checked })} aria-label="Include this line" /></td>
+                    <td><input type="checkbox" checked={!r.skip} disabled={busy || r.state === "saved"} onChange={(e) => patch(i, { skip: !e.target.checked })}
+                               aria-label={`Include line ${i + 1}${r.kind === "cash" ? " (cash)" : r.ticker || r.query ? ` (${r.ticker || r.query})` : ""}`} /></td>
                     <td>{r.kind === "cash" ? <b>Cash</b> : r.kind === "watch" ? <b>{r.ticker}</b> : (
                       <input className="cell-input" value={r.ticker} placeholder={r.query ? "symbol?" : ""} disabled={busy || r.state === "saved"} spellCheck={false}
+                             aria-label={`Symbol, line ${i + 1}`} autoComplete="off" autoCapitalize="characters" autoCorrect="off" aria-invalid={r.state === "unknown"}
                              onChange={(e) => patch(i, { ticker: e.target.value.toUpperCase(), state: "new" })}
                              onBlur={(e) => r.state === "new" && check(i, e.target.value)} />)}</td>
                     <td className="tk-name">{r.kind === "cash" ? r.currency || snap.base_currency : r.kind === "watch" ? "Watchlist" : r.name ?? r.query ?? ""}</td>
@@ -178,9 +180,9 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
           </div>
           {!done && rows.some((r) => r.kind === "holding" && !r.date) && (
             <div className="field" style={{ marginTop: 12, marginBottom: 0 }}>
-              <label>Bought on (for the lines above without a date, optional)</label>
-              <input type="date" max={today} value={boughtOn} onChange={(e) => setBoughtOn(e.target.value)} style={{ maxWidth: 220 }} />
-              <span className="hint">Leave empty if you don't know: they count from today, and “Value over time” shows today's holdings instead.</span>
+              <label htmlFor={`${f}-on`}>Bought on (for the lines above without a date, optional)</label>
+              <input id={`${f}-on`} type="date" max={today} value={boughtOn} onChange={(e) => setBoughtOn(e.target.value)} style={{ maxWidth: 220 }} aria-describedby={`${f}-onhint`} />
+              <span className="hint" id={`${f}-onhint`}>Leave empty if you don't know: they count from today, and “Value over time” shows today's holdings instead.</span>
             </div>
           )}
           {!done && snap.holdings.length > 0 && (
@@ -189,7 +191,7 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
               This is my whole portfolio: remove holdings that are not in this list
             </label>
           )}
-          {done && <div className={done.failed ? "note" : "ok-note"} style={{ marginTop: 12 }}>{done.ok} imported{done.failed ? `, ${done.failed} failed (fix the symbol and press Import again)` : ""}.</div>}
+          <div role="status">{done && <div className={done.failed ? "note" : "ok-note"} style={{ marginTop: 12 }}>{done.ok} imported{done.failed ? `, ${done.failed} failed (fix the symbol and press Import again)` : ""}.</div>}</div>
           <div className="modal-foot">
             {!done && <button className="btn ghost" disabled={busy} onClick={() => setRows(null)}>← Back</button>}
             <button className="btn ghost" disabled={busy} onClick={onClose}>{done ? "Close" : "Cancel"}</button>

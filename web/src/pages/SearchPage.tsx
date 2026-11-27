@@ -40,8 +40,8 @@ export function SearchPage({ holdings, onOpen, onBack, tab = false }: { holdings
       <div className="stock-head">
         {!tab && <button className="btn sm" onClick={onBack} aria-label="Back">← Back</button>}
         <input className="search-input" autoFocus={!tab} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: Apple, NVDA, Toyota, bitcoin…"
-               onKeyDown={(e) => { if (e.key === "Enter") { const t = hits[0]?.ticker ?? (showTyped ? typed : null); if (t) open(t); } }}
-               autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label="Search stocks" />
+               onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) { const t = hits[0]?.ticker ?? (showTyped ? typed : null); if (t) open(t); } }}
+               autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" enterKeyHint="search" aria-label="Search stocks" />
       </div>
       <div className="card">
         {!q.trim() ? (
@@ -59,6 +59,11 @@ export function SearchPage({ holdings, onOpen, onBack, tab = false }: { holdings
           </>
         ) : (
           <div className="results">
+            {/* one polite line for screen readers once a search settles (the list itself is not announced) */}
+            <div role="status" className="visually-hidden">
+              {state === "done" ? (hits.length ? `${hits.length} ${hits.length === 1 ? "match" : "matches"}` : showTyped ? "No matches. You can open the symbol as typed." : "No matches.")
+                : state === "error" ? "Search unavailable." : ""}
+            </div>
             {hits.map((h) => (
               <button key={h.ticker} className="result" onClick={() => open(h.ticker)}>
                 <span className="tk">{h.ticker}{own.has(h.ticker) && <span className="own">yours</span>}</span>

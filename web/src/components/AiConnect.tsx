@@ -2,7 +2,7 @@
 // Ollama model downloads; Claude Code and Gemini CLI sign in inside their own screen, so they get the one command to
 // run; an API key gets its link and a box to paste it. Shown on the Advisor page while nothing is connected, and in
 // Settings to switch.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { getBackend, ServerBackend } from "../api";
 import { checkChatStatus } from "../chatStore";
 import { extLink } from "../safe";
@@ -29,6 +29,7 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
   const [key, setKey] = useState("");
   const [model, setModel] = useState("");
   const timer = useRef<number | undefined>(undefined);
+  const modelId = useId();
   const load = useCallback(async () => {
     const r = await srv().req<{ active: string; providers: Prov[] }>("GET", "/api/agents");
     setList(r.providers); setActive(r.active);
@@ -83,7 +84,7 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
         ))}
       </div>
       {cur && (
-        <div className="ai-state">
+        <div className="ai-state" aria-live="polite">
           {cur.ready && (!conn || conn.state === "ready" || conn.state === "done") ? (
             <span className="up">{cur.name} is connected{cur.web_search ? "" : " (no web search: data tools and pages it opens)"}.</span>
           ) : cur.reason && !conn ? (
@@ -97,7 +98,8 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
           ) : conn?.state === "key" || (!cur.ready && cur.id.endsWith("_api")) ? (
             <div className="ai-keyrow">
               <a className="btn sm" {...extLink(conn?.link ?? cur.signup)}>Get a key ↗</a>
-              <input type="password" value={key} placeholder="Paste the key" onChange={(e) => setKey(e.target.value)} />
+              <input type="password" value={key} placeholder="Paste the key" aria-label={`${cur.name} API key`} autoComplete="off" spellCheck={false}
+                     onChange={(e) => setKey(e.target.value)} />
               <button type="button" className="btn sm primary" disabled={!key.trim()} onClick={saveKey}>Save</button>
             </div>
           ) : conn?.state === "failed" ? (
@@ -108,8 +110,8 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
           )}
           {cur.model != null && cur.model !== "" && !compact && (
             <div className="row" style={{ marginTop: 8 }}>
-              <label className="small muted" style={{ alignSelf: "center" }}>Model</label>
-              <input value={model} onChange={(e) => setModel(e.target.value)} onBlur={saveModel} style={{ maxWidth: 220 }} />
+              <label htmlFor={modelId} className="small muted" style={{ alignSelf: "center" }}>Model</label>
+              <input id={modelId} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={model} onChange={(e) => setModel(e.target.value)} onBlur={saveModel} style={{ maxWidth: 220 }} />
             </div>
           )}
         </div>
