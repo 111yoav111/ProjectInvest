@@ -35,7 +35,7 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
   return (
     <div className="card">
       <div className="card-head"><div><h2>Watchlist <Info>Stocks you follow but don’t own. Pick a result to add it.</Info></h2></div></div>
-      {err && <div className="err">{err}</div>}
+      {err && <div className="err" role="alert">{err}</div>}
       <form className="row" style={{ marginBottom: 16, alignItems: "flex-start" }} onSubmit={(e) => { e.preventDefault(); add(); }}>
         <TickerInput value={t} onChange={setT} onPick={(sym) => add(sym)} />
         <button className="btn primary" style={{ flex: "none" }} disabled={busy || !t.trim()}>{busy ? "Adding…" : "Add"}</button>
@@ -57,15 +57,15 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
       ) : (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Ticker</th><th>Price</th><th>Today</th><th>Added</th><th /></tr></thead>
+            <thead><tr><th scope="col">Ticker</th><th scope="col">Price</th><th scope="col">Today</th><th scope="col">Added</th><th scope="col"><span className="visually-hidden">Remove</span></th></tr></thead>
             <tbody>
               {items.map((w) => (
                 <tr key={w.ticker} className="click" onClick={() => onOpenStock?.(w.ticker)}>
-                  <td><div className="tk">{w.ticker}</div><div className="tk-name">{w.name}</div></td>
+                  <td><div className="tk">{onOpenStock ? <button type="button" className="cell-link" aria-label={`Open ${w.ticker}`}>{w.ticker}</button> : w.ticker}</div><div className="tk-name">{w.name}</div></td>
                   <td>{w.quote ? price(w.quote.price, w.quote.currency) : "—"}</td>
                   <td className={tone(w.quote?.change_pct)}>{pct(w.quote?.change_pct)}</td>
                   <td className="muted small">{w.added_at.slice(0, 10)}</td>
-                  <td><button className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); api.unwatch(w.ticker).then(load); }}>✕</button></td>
+                  <td><button type="button" className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); api.unwatch(w.ticker).then(load); }} aria-label={`Remove ${w.ticker}`}>✕</button></td>
                 </tr>
               ))}
             </tbody>

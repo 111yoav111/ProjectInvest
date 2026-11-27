@@ -19,7 +19,7 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 
 /** Deep merge (objects merge, everything else replaces) — like _merge in settings.py. */
 export function mergeSettings<T>(base: T, over: Partial<T> | undefined): T {
-  const out: Obj = JSON.parse(JSON.stringify(base ?? {}));
+  const out: Obj = structuredClone((base ?? {}) as Obj);
   for (const [k, v] of Object.entries((over ?? {}) as Obj)) {
     if (k === "__proto__" || k === "constructor" || k === "prototype") continue;   // never from stored/imported JSON
     out[k] = isObj(v) && isObj(out[k]) ? mergeSettings(out[k], v as Obj) : v;

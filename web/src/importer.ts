@@ -300,7 +300,7 @@ export async function importTrades(b: TradeSink, ticker: string, txs: Tx[]): Pro
   for (const t of rest) {
     try { await add(t); } catch (e) {
       await b.deleteHolding(ticker).catch(() => undefined);
-      throw new Error(`${(e as Error).message} (the ${t.side} on ${t.date}; ${ticker} was not imported)`);
+      throw new Error(`${(e as Error).message} (the ${t.side} on ${t.date}; ${ticker} was not imported)`, { cause: e });
     }
   }
 }

@@ -204,7 +204,7 @@ export class LocalBackend implements Backend {
       q = h.mode === "shares" && hasCost ? await this.priceOrNull(ticker) : await this.priceOf(ticker);
     } catch (e) {
       if (e instanceof yahoo.NotFoundError || h.mode !== "shares") throw e;
-      throw new Error(`${(e as Error).message} Tip: enter your average buy price to save it now; the live price fills in later.`);
+      throw new Error(`${(e as Error).message} Tip: enter your average buy price to save it now; the live price fills in later.`, { cause: e });
     }
     const date = (h.date as string) || today();
     let shares: number, price: number, known: boolean;

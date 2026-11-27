@@ -67,7 +67,9 @@ export function Donut({ slices, currency, centerLabel, onSelect }: {
         {data.map((d) => (
           <li key={d.key} className={`${hot === d.key ? "hot" : ""} ${pickable(d.key) ? "pick" : ""}`} onMouseEnter={() => setHot(d.key)}
               onClick={pickable(d.key) ? () => onSelect!(d.key) : undefined}
-              role={pickable(d.key) ? "button" : undefined}
+              role={pickable(d.key) ? "button" : undefined} tabIndex={pickable(d.key) ? 0 : undefined}
+              onKeyDown={pickable(d.key) ? (e) => { if (e.key === "Enter") onSelect!(d.key); else if (e.key === " ") e.preventDefault(); } : undefined}
+              onKeyUp={pickable(d.key) ? (e) => { if (e.key === " ") onSelect!(d.key); } : undefined}
               onMouseLeave={() => setHot(null)} title={d.sub}>
             <span className="sw" style={{ background: d.color }} />
             <span className="nm">{d.label}{d.sub && <small>{d.sub}</small>}</span>

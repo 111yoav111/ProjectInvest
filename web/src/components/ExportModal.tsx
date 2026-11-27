@@ -6,6 +6,7 @@ import { isNative, phoneUi } from "../device";
 import type { Data } from "../local/backend";
 import { buildBackup, downloadText, encodeTransfer, holdingsCsv } from "../transfer";
 import { Modal } from "./Modals";
+import { localDay } from "../format";
 
 export function ExportModal({ onClose }: { onClose: () => void }) {
   const [data, setData] = useState<Data | null>(null);
@@ -34,11 +35,11 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
     try { await navigator.share({ title: "ProjectInvest portfolio", text: code }); } catch { /* cancelled */ }
   }
   const positions = data ? new Set(data.txs.map((t) => t.ticker)).size : 0;
-  const date = new Date().toISOString().slice(0, 10);
+  const date = localDay();            // the user's own day, not the UTC one
 
   return (
     <Modal title="Export portfolio" onClose={onClose}>
-      {err && <div className="err">{err}</div>}
+      {err && <div className="err" role="alert">{err}</div>}
       <p className="sub" style={{ margin: "0 0 10px" }}>
         Move your portfolio to the {phone ? "PC" : "phone"} (or any other device): copy this code, then on the other device open
         <b> Portfolio → Import</b> and paste it. Trades, buy prices, cash and the watchlist all come along.
@@ -56,7 +57,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
             {!phone && <button className="btn sm" onClick={() => downloadText(`projectinvest-${date}.json`, JSON.stringify(data, null, 1), "application/json")}>Download backup file</button>}
             {!phone && <button className="btn sm ghost" onClick={() => downloadText(`projectinvest-holdings-${date}.csv`, holdingsCsv(data), "text/csv")}>Holdings as CSV</button>}
           </div>
-          {msg && <p className="small muted" style={{ margin: "8px 0 0" }}>{msg}</p>}
+          <div role="status">{msg && <p className="small muted" style={{ margin: "8px 0 0" }}>{msg}</p>}</div>
         </>
       )}
       <div className="modal-foot"><button className="btn" onClick={onClose}>Close</button></div>

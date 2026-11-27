@@ -14,10 +14,10 @@ export function RangePicker({ ranges, value, onChange }: { ranges: readonly stri
   return (
     <div className="range-pick">
       <div className="seg">
-        {ranges.map((r) => <button key={r} className={value === r ? "on" : ""} onClick={() => { setBad(false); setText(""); onChange(r); }}>{r}</button>)}
+        {ranges.map((r) => <button key={r} type="button" className={value === r ? "on" : ""} aria-pressed={value === r} onClick={() => { setBad(false); setText(""); onChange(r); }}>{r}</button>)}
       </div>
       <form onSubmit={(e) => { e.preventDefault(); apply(); }} className={`range-custom${custom ? " on" : ""}${bad ? " bad" : ""}`}>
-        <input value={text} onChange={(e) => { setText(e.target.value); setBad(false); }} onBlur={() => text.trim() && apply()}
+        <input value={text} enterKeyHint="go" autoComplete="off" autoCorrect="off" spellCheck={false} aria-invalid={bad} onChange={(e) => { setText(e.target.value); setBad(false); }} onBlur={() => text.trim() && apply()}
                placeholder="18m, 2y…" aria-label="Type a time range, for example 18 months, 2 years or 90 days"
                title={bad ? "Type a number and a unit: 90d, 6w, 18m, 2y (up to 50 years)" : "Any span: 90d, 6w, 18m, 2y"} />
       </form>

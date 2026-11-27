@@ -12,7 +12,7 @@ import { ExportModal } from "../components/ExportModal";
 import { ImportModal } from "../components/ImportModal";
 import { CashModal, HoldingModal, TradesModal } from "../components/Modals";
 import { phoneUi } from "../device";
-import { money, pct, price, signedMoney, tone } from "../format";
+import { localDay, money, pct, price, signedMoney, tone } from "../format";
 
 export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenStock, onOpenSector }: {
   snap: Snapshot; settings: Settings; tick: number;
@@ -113,7 +113,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
                 <div><h2>Allocation</h2>{!phoneUi() && <p className="sub" style={{ margin: 0 }}>{titles[L.main_chart]}</p>}</div>
                 <div className="seg">
                   {(["holdings", "sector", "kind"] as const).map((k) => (
-                    <button key={k} className={L.main_chart === k ? "on" : ""}
+                    <button key={k} type="button" className={L.main_chart === k ? "on" : ""} aria-pressed={L.main_chart === k}
                             onClick={() => onSettings({ layout: { main_chart: k } })}>{{ holdings: "Holdings", sector: "Sector", kind: "Type" }[k]}</button>
                   ))}
                 </div>
@@ -136,7 +136,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
 
           {L.show_history && (
             <div className="sec-history"><Suspense fallback={<ChartSlot h={330} />}><HistoryChart range={L.history_range} mode={L.history_mode} refreshKey={tick}
-                          noPast={snap.holdings.length > 0 && snap.holdings.every((h) => !h.first_date || h.first_date >= localToday())}
+                          noPast={snap.holdings.length > 0 && snap.holdings.every((h) => !h.first_date || h.first_date >= localDay())}
                           onChange={(r, m) => onSettings({ layout: { history_range: r, history_mode: m } })} /></Suspense></div>
           )}
 
@@ -231,7 +231,3 @@ export function kindLabel(k: string): string {
   return ({ stock: "Stocks", etf: "ETFs", crypto: "Crypto", fund: "Funds", other: "Other", Cash: "Cash", Unknown: "Unknown" } as Record<string, string>)[k] ?? k;
 }
 
-function localToday(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}

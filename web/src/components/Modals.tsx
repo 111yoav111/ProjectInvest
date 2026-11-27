@@ -1,25 +1,57 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, type Holding, type LookupHit, type Snapshot, type Trade } from "../api";
 import { money, shares } from "../format";
 import { parseNumber } from "../importer";
 
-export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [onClose]);
-  // Rendered at the end of <body>: the page's entrance animation creates its own layer, which kept
-  // the quick-ask panel drawn above dialogs. From here the dialog covers everything.
+/** A native modal <dialog> opened with showModal(): the browser makes the page inert, keeps focus inside, closes it
+ *  on Esc / the back gesture and puts focus back on the button that opened it. Its full-screen box is the dimmed
+ *  overlay, so a press on it (outside the card) closes, as before. `onClose` decides: a no-op keeps it open. */
+export function ModalShell({ label, labelledBy, className = "", onClose, children }: {
+  label?: string; labelledBy?: string; className?: string; onClose: () => void; children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useLayoutEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    // Esc / back: let the owner decide (it unmounts us, or keeps the dialog open while busy).
+    const cancel = (e: Event) => { e.preventDefault(); closeRef.current(); };
+    // A repeated Esc can close it without a cancel the page may stop: hand that to the owner too, and
+    // open it again if the owner keeps it (e.g. an import still running).
+    const closed = () => { closeRef.current(); window.setTimeout(() => { if (d.isConnected && !d.open) show(); }, 0); };
+    const show = () => {
+      const had = document.activeElement;      // a field React focused (autoFocus) before the dialog opened
+      if (typeof d.showModal === "function") d.showModal(); else d.setAttribute("open", "");
+      if (had instanceof HTMLElement && had !== d && d.contains(had)) had.focus();
+    };
+    d.addEventListener("cancel", cancel);
+    d.addEventListener("close", closed);
+    show();
+    return () => {
+      d.removeEventListener("cancel", cancel);
+      d.removeEventListener("close", closed);
+      if (d.open && typeof d.close === "function") d.close();   // still in the page here: focus goes back to the opener
+    };
+  }, []);
+  // Rendered at the end of <body> (as before); showModal() also puts it in the top layer, above everything.
   return createPortal(
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
-        <h3>{title}</h3>
-        {children}
-      </div>
-    </div>,
+    <dialog ref={ref} className="overlay" aria-label={labelledBy ? undefined : label} aria-labelledby={labelledBy}
+            onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal ${className}`}>{children}</div>
+    </dialog>,
     document.body,
+  );
+}
+
+export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const id = useId();
+  return (
+    <ModalShell labelledBy={id} className={wide ? "wide" : ""} onClose={onClose}>
+      <h1 id={id} className="modal-title">{title}</h1>
+      {children}
+    </ModalShell>
   );
 }
 
@@ -27,9 +59,11 @@ const looksLikeSymbol = (v: string) => /^[A-Za-z0-9.\-=^]{1,15}$/.test(v.trim())
 
 /** Symbol box with live search. Arrow keys move, Enter (or a click) picks; `onPick`
  *  fires with the chosen symbol so callers can act at once (e.g. add to the watchlist). */
-export function TickerInput({ value, onChange, autoFocus, onPick }: {
+export function TickerInput({ value, onChange, autoFocus, onPick, id }: {
   value: string; onChange: (v: string) => void; autoFocus?: boolean; onPick?: (ticker: string) => void;
+  id?: string;      // the id a visible <label htmlFor> points at; without one the box names itself
 }) {
+  const listId = useId();
   const [hits, setHits] = useState<LookupHit[]>([]);
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<"idle" | "searching" | "done" | "error">("idle");
@@ -81,7 +115,8 @@ export function TickerInput({ value, onChange, autoFocus, onPick }: {
     if (!open || !options.length) return;
     if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => (a + 1) % options.length); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a - 1 + options.length) % options.length); }
-    else if (e.key === "Escape") { e.stopPropagation(); setOpen(false); }
+    // Esc closes the list only: preventDefault keeps it from also closing a dialog around the box.
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); }
     else if (e.key === "Enter" && state === "searching" && onPick) { e.preventDefault(); enterPending.current = true; }
     else if (e.key === "Enter" && state !== "searching") {
       const o = options[Math.min(active, options.length - 1)];
@@ -92,16 +127,18 @@ export function TickerInput({ value, onChange, autoFocus, onPick }: {
 
   return (
     <div className="ticker-input">
-      <input value={value} autoFocus={autoFocus} autoCapitalize="characters" autoCorrect="off" spellCheck={false} role="combobox"
-             aria-expanded={open && options.length > 0} aria-autocomplete="list"
+      <input id={id} value={value} autoFocus={autoFocus} autoCapitalize="characters" autoCorrect="off" spellCheck={false} role="combobox"
+             autoComplete="off" enterKeyHint={onPick ? "go" : "next"} aria-label={id ? undefined : "Company name or symbol"}
+             aria-expanded={open && options.length > 0} aria-autocomplete="list" aria-controls={listId}
+             aria-activedescendant={open && typed && options.length ? `${listId}-${Math.min(active, options.length - 1)}` : undefined}
              placeholder="Company name or symbol: apple, AAPL, VOD.L, BTC-USD"
              onChange={(e) => { onChange(e.target.value); setOpen(true); }} onFocus={() => value && setOpen(true)} onKeyDown={onKey}
              onBlur={() => setTimeout(() => setOpen(false), 200)} />
       {open && typed && (
-        <div className="suggest" role="listbox">
+        <div className="suggest" role="listbox" id={listId} aria-label="Matches">
           {options.map((o, i) => (
             // Act on pointer down, before the input loses focus and the list closes (mouse and touch).
-            <button key={o.ticker} type="button" role="option" aria-selected={i === active} className={i === active ? "on" : ""}
+            <button key={o.ticker} id={`${listId}-${i}`} type="button" role="option" tabIndex={-1} aria-selected={i === active} className={i === active ? "on" : ""}
                     onPointerDown={(e) => { e.preventDefault(); choose(o.ticker); }} onMouseEnter={() => setActive(i)}>
               <b>{o.ticker}</b><span>{o.name}</span><small>{o.meta}</small>
             </button>
@@ -132,6 +169,7 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
   const [date, setDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const f = useId();      // ids that tie each visible label to its box
 
   // Typed numbers: "150,25" (decimal comma) and "1,500.5" both work; anything else is a readable error, not NaN.
   const n = (s: string) => {
@@ -165,22 +203,22 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
   return (
     <Modal title={edit ? `Edit ${edit.ticker}` : "Add holding"} onClose={onClose}>
       <div className="seg" style={{ marginBottom: 16 }}>
-        <button className={mode === "shares" ? "on" : ""} onClick={() => setMode("shares")}>Shares</button>
-        <button className={mode === "amount" ? "on" : ""} onClick={() => setMode("amount")}>Money amount</button>
-        <button className={mode === "trade" ? "on" : ""} onClick={() => setMode("trade")}>Log a trade</button>
+        <button type="button" className={mode === "shares" ? "on" : ""} aria-pressed={mode === "shares"} onClick={() => setMode("shares")}>Shares</button>
+        <button type="button" className={mode === "amount" ? "on" : ""} aria-pressed={mode === "amount"} onClick={() => setMode("amount")}>Money amount</button>
+        <button type="button" className={mode === "trade" ? "on" : ""} aria-pressed={mode === "trade"} onClick={() => setMode("trade")}>Log a trade</button>
       </div>
-      {err && <div className="err">{err}</div>}
+      {err && <div className="err" role="alert">{err}</div>}
       <form onSubmit={(e) => { e.preventDefault(); save(); }}>
         <div className="field">
-          <label>Ticker</label>
-          {edit ? <input value={ticker} disabled /> : <TickerInput value={ticker} onChange={setTicker} autoFocus />}
+          <label htmlFor={`${f}-tk`}>Ticker</label>
+          {edit ? <input id={`${f}-tk`} value={ticker} disabled /> : <TickerInput id={`${f}-tk`} value={ticker} onChange={setTicker} autoFocus />}
         </div>
 
         {mode === "shares" && (
           <>
             <div className="row">
-              <div className="field"><label>Shares</label><input inputMode="decimal" value={shares} onChange={(e) => setShares(e.target.value)} /></div>
-              <div className="field"><label>Avg buy price (optional)</label><input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="in the stock's currency" /></div>
+              <div className="field"><label htmlFor={`${f}-sh`}>Shares</label><input id={`${f}-sh`} inputMode="decimal" autoComplete="off" value={shares} onChange={(e) => setShares(e.target.value)} /></div>
+              <div className="field"><label htmlFor={`${f}-cost`}>Avg buy price (optional)</label><input id={`${f}-cost`} inputMode="decimal" autoComplete="off" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="in the stock's currency" /></div>
             </div>
             <p className="hint small muted">Sets your position to exactly this. Without a buy price, profit/loss shows “—”.</p>
           </>
@@ -188,8 +226,8 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
         {mode === "amount" && (
           <>
             <div className="row">
-              <div className="field"><label>Current value ({base})</label><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="e.g. 5000" /></div>
-              <div className="field"><label>Total paid ({base}, optional)</label><input inputMode="decimal" value={basis} onChange={(e) => setBasis(e.target.value)} /></div>
+              <div className="field"><label htmlFor={`${f}-amt`}>Current value ({base})</label><input id={`${f}-amt`} inputMode="decimal" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="e.g. 5000" /></div>
+              <div className="field"><label htmlFor={`${f}-basis`}>Total paid ({base}, optional)</label><input id={`${f}-basis`} inputMode="decimal" autoComplete="off" value={basis} onChange={(e) => setBasis(e.target.value)} /></div>
             </div>
             <p className="hint small muted">“I have {base} 5,000 in this stock.” Converted to shares at today’s price.</p>
           </>
@@ -197,22 +235,22 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
         {mode === "trade" && (
           <>
             <div className="row">
-              <div className="field"><label>Side</label>
-                <select value={side} onChange={(e) => setSide(e.target.value as "buy" | "sell")}><option value="buy">Buy</option><option value="sell">Sell</option></select>
+              <div className="field"><label htmlFor={`${f}-side`}>Side</label>
+                <select id={`${f}-side`} value={side} onChange={(e) => setSide(e.target.value as "buy" | "sell")}><option value="buy">Buy</option><option value="sell">Sell</option></select>
               </div>
-              <div className="field"><label>Shares</label><input inputMode="decimal" value={shares} onChange={(e) => setShares(e.target.value)} /></div>
+              <div className="field"><label htmlFor={`${f}-tsh`}>Shares</label><input id={`${f}-tsh`} inputMode="decimal" autoComplete="off" value={shares} onChange={(e) => setShares(e.target.value)} /></div>
             </div>
             <div className="row">
-              <div className="field"><label>Price per share</label><input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
-              <div className="field"><label>Fee</label><input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} placeholder="0" /></div>
+              <div className="field"><label htmlFor={`${f}-px`}>Price per share</label><input id={`${f}-px`} inputMode="decimal" autoComplete="off" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
+              <div className="field"><label htmlFor={`${f}-fee`}>Fee</label><input id={`${f}-fee`} inputMode="decimal" autoComplete="off" value={fee} onChange={(e) => setFee(e.target.value)} placeholder="0" /></div>
             </div>
             <p className="hint small muted">Adds to your trade history (average-cost method). Switching a holding to Shares/Money mode replaces its trades.</p>
           </>
         )}
-        <div className="field"><label>Date (optional, default today)</label><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+        <div className="field"><label htmlFor={`${f}-date`}>Date (optional, default today)</label><input id={`${f}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
         <div className="modal-foot">
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+          <button type="submit" className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
         </div>
       </form>
     </Modal>
@@ -223,6 +261,7 @@ export function CashModal({ snap, onClose, onSaved }: { snap: Snapshot; onClose:
   const [rows, setRows] = useState(snap.cash.length ? snap.cash.map((c) => ({ currency: c.currency, amount: String(c.amount) }))
                                                      : [{ currency: snap.base_currency, amount: "" }]);
   const [err, setErr] = useState<string | null>(null);
+  const f = useId();
   async function save() {
     try {
       const amounts = rows.map((r) => (r.amount.trim() ? parseNumber(r.amount) : 0));
@@ -237,14 +276,15 @@ export function CashModal({ snap, onClose, onSaved }: { snap: Snapshot; onClose:
   }
   return (
     <Modal title="Cash" onClose={onClose}>
-      {err && <div className="err">{err}</div>}
+      {err && <div className="err" role="alert">{err}</div>}
       {rows.map((r, i) => (
         <div className="row" key={i}>
-          <div className="field" style={{ flex: "0 0 110px" }}><label>Currency</label>
-            <input value={r.currency} maxLength={3} onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, currency: e.target.value.toUpperCase() } : x))} /></div>
-          <div className="field"><label>Amount</label>
-            <input inputMode="decimal" value={r.amount} onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))} /></div>
-          <button className="btn ghost danger" style={{ flex: "none", alignSelf: "center", marginTop: 8 }} onClick={() => setRows(rows.filter((_, j) => j !== i))}>✕</button>
+          <div className="field" style={{ flex: "0 0 110px" }}><label htmlFor={`${f}-c${i}`}>Currency</label>
+            <input id={`${f}-c${i}`} value={r.currency} maxLength={3} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, currency: e.target.value.toUpperCase() } : x))} /></div>
+          <div className="field"><label htmlFor={`${f}-a${i}`}>Amount</label>
+            <input id={`${f}-a${i}`} inputMode="decimal" autoComplete="off" value={r.amount} onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, amount: e.target.value } : x))} /></div>
+          <button type="button" className="btn ghost danger" style={{ flex: "none", alignSelf: "center", marginTop: 8 }} onClick={() => setRows(rows.filter((_, j) => j !== i))}
+                  aria-label={`Remove ${r.currency || "this currency"}`}>✕</button>
         </div>
       ))}
       <button className="btn sm" onClick={() => setRows([...rows, { currency: "", amount: "" }])}>+ Currency</button>
@@ -266,11 +306,11 @@ export function TradesModal({ holding, onClose, onChanged }: { holding: Holding;
   }
   return (
     <Modal title={`${holding.ticker} · trades`} onClose={onClose}>
-      {err && <div className="err">{err}</div>}
+      {err && <div className="err" role="alert">{err}</div>}
       {!trades ? <p className="muted">Loading…</p> : (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Date</th><th>Side</th><th>Shares</th><th>Price</th><th>Source</th><th /></tr></thead>
+            <thead><tr><th scope="col">Date</th><th scope="col">Side</th><th scope="col">Shares</th><th scope="col">Price</th><th scope="col">Source</th><th scope="col"><span className="visually-hidden">Delete</span></th></tr></thead>
             <tbody>
               {trades.map((t) => (
                 <tr key={t.id}>
@@ -279,7 +319,7 @@ export function TradesModal({ holding, onClose, onChanged }: { holding: Holding;
                     ? <div className="muted small" title="A stock split happened after this entry. Prices today are in post-split shares, so totals count it this way. The money paid is unchanged.">= {shares(t.shares * t.split_factor)} after the split</div> : null}</td>
                   <td>{t.cost_known ? money(t.price, holding.currency) : "—"}</td>
                   <td className="muted small">{t.source}</td>
-                  <td><button className="btn sm ghost danger" onClick={() => del(t.id)}>✕</button></td>
+                  <td><button type="button" className="btn sm ghost danger" onClick={() => del(t.id)} aria-label={`Delete the ${t.side} of ${t.date}`}>✕</button></td>
                 </tr>
               ))}
             </tbody>
