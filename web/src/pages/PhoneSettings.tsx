@@ -2,7 +2,7 @@
 // Stored on this device only.
 import { AppearanceStudio } from "../components/AppearanceStudio";
 import { Info } from "../components/Info";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Clipboard } from "@capacitor/clipboard";
 import { ServerBackend } from "../api";
 import { getDevice, initBackend, isNative, localBackend, patchDevice, secrets, type Device } from "../device";
@@ -16,6 +16,7 @@ import { checkServerAddress } from "../phoneNet";
 
 
 export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void }) {
+  const id = useId();
   const [look, setLook] = useState(false);
   const [d, setD] = useState<Device | null>(null);
   const [srvToken, setSrvToken] = useState("");
@@ -142,16 +143,18 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
 
       <div className="card">
         <h2>Where your data lives <Info>Phone: your portfolio is stored only on this phone and prices come straight from Yahoo. PC: use your home ProjectInvest server instead.</Info></h2>
-        <div className="seg" style={{ marginBottom: 12 }}>
-          <button className={d.mode === "phone" ? "on" : ""} onClick={() => saveSource("phone")}>On this phone</button>
-          <button className={d.mode === "server" ? "on" : ""} onClick={() => set({ mode: "server" })}>My PC server</button>
+        <div className="seg" style={{ marginBottom: 12 }} role="group" aria-label="Where your data lives">
+          <button className={d.mode === "phone" ? "on" : ""} aria-pressed={d.mode === "phone"} onClick={() => saveSource("phone")}>On this phone</button>
+          <button className={d.mode === "server" ? "on" : ""} aria-pressed={d.mode === "server"} onClick={() => set({ mode: "server" })}>My PC server</button>
         </div>
         {d.mode === "server" && (
           <>
-            <div className="field"><label>PC address</label>
-              <input value={d.server_url} placeholder="http://100.x.y.z:8765 (Tailscale)" onChange={(e) => setD({ ...d, server_url: e.target.value })} /></div>
-            <div className="field"><label>Access token</label>
-              <input type="password" value={srvToken} onChange={(e) => setSrvToken(e.target.value)} placeholder="from: python -m invest serve --host 0.0.0.0 --token …" /></div>
+            <div className="field"><label htmlFor={`${id}-url`}>PC address</label>
+              <input id={`${id}-url`} type="url" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next"
+                value={d.server_url} placeholder="http://100.x.y.z:8765 (Tailscale)" onChange={(e) => setD({ ...d, server_url: e.target.value })} /></div>
+            <div className="field"><label htmlFor={`${id}-srv`}>Access token</label>
+              <input id={`${id}-srv`} type="password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="go"
+                value={srvToken} onChange={(e) => setSrvToken(e.target.value)} placeholder="from: python -m invest serve --host 0.0.0.0 --token …" /></div>
             <button className="btn primary" onClick={() => saveSource("server")}>Connect</button>
           </>
         )}
@@ -171,10 +174,12 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
           version by itself when it opens and offers it at the top: one tap downloads it and Android asks to install it.</Info></h2>
         <p className="sub" style={{ margin: "0 0 10px" }}>{__APP_BUILD__}</p>
         <div className="row">
-          {!__APP_REPO__ && <div className="field"><label>Your repository</label><input value={d.github_repo} placeholder="owner/ProjectInvest" autoCapitalize="none"
+          {!__APP_REPO__ && <div className="field"><label htmlFor={`${id}-repo`}>Your repository</label><input id={`${id}-repo`} value={d.github_repo} placeholder="owner/ProjectInvest"
+                 autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next"
                  onChange={(e) => setD({ ...d, github_repo: e.target.value })} /></div>}
-          <div className="field"><label>GitHub token (read-only)</label>
-            <input type="password" value={ghToken} onChange={(e) => setGhToken(e.target.value)} placeholder="github_pat_…" /></div>
+          <div className="field"><label htmlFor={`${id}-gh`}>GitHub token (read-only)</label>
+            <input id={`${id}-gh`} type="password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="done"
+              value={ghToken} onChange={(e) => setGhToken(e.target.value)} placeholder="github_pat_…" /></div>
         </div>
         <div className="info-line"><Info>Only while the repository is private: a fine-grained token, only this repository, “Contents: Read-only”. Stored only on this phone. A public repository needs none.</Info></div>
         <div className="row" style={{ flexWrap: "wrap" }}>

@@ -63,7 +63,7 @@ function TickerField({ b, onChange }: { b: Block; onChange: (b: Block) => void }
   const [t, setT] = useState(b.ticker ?? "");
   useEffect(() => setT(b.ticker ?? ""), [b.id, b.ticker]);
   const done = () => { if (t && t !== b.ticker) onChange({ ...b, ticker: t }); };
-  return <input className="ws-input" value={t} placeholder="Ticker" maxLength={20} autoCapitalize="characters" enterKeyHint="done"
+  return <input className="ws-input" value={t} placeholder="Ticker" maxLength={20} autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="done"
                 onChange={(e) => setT(e.target.value.toUpperCase().replace(/\s/g, ""))} onBlur={done} onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()} />;
 }
 
@@ -82,7 +82,7 @@ function BlockTools({ b, i, n, onChange, onMove, onRemove }: { b: Block; i: numb
       </div>
       {b.kind === "stock" && <TickerField b={b} onChange={onChange} />}
       {b.kind === "label" && (
-        <input className="ws-input" value={b.text ?? ""} placeholder="My portfolio" maxLength={40} onChange={(e) => onChange({ ...b, text: e.target.value })} />
+        <input className="ws-input" value={b.text ?? ""} placeholder="My portfolio" maxLength={40} enterKeyHint="done" onChange={(e) => onChange({ ...b, text: e.target.value })} />
       )}
       {b.kind === "movers" && (
         <div className="seg">{[2, 3, 4].map((k) => <button key={k} type="button" className={(b.n ?? 3) === k ? "on" : ""} onClick={() => onChange({ ...b, n: k })}>{k}</button>)}</div>
@@ -189,7 +189,7 @@ export function WidgetStudio({ snap, onBack }: { snap: Snapshot; onBack: () => v
         {saved && <span className="ws-saved" aria-live="polite">✓</span>}
         {native && (
           <label className="switch" title="Home-screen widget">
-            <input type="checkbox" checked={!!st?.enabled} onChange={(e) => turn(e.target.checked)} /><span />
+            <input type="checkbox" role="switch" aria-label="Home-screen widget" checked={!!st?.enabled} onChange={(e) => turn(e.target.checked)} /><span />
           </label>
         )}
       </div>

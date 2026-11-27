@@ -68,7 +68,7 @@ export function WeeklyStudio({ snap, onBack, onOpenStock }: { snap: Snapshot; on
         <button type="button" className="btn sm ghost" onClick={onBack} aria-label="Back">←</button>
         <h2>Weekly recap</h2>
         <span className="spacer" />
-        <label className="switch" title="Weekly recap"><input type="checkbox" checked={p.on} onChange={(e) => allow(e.target.checked)} /><span /></label>
+        <label className="switch" title="Weekly recap"><input type="checkbox" role="switch" aria-label="Weekly recap" checked={p.on} onChange={(e) => allow(e.target.checked)} /><span /></label>
       </div>
 
       <div className={`wk-stage ${p.on ? "" : "off"}`}>

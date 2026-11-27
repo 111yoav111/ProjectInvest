@@ -8,6 +8,8 @@ import { MarketCard } from "./MarketCard";
 import type { MarketStatus } from "./client";
 import type { Alert, Status } from "./watch";
 
+/** No smooth scrolling when the phone asks for less motion, or with Look > motion off. */
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "off";
 const when = (ms: number | undefined) => (!ms ? "never" : new Date(ms).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }));
 
 export function NotificationsCard() {
@@ -26,7 +28,7 @@ export function NotificationsCard() {
     return () => document.removeEventListener("visibilitychange", vis);
   }, []);
   // opened from a tapped alert: show the list
-  useEffect(() => { if (window.location.hash.includes("alerts=1")) setTimeout(() => ref.current?.scrollIntoView({ behavior: "smooth" }), 200); }, []);
+  useEffect(() => { if (window.location.hash.includes("alerts=1")) setTimeout(() => ref.current?.scrollIntoView({ behavior: still() ? "auto" : "smooth" }), 200); }, []);
   if (!p) return null;
 
   async function change(x: Partial<NotifyPrefs>) {

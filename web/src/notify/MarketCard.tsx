@@ -3,7 +3,7 @@
 import { Info } from "../components/Info";
 import { api } from "../api";
 import { contactOf } from "../local/insiders/sec";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { DEFAULT_MARKET, FAILS_SHOWN, MARKETS, TOPICS, isUs, type Market, type Topic } from "./market";
 import { EXCHANGES, exchangeById } from "./universe";
 import { allow, configure, effective, getMarketPrefs, refreshUniverse, setMarketPrefs, universeInfo, type MarketPrefs, type MarketStatus,
@@ -22,6 +22,7 @@ const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
 export function MarketCard({ market, onChange }: { market?: MarketStatus; onChange: () => void }) {
   // the SEC contact (Settings > Data sources): company filings and insiders need it; said where it matters, not hidden
+  const id = useId();
   const [secOk, setSecOk] = useState(true);
   useEffect(() => { api.settings().then((x) => setSecOk(!!contactOf(x.sources))).catch(() => undefined); }, []);
   const [p, setP] = useState<MarketPrefs | null>(null);
@@ -67,7 +68,7 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
       {p.on && <>
         <div className="chips" style={{ margin: "4px 0 6px" }}>
           {(Object.keys(MARKETS) as Market[]).map((m) => (
-            <button key={m} className={`chip${p.markets.includes(m) ? " on" : ""}`} onClick={() => change({ markets: toggle(p.markets, m) }, true)}>{MARKETS[m]}</button>))}
+            <button key={m} className={`chip${p.markets.includes(m) ? " on" : ""}`} aria-pressed={p.markets.includes(m)} onClick={() => change({ markets: toggle(p.markets, m) }, true)}>{MARKETS[m]}</button>))}
           {p.markets.filter((m) => !isUs(m)).map((m) => (
             <button key={m} className="chip on" aria-label={`Remove ${exchangeById(m)?.name ?? m}`}
               onClick={() => change({ markets: p.markets.filter((x) => x !== m) }, true)}>{exchangeById(m)?.name ?? m} ✕</button>))}
@@ -80,8 +81,8 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
         <div className="info-line"><Info>Every listed stock of these markets (your own stocks keep their own alerts). Everything found is listed below;
           only some of it notifies, so you are not flooded.</Info></div>
         <div className="chips" style={{ margin: "8px 0" }}>
-          <button className={`chip${!custom ? " on" : ""}`} onClick={() => change({ preset: "calm" })}>Big things only</button>
-          <button className={`chip${custom ? " on" : ""}`} onClick={() => own({})}>Custom</button>
+          <button className={`chip${!custom ? " on" : ""}`} aria-pressed={!custom} onClick={() => change({ preset: "calm" })}>Big things only</button>
+          <button className={`chip${custom ? " on" : ""}`} aria-pressed={custom} onClick={() => own({})}>Custom</button>
         </div>
         {!custom && <div className="chips facts" aria-label="What Big things only means">
           <span className="chip">≥ $10B</span><span className="chip">≤ 3 a day</span><span className="chip">Quiet 22–07</span><span className="chip">Summary 18:00</span>
@@ -93,8 +94,8 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
           Officials' trades over $50K, insider buys over $250K and 3 or more of a company's own people buying it; probes, regulators, deals and
           CFO or chair changes (from headlines and 8-K filings). Company filings and insiders need the SEC contact (Settings &gt; Data sources).</Info></div>}
         {custom && <div className="small">
-          <div className="field"><label>Company size</label>
-            <select value={f.minCap} onChange={(e) => own({ minCap: Number(e.target.value) })}>
+          <div className="field"><label htmlFor={`${id}-size`}>Company size</label>
+            <select id={`${id}-size`} value={f.minCap} onChange={(e) => own({ minCap: Number(e.target.value) })}>
               {SIZES.map((n) => <option key={n} value={n}>{n ? `over ${USD(n)}` : "any size"}</option>)}
             </select></div>
           <label className="check"><input type="checkbox" checked={f.officials} onChange={(e) => own({ officials: e.target.checked })} /> Officials' trades</label>
@@ -102,12 +103,12 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
             <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
               <label className="check"><input type="checkbox" checked={f.officialBuys} onChange={(e) => own({ officialBuys: e.target.checked })} /> buys</label>
               <label className="check"><input type="checkbox" checked={f.officialSells} onChange={(e) => own({ officialSells: e.target.checked })} /> sells</label>
-              <select value={f.officialMin} onChange={(e) => own({ officialMin: Number(e.target.value) })}>
+              <select value={f.officialMin} aria-label="Officials' trades of at least" onChange={(e) => own({ officialMin: Number(e.target.value) })}>
                 {OFFICIAL_MIN.map(([n, l]) => <option key={n} value={n}>{l}</option>)}
               </select>
             </div>
-            <div className="field"><label>Only these officials (empty: all)</label>
-              <input defaultValue={f.officialNames.join(", ")} placeholder="e.g. Pelosi, Tuberville"
+            <div className="field"><label htmlFor={`${id}-names`}>Only these officials (empty: all)</label>
+              <input id={`${id}-names`} autoComplete="off" spellCheck={false} enterKeyHint="done" defaultValue={f.officialNames.join(", ")} placeholder="e.g. Pelosi, Tuberville"
                 onBlur={(e) => own({ officialNames: e.target.value.split(",").map((x) => x.trim()).filter(Boolean) })} /></div>
           </div>}
           <label className="check"><input type="checkbox" checked={f.insiders} onChange={(e) => own({ insiders: e.target.checked })} /> Insider trades (needs the SEC contact)</label>
@@ -122,19 +123,19 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
           {(Object.keys(TOPICS) as Topic[]).map((t) => (
             <label key={t} className="check"><input type="checkbox" checked={f.topics.includes(t)} onChange={() => own({ topics: toggle(f.topics, t) })} /> {TOPICS[t]}</label>))}
           <label className="check"><input type="checkbox" checked={f.headlines} onChange={(e) => own({ headlines: e.target.checked })} /> Headlines</label>
-          <div className="field"><label>Notify right away</label>
-            <select value={f.now} onChange={(e) => own({ now: e.target.value as MarketPrefs["now"] })}>
+          <div className="field"><label htmlFor={`${id}-now`}>Notify right away</label>
+            <select id={`${id}-now`} value={f.now} onChange={(e) => own({ now: e.target.value as MarketPrefs["now"] })}>
               {(Object.keys(NOW) as (keyof typeof NOW)[]).map((k) => <option key={k} value={k}>{NOW[k]}</option>)}
             </select></div>
-          <div className="field"><label>Right away, at most per day</label>
-            <select value={f.cap} onChange={(e) => own({ cap: Number(e.target.value) })}>
+          <div className="field"><label htmlFor={`${id}-cap`}>Right away, at most per day</label>
+            <select id={`${id}-cap`} value={f.cap} onChange={(e) => own({ cap: Number(e.target.value) })}>
               {[1, 3, 5, 10, 25].map((n) => <option key={n} value={n}>{n}</option>)}</select></div>
-          <div className="field"><label>Daily summary</label>
-            <select value={f.summaryHour} onChange={(e) => own({ summaryHour: Number(e.target.value) })}>
+          <div className="field"><label htmlFor={`${id}-sum`}>Daily summary</label>
+            <select id={`${id}-sum`} value={f.summaryHour} onChange={(e) => own({ summaryHour: Number(e.target.value) })}>
               <option value={-1}>none (the list only)</option>{hours.map((h) => <option key={h} value={h}>at {hh(h)}</option>)}</select></div>
           <label className="check"><input type="checkbox" checked={!!f.quiet} onChange={(e) => own({ quiet: e.target.checked ? [22, 7] : null })} /> Quiet hours
-            {f.quiet && <> <select value={f.quiet[0]} onChange={(e) => own({ quiet: [Number(e.target.value), f.quiet![1]] })}>{hours.map((h) => <option key={h} value={h}>{hh(h)}</option>)}</select>
-              to <select value={f.quiet[1]} onChange={(e) => own({ quiet: [f.quiet![0], Number(e.target.value)] })}>{hours.map((h) => <option key={h} value={h}>{hh(h)}</option>)}</select></>}
+            {f.quiet && <> <select value={f.quiet[0]} aria-label="Quiet from" onChange={(e) => own({ quiet: [Number(e.target.value), f.quiet![1]] })}>{hours.map((h) => <option key={h} value={h}>{hh(h)}</option>)}</select>
+              to <select value={f.quiet[1]} aria-label="Quiet until" onChange={(e) => own({ quiet: [f.quiet![0], Number(e.target.value)] })}>{hours.map((h) => <option key={h} value={h}>{hh(h)}</option>)}</select></>}
           </label>
           <div className="info-line"><Info>Changing what alerts starts again from now: only reports after the change alert, so a wider filter never floods you.</Info></div>
         </div>}

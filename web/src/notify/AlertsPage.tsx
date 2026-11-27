@@ -109,6 +109,7 @@ export function AlertsPage({ data: given, onOpenStock = goStock }: { data?: Data
       </div>
 
       <input className="alerts-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search alerts" enterKeyHint="search"
+        autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
         placeholder="Stock or word: NVDA, lawsuit, CEO" />
       <div className="chips">
         <button className={`chip${cat === "all" ? " on" : ""}`} aria-pressed={cat === "all"} onClick={() => setCat("all")}>All {found.length}</button>
