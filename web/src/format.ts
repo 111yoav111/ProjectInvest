@@ -9,6 +9,18 @@ function nf(key: string, opts: Intl.NumberFormatOptions) {
   return f;
 }
 
+// Date formats too: toLocale*String(opts) builds a new formatter on every call, and a chart axis formats every point.
+const dtfCache = new Map<string, Intl.DateTimeFormat>();
+function dtf(opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify(opts);
+  let f = dtfCache.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", opts);
+    dtfCache.set(key, f);
+  }
+  return f;
+}
+
 let hidden = false;
 /** "Hide money amounts" (phone setting): amounts show as dots, percentages stay. */
 export function setHideAmounts(h: boolean) { hidden = h; }
@@ -72,12 +84,40 @@ export function tone(v: number | null | undefined): "up" | "down" | "flat" {
   return v > 0 ? "up" : "down";
 }
 
-export function ago(ts: number): string {
-  const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
-  if (s < 60) return `${s}s ago`;
-  if (s < 3600) return `${Math.round(s / 60)}m ago`;
-  if (s < 48 * 3600) return `${Math.round(s / 3600)}h ago`;
-  return `${Math.round(s / 86400)}d ago`;
+const rtf = new Intl.RelativeTimeFormat("en-US", { style: "narrow", numeric: "always" });
+/** "23s ago", "5m ago", "3h ago", "2d ago" (`ts` in epoch seconds). The unit is picked after rounding, so 59.5 minutes
+ *  reads "1h ago", never "60m ago". */
+export function ago(ts: number, now = Date.now()): string {
+  const s = Math.max(0, Math.round(now / 1000 - ts));
+  const [n, unit]: [number, Intl.RelativeTimeFormatUnit] = s < 60 ? [s, "second"]
+    : Math.round(s / 60) < 60 ? [Math.round(s / 60), "minute"]
+    : Math.round(s / 3600) < 48 ? [Math.round(s / 3600), "hour"] : [Math.round(s / 86400), "day"];
+  return rtf.format(-n, unit);
+}
+
+// ---------------------------------------------------------------- calendar days and stored times
+/** Today (or `d`) as YYYY-MM-DD on the user's own calendar. Not `toISOString()`, which is the UTC day: wrong in the
+ *  evening west of UTC and in the morning east of it. */
+export function localDay(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** A time the server stored with SQLite's datetime('now') ("YYYY-MM-DD HH:MM:SS", UTC) as a Date, or null.
+ *  `s + "Z"` alone is not a valid ISO string ("2026-01-01 12:00:00Z"): Safari reads it as Invalid Date. */
+export function sqlTime(s: string | null | undefined): Date | null {
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?$/.exec((s ?? "").trim());
+  if (!m) return null;
+  const d = new Date(`${m[1]}T${m[2]}${m[3] ?? "Z"}`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** A calendar day ("YYYY-MM-DD") for a label: "Nov 5", or "Nov 5, 2026" with the year. Read as that day on any clock
+ *  (a date-only string given to Date is UTC midnight: the day before, west of UTC). "" when it is not a date. */
+export function shortDay(iso: string | null | undefined, withYear = false): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
+  if (!m) return "";
+  return dtf({ timeZone: "UTC", month: "short", day: "numeric", ...(withYear ? { year: "numeric" } : {}) })
+    .format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])));
 }
 
 // Categorical palette, dark-surface steps (validated order; see docs/ui.md).
@@ -131,15 +171,15 @@ const day = (t: number | string) => (typeof t === "number" ? new Date(t) : new D
  *  months, "Nov 2025" beyond that (never "Nov 25", which reads like a day). `t` is ms or "YYYY-MM-DD". */
 export function axisDate(t: number | string, span: number): string {
   const d = day(t);
-  if (span <= 1.5) return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-  if (span <= 8) return d.toLocaleString("en-US", { weekday: "short", hour: "numeric" });
-  if (span <= 150) return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  return d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+  if (span <= 1.5) return dtf({ hour: "numeric", minute: "2-digit" }).format(d);
+  if (span <= 8) return dtf({ weekday: "short", hour: "numeric" }).format(d);
+  if (span <= 150) return dtf({ month: "short", day: "numeric" }).format(d);
+  return dtf({ month: "short", year: "numeric" }).format(d);
 }
 
 /** The full date (and time when the bars are intraday) for a chart tooltip. */
 export function tipDate(t: number | string, intraday = false): string {
-  return day(t).toLocaleString("en-US", { dateStyle: "medium", ...(intraday ? { timeStyle: "short" } : {}) });
+  return dtf({ dateStyle: "medium", ...(intraday ? { timeStyle: "short" } : {}) }).format(day(t));
 }
 
 /**

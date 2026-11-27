@@ -9,7 +9,7 @@ import { api, getBackend, ServerBackend, type FilingLink, type InsidersCompany, 
 import { TickerInput } from "../components/Modals";
 import { Investor, Investors, PersonPie, Whales } from "./InsidersWhales";
 import { findInvestors } from "../famousInvestors";
-import { pct } from "../format";
+import { num, pct } from "../format";
 import { extLink } from "../safe";
 
 type View = { kind: "officials" | "companies" | "uk" | "executive" | "eu" | "whales" | "investors" } | { kind: "person"; name: string } | { kind: "company"; ticker: string }
@@ -24,9 +24,11 @@ let chosenYear = THIS_YEAR;              // survives moving between Insiders rou
 
 const usd = (v: number | null | undefined, compact = true) => v == null ? "—"
   : compact && Math.abs(v) >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : compact && Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(1)}M`
-  : compact && Math.abs(v) >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v).toLocaleString()}`;
+  : compact && Math.abs(v) >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${num(Math.round(v))}`;
 const range = (t: OfficialTrade) => t.amount_min && t.amount_max ? `${usd(t.amount_min)}–${usd(t.amount_max)}` : t.amount_min ? usd(t.amount_min) : t.amount;
 const gap = (t: OfficialTrade) => { const d = Math.round((Date.parse(t.notified) - Date.parse(t.date)) / 864e5); return t.date_suspect || !Number.isFinite(d) || d < 0 ? "" : `${d} d`; };
+/** A filed day as written ("2026-03-14") in a <time> element; only a real YYYY-MM-DD gets the machine-readable datetime. */
+const Day = ({ d, text = d }: { d: string; text?: string }) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? <time dateTime={d}>{text}</time> : <>{text}</>);
 const viaText = (v: string) => (v.includes("AI") ? "read by AI" : "via open dataset");
 const viaTitle = (v: string) => (v.includes("AI") ? "A scanned report: the AI read its pages; every row was checked, unclear rows were left out. Check the PDF."
   : "A report this app cannot read itself (a scan, or the Senate site refused this network): this row comes from kadoa's open dataset of the same official filings.");
@@ -222,21 +224,21 @@ function TradesTable({ rows, onPerson, onCompany, showName = true, limit = 60, r
   );
   return (
     <>
-      <div className="table-wrap">
+      <div className="table-wrap ins-scroll" tabIndex={0} role="region" aria-label="Trades">
         <table className="compact-table ins-table">
           <thead><tr><th>{reportedFirst ? "Traded (reported)" : "Traded"}</th>{showName && <th>Member</th>}<th>Stock</th><th>Buy / sell</th><th>Amount</th><th>Whose</th><th>{reportedFirst ? "Reported after" : "Reported"}</th><th /></tr></thead>
           <tbody>
             {rows.slice(0, n).map((t, i) => (
               <tr key={i}>
-                <td>{t.date_suspect ? <span className="late" title={`As filed. A trade cannot be after its report (${t.notified}): the date in the filing is probably mistyped.`}>{t.date} ?</span> : t.date}
-                  {reportedFirst && <span className="muted small"> ({t.notified.slice(5)})</span>}</td>
+                <td>{t.date_suspect ? <span className="late" title={`As filed. A trade cannot be after its report (${t.notified}): the date in the filing is probably mistyped.`}>{t.date} ?</span> : <Day d={t.date} />}
+                  {reportedFirst && <span className="muted small"> (<Day d={t.notified} text={t.notified.slice(5)} />)</span>}</td>
                 {showName && <td><button className="link" onClick={() => onPerson?.(t.name)}>{t.name}</button> <span className="muted small">{t.district}</span></td>}
                 <td className="ins-asset">{t.ticker && onCompany ? <button className="link tk" onClick={() => onCompany(t.ticker!)}>{t.ticker}</button> : <span className="tk">{t.ticker ?? ""}</span>}
                   <span className="muted small"> {t.asset.replace(/\s*\([A-Z.\-]+\)\s*$/, "").slice(0, 46)}</span>{t.type !== "stock" ? <span className="muted small"> · {t.type}</span> : null}</td>
                 <td><span className={`side ${side(t.tx)}`}>{t.tx}</span></td>
                 <td>{range(t)}</td>
                 <td className="muted small">{t.owner === "self" ? "" : t.owner}</td>
-                <td className="small">{reportedFirst ? gap(t) : t.notified}{t.late_days ? <span className="late" title="The STOCK Act gives 45 days"> {t.late_days} days late</span>
+                <td className="small">{reportedFirst ? gap(t) : <Day d={t.notified} />}{t.late_days ? <span className="late" title="The STOCK Act gives 45 days"> {t.late_days} days late</span>
                   : t.late_notice ? <span className="late" title="Reported more than 30 days after the official was told of the trade"> late</span> : null}</td>
                 <td><a {...extLink(t.source)} title="The official filing (PDF)">filing ↗</a>
                   {t.via && <div className="via small" title={viaTitle(t.via)}>{viaText(t.via)}</div>}</td>
@@ -295,8 +297,8 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
       <Progress st={o?.progress} empty={!has} />
       {has && o && (
         <>
-          <Tiles items={[["Trades reported in " + period, o.totals.trades.toLocaleString()], ["Members trading", o.totals.members], ["Buys", o.totals.buys.toLocaleString(), "up"],
-            ["Sells", o.totals.sells.toLocaleString(), "down"], ["Reported late (over 45 days)", o.totals.late]]} />
+          <Tiles items={[["Trades reported in " + period, num(o.totals.trades)], ["Members trading", o.totals.members], ["Buys", num(o.totals.buys), "up"],
+            ["Sells", num(o.totals.sells), "down"], ["Reported late (over 45 days)", o.totals.late]]} />
           <div className="card">
             <h2>What stands out <Info>Stocks traded in the last {o.signals.window_days} days. Several members making the same move says more than one trade does; it is still not proof of anything.</Info></h2>
             <div className="grid grid-2">
@@ -489,7 +491,7 @@ function Company({ ticker, year, onPerson, onAsk, onBack }: { ticker: string; ye
                   <tbody>{ins.slice(0, 40).map((r, i) => (
                     <tr key={i} title={r.text ?? ""}><td>{r.date}</td><td>{r.name}{onPhone() && r.role ? <div className="muted small">{r.role}</div> : null}</td><td className="small wide-only">{(r.role ?? "").replace("Chief Executive Officer", "CEO").replace("Chief Financial Officer", "CFO").replace("Chief Operating Officer", "COO").replace("Chief Technology Officer", "CTO")}</td>
                       <td><span className={`side ${r.kind === "buy" ? "buy" : r.kind === "sell" ? "sell" : "other"}`}>{r.kind}</span>{r.planned_10b5_1 && <span className="muted small" title="Made under a pre-arranged 10b5-1 trading plan: scheduled in advance, a weaker signal"> plan</span>}</td>
-                      <td className="wide-only">{r.shares != null ? r.shares.toLocaleString() : "—"}</td><td>{usd(r.value)}{r.source && <> <a {...extLink(r.source)} title="The Form 4 filing">↗</a></>}</td></tr>))}</tbody>
+                      <td className="wide-only">{r.shares != null ? num(r.shares) : "—"}</td><td>{usd(r.value)}{r.source && <> <a {...extLink(r.source)} title="The Form 4 filing">↗</a></>}</td></tr>))}</tbody>
                 </table></div>
               )}
               <p className="small" style={{ marginBottom: 0 }}><a {...extLink(c.sources.sec)}>SEC filings ↗</a> · <a {...extLink(c.sources.insiders)}>Yahoo ↗</a></p>
@@ -574,7 +576,7 @@ function Executive({ onCompany, onAsk }: { onCompany: (t: string) => void; onAsk
       <Progress st={e?.progress} empty={!e?.totals.trades} />
       {e && e.totals.trades > 0 && (
         <>
-          <Tiles items={[["Trades", e.totals.trades.toLocaleString()], ["Officials", e.totals.people], ["Buys", e.totals.buys, "up"],
+          <Tiles items={[["Trades", num(e.totals.trades)], ["Officials", e.totals.people], ["Buys", e.totals.buys, "up"],
             ["Sells", e.totals.sells, "down"], ["Reported late", e.totals.late]]} />
           <div className="card">
             <div className="card-head">

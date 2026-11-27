@@ -24,3 +24,28 @@ describe("seriesChange", () => {
     expect(seriesChange(null)).toBeNull();
   });
 });
+
+import { ago, localDay, shortDay, sqlTime } from "./format";
+describe("dates and stored times", () => {
+  it("reads SQLite's UTC 'YYYY-MM-DD HH:MM:SS' as a valid instant (s + 'Z' alone is Invalid Date in Safari)", () => {
+    expect(sqlTime("2026-01-02 03:04:05")?.getTime()).toBe(Date.UTC(2026, 0, 2, 3, 4, 5));
+    expect(sqlTime("2026-01-02T03:04:05Z")?.getTime()).toBe(Date.UTC(2026, 0, 2, 3, 4, 5));
+    expect([sqlTime(""), sqlTime(null), sqlTime("yesterday"), sqlTime("2026-13-45 99:99:99")]).toEqual([null, null, null, null]);
+  });
+  it("names the user's own calendar day, not the UTC one", () => {
+    const late = new Date(2026, 2, 31, 23, 30);          // 23:30 local on Mar 31: the UTC day can already be Apr 1
+    expect(localDay(late)).toBe("2026-03-31");
+    expect(localDay(new Date(2028, 1, 29, 0, 5))).toBe("2028-02-29");
+  });
+  it("shows a date-only string as that day in any time zone", () => {
+    expect(shortDay("2026-01-01")).toBe("Jan 1");
+    expect(shortDay("2026-01-01", true)).toBe("Jan 1, 2026");
+    expect(shortDay("")).toBe("");
+  });
+  it("relative times pick the unit after rounding", () => {
+    const now = Date.UTC(2026, 5, 1);
+    const at = (secsAgo: number) => ago(now / 1000 - secsAgo, now);
+    expect([at(23), at(5 * 60), at(3599), at(3 * 3600), at(47.4 * 3600), at(2 * 86400), at(-10)])
+      .toEqual(["23s ago", "5m ago", "1h ago", "3h ago", "47h ago", "2d ago", "0s ago"]);
+  });
+});
