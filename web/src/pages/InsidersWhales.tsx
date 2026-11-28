@@ -1,7 +1,7 @@
 // Big trades and 5% filings ("Whales"), funds' holdings and an official's pie (Insiders tab). Everything here comes from filed reports:
 // SEC Form 4 / Schedules 13D-13G / Form 13F, and the officials' own trade reports. Nothing is guessed or estimated.
-import { useEffect, useMemo, useState } from "react";
-import { api, type FundAnswer, type FundHolding, type FundSearch, type OfficialTrade, type WhaleRow, type WhalesAnswer } from "../api";
+import { type KeyboardEvent, useEffect, useId, useMemo, useState } from "react";
+import { api, getBackend, type FundAnswer, type FundHistory, type FundHolding, type FundQuarter, type FundSearch, type OfficialTrade, type WhaleRow, type WhalesAnswer } from "../api";
 import { Donut, type Slice } from "../components/Donut";
 import { FAMOUS_INVESTORS, famousByCik, filerMatches, findInvestors, type Famous } from "../famousInvestors";
 import { extLink } from "../safe";
@@ -215,7 +215,7 @@ export function Investor({ cik, onBack }: { cik: number; onBack: () => void }) {
                 <button key={k} className={show === k ? "on" : ""} onClick={() => setShow(k)}>{k === "all" ? "All" : k[0].toUpperCase() + k.slice(1)}</button>))}</div></div>
             <div className="table-wrap"><table className="compact-table">
               <thead><tr><th>Company</th><th className="hide-sm">Weight</th><th>Value</th><th>Change</th></tr></thead>
-              <tbody>{list.slice(0, 80).map((h) => <HoldingRow key={h.cusip} h={h} />)}</tbody>
+              <tbody>{list.slice(0, 80).map((h) => <HoldingRow key={h.cusip} h={h} cik={cik} />)}</tbody>
             </table></div>
             {d.sold_out.length > 0 && show === "all" && <p className="small" style={{ marginBottom: 0 }}><b className="down">Sold out:</b> {d.sold_out.slice(0, 12).map((h) => h.name).join(" · ")}
               {d.sold_out.length > 12 ? ` and ${d.sold_out.length - 12} more` : ""}</p>}
@@ -226,12 +226,104 @@ export function Investor({ cik, onBack }: { cik: number; onBack: () => void }) {
   );
 }
 
-function HoldingRow({ h }: { h: FundHolding }) {
+function HoldingRow({ h, cik }: { h: FundHolding; cik: number }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
   const ch = h.change === "new" ? <span className="badge up">NEW</span>
     : h.change === "added" ? <span className="up">+{h.change_pct}%</span>
     : h.change === "reduced" ? <span className="down">{h.change_pct}%</span>
     : h.split ? <span className="muted" title="The share count changed by a stock split, not a trade">split {h.split}</span> : <span className="muted">—</span>;
-  return <tr><td><b>{h.name}</b> <span className="muted small hide-sm">{h.class}</span></td><td className="hide-sm">{h.weight?.toFixed(1)}%</td><td>{money(h.value)}</td><td>{ch}</td></tr>;
+  const name = <><b>{h.name}</b> <span className="muted small hide-sm">{h.class}</span></>;
+  const can = !!getBackend().insidersFundHistory;          // a holding's last 8 quarters (tap to open)
+  return <>
+    <tr className={open ? "pos-open" : undefined}>
+      <td>{can ? <button className="pos-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{name}</button> : name}</td>
+      <td className="hide-sm">{h.weight?.toFixed(1)}%</td><td>{money(h.value)}</td><td>{ch}</td></tr>
+    {open && <tr className="pos-row" id={id}><td colSpan={4}><PositionSpark cik={cik} cusip={h.cusip} name={h.name} /></td></tr>}
+  </>;
+}
+
+// ---------------------------------------------------------------- one holding over the last 8 quarters (tap a row)
+const count = (v: number) => v >= 1e9 ? `${(v / 1e9).toFixed(1).replace(/\.0$/, "")}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1).replace(/\.0$/, "")}M`
+  : v >= 1e4 ? `${Math.round(v / 1e3)}K` : num(Math.round(v));
+const moved = (q: FundQuarter) => q.split ? `split ${q.split}` : q.change === "new" ? "new" : q.change === "sold" ? "sold"
+  : q.change === "added" || q.change === "cut" ? `${q.change_pct! > 0 ? "+" : "−"}${Math.abs(q.change_pct!)}%` : "";
+const sayQ = (q: FundQuarter) => !q.read ? `${shortDay(q.period, true)}: filing could not be read`
+  : `${shortDay(q.period, true)}: ${q.shares ? `${count(q.shares)} sh · ${money(q.value)}` : "not held"}${moved(q) ? ` · ${moved(q)}` : ""}`;
+const cache = new Map<string, FundHistory>();              // finished answers, per fund and holding (filings never change)
+const SW = 320, SH = 64, SP = 9;
+
+export function PositionSpark({ cik, cusip, name }: { cik: number; cusip: string; name: string }) {
+  const key = `${cik}:${cusip}`;
+  const [d, setD] = useState<FundHistory | null>(() => cache.get(key) ?? null);
+  const [err, setErr] = useState<string | null>(null);
+  const [late, setLate] = useState(false);
+  const [sel, setSel] = useState<number | null>(null);
+  useEffect(() => {
+    if (cache.has(key)) return;
+    let alive = true, timer = 0;
+    const until = Date.now() + 120_000;                       // never a spinner forever: after 2 minutes, show what came
+    const tick = () => api.insidersFundHistory!(cik, cusip).then((r) => {
+      if (!alive) return;
+      setD(r);
+      if (r.error) setErr(r.error);
+      else if (r.partial && Date.now() < until) timer = window.setTimeout(tick, 1500);
+      else if (r.partial) setLate(true);
+      else if (!r.needs_contact) cache.set(key, r);
+    }).catch((e) => alive && setErr((e as Error).message));
+    tick();
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [key, cik, cusip]);
+  const qs = d?.quarters ?? [];
+  const pts = useMemo(() => {
+    // the line is drawn in today's shares (a 4:1 split is not a jump); the readout says the shares as filed
+    const adj = qs.map((q) => q.shares), n = Math.max(qs.length, 2);
+    for (let i = qs.length - 1, f = 1; i >= 0; i--) {
+      if (adj[i] != null) adj[i]! *= f;
+      const m = /^(\d+):(\d+)$/.exec(qs[i].split ?? "");
+      if (m) f *= Number(m[1]) / Number(m[2]);
+    }
+    const max = Math.max(1, ...adj.map((v) => v ?? 0));
+    return qs.map((q, i) => ({ q, x: SP + (i * (SW - 2 * SP)) / (n - 1), y: adj[i] == null ? null : SH - SP - ((adj[i]! / max) * (SH - 2 * SP)) }));
+  }, [qs]);
+  if (d?.needs_contact) return <p className="small muted">{d.needs_contact}</p>;
+  if (err && !qs.length) return <p className="small down">{err}</p>;
+  if (!qs.length) return <div className="skeleton pos-skel" aria-label="Reading the quarters" />;
+  const path = pts.map((p, i) => p.y == null ? "" : `${i && pts[i - 1].y != null ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join("");
+  const at = sel ?? pts.length - 1, cur = pts[at];
+  const key2 = (e: KeyboardEvent) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setSel(Math.min(pts.length - 1, Math.max(0, at + (e.key === "ArrowLeft" ? -1 : 1)))); }
+  };
+  return (
+    <figure className="pos-spark">
+      <svg viewBox={`0 0 ${SW} ${SH}`} role="img" tabIndex={0} onKeyDown={key2} onMouseLeave={() => setSel(null)}
+           aria-label={`${name}, shares held at each quarter's end: ${qs.map(sayQ).join("; ")}`}>
+        <line x1={SP} x2={SW - SP} y1={SH - SP} y2={SH - SP} className="pos-base" />
+        <path d={path} className="pos-line" />
+        {pts.map((p, i) => p.y == null ? null : <PosMark key={p.q.period} x={p.x} y={p.y} q={p.q} on={i === at} />)}
+        {pts.map((p, i) => <rect key={`h${p.q.period}`} x={p.x - (SW - 2 * SP) / Math.max(pts.length - 1, 1) / 2} y={0} width={(SW - 2 * SP) / Math.max(pts.length - 1, 1)} height={SH}
+          className="pos-hit" onMouseEnter={() => setSel(i)} onClick={() => setSel(i)} />)}
+      </svg>
+      <figcaption>
+        <span className="pos-ends muted small"><Day d={qs[0].period} year /><Day d={qs[qs.length - 1].period} year /></span>
+        <span className="small" aria-live="polite">{sayQ(cur.q)}</span>
+        {(d!.partial || late) && <span className="muted small"> · {late ? "some quarters are still loading: reopen later" : `reading ${d!.done} of ${d!.total || "…"}`}</span>}
+        {d!.failed > 0 && !d!.partial && <span className="muted small"> · {d!.failed} filing{d!.failed === 1 ? "" : "s"} could not be read</span>}
+        {d!.amended.length > 0 && <span className="muted small"> · amendments applied</span>}
+      </figcaption>
+      {d!.warnings.map((w) => <div key={w} className="warn-box small">Check the filing: {w}.</div>)}
+    </figure>
+  );
+}
+
+/** A quarter's dot: ▲ new or added, ▼ cut or sold, a ring for a split, a small dot otherwise. */
+function PosMark({ x, y, q, on }: { x: number; y: number; q: FundQuarter; on: boolean }) {
+  const r = on ? 5 : 4;
+  const shape = q.split ? <circle cx={x} cy={y} r={r} className="pos-split" />
+    : q.change === "new" || q.change === "added" ? <path d={`M${x},${y - r - 1}L${x + r},${y + r - 1}L${x - r},${y + r - 1}Z`} className="pos-up" />
+    : q.change === "cut" || q.change === "sold" ? <path d={`M${x},${y + r + 1}L${x + r},${y - r + 1}L${x - r},${y - r + 1}Z`} className="pos-down" />
+    : <circle cx={x} cy={y} r={on ? 4 : 2.5} className="pos-dot" />;
+  return <g>{on && <circle cx={x} cy={y} r={r + 4} className="pos-ring" />}{shape}</g>;
 }
 
 // ---------------------------------------------------------------- an official's pie (from their trade reports)
