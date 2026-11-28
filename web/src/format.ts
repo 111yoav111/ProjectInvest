@@ -68,10 +68,17 @@ export function shares(v: number | null | undefined): string {
   return hidden && v != null ? "••" : num(v);
 }
 
-/** Signed per-share price change, e.g. "+$6.04" (public, never hidden). */
+/** Signed per-share price change, e.g. "+$6.04" (public, never hidden). A change of 10 cents or more reads in cents
+ *  ("+$0.75", not "+$0.7494"); a smaller one keeps its digits ("+$0.0123"), or it would round to nothing. */
 export function signedPrice(v: number | null | undefined, cur = "USD"): string {
   if (v == null || !isFinite(v)) return "—";
-  return (v > 0 ? "+" : v < 0 ? "−" : "") + price(Math.abs(v), cur);
+  const a = Math.abs(v);
+  let body: string;
+  if (a >= 0.1 && a < 1) {
+    try { body = nf(`${cur}|cents`, { style: "currency", currency: cur, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(a); }
+    catch { body = `${a.toFixed(2)} ${cur}`; }
+  } else body = price(a, cur);
+  return (v > 0 ? "+" : v < 0 ? "−" : "") + body;
 }
 
 export function num(v: number | null | undefined, max = 4): string {

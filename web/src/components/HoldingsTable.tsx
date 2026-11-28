@@ -4,8 +4,9 @@ import { money, pct, price, shares, signedMoney, tone } from "../format";
 
 type Key = "ticker" | "value" | "weight" | "change_pct" | "day_change" | "pl" | "pl_pct";
 
-export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, onOpen, compact = false }: {
+export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, onOpen, compact = false, extShown = false }: {
   holdings: Holding[]; currency: string; compact?: boolean; onOpen?: (h: Holding) => void;
+  extShown?: boolean;          // a pre-market / after-hours card above already lists every stock's move
   onEdit: (h: Holding) => void; onTrades: (h: Holding) => void; onDelete: (h: Holding) => void;
 }) {
   const [sort, setSort] = useState<{ k: Key; dir: 1 | -1 }>({ k: "value", dir: -1 });
@@ -31,9 +32,9 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
             <div><span className="tk">{h.ticker}</span> <span className="muted small">{pct(h.weight, false, 1)}</span></div>
             <div className="r">{money(h.value, currency)}</div>
             <div className="sub">{shares(h.shares)} × {price(h.price, h.currency)} · {h.name}</div>
-            <div className="r small"><span className={tone(h.change_pct)}>{pct(h.change_pct)}</span>{" · "}
-              <span className={tone(h.pl_pct)} title="Total return">{pct(h.pl_pct)}</span></div>
-            {h.ext_price != null && <ExtBadge h={h} />}
+            <div className="r small"><span className={tone(h.change_pct)}>{pct(h.change_pct)}</span> <span className="hold-lbl">today</span>{" · "}
+              <span className={tone(h.pl_pct)}>{pct(h.pl_pct)}</span> <span className="hold-lbl">total</span></div>
+            {h.ext_price != null && !extShown && <ExtBadge h={h} />}
           </button>
         ))}
       </div>

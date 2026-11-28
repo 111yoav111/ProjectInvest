@@ -888,3 +888,6 @@ body.phone-ui .overlay { padding-top: calc(4vh + env(safe-area-inset-top, 0px));
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 html:has(body.phone-ui) { overscroll-behavior-y: none; }   /* on the root: overscroll-behavior on <body> is not used for the page */
 body.phone-ui { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+
+/* feature: polish */
+.hold-lbl { color: var(--muted); font-size: 11px; }    /* "today" / "total" after the two % on a phone holding row */
