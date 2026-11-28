@@ -909,3 +909,27 @@ body.phone-ui .overlay { padding-top: calc(4vh + env(safe-area-inset-top, 0px));
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 html:has(body.phone-ui) { overscroll-behavior-y: none; }   /* on the root: overscroll-behavior on <body> is not used for the page */
 body.phone-ui { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+
+/* ---------------------------------------------------------------- UI polish: touch, focus, state changes, light-look contrast */
+/* touch screens: every small control gets a 44px tall tap area (mouse layouts keep their compact size) */
+@media (pointer: coarse) {
+  .seg button, .chip, .btn.sm, .ticker-chip, .range-custom input { min-block-size: 44px; }
+  .seg button { min-inline-size: 44px; }
+  .icon-btn { inline-size: 44px; block-size: 44px; }
+  .info-btn { position: relative; }
+  .info-btn::after { content: ""; position: absolute; inset: -11px; }   /* 22px dot, 44px target */
+}
+/* buttons shown on row hover also show for the keyboard and on screens without hover */
+tr:focus-within .row-actions { opacity: 1; }
+@media (hover: none) { .row-actions { opacity: 1; } }
+/* state changes ease in instead of snapping (colour only: nothing moves) */
+.tab, .chip, .legend li, .result, .mover, .fund-pick, .investor-card, .ins-co, .ins-barrow, .ins-signal, .report-item, .look-sw, .icon-btn,
+.suggest button, button.hold-item, tr td {
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+/* the light "Paper" look: gains, losses and notices stay readable on white (4.5:1) */
+:root[data-scheme="light"] { --up: #0b7a0b; --down: #c43c3c; --warn: #a35300; }
+:root[data-scheme="light"] .err { color: #9b2c2c; }
+:root[data-scheme="light"] .ok-note { color: #1d6b1d; }
+/* no text below 11px */
+.ext-tag, .own { font-size: 11px; }

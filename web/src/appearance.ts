@@ -67,7 +67,10 @@ export function varsOf(l: Look): Record<string, string> {
   if (l.page) v["--page"] = l.page;
   if (l.glow !== 1) v["--glow"] = String(l.glow);
   if (l.radius !== 18) { v["--card-radius"] = `${l.radius}px`; v["--radius"] = `${Math.round(l.radius * 2 / 3)}px`; }
-  if (l.safeColors) { v["--up"] = "#3b8fe8"; v["--down"] = "#f08a24"; }
+  if (l.safeColors) {   // colour-blind safe blue/orange; darker on the light look so text keeps 4.5:1
+    const light = pal?.light ?? false;
+    v["--up"] = light ? "#1f6fc9" : "#3b8fe8"; v["--down"] = light ? "#a35300" : "#f08a24";
+  }
   return v;
 }
 
