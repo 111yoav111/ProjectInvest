@@ -25,7 +25,19 @@ export type Snapshot = {
 };
 export type History = { base_currency: string; mode: string; points: { date: string; value: number }[];
   started_by?: string[];             // ("actual" mode) holdings with no earlier prices, which made the chart start later
-  joined?: { ticker: string; from: string }[] };   // ("current" mode) holdings with prices only from a later day
+  joined?: { ticker: string; from: string }[];    // ("current" mode) holdings with prices only from a later day
+  parts?: HistoryParts | null };                    // what moved the line, per holding (null: the parts do not add up)
+/** What moved the history line: per holding, the running total of its gain (price + currency effect) since the first
+ *  point, one per point, and the money put in or taken out by trades. A period's parts are the differences of its ends. */
+export type HistoryParts = { tickers: string[]; gain: number[][]; flow: number[] };
+/** What moved the portfolio over a range, per holding, in the base currency (backend/invest/portfolio.py `explain`).
+ *  gain = price + fx (the currency effect, null when priced in the base currency); flow = money in (+) or out (-) by
+ *  trades. start_value + gain + flows = end_value exactly; when the parts do not add up, `exact` is false and no rows. */
+export type Attribution = {
+  base_currency: string; range?: string; from: string | null; to: string | null; start_value: number | null; end_value: number | null;
+  flows: number | null; gain: number | null; pct: number | null; exact: boolean; missing: string[];
+  rows: { ticker: string; currency: string; gain: number; price: number; fx: number | null; flow: number; pct: number | null }[];
+};
 /** Everything the stock page shows (phone: from Yahoo; PC server: from yfinance, with fundamentals). */
 export type StockDetail = {
   gaps?: string[];                      // parts that did not load this time (the page shows the rest)
@@ -344,6 +356,8 @@ export interface Backend {
   readonly kind: "server" | "phone";
   portfolio(force?: boolean): Promise<Snapshot>;
   history(range: string, mode: string): Promise<History>;
+  /** What moved the portfolio over a range (1D, 1W, 1M, YTD, 1Y, MAX). */
+  attribution?(range: string): Promise<Attribution>;
   setHolding(h: Record<string, unknown>): Promise<unknown>;
   deleteHolding(t: string): Promise<unknown>;
   trades(t?: string): Promise<Trade[]>;
@@ -425,6 +439,7 @@ export class ServerBackend implements Backend {
 
   portfolio = (force = false) => this.req<Snapshot>("GET", `/api/portfolio${force ? "?force=true" : ""}`);
   history = (range: string, mode: string) => this.req<History>("GET", `/api/history?range=${range}&mode=${mode}`);
+  attribution = (range: string) => this.req<Attribution>("GET", `/api/attribution?range=${encodeURIComponent(range)}`);
   setHolding = (h: Record<string, unknown>) => this.req("POST", "/api/holdings", h);
   deleteHolding = (t: string) => this.req("DELETE", `/api/holdings/${encodeURIComponent(t)}`);
   trades = (t?: string) => this.req<Trade[]>("GET", `/api/transactions${t ? `?ticker=${encodeURIComponent(t)}` : ""}`);
@@ -487,6 +502,7 @@ export const getBackend = () => active;
 export const api: Omit<Backend, "kind"> = {
   portfolio: (force) => active.portfolio(force),
   history: (r, m) => active.history(r, m),
+  attribution: (r) => active.attribution ? active.attribution(r) : Promise.reject(new Error("Not available here")),
   setHolding: (h) => active.setHolding(h),
   deleteHolding: (t) => active.deleteHolding(t),
   trades: (t) => active.trades(t),

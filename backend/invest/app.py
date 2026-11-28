@@ -346,6 +346,19 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
             bad(e)
         return await run(pf.history, start.isoformat(), mode)
 
+    @app.get("/api/attribution")
+    async def attribution(range: str = "1M"):
+        """What moved the portfolio over a range: per holding, price and currency effects; trades count as flows."""
+        from . import ranges
+        r = ranges.normalize(range)
+        start = None
+        if r != "1D":
+            try:
+                start = ranges.start_date(r, RANGES).isoformat()
+            except ValueError as e:
+                bad(e)
+        return {**await run(pf.attribution, start), "range": r}
+
     @app.post("/api/holdings")
     async def set_holding(h: HoldingIn):
         if h.mode == "shares":

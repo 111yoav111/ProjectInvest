@@ -333,13 +333,21 @@ class Portfolio:
     def history(self, start: str, mode: str = "actual") -> dict:
         """Daily portfolio value in base currency (holdings only, excludes cash).
         mode='actual': shares held on each day, from the transaction dates.
-        mode='current': today's holdings, valued back in time (what-if)."""
+        mode='current': today's holdings, valued back in time (what-if).
+        `parts`: what moved the line, per holding (running totals, one per point: see `line_parts`)."""
+        out, frame = self._history(start, mode)
+        if frame is not None and out["points"]:
+            out["parts"] = line_parts(frame)
+        return out
+
+    def _history(self, start: str, mode: str) -> tuple[dict, Optional[dict]]:
+        """The history and the frame its line is made of: per holding, its closes, rates and shares on the line's days."""
         base = self.base_currency()
         txs = self._txs()
         pos = self.positions()
         tickers = sorted({t["ticker"] for t in txs}) if mode == "actual" else sorted(pos)
         if not tickers:
-            return {"base_currency": base, "mode": mode, "points": []}
+            return {"base_currency": base, "mode": mode, "points": []}, None
         assets = {a["ticker"]: a for a in self.db.all("SELECT * FROM assets")}
         # Currency from the quotes for what is held (already cached by the summary) and for any row
         # without one, so an ILS stock saved as USD by an old failed lookup is valued right.
@@ -348,12 +356,12 @@ class Portfolio:
         fx_cols = [fx_ticker(c, base) for c in curs]
         px = self._closes(tickers + fx_cols, start)
         if px.empty:
-            return {"base_currency": base, "mode": mode, "points": []}
+            return {"base_currency": base, "mode": mode, "points": []}, None
         px = px.sort_index().ffill()
         if mode == "actual":        # nothing is held before the first trade: those days are not shown
             px = px[px.index >= pd.Timestamp(min(r["date"] for r in txs))]
             if px.empty:
-                return {"base_currency": base, "mode": mode, "points": []}
+                return {"base_currency": base, "mode": mode, "points": []}, None
         idx = px.index
         total = pd.Series(0.0, index=idx)
         # Start on the first day where every ticker HELD that day (shares > 0) has a price and, if
@@ -363,6 +371,7 @@ class Portfolio:
         ok = pd.Series(True, index=idx)
         gaps: dict[str, pd.Series] = {}       # per ticker: days it is held but has no price (they push the start)
         vals: dict[str, pd.Series] = {}       # per ticker: its value each day, NaN where it has no price
+        cols: dict[str, tuple] = {}           # per ticker: (closes, rate, shares, currency) for the attribution
         by_ticker: dict[str, list[dict]] = {}
         for r in txs:
             by_ticker.setdefault(r["ticker"], []).append(r)
@@ -382,8 +391,14 @@ class Portfolio:
             ok &= ~gaps[t]
             total = total.add((shares * px[t] * rate).fillna(0.0), fill_value=0.0)
             vals[t] = shares * px[t] * rate
+            cols[t] = (px[t], pd.Series(rate, index=idx) if cur == base else rate, shares, cur)
         if mode == "current":
-            return {"base_currency": base, "mode": mode, **_chained(vals)}
+            ch = _chained(vals)
+            line, scale = ch.pop("_line", None), ch.pop("_scale", None)
+            out = {"base_currency": base, "mode": mode, **ch}
+            if line is None:
+                return out, None
+            return out, _frame(line, cols, scale=scale)
         started_by: list[str] = []
         if ok.any():
             first = ok.idxmax()
@@ -394,7 +409,185 @@ class Portfolio:
             if k > 0 and (first - idx[0]).days > 7:
                 started_by = sorted(t for t, g in gaps.items() if bool(g.iloc[k - 1]))
         pts = [{"date": d.strftime("%Y-%m-%d"), "value": float(v)} for d, v in total.items() if np.isfinite(v)]
-        return {"base_currency": base, "mode": mode, "points": thin(pts), "started_by": started_by}
+        out = {"base_currency": base, "mode": mode, "points": thin(pts), "started_by": started_by}
+        return out, _frame(total, cols, trades=by_ticker, start=start)
+
+    # ------------------------------------------------------------ what moved the portfolio
+    def attribution(self, start: Optional[str]) -> dict:
+        """What moved the portfolio since `start` (None: since the last close, at live prices), per holding, in the base
+        currency: the price effect, the currency effect where the holding is priced in another currency, and the
+        money put in or taken out by trades in the range (flows, not gains). The parts add up to the value change
+        exactly, or nothing is shown (`exact` false, no rows)."""
+        base = self.base_currency()
+        if start is None:
+            return explain(self._live_frame(base), base)
+        frame = self._history(start, "actual")[1]
+        return explain(frame, base)
+
+    def _live_frame(self, base: str) -> Optional[dict]:
+        """Since the last close: two "days", each holding's previous close and its live price (the dashboard's Today),
+        with today's trades as flows."""
+        txs = self._txs()
+        today = dt.date.today().isoformat()
+        before = build_positions([t for t in txs if t["date"] < today])
+        trades: dict[str, list[dict]] = {}
+        for r in txs:
+            if r["date"] >= today:
+                trades.setdefault(r["ticker"], []).append(r)
+        tickers = sorted({t for t, p in before.items() if p.shares > EPS} | set(trades))
+        if not tickers:
+            return None
+        qs = self.quotes.get(tickers)
+        curs = {q.currency for q in qs.values()} - {base}
+        fq = self.quotes.get([fx_ticker(c, base) for c in curs]) if curs else {}
+        cols, missing = {}, []
+        for t in tickers:
+            q = qs.get(t)
+            f = None if q is None or q.currency == base else fq.get(fx_ticker(q.currency, base))
+            if q is None or q.price is None or not q.prev_close or (q.currency != base and (f is None or f.price is None)):
+                missing.append(t)
+                continue
+            # The rate at the last close: the pair's own previous close (none known: no currency effect is shown).
+            x1 = 1.0 if q.currency == base else f.price
+            x0 = 1.0 if q.currency == base else (f.prev_close or None)
+            s0 = before[t].shares if t in before else 0.0
+            tr = [(1, r["shares"] if r["side"] == "buy" else -r["shares"], r["price"], r["fee"]) for r in trades.get(t, [])]
+            cols[t] = {"px": [q.prev_close, q.price], "fx": [x1 if x0 is None else x0, x1],
+                       "sh": [s0, s0 + sum(x[1] for x in tr)], "tr": tr, "cur": q.currency, "fx_known": x0 is not None}
+        line = [sum(c["sh"][i] * c["px"][i] * c["fx"][i] for c in cols.values()) for i in (0, 1)]
+        return {"dates": [None, today], "cols": cols, "line": line, "scale": None, "from_empty": False, "missing": missing}
+
+
+def _frame(line: pd.Series, cols: dict[str, tuple], scale: Optional[pd.Series] = None,
+           trades: Optional[dict[str, list[dict]]] = None, start: Optional[str] = None) -> dict:
+    """The line's days as plain lists (None = no price), for `attribute`. With `trades` (actual holdings): the trades
+    after the first day are flows, placed on the first shown day on or after their date (as `_held` counts them). When
+    nothing was held before `start`, the line starts from nothing and the trades up to its first day are flows too."""
+    idx = line.index
+    n = len(idx)
+    out = {}
+    held_before = False
+    for t, (p, x, sh, cur) in cols.items():
+        p, x, sh = p.reindex(idx), x.reindex(idx), sh.reindex(idx)
+        tr = []
+        for r in (trades or {}).get(t, []):
+            d = pd.Timestamp(r["date"])
+            q = r["shares"] if r["side"] == "buy" else -r["shares"]
+            if start is not None and r["date"] < start:
+                held_before = True
+            if d <= idx[0]:
+                tr.append((0, q, r["price"], r["fee"]))
+            else:
+                i = int(idx.searchsorted(d, side="left"))
+                if i < n:
+                    tr.append((i, q, r["price"], r["fee"]))
+        out[t] = {"px": _plain(p), "fx": _plain(x), "sh": [float(v) for v in sh.tolist()], "tr": tr, "cur": cur, "fx_known": True}
+    from_empty = trades is not None and not held_before
+    for c in out.values():          # trades up to the first day: part of the starting value, unless the line starts from nothing
+        c["tr"] = [r for r in c["tr"] if r[0] > 0 or from_empty]
+    return {"dates": [d.strftime("%Y-%m-%d") for d in idx], "cols": out, "line": [float(v) for v in line.tolist()],
+            "scale": None if scale is None else [float(v) for v in scale.reindex(idx).fillna(1.0).tolist()],
+            "from_empty": from_empty, "missing": []}
+
+
+def _plain(s: pd.Series) -> list[Optional[float]]:
+    return [None if v != v else float(v) for v in s.tolist()]
+
+
+def attribute(cols: dict[str, dict], n: int, scale: Optional[list[float]] = None, from_empty: bool = False) -> dict[str, dict]:
+    """Each holding's part of the portfolio's value change, day by day, in the base currency.
+
+    cols[t]: "px" its closes in its own currency (None = no price that day), "fx" the rate to the base currency, "sh" the
+    shares held at the end of each day, "tr" the trades in the range as (day, shares: + buy / - sell, price, fee).
+    Shares held from one day to the next earn the price move at the old rate (price effect) and the rate move on the new
+    price (currency effect). A trade is money in or out (a flow), not a gain: shares bought at p that close at P that
+    day gained shares x (P - p), less the fee. So each day: value change = price + currency + flow, exactly.
+    `scale`: the chained line's factor per day (today's holdings valued back; 1 once every holding has a price).
+    `from_empty`: nothing was held before the first day, so its trades are flows too (the line starts from 0).
+    Returns per holding the running totals "price", "fx" and "flow", one per day.
+    Same loop as `attribute` in web/src/local/portfolio.ts."""
+    out = {}
+    for t, c in cols.items():
+        px, fx, sh = c["px"], c["fx"], c["sh"]
+        by_day: dict[int, list[tuple]] = {}
+        for d, q, p, f in c["tr"]:
+            by_day.setdefault(d, []).append((q, p, f))
+        cp = cf = cw = 0.0
+        rp, rf, rw = [], [], []
+        for i in range(n):
+            if i > 0:
+                s0 = sh[i - 1]
+                if s0 > EPS and None not in (px[i - 1], fx[i - 1], px[i], fx[i]):
+                    k = scale[i] if scale else 1.0
+                    cp += k * s0 * (px[i] - px[i - 1]) * fx[i - 1]
+                    cf += k * s0 * px[i] * (fx[i] - fx[i - 1])
+            if (i > 0 or from_empty) and px[i] is not None and fx[i] is not None:
+                for q, p, f in by_day.get(i, ()):
+                    flow = (q * p + f) * fx[i]
+                    cw += flow
+                    cp += q * px[i] * fx[i] - flow
+            rp.append(cp)
+            rf.append(cf)
+            rw.append(cw)
+        out[t] = {"price": rp, "fx": rf, "flow": rw}
+    return out
+
+
+def _adds_up(parts: dict[str, dict], line: list[float], from_empty: bool, i: int) -> bool:
+    """Do the parts add up to the line's change from its start to day i? (A day a holding had no price breaks it.)"""
+    got = sum(p["price"][i] + p["fx"][i] + p["flow"][i] for p in parts.values())
+    want = line[i] - (0.0 if from_empty else line[0])
+    return abs(got - want) <= 0.01 + 1e-9 * max(abs(line[i]), abs(line[0]))
+
+
+def line_parts(frame: dict) -> Optional[dict]:
+    """What moved the history line, per holding: running totals since the first point (price + currency effect), plus
+    the money put in or taken out by trades, one per point (thinned like the points). A period's parts are the
+    differences between its two ends; they add up to the line's change. None when they do not add up."""
+    n = len(frame["dates"])
+    parts = attribute(frame["cols"], n, frame["scale"], frame["from_empty"])
+    if not n or not _adds_up(parts, frame["line"], frame["from_empty"], n - 1):
+        return None
+    keep = [i for i in range(n) if np.isfinite(frame["line"][i])]
+    keep = [keep[i] for i in _thin_idx(len(keep))]
+    tickers = sorted(parts)
+    return {"tickers": tickers,
+            "gain": [[round(parts[t]["price"][i] + parts[t]["fx"][i], 2) for i in keep] for t in tickers],
+            "flow": [round(sum(parts[t]["flow"][i] for t in tickers), 2) for i in keep]}
+
+
+def explain(frame: Optional[dict], base: str) -> dict:
+    """The attribution of a frame: per holding its gain (price + currency effect) and flows over the whole range, ranked
+    by size. `pct` is the gain on what was at work (the starting value plus money put in); the portfolio's `pct` is
+    the same over all holdings. Nothing to show, or parts that do not add up: no rows."""
+    empty = {"base_currency": base, "from": None, "to": None, "start_value": None, "end_value": None, "flows": None,
+             "gain": None, "pct": None, "exact": False, "rows": [], "missing": (frame or {}).get("missing", [])}
+    if not frame or len(frame["dates"]) < 2 or not frame["cols"]:
+        return empty
+    n = len(frame["dates"])
+    parts = attribute(frame["cols"], n, frame["scale"], frame["from_empty"])
+    if not _adds_up(parts, frame["line"], frame["from_empty"], n - 1):
+        return empty
+    rows = []
+    at_work = 0.0
+    for t, c in frame["cols"].items():
+        p = parts[t]
+        start_v = 0.0 if frame["from_empty"] else c["sh"][0] * (c["px"][0] or 0.0) * (c["fx"][0] or 0.0)
+        put_in = sum(max(0.0, (q * pr + f) * c["fx"][d]) for d, q, pr, f in c["tr"] if c["fx"][d] is not None)
+        at_work += start_v + put_in
+        gain = p["price"][-1] + p["fx"][-1]
+        if abs(gain) < 0.005 and abs(p["flow"][-1]) < 0.005:
+            continue
+        rows.append({"ticker": t, "currency": c["cur"], "gain": gain, "price": p["price"][-1],
+                     "fx": p["fx"][-1] if c["cur"] != base and c["fx_known"] else None, "flow": p["flow"][-1],
+                     "pct": gain / (start_v + put_in) if start_v + put_in > EPS else None})
+    rows.sort(key=lambda r: (-abs(r["gain"]), r["ticker"]))
+    start_value = 0.0 if frame["from_empty"] else frame["line"][0]
+    gain = sum(r["gain"] for r in rows)
+    flows = sum(r["flow"] for r in rows)
+    return {**empty, "from": frame["dates"][0], "to": frame["dates"][-1], "start_value": start_value,
+            "end_value": frame["line"][-1], "flows": flows, "gain": gain,
+            "pct": gain / at_work if at_work > EPS else None, "exact": True, "rows": rows}
 
 
 def _held(idx: pd.DatetimeIndex, rows: list[dict]) -> pd.Series:
@@ -415,9 +608,16 @@ def thin(pts: list[dict]) -> list[dict]:
     """Every k-th point of a very long series (decades of days), always keeping the last one."""
     if len(pts) <= MAX_POINTS:
         return pts
-    k = -(-len(pts) // MAX_POINTS)
-    out = pts[::k]
-    return out if out[-1] is pts[-1] else out + [pts[-1]]
+    return [pts[i] for i in _thin_idx(len(pts))]
+
+
+def _thin_idx(n: int) -> list[int]:
+    """The positions `thin` keeps out of n."""
+    if n <= MAX_POINTS:
+        return list(range(n))
+    k = -(-n // MAX_POINTS)
+    out = list(range(0, n, k))
+    return out if out[-1] == n - 1 else out + [n - 1]
 
 
 def _chained(vals: dict[str, pd.Series]) -> dict:
@@ -450,7 +650,10 @@ def _chained(vals: dict[str, pd.Series]) -> dict:
             joined.append({"ticker": t, "from": f.strftime("%Y-%m-%d")})
     joined.sort(key=lambda j: (j["from"], j["ticker"]))
     pts = [{"date": d.strftime("%Y-%m-%d"), "value": float(x)} for d, x in total.items() if np.isfinite(x)]
-    return {"points": thin(pts), "joined": joined, "started_by": []}
+    # For the attribution: each day the line moves by total[i-1] / den[i] times the sum of the holdings' own moves.
+    scale = (total.shift(1) / den).where(den > 0, 1.0)
+    scale.iloc[0] = 1.0
+    return {"points": thin(pts), "joined": joined, "started_by": [], "_line": total, "_scale": scale}
 
 
 def _group(holdings: list[dict], key: str, cash_total: float) -> list[dict]:
