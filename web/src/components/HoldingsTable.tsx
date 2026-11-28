@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { Holding } from "../api";
+import { Hint } from "./Hint";
 import { money, pct, price, shares, signedMoney, tone } from "../format";
 
 type Key = "ticker" | "value" | "weight" | "change_pct" | "day_change" | "pl" | "pl_pct";
@@ -16,11 +17,12 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
     return (((av as number) ?? -Infinity) - ((bv as number) ?? -Infinity)) * sort.dir;
   }), [holdings, sort]);
 
-  const th = (k: Key, label: string) => (
+  const th = (k: Key, label: string, hint?: string) => (
     <th scope="col" onClick={() => setSort((s) => ({ k, dir: s.k === k ? (s.dir === 1 ? -1 : 1) : -1 }))}
         aria-sort={sort.k === k ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
       {/* a real button, so the sort works from the keyboard too (the click reaches the header) */}
       <button type="button" className="th-sort">{label}<span aria-hidden>{sort.k === k ? (sort.dir === 1 ? " ↑" : " ↓") : ""}</span></button>
+      {hint && <Hint label={`About ${label}`}>{hint}</Hint>}
     </th>
   );
 
@@ -54,7 +56,7 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
             {th("weight", "Weight")}
             {th("day_change", "Day P/L")}
             {th("pl", "Total P/L")}
-            {th("pl_pct", "Return")}
+            {th("pl_pct", "Return", "Value now vs what the shares you hold cost: the total since you bought, not per year.")}
             <th scope="col"><span className="visually-hidden">Actions</span></th>
           </tr>
         </thead>

@@ -910,3 +910,21 @@ body.phone-ui { overscroll-behavior-y: none; -webkit-tap-highlight-color: transp
 
 /* feature: polish */
 .hold-lbl { color: var(--muted); font-size: 11px; }    /* "today" / "total" after the two % on a phone holding row */
+/* Hint: a small "i" that opens its words in a native popover bubble (tap, click or keyboard; light-dismiss) */
+.hint-btn { position: relative; display: inline-grid; place-items: center; inline-size: 15px; block-size: 15px; margin-inline-start: 5px; padding: 0;
+  vertical-align: 1px; border: 1px solid currentColor; border-radius: 50%; background: none; color: var(--muted); font: italic 700 10px/1 Georgia, serif;
+  cursor: pointer; }
+.hint-btn::after { content: ""; position: absolute; inset: -7px; }                        /* a bigger hit area around the small circle */
+@media (pointer: coarse) { .hint-btn::after { inset: -13px; } }                            /* about 40px under a finger */
+.hint-btn:hover, .hint-btn:focus-visible { color: var(--text); }
+.hint-pop { max-inline-size: min(280px, calc(100vw - 32px)); padding: 8px 12px; border: 1px solid var(--glass-border, var(--border)); border-radius: 10px;
+  background: var(--surface-2); color: var(--text-2); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); font-size: 13px; font-weight: 400; font-style: normal;
+  line-height: 1.45; letter-spacing: 0; text-align: start; text-transform: none; white-space: normal; cursor: auto; }
+@supports (position-area: block-end) {                     /* under its "i", flipped to stay on screen */
+  .hint-pop { inset: auto; margin: 6px 0; position-area: block-end; position-try-fallbacks: flip-block; }
+}
+@supports not (position-area: block-end) {                 /* older WebViews: a bar near the bottom, clear of the bottom navigation */
+  .hint-pop { inset: auto 16px calc(88px + env(safe-area-inset-bottom, 0px)); margin: 0; max-inline-size: none; }
+}
+.hero-actions .hint-slot { display: flex; align-items: center; }
+body.phone-ui .hero-actions .hint-slot { display: none; }
