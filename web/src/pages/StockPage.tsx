@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries } from "../api";
-import { HoldingModal, Modal, TradesModal } from "../components/Modals";
+import { confirmDeleteHolding, HoldingModal, Modal, TradesModal } from "../components/Modals";
 import { axisDate, money, pct, price, seriesChange, shares, signedMoney, signedPrice, tipDate, tone } from "../format";
 import { RangePicker } from "../components/RangePicker";
 import { extLink } from "../safe";
@@ -93,7 +93,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
   const open = !q?.market_state || q.market_state === "open" || q.market_state === "24h";
 
   async function remove() {
-    if (!confirm(`Remove ${ticker} and all its trades?`)) return;
+    if (!(await confirmDeleteHolding(ticker))) return;
     await api.deleteHolding(ticker);
     onChanged();
     onBack();
