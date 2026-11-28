@@ -6,6 +6,8 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools portfolio                  holdings, weights, P/L + profile + watchlist
   python -m invest.tools brief NVDA                 all structured scan areas at once + live quote + freshness checks
   python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov NVDA
+  python -m invest.tools fundamentals NVDA          10 years of yearly figures (SEC filings with a contact, else Yahoo)
+  python -m invest.tools fundamentals-check AAPL MSFT [--years 4] [--ref FILE]   SEC vs Yahoo: speed, coverage, differences
   python -m invest.tools bars NVDA [--interval 1d] [--range 1Y] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--max 150]
                                                     compact OHLCV rows (exchange time), merged into at most --max rows
   python -m invest.tools patterns NVDA [--window 3m] [--end YYYY-MM-DD]
@@ -255,6 +257,9 @@ def main(argv=None) -> int:
     b = sub.add_parser("brief"); b.add_argument("ticker"); b.add_argument("--skip", default="", help="comma list, e.g. patterns,gov_contracts")
     for c in ("company", "ratings", "insiders", "financials", "news", "price", "peers", "gov"):
         p = sub.add_parser(c); p.add_argument("ticker")
+    p = sub.add_parser("fundamentals"); p.add_argument("ticker")
+    p = sub.add_parser("fundamentals-check"); p.add_argument("tickers", nargs="+"); p.add_argument("--years", type=int, default=4)
+    p.add_argument("--ref", help="JSON file of reference SEC values, compared with Yahoo instead of asking the SEC")
     p = sub.add_parser("patterns"); p.add_argument("ticker"); p.add_argument("--window", default="3m"); p.add_argument("--end")
     p = sub.add_parser("bars"); p.add_argument("ticker"); p.add_argument("--interval", default="1d"); p.add_argument("--range", default="1Y")
     p.add_argument("--from", dest="start"); p.add_argument("--to", dest="end"); p.add_argument("--max", type=int, default=150)
@@ -285,7 +290,7 @@ def main(argv=None) -> int:
         # every symbol from the command line is checked once, here (they reach URLs, cache keys and the advisor's text)
         if t and a.cmd != "edit":
             t = a.ticker = valid_ticker(t)
-        if a.cmd == "quote":
+        if a.cmd in ("quote", "fundamentals-check"):
             a.tickers = [valid_ticker(x) for x in a.tickers][:200]
         if a.cmd == "peers-set":
             a.add, a.remove = [valid_ticker(x) for x in a.add], [valid_ticker(x) for x in a.remove]
@@ -301,6 +306,16 @@ def main(argv=None) -> int:
             out(getattr(yahoo, a.cmd)(t))
         elif a.cmd == "price":
             out(yahoo.price_stats(t))
+        elif a.cmd in ("fundamentals", "fundamentals-check"):
+            from ..disclosures.sec import NeedsContact
+            from ..settings import get_settings
+            from . import fundamentals_check as fc
+            st = get_settings(_db())
+            try:
+                out(fc.table(t, st) if a.cmd == "fundamentals" else fc.check(a.tickers, st, a.years, a.ref))
+            except NeedsContact as e:
+                out({"error": str(e)})
+                return 1
         elif a.cmd == "bars":
             from .bars import bars
             out(bars(t, a.interval, a.range, a.start, a.end, a.max))
