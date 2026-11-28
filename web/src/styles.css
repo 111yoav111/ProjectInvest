@@ -893,8 +893,8 @@ body.phone-ui { overscroll-behavior-y: none; -webkit-tap-highlight-color: transp
 /* ---------------------------------------------------------------- UI polish: touch, focus, state changes, light-look contrast */
 /* touch screens: every small control gets a 44px tall tap area (mouse layouts keep their compact size) */
 @media (pointer: coarse) {
-  .seg button, .chip, .btn.sm, .ticker-chip, .range-custom input { min-block-size: 44px; }
-  .seg button { min-inline-size: 44px; }
+  .seg button, .chip, .btn.sm, .ticker-chip, .range-custom input,
+  body.phone-ui :is(.seg button, .chip, .btn.sm), .whale-filters :is(.seg button, .chip), .alerts-page .chip { min-block-size: 44px; }
   .icon-btn { inline-size: 44px; block-size: 44px; }
   .info-btn { position: relative; }
   .info-btn::after { content: ""; position: absolute; inset: -11px; }   /* 22px dot, 44px target */
