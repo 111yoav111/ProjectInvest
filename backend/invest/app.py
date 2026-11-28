@@ -410,6 +410,13 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         from . import stock
         return await run(stock.calendar, _ticker(ticker))
 
+    # ---------------------------------------------------------------- rates and the economic calendar (macro.py)
+    @app.get("/api/macro")
+    async def macro_ep():
+        """The Fed's range, Treasury yields, FOMC meetings and the latest BLS numbers (official sources, in memory)."""
+        from . import macro
+        return await run(macro.macro)
+
     @app.get("/api/timing/{ticker}")
     async def timing_ep(ticker: str, view: str = "30m", force: bool = False):
         """When during the day is this stock usually at its low? (packages/intraday_timing)"""

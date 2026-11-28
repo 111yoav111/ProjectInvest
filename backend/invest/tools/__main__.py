@@ -15,6 +15,7 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools universe sp500 [--refresh]        the tickers in a scan universe
   python -m invest.tools scan [--universe sp500] [--style dip|long_term|momentum|value] [--top 12]
   python -m invest.tools alerts                     big moves / upcoming earnings on holdings
+  python -m invest.tools macro                      Fed range, Treasury yields and curve, FOMC results/dates, CPI, jobs
   python -m invest.tools report save .inbox/report.json --title "..." [--kind analysis] [--source terminal]
   python -m invest.tools report list
   python -m invest.tools peers-set NVDA --add AMD --remove INTC
@@ -129,13 +130,30 @@ def cmd_brief(ticker: str, skip: set[str]) -> dict:
     full = {"ticker": ticker, "company": co, **res}
     return {"as_of": fresh.now(), "ticker": ticker, "freshness": fresh.freshness(full), "company": co, **res,
             "still_needed_from_web": [
-                "7A world: rates/inflation/tariffs/wars affecting this business",
+                "7A world: rates/inflation (the `macro` tool has the Fed, yields, CPI, jobs)/tariffs/wars affecting this business",
                 f"7B country: news from {co.get('country') if isinstance(co, dict) else 'the home country'}",
                 f"7C sector: {co.get('industry') if isinstance(co, dict) else 'industry'} developments",
                 "5 politics: congress trades (quiverquant.com/congresstrading/stock/" + ticker + "), policy/subsidies, which political agenda is gaining power",
                 "8 competitors: launches, wins/losses of the peers above",
                 "3 credit rating if debt is material"],
             "seconds": round(time.time() - t0, 1)}
+
+
+def cmd_macro() -> dict:
+    """Compact: the rates now, the last few Fed decisions, the next meetings and the latest BLS numbers."""
+    from .. import macro
+    from . import fresh
+    r = macro.macro()
+    ev = r["events"]
+    y = r["yields"]
+    return {"as_of": fresh.now(),
+            "fed_range": r["fed"] and {"pct": f"{r['fed']['low']:.2f}-{r['fed']['high']:.2f}", "effr": r["fed"]["effr"], "date": r["fed"]["date"]},
+            "treasury": y and {k: y[k] for k in ("date", "m3", "y2", "y10", "y30", "spread", "curve")},
+            "fed_recent": [f"{e['date']} {e['detail']}" for e in ev if e["past"]][-4:],
+            "fed_next": [e["date"] for e in ev if not e["past"]][:3],
+            "bls": r["data"], "note": r["note"],
+            "failed": {k: v["error"] for k, v in r["sources"].items() if v["error"]} or None,
+            "sources": "home.treasury.gov, markets.newyorkfed.org (EFFR), federalreserve.gov (FOMC calendar), api.bls.gov"}
 
 
 def cmd_timing(ticker: str, view: str) -> dict:
@@ -248,6 +266,7 @@ def main(argv=None) -> int:
     p.add_argument("--top", type=int, default=12)
     p = sub.add_parser("universe"); p.add_argument("name"); p.add_argument("--refresh", action="store_true")
     sub.add_parser("alerts")
+    sub.add_parser("macro")
     p = sub.add_parser("peers-set"); p.add_argument("ticker"); p.add_argument("--add", nargs="*", default=[]); p.add_argument("--remove", nargs="*", default=[])
     p = sub.add_parser("report"); p.add_argument("action", choices=["save", "list"]); p.add_argument("file", nargs="?")
     p.add_argument("--title"); p.add_argument("--kind", default="analysis"); p.add_argument("--source", default="terminal")
@@ -309,6 +328,8 @@ def main(argv=None) -> int:
             out({"universe": a.name, "count": len(rows), "sample": [x["ticker"] for x in rows[:10]]})
         elif a.cmd == "alerts":
             out(cmd_alerts())
+        elif a.cmd == "macro":
+            out(cmd_macro())
         elif a.cmd == "peers-set":
             out(peers.set_overrides(t, a.add, a.remove))
         elif a.cmd == "report":

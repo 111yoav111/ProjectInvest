@@ -92,6 +92,7 @@ python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov 
 python -m invest.tools officials ticker|person|overview|uk ...   # officials' & insiders' trades (see the deep check below)
 python -m invest.tools timing TICKER [--view 1h|30m|15m]   # time of day the low usually falls, vs chance (also the app's Timing page)
 python -m invest.tools alerts                        # big moves + earnings within 7 days on holdings
+python -m invest.tools macro                         # Fed range, Treasury yields/curve, FOMC results + next dates, CPI, jobs (7A world)
 python -m invest.tools peers-set TICKER --add X --remove Y      # only when the user asks
 python -m invest.tools report save .inbox/report.json --title "..." --kind analysis|scan|daily|alert
 ```

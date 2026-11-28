@@ -283,6 +283,20 @@ export type StockCalendar = {
                last: { date: string | null; amount: number } | null } | null;
 };
 
+/** Rates and the economic calendar (official sources; a part that could not be confirmed is null, never guessed). */
+export type MacroEvent = { date: string; kind: "fed" | "fed_change"; label: string; detail: string; past: boolean; bp: number | null };
+export type Macro = {
+  fed: { date: string; effr: number | null; low: number; high: number } | null;
+  yields: { date: string; m3: number | null; y2: number; y10: number; y30: number | null; spread: number; curve: "inverted" | "normal" } | null;
+  events: MacroEvent[];
+  next: MacroEvent | null;
+  data: { cpi: { period: string; yoy: number } | null; jobs: { period: string; change_k: number; preliminary: boolean } | null;
+          unemployment: { period: string; rate: number } | null };
+  note: string;
+  sources: Record<"treasury" | "nyfed" | "fomc" | "bls", { ok: boolean; read_at: number | null; error: string | null }>;
+  as_of: number;
+};
+
 export interface Backend {
   readonly kind: "server" | "phone";
   portfolio(force?: boolean): Promise<Snapshot>;
@@ -305,6 +319,8 @@ export interface Backend {
   stock(ticker: string): Promise<StockDetail>;
   stockSeries(ticker: string, range: string): Promise<StockSeries>;
   stockCalendar(ticker: string): Promise<StockCalendar>;
+  /** The rates strip and the calendar's Fed / Treasury / BLS events. */
+  macro?(): Promise<Macro>;
   sector(name: string): Promise<SectorDetail>;
   timing(ticker: string, view: TimingView): Promise<Timing>;
   // Insiders tab (the phone reads a window of recent reports itself; the PC server reads whole years)
@@ -373,6 +389,7 @@ export class ServerBackend implements Backend {
   stock = (t: string) => this.req<StockDetail>("GET", `/api/stock/${encodeURIComponent(t)}`);
   stockSeries = (t: string, range: string) => this.req<StockSeries>("GET", `/api/stock/${encodeURIComponent(t)}/series?range=${range}`);
   stockCalendar = (t: string) => this.req<StockCalendar>("GET", `/api/stock/${encodeURIComponent(t)}/calendar`);
+  macro = () => this.req<Macro>("GET", "/api/macro");
   sector = (name: string) => this.req<SectorDetail>("GET", `/api/sector/${encodeURIComponent(name)}`);
   patterns = (t: string, window: string) => this.req<PatternPage>("GET", `/api/patterns/${encodeURIComponent(t)}?window=${window}`);
   insidersStatus = (year: number) => this.req<InsidersStatus>("GET", `/api/insiders/status?year=${year}`);
@@ -425,6 +442,7 @@ export const api: Omit<Backend, "kind"> = {
   stock: (t) => active.stock(t),
   stockSeries: (t, r) => active.stockSeries(t, r),
   stockCalendar: (t) => active.stockCalendar(t),
+  macro: () => active.macro ? active.macro() : Promise.reject(new Error("Not available here")),
   sector: (n) => active.sector(n),
   timing: (t, v) => active.timing(t, v),
   insidersStatus: (y) => active.insidersStatus(y),
