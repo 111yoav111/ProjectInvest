@@ -13,6 +13,9 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools patterns NVDA [--window 3m] [--end YYYY-MM-DD]
   python -m invest.tools officials overview|person NAME|ticker NVDA|uk [COMPANY]|executive [NAME]|eu NAME [--years 2026,2025]
                                                     officials' (US House/Senate, executive branch, UK MPs, EU MEPs) and insiders' trades
+  python -m invest.tools filing NVDA --form 10-K|10-Q|8-K --section 1A|mda|2.02 [--diff] [--max 6000] [--offset N]
+                                                    one section of the company's own SEC filing, with its URL (--diff: risk
+                                                    factors added/removed since the filing before; needs the SEC contact)
   python -m invest.tools timing NVDA [--view 30m|15m|1h]   time of day the low usually falls (with chance baseline)
   python -m invest.tools universe sp500 [--refresh]        the tickers in a scan universe
   python -m invest.tools scan [--universe sp500] [--style dip|long_term|momentum|value] [--top 12]
@@ -263,6 +266,9 @@ def main(argv=None) -> int:
     p = sub.add_parser("patterns"); p.add_argument("ticker"); p.add_argument("--window", default="3m"); p.add_argument("--end")
     p = sub.add_parser("bars"); p.add_argument("ticker"); p.add_argument("--interval", default="1d"); p.add_argument("--range", default="1Y")
     p.add_argument("--from", dest="start"); p.add_argument("--to", dest="end"); p.add_argument("--max", type=int, default=150)
+    p = sub.add_parser("filing"); p.add_argument("ticker"); p.add_argument("--form", default="10-K", choices=["10-K", "10-Q", "8-K"])
+    p.add_argument("--section", default="1A"); p.add_argument("--diff", action="store_true")
+    p.add_argument("--max", type=int, default=6000); p.add_argument("--offset", type=int, default=0)
     p = sub.add_parser("officials"); p.add_argument("action", choices=["overview", "person", "ticker", "uk", "executive", "eu"]); p.add_argument("name", nargs="?")
     p.add_argument("--years"); p.add_argument("--limit", type=int, default=40)
     p = sub.add_parser("timing"); p.add_argument("ticker"); p.add_argument("--view", default="1h", choices=["15m", "30m", "1h"])
@@ -328,6 +334,9 @@ def main(argv=None) -> int:
             out(lobbying.lobbying(yahoo.company(t)["name"]) or {"none": "no lobbying reported under this exact client name in the last 4 quarters"})
         elif a.cmd == "patterns":
             out(patterns.search(t, a.window, a.end))
+        elif a.cmd == "filing":
+            from . import filing
+            out(filing.read(t, a.form, a.section, a.diff, max(500, min(a.max, 40000)), max(0, a.offset)))
         elif a.cmd == "officials":
             from . import officials
             if a.action in ("person", "ticker") and not a.name:

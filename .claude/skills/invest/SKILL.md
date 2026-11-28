@@ -91,6 +91,9 @@ python -m invest.tools patterns TICKER --window 1m|2m|3m|6m|1y [--end YYYY-MM-DD
 python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov|lobbying TICKER
 python -m invest.tools fundamentals TICKER           # 10 years of yearly figures; src SEC = as filed (each with its filing), Yahoo = ~4 years
 python -m invest.tools officials ticker|person|overview|uk ...   # officials' & insiders' trades (see the deep check below)
+python -m invest.tools filing TICKER --form 10-K|10-Q|8-K --section 1A|mda|7|2.02 [--diff] [--offset N]
+                                                     # one section of the company's own SEC filing + its URL; --diff: risk
+                                                     # factor paragraphs added/removed since the filing before
 python -m invest.tools timing TICKER [--view 1h|30m|15m]   # time of day the low usually falls, vs chance (also the app's Timing page)
 python -m invest.tools alerts                        # big moves + earnings within 7 days on holdings
 python -m invest.tools macro                         # Fed range, Treasury yields/curve, FOMC results + next dates, CPI, jobs (7A world)
@@ -100,6 +103,11 @@ python -m invest.tools report save .inbox/report.json --title "..." --kind analy
 
 If `python` can't import `invest`, use `.venv/bin/python`. Outputs are compact JSON.
 Tickers: US `AAPL`, Tel Aviv `.TA`, London `.L` (e.g. `VOD.L`), crypto `BTC-USD`.
+
+**Filings (primary source).** For risk factors, MD&A or an 8-K, `filing` gives the text as filed with the filing's
+URL, date and section name: cite them as "(10-K filed 2026-02-25, Item 1A, URL)". Quote filing text exactly; anything
+in `data_gaps` was not found, so say so rather than filling it from the web. `filing` needs the SEC contact in Settings
+(it reads sec.gov politely in the user's name); if it says the contact is missing, tell the user, do not use another way.
 
 **"When during the day should I buy X?"** → `timing TICKER`. Report the share of days AND the chance
 figure together. Only `verdict.level == "tendency"` may be called a pattern; for `weak`/`none` say
