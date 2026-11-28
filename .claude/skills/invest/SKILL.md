@@ -94,6 +94,7 @@ python -m invest.tools officials ticker|person|overview|uk ...   # officials' & 
 python -m invest.tools filing TICKER --form 10-K|10-Q|8-K --section 1A|mda|7|2.02 [--diff] [--offset N]
                                                      # one section of the company's own SEC filing + its URL; --diff: risk
                                                      # factor paragraphs added/removed since the filing before
+python -m invest.tools earnings TICKER               # last results press release (8-K 2.02) vs the one before: guidance quoted
 python -m invest.tools timing TICKER [--view 1h|30m|15m]   # time of day the low usually falls, vs chance (also the app's Timing page)
 python -m invest.tools alerts                        # big moves + earnings within 7 days on holdings
 python -m invest.tools macro                         # Fed range, Treasury yields/curve, FOMC results + next dates, CPI, jobs (7A world)
@@ -157,7 +158,7 @@ minister, an executive) or a stock. This must be exact: every trade you mention 
 | 3 | Ratings | `ratings`: analyst mix, targets, up/downgrades, ESG | Credit rating (S&P/Moody's/Fitch) if debt is material |
 | 4 | Insiders & funds | `insiders`: open-market buys vs sales, 13F top holders | Notable fund moves in news (optional) |
 | 5 | Government | `gov_lens` (which governments to check), `gov_contracts` (US federal prime contracts, by name), `lobbying TICKER` (LDA.gov: the company's reported US lobbying money, issues and bills, last 4 quarters, exact client name; cite the retrieval date) | **Government money from the governments that matter, with sense**: first the company's **home government** (an Israeli bank: Israel's state holdings, Bank of Israel/Treasury programs, Israeli contracts; never assume US federal money for a non-US company), then **any other government** that funds or buys from it where it builds or sells (TSMC: Taiwan's National Development Fund stake AND US CHIPS Act grants for its Arizona fabs, Japan's subsidies for Kumamoto). Say which government, how much, since when, for what. Plus **US Congress trades** for US-listed stocks (WebFetch `https://www.quiverquant.com/congresstrading/stock/TICKER` or search), **policy/subsidies/tariffs/regulation** for this business, and **which political agenda is gaining power** that affects it (elections, budget priorities, export controls) |
-| 6 | Reported data | `financials`: annual + quarterly, margins, FCF, EPS surprises, next earnings; `fundamentals` for the 10-year trend (revenue, net income, EPS, FCF, cash, debt, shares, buybacks; cite the SEC filing it gives) | Guidance from the last earnings call (one search) |
+| 6 | Reported data | `financials`: annual + quarterly, margins, FCF, EPS surprises, next earnings; `fundamentals` for the 10-year trend (revenue, net income, EPS, FCF, cash, debt, shares, buybacks; cite the SEC filing it gives) | Guidance: `earnings TICKER` (the company's release, quoted); the web only if it has none |
 | 7 | News | `news` (company headlines) | **7A** world: rates, inflation, tariffs, wars, as they hit THIS business. **7B** the company's home country. **7C** its sector, e.g. AI capex, chips export rules |
 | 8 | Competitors | `peers`: side-by-side table, leaders | What competitors launched/won/lost recently, and whether they're pulling ahead |
 
@@ -186,6 +187,16 @@ checked, and offer the full scan.
    (`--skip patterns` if time is tight). Screen prices are cached daily closes: the `brief` quote is the live one.
 4. One report: a comparison table section first (chart: bar of the scores or upside), then a short
    section per candidate with its 8 signals. Say why the others on the screen list were dropped.
+
+**Earnings digest** ("how were NVDA's results?", "did they raise guidance?", area 6's guidance line):
+1. `earnings TICKER`: the company's own press release (8-K Item 2.02, Exhibit 99.1) and the one before it.
+2. Guidance: quote each line exactly as `quote` gives it, with its `period` and units. Say "raised"/"lowered"/"unchanged"
+   only where `change` says so (same metric, basis, period and units). `new period` means the guides are for different
+   quarters: write both ("Q4 FY2027 guide $65.0B vs Q3 guide $54.0B, +20.4%" from `vs_prior_guide_pct`/`_pts`).
+   `flag` (no period stated) and `no_longer_guided` are worth a line each.
+3. Primary sources only: the release and the 8-K (cite `press_release` and `filed`). Remarks made only on the call are
+   not in the release: if the user wants them, say they are not covered by a filing. No news sites or transcripts sites
+   as the source of a guidance number. `data_gaps` from the tool go to the report's `data_gaps`.
 
 **Portfolio review:** `portfolio` + `alerts`; flag concentration (sector/position vs `max_position_pct`),
 big movers, upcoming earnings, and the weakest 1–3 holdings by the data. `brief` only the holdings that need it.
