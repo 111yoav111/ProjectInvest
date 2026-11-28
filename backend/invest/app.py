@@ -467,6 +467,18 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         except KeyError as e:
             raise HTTPException(404, str(e).strip("'\""))
 
+    @app.get("/api/insiders/fund/{cik}/history")
+    async def insiders_fund_history(cik: int, cusip: str = Query(min_length=6, max_length=12, pattern=r"^[0-9A-Za-z*@#]+$")):
+        """One holding of a fund over its last 8 quarters (read in the background; partial while quarters arrive)."""
+        from .disclosures import whales
+        return await run(_sec, whales.fund_history, cik, cusip)
+
+    @app.get("/api/insiders/famous-funds/{ticker}")
+    async def insiders_famous_funds(ticker: str, ciks: str = Query(max_length=600, pattern=r"^\d{1,10}(,\d{1,10}){0,39}$")):
+        """Which famous funds (the page's list of filer numbers) held this stock at their latest 13F."""
+        from .disclosures import whales
+        return await run(_sec, whales.famous_holders, _ticker(ticker), [int(c) for c in ciks.split(",")])
+
     @app.get("/api/insiders/overview")
     async def insiders_overview(year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=dt.date.today().year + 1)):
         from .disclosures import service

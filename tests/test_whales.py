@@ -266,3 +266,116 @@ def test_a_past_day_read_in_full_is_not_searched_again(monkeypatch):
     whales._read(Feed("t"), "ua", ["2026-11-27", "2026-11-26"])
     whales._read(Feed("t"), "ua", ["2026-11-27", "2026-11-26"])
     assert asked.count("2026-11-26") == 2 and asked.count("2026-11-27") == 4        # two searches per day read: stakes, Form 4s
+
+
+# ---------------------------------------------------------------- one position over the quarters (mirrored in whales.test.ts)
+APPLE = "037833100"
+
+
+def _pos(shares, value, cusip=APPLE, put_call=None):
+    return {"name": "Apple Inc", "class": "COM", "cusip": cusip, "value": value, "shares": shares, "unit": "SH", "put_call": put_call}
+
+
+HISTORY = [   # period, rows (None: the filing could not be read)
+    ("2024-09-30", [_pos(10, 900, cusip="060505104")]),
+    ("2024-12-31", [_pos(100, 20_000)]),
+    ("2025-03-31", [_pos(150, 27_000)]),
+    ("2025-06-30", [_pos(150, 30_000)]),
+    ("2025-09-30", [_pos(600, 31_000)]),            # a 4:1 split: four times the shares, about the same value
+    ("2025-12-31", None),
+    ("2026-03-31", [_pos(450, 25_000)]),
+    ("2026-06-30", [_pos(300, 18_000)]),
+    ("2026-09-30", [_pos(50, 400, put_call="Put")]),  # only a put left: the shares were sold
+]
+
+
+def test_a_positions_history_marks_new_added_cut_sold_and_splits_and_never_guesses_across_a_gap():
+    qs = whales.position_history([{"period": p, "filed": p, "rows": r} for p, r in reversed(HISTORY)], APPLE)
+    assert [(q["period"], q["shares"], q["change"], q["change_pct"], q["split"]) for q in qs] == [
+        ("2024-12-31", 100, "new", None, None), ("2025-03-31", 150, "added", 50.0, None), ("2025-06-30", 150, "same", None, None),
+        ("2025-09-30", 600, "same", None, "4:1"), ("2025-12-31", None, None, None, None), ("2026-03-31", 450, None, None, None),
+        ("2026-06-30", 300, "cut", -33.3, None), ("2026-09-30", 0, "sold", None, None)]
+    assert [q["value"] for q in qs][-3:] == [25_000, 18_000, 0] and not qs[4]["read"]
+
+
+def test_a_funds_position_history_is_read_in_the_background_with_amendments_applied(monkeypatch):
+    from invest.disclosures import sec
+    files = {
+        "a-1": (_cover(rows=1, total=20_000), "infotable.xml", _table(_row("APPLE INC", APPLE, 20_000, 100))),
+        "a-2": (_cover("RESTATEMENT", rows=1, total=24_000), "x1.xml", _table(_row("APPLE INC", APPLE, 24_000, 120))),
+        "b-1": (_cover(rows=1, total=99), "t.xml", _table(_row("APPLE INC", APPLE, 15_000, 80))),
+    }
+    sub = {"name": "BERKSHIRE HATHAWAY INC", "filings": {"recent": {
+        "form": ["13F-HR/A", "13F-HR", "13F-HR"], "accessionNumber": ["a-2", "a-1", "b-1"],
+        "filingDate": ["2026-11-20", "2026-11-14", "2026-08-14"], "reportDate": ["2026-09-30", "2026-09-30", "2026-06-30"]}}}
+    asked = []
+
+    def get(url, ua, kind="json"):
+        asked.append(url)
+        if "submissions" in url:
+            return sub
+        acc = next(a for a in files if a.replace("-", "") == url.split("/")[-2])
+        cover, name, table = files[acc]
+        if url.endswith("index.json"):
+            return {"directory": {"item": [{"name": name}, {"name": "primary_doc.xml"}]}}
+        return cover if url.endswith("primary_doc.xml") else table
+    monkeypatch.setattr(sec, "_get", get)
+    monkeypatch.setattr(sec, "_cached", lambda key, fn: fn())
+    monkeypatch.setattr(whales, "_13f", {})
+    monkeypatch.setattr(whales, "_hist", {})
+    me = {"sources": {"sec_contact_name": "Test Person", "sec_contact_email": "test@example.org"}}
+    whales.fund_history(1067983, APPLE, me)
+    whales._hist[1067983].wait()
+    d = whales.fund_history(1067983, APPLE.lower(), me)
+    assert not d["partial"] and (d["done"], d["total"], d["failed"]) == (2, 2, 0)
+    assert [(q["period"], q["shares"], q["change"], q["change_pct"]) for q in d["quarters"]] == [
+        ("2026-06-30", 80, None, None), ("2026-09-30", 120, "added", 50.0)]       # the restatement replaced the report
+    assert d["amended"] == ["2026-11-20 (restatement)"] and "stated total differs" in d["warnings"][0]
+    n = len(asked)
+    whales.fund_history(1067983, "00206R102", me)                                  # another holding: nothing asked again
+    assert len(asked) == n
+
+
+def test_a_stocks_cusip_comes_from_the_13f_tables_only_when_the_name_is_unambiguous():
+    rows = [_pos(1, 1), {**_pos(1, 1, cusip="060505104"), "name": "Bank Amer Corp"}]
+    assert whales.issuer_key("Apple Inc.") == whales.issuer_key("APPLE INC") == "APPLE"
+    assert whales.issuer_key("MOODYS CORP /DE/") == "MOODYS"
+    assert whales.cusip_for("AAPL", "Apple Inc.", ["AAPL"], rows) == (APPLE, "")
+    assert whales.cusip_for("BAC", "BANK OF AMERICA CORP /DE/", ["BAC", "BAC-PB", "BAC-WT"], rows)[0] is None   # abbreviated: no guess
+    assert whales.cusip_for("GOOGL", "Alphabet Inc.", ["GOOGL", "GOOG"], [{**_pos(1, 1, cusip="02079K305"), "name": "Alphabet Inc"}])[1] == "several share classes"
+    two = [_pos(1, 1), _pos(1, 1, cusip="037833999")]
+    assert whales.cusip_for("AAPL", "Apple Inc.", ["AAPL"], two) == (None, "the filings disagree")
+
+
+def test_famous_funds_holding_a_stock_are_matched_by_cusip(monkeypatch):
+    from invest.disclosures import sec
+    tables = {1: [_pos(100, 20_000), {**_pos(5, 500, cusip="88160R101"), "name": "Tesla Inc"}], 2: [{**_pos(9, 90, cusip=APPLE), "name": "APPLE INC COM"}], 3: None}
+
+    def fake_fund(cik, settings):
+        if tables[cik] is None:
+            raise RuntimeError("network")
+        hs = [{**r, "weight": 50.0, "change": "new", "change_pct": None, "split": None} for r in tables[cik]]
+        return {"cik": cik, "name": f"Fund {cik}", "period": "2026-09-30", "filed": "2026-11-14", "url": f"u{cik}", "holdings": hs}
+    monkeypatch.setattr(whales, "fund", fake_fund)
+    monkeypatch.setattr(sec, "_cached", lambda key, fn: {"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},
+                                                         "1": {"cik_str": 1318605, "ticker": "TSLA", "title": "Tesla, Inc."}})
+    monkeypatch.setattr(whales, "_fam", whales.Feed("t"))
+    me = {"sources": {"sec_contact_name": "Test Person", "sec_contact_email": "test@example.org"}}
+    whales.famous_holders("AAPL", [1, 2, 3], me)
+    whales._fam.wait()
+    d = whales.famous_holders("AAPL", [1, 2, 3], me)
+    assert d["cusip"] == APPLE and [(h["cik"], h["value"], h["change"]) for h in d["holders"]] == [(1, 20_000, "new"), (2, 90, "new")]
+    assert d["progress"] == {"done": 3, "total": 3, "failed": 1} and not d["partial"]
+    monkeypatch.setattr(whales, "_fam", whales.Feed("t"))
+    assert whales.famous_holders("BTC-USD", [1, 2, 3], me)["holders"] == []    # not in the company list: no fund is read
+    assert whales._fam.state == "idle"
+
+
+def test_the_history_and_famous_funds_endpoints_ask_nothing_without_the_users_contact(db, provider):
+    from fastapi.testclient import TestClient
+    from invest.app import create_app
+    c = TestClient(create_app(db, provider, serve_web=False, background=False))
+    assert "needs_contact" in c.get("/api/insiders/fund/1067983/history?cusip=037833100").json()
+    assert "needs_contact" in c.get("/api/insiders/famous-funds/AAPL?ciks=1067983,1336528").json()
+    assert c.get("/api/insiders/famous-funds/AAPL?ciks=1;2").status_code == 422
+    assert c.get("/api/insiders/fund/1/history?cusip=bad!cusip").status_code == 422

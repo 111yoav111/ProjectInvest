@@ -495,9 +495,9 @@ def _quarter(cik: int, filings: list[tuple], period: str, ua: str) -> tuple[list
     return rows, applied, warn
 
 
-def _filings(cik: int, ua: str) -> tuple[str, list[tuple]]:
+def _filings(cik: int, ua: str, need: int = 2) -> tuple[str, list[tuple]]:
     """All of a filer's 13F-HR and 13F-HR/A filings as (form, accession, filed, period): the recent list, plus the
-    older pages when the recent list has fewer than two quarters (it holds about a year of a busy filer's filings)."""
+    older pages when the recent list has fewer than `need` quarters (it holds about a year of a busy filer's filings)."""
     sub = sec._cached(f"sub:{cik}", lambda: sec._get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", ua))
     if not isinstance(sub, dict) or "filings" not in sub:
         raise RuntimeError("the SEC sent no filing list")
@@ -507,7 +507,7 @@ def _filings(cik: int, ua: str) -> tuple[str, list[tuple]]:
                 for i in range(len(r["form"])) if r["form"][i] in ("13F-HR", "13F-HR/A")]
     out = take(sub["filings"]["recent"])
     for f in sub["filings"].get("files") or []:
-        if len({x[3] for x in out if x[0] == "13F-HR"}) >= 2:
+        if len({x[3] for x in out if x[0] == "13F-HR"}) >= need:
             break
         out += take(sec._cached(f"subf:{f['name']}", lambda n=f["name"]: sec._get(f"https://data.sec.gov/submissions/{n}", ua)))
     return nice_name(sub.get("name") or ""), out
@@ -536,3 +536,177 @@ def fund(cik: int, settings: dict) -> dict:
             "holdings": rows, "sold_out": gone, "amended_since": applied, "warnings": warn,
             "url": _index_url(cik, first[1]),
             "note": "Form 13F: US-listed holdings at the quarter's end, filed up to 45 days later. Long positions; options listed apart. Positions given confidential treatment are left out until the SEC releases them."}
+
+
+# ------------------------------------------------------------------ one position over the quarters (a fund's page)
+HIST_Q = 8                                   # quarters shown; one more is read so the oldest shown has its change
+DAY = 86400
+_hist: dict[int, Feed] = {}                  # per filer: its quarters as read (each filing is kept per accession in _13f)
+
+
+def _long(rows: Optional[list[dict]], cusip: str) -> Optional[dict]:
+    return next((r for r in rows or [] if r["cusip"] == cusip and not r["put_call"]), None)
+
+
+def position_history(quarters: list[dict], cusip: str, n: int = HIST_Q) -> list[dict]:
+    """One holding (by CUSIP, long position) at each quarter's end, oldest first: shares, value, and what changed since the
+    quarter before (new, added, cut, sold, the same, or a split). `quarters` are {period, filed, rows}; rows None = not
+    read (yet, or it failed): that quarter and the change after it are unknown, never guessed."""
+    qs = sorted(quarters, key=lambda q: q["period"])
+    out = []
+    for i, q in enumerate(qs):
+        read, before = q["rows"] is not None, qs[i - 1] if i else None
+        known = before is not None and before["rows"] is not None
+        r, p = _long(q["rows"], cusip), _long(before["rows"], cusip) if known else None
+        change, sp, pct = None, None, None
+        if read and known:
+            if r and not p:
+                change = "new"
+            elif r and p:
+                sp = split_of(r, p)
+                change = "same" if sp or r["shares"] == p["shares"] else "added" if r["shares"] > p["shares"] else "cut"
+                if change in ("added", "cut") and p["shares"]:
+                    pct = round((r["shares"] / p["shares"] - 1) * 100, 1)
+            elif p:
+                change = "sold"
+        out.append({"period": q["period"], "filed": q["filed"], "read": read, "shares": r["shares"] if r else 0 if read else None,
+                    "value": r["value"] if r else 0 if read else None, "change": change, "change_pct": pct, "split": sp})
+    return out[-n:]
+
+
+def _hist_read(feed: Feed, cik: int, ua: str) -> None:
+    """The filer's last HIST_Q + 1 quarters, newest first, amendments applied (_quarter); a quarter that cannot be read is
+    counted and left unknown."""
+    _, filings = _filings(cik, ua, HIST_Q + 1)
+    periods = sorted({f[3] for f in filings if f[0] == "13F-HR"}, reverse=True)[:HIST_Q + 1]
+    feed.expect(len(periods))
+    failed = [0]
+    feed.note(failed=0)
+
+    def one(p: str) -> dict:
+        filed = max(f[2] for f in filings if f[0] == "13F-HR" and f[3] == p)
+        try:
+            rows, applied, warn = _quarter(cik, filings, p, ua)
+        except sec.NeedsContact:
+            raise
+        except Exception:
+            with _lock:
+                failed[0] += 1
+            feed.note(failed=failed[0])
+            rows, applied, warn = None, [], []
+        return {"period": p, "filed": filed, "rows": rows, "applied": applied, "warnings": warn}
+    with ThreadPoolExecutor(2) as ex:
+        for q in ex.map(one, periods):
+            feed.add([q])
+
+
+def fund_history(cik: int, cusip: str, settings: dict) -> dict:
+    """One holding of a fund over its last HIST_Q quarters. Read in the background the first time (all the fund's quarters
+    at once, so its other holdings open at once too); the answer is partial while quarters arrive."""
+    ua = sec.user_agent(settings)
+    cusip = cusip.strip().upper()
+    with _lock:
+        feed = _hist.get(cik)
+        if feed is None:
+            for k in [k for k, f in _hist.items() if not f.busy()][:max(0, len(_hist) - 11)]:
+                del _hist[k]                                     # a dozen funds at most (memory stays small)
+            feed = _hist[cik] = Feed("13F history")
+    if feed.state in ("idle", "error") or (feed.state == "ready" and feed.age() > DAY):
+        feed.start(lambda f: _hist_read(f, cik, ua))
+    rows, info = feed.snapshot()
+    st = feed.status()
+    qs = position_history(rows, cusip)
+    shown = {q["period"] for q in qs}
+    mine = sorted((r for r in rows if r["period"] in shown), key=lambda r: r["period"])
+    return {"cik": cik, "cusip": cusip, "quarters": qs, "partial": st["state"] == "loading", "done": st["done"], "total": st["total"],
+            "failed": info.get("failed", 0), "error": st["error"] if st["state"] == "error" else None,
+            "amended": [a for r in mine for a in r["applied"]], "warnings": [w for r in mine for w in r["warnings"]]}
+
+
+# ------------------------------------------------------------------ famous funds holding one stock (the stock page)
+_fam = Feed("famous funds")
+_fam_ciks: list[tuple] = [()]
+_LEGAL = {"INC", "CORP", "CORPORATION", "CO", "COMPANY", "LTD", "LIMITED", "PLC", "THE", "NEW", "LLC", "LP", "NV", "SA", "AG", "SE"}
+_NOT_COMMON = re.compile(r"-(?:P[A-Z]?|WT?|WS|UN?|RT?)$")       # preferred, warrants, units, rights under the same filer
+
+
+def issuer_key(name: str) -> str:
+    """An issuer's name for comparing the SEC's company list with a 13F table: case, punctuation, a state tag (/DE/)
+    and legal forms aside. "Apple Inc." and "APPLE INC" match; "BANK AMER CORP" and "Bank of America Corp" do not."""
+    s = re.sub(r"/[A-Z]{2,}/?", " ", name.upper())
+    return " ".join(w for w in re.sub(r"[^A-Z0-9&]+", " ", s).split() if w not in _LEGAL)
+
+
+def cusip_for(ticker: str, title: str, tickers: list[str], rows: list[dict]) -> tuple[Optional[str], str]:
+    """The stock's CUSIP from the 13F tables themselves: the one CUSIP that the rows naming this issuer (exactly as the
+    SEC's company list does) use for a long share position. None when the company lists another share class (GOOG and
+    GOOGL, BRK-A and BRK-B: the class cannot be told from the name), when no row names it, or when they disagree."""
+    if any(t != ticker and not _NOT_COMMON.search(t) for t in tickers):
+        return None, "several share classes"
+    key = issuer_key(title)
+    found = {r["cusip"] for r in rows if key and issuer_key(r["name"]) == key and r["cusip"]}
+    if len(found) != 1:
+        return None, "no filing names it" if not found else "the filings disagree"
+    return found.pop(), ""
+
+
+def _company(ticker: str, ua: str) -> Optional[tuple[str, list[str]]]:
+    """The SEC's own company list: the name it files under and every ticker of that filer."""
+    table = sec._cached("tickers", lambda: sec._get("https://www.sec.gov/files/company_tickers.json", ua))
+    t = ticker.upper().replace(".", "-")
+    me = next((r for r in table.values() if str(r.get("ticker", "")).upper() == t), None)
+    if not me:
+        return None
+    return str(me.get("title") or ""), [str(r["ticker"]).upper() for r in table.values() if r.get("cik_str") == me.get("cik_str")]
+
+
+def _fam_read(feed: Feed, ciks: tuple, settings: dict) -> None:
+    feed.expect(len(ciks))
+    failed = [0]
+    feed.note(failed=0)
+
+    def one(c: int) -> Optional[dict]:
+        try:
+            d = fund(c, settings)
+        except sec.NeedsContact:
+            raise
+        except Exception:
+            with _lock:
+                failed[0] += 1
+            feed.note(failed=failed[0])
+            return None
+        return {"cik": c, "name": d["name"], "period": d["period"], "filed": d["filed"], "url": d["url"],
+                "rows": [{k: h[k] for k in ("cusip", "name", "value", "shares", "weight", "change", "change_pct", "split")}
+                         for h in d["holdings"] if not h["put_call"] and h["unit"] == "SH"]}
+    with ThreadPoolExecutor(3) as ex:
+        for r in ex.map(one, ciks):
+            feed.add([r] if r else [])
+
+
+def famous_holders(ticker: str, ciks: list[int], settings: dict) -> dict:
+    """Which of the famous funds (`ciks`, the page's list) held this stock at their latest quarter's end, and how it changed.
+    Their 13Fs are read once in the background (kept a day in memory) and shared by every stock page; holders show as the
+    funds arrive. Matched by CUSIP only, and the CUSIP only when the filings name the company unambiguously."""
+    ua = sec.user_agent(settings)
+    co = _company(ticker, ua)
+    if not co:                                                  # not a US filer (a fund, crypto, a foreign listing): nothing read
+        return {"ticker": ticker, "partial": False, "progress": {"done": 0, "total": 0, "failed": 0}, "cusip": None, "holders": [],
+                "unmatched": "not in the SEC's company list"}
+    key = tuple(dict.fromkeys(int(c) for c in ciks))[:40]
+    stale = _fam.age() > (600 if _fam.snapshot()[1].get("failed") else DAY)     # a fund that could not be read: asked again soon
+    if not _fam.busy() and (_fam.state in ("idle", "error") or stale or _fam_ciks[0] != key):
+        _fam_ciks[0] = key
+        _fam.start(lambda f: _fam_read(f, key, settings))
+    funds, info = _fam.snapshot()
+    st = _fam.status()
+    base = {"ticker": ticker, "partial": st["state"] == "loading",
+            "progress": {"done": st["done"], "total": st["total"], "failed": info.get("failed", 0)}}
+    cusip, why = cusip_for(ticker.upper().replace(".", "-"), co[0], co[1], [r for f in funds for r in f["rows"]])
+    holders = []
+    for f in funds:
+        r = next((r for r in f["rows"] if r["cusip"] == cusip), None) if cusip else None
+        if r:
+            holders.append({"cik": f["cik"], "name": f["name"], "period": f["period"], "filed": f["filed"], "url": f["url"],
+                            **{k: r[k] for k in ("value", "shares", "weight", "change", "change_pct", "split")}})
+    holders.sort(key=lambda h: -h["value"])
+    return {**base, "cusip": cusip, "holders": holders, "unmatched": why or None}
