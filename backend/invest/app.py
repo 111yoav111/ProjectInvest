@@ -416,7 +416,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         from . import fundamentals
         return await run(fundamentals.annual, _ticker(ticker), get_settings(db))
 
-    # Government contracts (the stock page shows them only when the company has some)
+    # Government contracts and lobbying (the stock page shows each only when the company has some)
     def _influence(fn, *a):
         try:
             return fn(*a), None
@@ -431,6 +431,25 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         _ticker(ticker)
         val, err = await run_in_threadpool(_influence, gov.stock_contracts, name)
         return {"contracts": val, **({"error": err} if err else {})}
+
+    @app.get("/api/stock/{ticker}/lobbying")
+    async def stock_lobbying(ticker: str, name: str = Query(min_length=2, max_length=120)):
+        """Lobbying reports (LDA.gov) by the client's exact registered name, and House members who traded the stock
+        and sit on a committee for one of the issues (two facts side by side)."""
+        from .disclosures import lobbying, service
+        t = _ticker(ticker)
+        val, err = await run_in_threadpool(_influence, lobbying.lobbying, name)
+        out: dict = {"lobbying": val, "overlap": [], "partial": False, **({"error": err} if err else {})}
+        if val and val.get("issues"):
+            def cross():
+                service.use_settings(get_settings(db))
+                year = dt.date.today().year
+                off = service.ticker(t, [year, year - 1])
+                return lobbying.overlap(off["people"], val["issues"], lobbying.members()), off["partial"], lobbying.members()["published"]
+            res, _ = await run_in_threadpool(_influence, cross)
+            if res:
+                out["overlap"], out["partial"], out["committees_as_of"] = res
+        return out
 
     # ---------------------------------------------------------------- rates and the economic calendar (macro.py)
     @app.get("/api/macro")

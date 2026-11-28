@@ -1,0 +1,462 @@
+{
+ "_about": "Shared by tests/test_lobbying.py (PC) and web/src/local/lobbying.test.ts (phone): same inputs, same outputs.",
+ "lda": {
+  "name": "Acme Defense Systems Inc.",
+  "today": "2026-11-28",
+  "by_quarter": {
+   "2026-3": [
+    {
+     "filing_type": "Q3",
+     "filing_period": "third_quarter",
+     "filing_year": 2026,
+     "registrant": {
+      "id": 1,
+      "name": "ACME DEFENSE SYSTEMS, INC."
+     },
+     "client": {
+      "id": 10,
+      "client_id": 10,
+      "name": "ACME DEFENSE SYSTEMS, INC."
+     },
+     "income": null,
+     "expenses": "1230000.00",
+     "dt_posted": "2026-10-15T10:00:00-04:00",
+     "lobbying_activities": [
+      {
+       "general_issue_code": "DEF",
+       "general_issue_code_display": "Defense",
+       "description": "FY2027 NDAA (H.R. 8800; S. 4784) provisions on munitions.",
+       "lobbyists": [],
+       "government_entities": []
+      },
+      {
+       "general_issue_code": "TAX",
+       "general_issue_code_display": "Taxation/Internal Revenue Code",
+       "description": "R&D expensing, H.R.1.",
+       "lobbyists": [],
+       "government_entities": []
+      }
+     ],
+     "filing_document_url": "https://lda.gov/filings/public/filing/a1/print/"
+    },
+    {
+     "filing_type": "Q3",
+     "filing_period": "third_quarter",
+     "filing_year": 2026,
+     "registrant": {
+      "id": 2,
+      "name": "OUTSIDE FIRM LLC"
+     },
+     "client": {
+      "id": 11,
+      "client_id": 11,
+      "name": "Acme Defense Systems, Inc"
+     },
+     "income": "50000.00",
+     "expenses": null,
+     "dt_posted": "2026-10-18T10:00:00-04:00",
+     "lobbying_activities": [
+      {
+       "general_issue_code": "DEF",
+       "general_issue_code_display": "Defense",
+       "description": "Defense appropriations; H.R.8800.",
+       "lobbyists": [],
+       "government_entities": []
+      }
+     ],
+     "filing_document_url": "https://lda.gov/filings/public/filing/b1/print/"
+    },
+    {
+     "filing_type": "Q3",
+     "filing_period": "third_quarter",
+     "filing_year": 2026,
+     "registrant": {
+      "id": 3,
+      "name": "LAW FIRM LLP"
+     },
+     "client": {
+      "id": 12,
+      "client_id": 12,
+      "name": "LAW FIRM ON BEHALF OF ACME DEFENSE SYSTEMS, INC."
+     },
+     "income": "90000.00",
+     "expenses": null,
+     "dt_posted": "2026-10-18T10:00:00-04:00",
+     "lobbying_activities": [
+      {
+       "general_issue_code": "TRD",
+       "general_issue_code_display": "Trade (domestic/foreign)",
+       "description": "Export controls.",
+       "lobbyists": [],
+       "government_entities": []
+      }
+     ],
+     "filing_document_url": "https://lda.gov/filings/public/filing/c1/print/"
+    },
+    {
+     "filing_type": "RR",
+     "filing_period": "third_quarter",
+     "filing_year": 2026,
+     "registrant": {
+      "id": 4,
+      "name": "NEW FIRM LLC"
+     },
+     "client": {
+      "id": 13,
+      "client_id": 13,
+      "name": "ACME DEFENSE SYSTEMS, INC."
+     },
+     "income": null,
+     "expenses": null,
+     "dt_posted": "2026-08-01T10:00:00-04:00",
+     "lobbying_activities": [
+      {
+       "general_issue_code": "HOM",
+       "general_issue_code_display": "Homeland Security",
+       "description": "Border.",
+       "lobbyists": [],
+       "government_entities": []
+      }
+     ],
+     "filing_document_url": "https://lda.gov/filings/public/filing/d1/print/"
+    }
+   ],
+   "2026-2": [
+    {
+     "filing_type": "Q2",
+     "filing_period": "second_quarter",
+     "filing_year": 2026,
+     "registrant": {
+      "id": 1,
+      "name": "ACME DEFENSE SYSTEMS, INC."
+     },
+     "client": {
+      "id": 10,
+      "client_id": 10,
+      "name": "ACME DEFENSE SYSTEMS, INC."
+     },
+     "income": null,
+     "expenses": "1100000.00",
+     "dt_posted": "2026-07-15T10:00:00-04:00",
+     "lobbying_activities": [
+      {
+       "general_issue_code": "DEF",
+       "general_issue_code_display": "Defense",
+       "description": "NDAA. U.S. 20 bases.",
+       "lobbyists": [],
+       "government_entities": []
+      },
+      {
+       "general_issue_code": "BUD",
+       "general_issue_code_display": "Budget/Appropriations",
+       "description": "Defense appropriations.",
+       "lobbyists": [],
+       "government_entities": []
+      }
+     ],
+     "filing_document_url": "https://lda.gov/filings/public/filing/a2/print/"
+    },
+    {
+     "filing_type": "2A",
+     "filing_period": "second_quarter",
+     "filing_year": 2026,
+     "registrant": {
+      "id": 1,
+      "name": "ACME DEFENSE SYSTEMS, INC."
+     },
+     "client": {
+      "id": 10,
+      "client_id": 10,
+      "name": "ACME DEFENSE SYSTEMS, INC."
+     },
+     "income": null,
+     "expenses": "1150000.00",
+     "dt_posted": "2026-08-02T10:00:00-04:00",
+     "lobbying_activities": [
+      {
+       "general_issue_code": "DEF",
+       "general_issue_code_display": "Defense",
+       "description": "NDAA, S. 4784.",
+       "lobbyists": [],
+       "government_entities": []
+      },
+      {
+       "general_issue_code": "BUD",
+       "general_issue_code_display": "Budget/Appropriations",
+       "description": "Defense appropriations.",
+       "lobbyists": [],
+       "government_entities": []
+      }
+     ],
+     "filing_document_url": "https://lda.gov/filings/public/filing/a2b/print/"
+    }
+   ],
+   "2026-1": [
+    {
+     "filing_type": "Q1",
+     "filing_period": "first_quarter",
+     "filing_year": 2026,
+     "registrant": {
+      "id": 2,
+      "name": "OUTSIDE FIRM LLC"
+     },
+     "client": {
+      "id": 11,
+      "client_id": 11,
+      "name": "ACME DEFENSE SYSTEMS, INC."
+     },
+     "income": "40000.00",
+     "expenses": null,
+     "dt_posted": "2026-04-18T10:00:00-04:00",
+     "lobbying_activities": [
+      {
+       "general_issue_code": "AER",
+       "general_issue_code_display": "Aerospace",
+       "description": "Space launch, S.Res. 12.",
+       "lobbyists": [],
+       "government_entities": []
+      }
+     ],
+     "filing_document_url": "https://lda.gov/filings/public/filing/b3/print/"
+    },
+    {
+     "filing_type": "Q1",
+     "filing_period": "first_quarter",
+     "filing_year": 2026,
+     "registrant": {
+      "id": 5,
+      "name": "SECOND FIRM"
+     },
+     "client": {
+      "id": 14,
+      "client_id": 14,
+      "name": "ACME DEFENSE SYSTEMS, INC."
+     },
+     "income": null,
+     "expenses": null,
+     "dt_posted": "2026-04-18T10:00:00-04:00",
+     "lobbying_activities": [
+      {
+       "general_issue_code": "DEF",
+       "general_issue_code_display": "Defense",
+       "description": "",
+       "lobbyists": [],
+       "government_entities": []
+      }
+     ],
+     "filing_document_url": "https://lda.gov/filings/public/filing/e3/print/"
+    }
+   ],
+   "2025-4": []
+  }
+ },
+ "lda_out": {
+  "client": "ACME DEFENSE SYSTEMS, INC.",
+  "total": 2420000,
+  "quarters": [
+   {
+    "year": 2025,
+    "quarter": 4,
+    "amount": 0,
+    "own_report": false,
+    "firms": 0
+   },
+   {
+    "year": 2026,
+    "quarter": 1,
+    "amount": 40000,
+    "own_report": false,
+    "firms": 2
+   },
+   {
+    "year": 2026,
+    "quarter": 2,
+    "amount": 1150000,
+    "own_report": true,
+    "firms": 0
+   },
+   {
+    "year": 2026,
+    "quarter": 3,
+    "amount": 1230000,
+    "own_report": true,
+    "firms": 1
+   }
+  ],
+  "period": "Q4 2025 to Q3 2026",
+  "self_filer": true,
+  "firms": 2,
+  "issues": [
+   {
+    "code": "DEF",
+    "label": "Defense",
+    "reports": 4
+   },
+   {
+    "code": "AER",
+    "label": "Aerospace",
+    "reports": 1
+   },
+   {
+    "code": "BUD",
+    "label": "Budget",
+    "reports": 1
+   }
+  ],
+  "bills": [
+   "H.R.8800",
+   "S.4784",
+   "H.R.1"
+  ],
+  "reports": 5,
+  "document": "https://lda.gov/filings/public/filing/a1/print/",
+  "search_url": "https://lda.gov/filings/public/filing/search/",
+  "retrieved": "2026-11-28",
+  "source": "LDA.gov (Senate Office of Public Records, Clerk of the House)",
+  "disclaimer": "Senate Office of Public Records cannot vouch for the data or analyses derived from these data after the data have been retrieved from LDA.gov."
+ },
+ "members_xml": "<?xml version=\"1.0\"?><MemberData publish-date=\"November 3, 2026\"><members><member><statedistrict>TX12</statedistrict><member-info><lastname>Doe</lastname><official-name>Jane Q. Doe</official-name></member-info><committee-assignments><committee comcode=\"AS00\" rank=\"3\"/><committee comcode=\"WM00\" rank=\"9\"/></committee-assignments></member><member><statedistrict>CA05</statedistrict><member-info><lastname>Roe</lastname><official-name>Richard Roe</official-name></member-info><committee-assignments><committee comcode=\"AG00\" rank=\"3\"/></committee-assignments></member><member><statedistrict>NY03</statedistrict><member-info><lastname>Smith</lastname><official-name>Ann Smith</official-name></member-info><committee-assignments><committee comcode=\"AS00\" rank=\"3\"/></committee-assignments></member></members><committees><committee comcode=\"AS00\" type=\"standing\"><committee-fullname>Committee on Armed Services</committee-fullname></committee><committee comcode=\"WM00\" type=\"standing\"><committee-fullname>Committee on Ways and Means</committee-fullname></committee><committee comcode=\"AG00\" type=\"standing\"><committee-fullname>Committee on Agriculture</committee-fullname></committee></committees></MemberData>",
+ "people": [
+  {
+   "name": "Jane Doe",
+   "district": "TX12",
+   "buys": 2,
+   "sells": 0
+  },
+  {
+   "name": "Richard Roe",
+   "district": "CA05",
+   "buys": 0,
+   "sells": 1
+  },
+  {
+   "name": "Bob Jones",
+   "district": "NY03",
+   "buys": 1,
+   "sells": 0
+  },
+  {
+   "name": "Sen. Pat Lee",
+   "district": null,
+   "buys": 1,
+   "sells": 0
+  }
+ ],
+ "overlap_out": [
+  {
+   "name": "Jane Doe",
+   "district": "TX12",
+   "buys": 2,
+   "sells": 0,
+   "committees": [
+    "Armed Services"
+   ],
+   "issues": [
+    "Defense"
+   ]
+  }
+ ],
+ "quarters": {
+  "2026-11-28": [
+   [
+    2026,
+    3
+   ],
+   [
+    2026,
+    2
+   ],
+   [
+    2026,
+    1
+   ],
+   [
+    2025,
+    4
+   ]
+  ],
+  "2026-10-20": [
+   [
+    2026,
+    2
+   ],
+   [
+    2026,
+    1
+   ],
+   [
+    2025,
+    4
+   ],
+   [
+    2025,
+    3
+   ]
+  ],
+  "2026-10-21": [
+   [
+    2026,
+    3
+   ],
+   [
+    2026,
+    2
+   ],
+   [
+    2026,
+    1
+   ],
+   [
+    2025,
+    4
+   ]
+  ],
+  "2027-01-21": [
+   [
+    2026,
+    4
+   ],
+   [
+    2026,
+    3
+   ],
+   [
+    2026,
+    2
+   ],
+   [
+    2026,
+    1
+   ]
+  ],
+  "2028-02-29": [
+   [
+    2027,
+    4
+   ],
+   [
+    2027,
+    3
+   ],
+   [
+    2027,
+    2
+   ],
+   [
+    2027,
+    1
+   ]
+  ]
+ },
+ "bills": {
+  "text": "FY2027 NDAA (H.R. 8800; S. 4784); H.R.3838; U.S. 20 states; S.Res. 12; HR 1 and 2,000 jobs; S. 1,000; H.J.Res. 7; S. Rept. 4",
+  "out": [
+   "H.R.8800",
+   "S.4784",
+   "H.R.3838",
+   "S.Res.12",
+   "H.R.1",
+   "H.J.Res.7"
+  ]
+ }
+}

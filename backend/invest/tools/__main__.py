@@ -5,7 +5,7 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools quote NVDA AMD             LIVE prices with the time of the last trade (never cached)
   python -m invest.tools portfolio                  holdings, weights, P/L + profile + watchlist
   python -m invest.tools brief NVDA                 all structured scan areas at once + live quote + freshness checks
-  python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov NVDA
+  python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov|lobbying NVDA
   python -m invest.tools fundamentals NVDA          10 years of yearly figures (SEC filings with a contact, else Yahoo)
   python -m invest.tools fundamentals-check AAPL MSFT [--years 4] [--ref FILE]   SEC vs Yahoo: speed, coverage, differences
   python -m invest.tools bars NVDA [--interval 1d] [--range 1Y] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--max 150]
@@ -255,7 +255,7 @@ def main(argv=None) -> int:
     sub.add_parser("now")
     p = sub.add_parser("quote"); p.add_argument("tickers", nargs="+")
     b = sub.add_parser("brief"); b.add_argument("ticker"); b.add_argument("--skip", default="", help="comma list, e.g. patterns,gov_contracts")
-    for c in ("company", "ratings", "insiders", "financials", "news", "price", "peers", "gov"):
+    for c in ("company", "ratings", "insiders", "financials", "news", "price", "peers", "gov", "lobbying"):
         p = sub.add_parser(c); p.add_argument("ticker")
     p = sub.add_parser("fundamentals"); p.add_argument("ticker")
     p = sub.add_parser("fundamentals-check"); p.add_argument("tickers", nargs="+"); p.add_argument("--years", type=int, default=4)
@@ -323,6 +323,9 @@ def main(argv=None) -> int:
             out(peers.compare(t))
         elif a.cmd == "gov":
             out(gov.contracts(yahoo.company(t)["name"]))
+        elif a.cmd == "lobbying":
+            from ..disclosures import lobbying
+            out(lobbying.lobbying(yahoo.company(t)["name"]) or {"none": "no lobbying reported under this exact client name in the last 4 quarters"})
         elif a.cmd == "patterns":
             out(patterns.search(t, a.window, a.end))
         elif a.cmd == "officials":
