@@ -416,6 +416,22 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         from . import fundamentals
         return await run(fundamentals.annual, _ticker(ticker), get_settings(db))
 
+    # Government contracts (the stock page shows them only when the company has some)
+    def _influence(fn, *a):
+        try:
+            return fn(*a), None
+        except Exception as e:                 # the page leaves the section out; the console says why
+            log.info("%s for %s did not load: %s", getattr(fn, "__name__", "influence"), a[0] if a else "", e)
+            return None, f"{type(e).__name__}"
+
+    @app.get("/api/stock/{ticker}/contracts")
+    async def stock_contracts(ticker: str, name: str = Query(min_length=2, max_length=120)):
+        """US federal contracts (USAspending.gov), matched to one recipient by legal name and parent UEI."""
+        from .tools import gov
+        _ticker(ticker)
+        val, err = await run_in_threadpool(_influence, gov.stock_contracts, name)
+        return {"contracts": val, **({"error": err} if err else {})}
+
     # ---------------------------------------------------------------- rates and the economic calendar (macro.py)
     @app.get("/api/macro")
     async def macro_ep():
