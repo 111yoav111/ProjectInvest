@@ -6,6 +6,7 @@ import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type Char
 import { confirmDeleteHolding, HoldingModal, Modal, TradesModal } from "../components/Modals";
 import { axisDate, money, pct, price, seriesChange, shares, signedMoney, signedPrice, tipDate, tone } from "../format";
 import { RangePicker } from "../components/RangePicker";
+import { FamousFunds } from "../components/FamousFunds";
 import { extLink } from "../safe";
 
 const SESSION = { pre: "Pre-market", post: "After hours" } as const;
@@ -213,6 +214,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
             )}
           </div>
           {d.range_52w && q && <RangeBar lo={d.range_52w[0]} hi={d.range_52w[1]} v={q.price} cur={cur} />}
+          <FamousFunds ticker={ticker} />
           {d.fundamentals?.about && <p className="small muted" style={{ marginTop: 12 }}>{d.fundamentals.about}</p>}
         </div>
       )}
