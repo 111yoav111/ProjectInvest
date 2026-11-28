@@ -255,6 +255,44 @@ def all_status(settings: dict) -> list[dict]:
     return [provider_status(pid, settings) for pid in ORDER]
 
 
+# Scheduled runs (nobody at the chat): web pages only from these primary sources (regulators, statistics offices,
+# exchanges, the press-release wires companies publish on). Anything else is refused; search results still come in.
+SCHEDULED_FETCH_DOMAINS = ("sec.gov", "www.sec.gov", "data.sec.gov", "efts.sec.gov", "www.investor.gov",
+                           "finance.yahoo.com", "www.nasdaq.com", "www.nyse.com",
+                           "www.federalreserve.gov", "www.bls.gov", "www.bea.gov", "home.treasury.gov", "fred.stlouisfed.org",
+                           "www.businesswire.com", "www.prnewswire.com", "www.globenewswire.com")
+
+
+def scheduled_host(host: str) -> bool:
+    h = (host or "").lower().rstrip(".")
+    return h in SCHEDULED_FETCH_DOMAINS
+
+
+def tool_texts(pid: str, line: str) -> list[tuple[str, str]]:
+    """(tool, text) for each tool result in one line of a CLI's stream: what came back from tools and web pages,
+    the text a prompt injection would hide in. The model's own words are not scanned."""
+    try:
+        ev = json.loads(line)
+    except (json.JSONDecodeError, ValueError):
+        return []
+    if not isinstance(ev, dict):
+        return []
+    out: list[tuple[str, str]] = []
+    if pid == "claude" and ev.get("type") == "user":
+        for b in (ev.get("message") or {}).get("content") or []:
+            if isinstance(b, dict) and b.get("type") == "tool_result":
+                c = b.get("content")
+                text = c if isinstance(c, str) else " ".join(str(x.get("text") or "") for x in c or [] if isinstance(x, dict))
+                out.append((str(b.get("tool_use_id") or "tool"), text))
+    elif pid == "codex" and ev.get("type") == "item.completed":
+        item = ev.get("item") or {}
+        if item.get("type") in ("command_execution", "web_search", "mcp_tool_call"):
+            out.append((str(item.get("type")), str(item.get("aggregated_output") or item.get("output") or item.get("result") or "")))
+    elif pid == "gemini" and ev.get("type") == "tool_result":
+        out.append(("tool", str(ev.get("output") or ev.get("result") or "")))
+    return [(k, v) for k, v in out if v]
+
+
 # ------------------------------------------------------------------ Codex CLI (ChatGPT)
 _help: dict[str, str] = {}
 
@@ -373,13 +411,15 @@ def parse_codex(line: str, seen: set) -> list[dict]:
 GEMINI_TOOLS = ("run_shell_command(python -m invest.tools)", "google_web_search", "web_fetch", "read_file", "write_file")
 
 
-def gemini_cmd(message: str, session_id: Optional[str], brief: str, model: str = "") -> list[str]:
+def gemini_cmd(message: str, session_id: Optional[str], brief: str, model: str = "", unattended: bool = False) -> list[str]:
     cmd = [*cli_argv("gemini"), "--output-format", "stream-json"]
     if model and MODEL_RE.match(model):
         cmd += ["-m", model]
     if _has("gemini", "--approval-mode") and _has("gemini", "--allowed-tools"):
         cmd += ["--approval-mode", "default"]
         for t in GEMINI_TOOLS:
+            if unattended and t == "web_fetch":       # no domain list in Gemini CLI: a scheduled run reads no pages
+                continue
             cmd += ["--allowed-tools", t]
     else:                                  # an old Gemini CLI without a tool list: it can only run in yolo mode
         cmd += ["--approval-mode", "yolo"] if _has("gemini", "--approval-mode") else ["--yolo"]
@@ -473,7 +513,7 @@ def _inside(path: str) -> Optional[Path]:
     return p if rel and any(rel == r or rel.startswith(r + "/") for r in READABLE) else None
 
 
-async def _run_tool(name: str, args: dict, env: dict, edits: bool) -> str:
+async def _run_tool(name: str, args: dict, env: dict, edits: bool, unattended: bool = False) -> str:
     try:
         if name == "invest_tool":
             parts = shlex.split(str(args.get("args") or ""), posix=not _windows())
@@ -502,7 +542,9 @@ async def _run_tool(name: str, args: dict, env: dict, edits: bool) -> str:
             url = str(args.get("url") or "")
             if urlparse(url).scheme != "https":
                 return "Only https pages."
-            status, body = await _fetch_public(url)
+            if unattended and not scheduled_host(urlparse(url).hostname or ""):
+                return "Refused: a scheduled run reads pages only from " + ", ".join(SCHEDULED_FETCH_DOMAINS) + "."
+            status, body = await _fetch_public(url, only=scheduled_host if unattended else None)
             text = re.sub(r"<(script|style)[\s\S]*?</\1>", " ", body, flags=re.I)
             text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text))
             return _data("web_fetch", f"HTTP {status}\n{text[:16000]}", url)
@@ -540,7 +582,7 @@ def public_host(host: str) -> bool:
     return bool(addrs)
 
 
-async def _fetch_public(url: str, hops: int = 5) -> tuple[int, str]:
+async def _fetch_public(url: str, hops: int = 5, only: Any = None) -> tuple[int, str]:
     """GET an https page from a public host, following at most `hops` redirects, each checked the same way, and
     reading at most MAX_PAGE bytes."""
     import httpx
@@ -549,6 +591,8 @@ async def _fetch_public(url: str, hops: int = 5) -> tuple[int, str]:
             u = urlparse(url)
             if u.scheme != "https" or not await asyncio.to_thread(public_host, u.hostname or ""):
                 return 0, "Refused: only public https pages (not this PC or the home network)."
+            if only and not only(u.hostname or ""):                # a redirect off the allowed list
+                return 0, "Refused: a scheduled run reads pages only from its list of primary sources."
             async with c.stream("GET", url, headers={"User-Agent": "ProjectInvest/1.0 (portfolio app)"}) as r:
                 if r.is_redirect and r.headers.get("location"):
                     url = str(r.url.join(r.headers["location"]))
@@ -574,7 +618,8 @@ def _label(name: str, args: dict) -> str:
 
 
 async def loop(pid: str, settings: dict, brief: str, history: list[dict], message: str, env: dict,
-               max_steps: int = 30, transport: Any = None, model: Optional[str] = None) -> AsyncIterator[dict]:
+               max_steps: int = 30, transport: Any = None, model: Optional[str] = None,
+               unattended: bool = False) -> AsyncIterator[dict]:
     """A plain tool-calling loop over an OpenAI-compatible chat API (Ollama's, OpenAI's, Gemini's and Anthropic's)."""
     import httpx
     p = PROVIDERS[pid]
@@ -583,7 +628,7 @@ async def loop(pid: str, settings: dict, brief: str, history: list[dict], messag
     if not key:
         yield {"type": "error", "message": f"No {p['name']} key: set {p.get('env')} or paste it in Settings > Advisor."}
         return
-    edits = settings["agent"]["allow_portfolio_edits"] == "on_request"
+    edits = settings["agent"]["allow_portfolio_edits"] == "on_request" and not unattended
     msgs: list[dict] = [{"role": "system", "content": brief + LOOP_NOTE}, *history, {"role": "user", "content": message}]
     async with httpx.AsyncClient(timeout=300, transport=transport) as client:
         for _ in range(max_steps):
@@ -608,7 +653,11 @@ async def loop(pid: str, settings: dict, brief: str, history: list[dict], messag
                 except json.JSONDecodeError:
                     args = {}
                 yield {"type": "tool", "label": _label(fn.get("name", ""), args)}
-                res = await _run_tool(fn.get("name", ""), args, env, edits)
+                res = await _run_tool(fn.get("name", ""), args, env, edits, unattended)
+                from .tools._util import injection_flags
+                # (read_file reads only the project's own files and the advisor's drafts: not a stranger's text)
+                for f in injection_flags(res if fn.get("name") in ("invest_tool", "web_fetch") else ""):
+                    yield {"type": "flag", "source": _label(fn.get("name", ""), args), "text": f}
                 if fn.get("name") == "invest_tool":
                     from .chat import evidence_cmd
                     cmd = evidence_cmd("Bash", {"command": "python -m invest.tools " + str(args.get("args") or "")})

@@ -12,12 +12,16 @@ type Point = string | { text?: string; url?: string; date?: string };
 const pointText = (p: unknown) => (typeof p === "string" ? p : String((p as { text?: unknown })?.text ?? ""));
 type Facts = { status?: string; verified?: number; total?: number; against?: string };
 
+type Flag = { source: string; text: string };
 const SIGNAL_LABEL: Record<string, string> = { bullish: "Bullish", bearish: "Bearish", neutral: "Neutral", mixed: "Mixed", "n/a": "No data" };
 
 export function ReportView({ report }: { report: Report }) {
   const [showOpinion, setShowOpinion] = useState(false);
   const b = report.body;
   const facts = (b.checked as { facts?: Facts } | undefined)?.facts;
+  // prompt-injection flags the server noted while the advisor read its sources (chat.py)
+  const raw = (b as { injection_flags?: unknown }).injection_flags;
+  const flags = Array.isArray(raw) ? raw.filter((f): f is Flag => !!f && typeof f.text === "string" && typeof f.source === "string").slice(0, 20) : [];
   return (
     <div>
       <div className="card-head">
@@ -80,6 +84,14 @@ export function ReportView({ report }: { report: Report }) {
           )}
         </div>
       ))}
+
+      {flags.length > 0 && (
+        <details className="section inject-flags">
+          <summary className="warn-text">Ignored {flags.length} piece{flags.length === 1 ? "" : "s"} of text that tried to give the AI orders</summary>
+          <p className="muted small">Found in sources while this report was written. Treated as data and not followed.</p>
+          <ul className="muted small">{flags.map((f, i) => <li key={i}><b>{f.source}</b>: “{f.text}”</li>)}</ul>
+        </details>
+      )}
 
       {b.data_gaps && b.data_gaps.length > 0 && (
         <div className="section"><h3>Data gaps</h3><ul className="muted">{b.data_gaps.map((g, i) => <li key={i}>{g}</li>)}</ul></div>

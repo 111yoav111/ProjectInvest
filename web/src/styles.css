@@ -1105,3 +1105,5 @@ a.inf-award:hover { text-decoration: underline; }
 .ai-modes legend { padding: 0; margin-bottom: 6px; }
 .ai-mode { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ai-mode input { min-width: 0; }
+.inject-flags summary { cursor: pointer; font-size: 14px; }
+.inject-flags ul { margin-top: 6px; }

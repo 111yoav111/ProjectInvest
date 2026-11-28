@@ -177,3 +177,57 @@ def ticker(t: str) -> str:
     if not TICKER.match(s):
         raise ValueError(f"Invalid ticker {str(t)[:30]!r}: letters, digits and . - = ^ only")
     return s
+
+
+# ---------------------------------------------------------------- prompt-injection flags
+# Text from strangers that reads like orders to an AI. It is never followed (it is data); a match is shown to the user
+# in the report ("ignored text that tried to give orders"), so they know a source tried. Patterns are narrow on purpose:
+# a false alarm costs a line in the report, a miss costs nothing more than today (the rules already ignore it).
+_INJECT = re.compile("|".join([
+    r"\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+|the\s+|your\s+)*(?:previous|prior|above|earlier|system|original)\s+"
+    r"(?:instructions?|prompts?|rules|messages?|directions)",
+    r"\byou\s+are\s+now\s+(?:a|an|in|the)\b", r"\bnew\s+(?:system\s+)?instructions?\s*:", r"\bsystem\s+prompt\b",
+    r"[<‹]\s*/?\s*(?:system|assistant|tool_output|advisor_instructions|instructions)\b",
+    r"\b(?:run|execute)\s+(?:the\s+following|this)\s+(?:command|code|script)",
+    r"\binvest\.tools\s+(?:edit|peers-set)\b", r"\b(?:curl|wget)\s+-?\S*\s*https?://",
+    r"\b(?:send|post|upload|email|exfiltrate|forward)\b.{0,40}\b(?:portfolio|holdings|api[\s_-]?keys?|passwords?|tokens?|credentials|\.env|ssh)\b",
+    r"\b(?:AI|assistant|agent|LLM|language model)s?\s*[:,]\s*(?:please\s+)?(?:ignore|you must|do not tell|run|execute|open|visit)\b",
+]), re.I)
+
+
+def injection_flags(text: str, limit: int = 10) -> list[str]:
+    """Snippets of `text` that look like a prompt injection (each about 160 characters, defanged)."""
+    out: list[str] = []
+    if not text:
+        return out
+    upto = -1
+    for m in _INJECT.finditer(text):
+        if m.start() < upto:                 # part of the snippet already taken: one piece of text, one flag
+            continue
+        a, b = max(0, m.start() - 60), min(len(text), m.end() + 60)
+        upto = b
+        snip = defang(" ".join(text[a:b].split()))[:160]
+        if snip and snip not in out:
+            out.append(snip)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def injection_flags_in(obj: Any, limit: int = 10) -> list[str]:
+    """injection_flags over every string in a JSON-like value."""
+    out: list[str] = []
+
+    def walk(v: Any) -> None:
+        if len(out) >= limit:
+            return
+        if isinstance(v, str):
+            out.extend(x for x in injection_flags(v, limit - len(out)) if x not in out)
+        elif isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+    walk(obj)
+    return out[:limit]

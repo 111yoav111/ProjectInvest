@@ -76,7 +76,8 @@ async def loop(db: DB, pf: Portfolio, runner: ChatRunner) -> None:
             if daily_due(db, now) and not runner.lock.locked():
                 db.set_json(STATE_KEY, {**db.get_json(STATE_KEY, {}), "daily_done": now.date().isoformat()})
                 log.info("running daily report")
-                async for ev in runner.run(DAILY_PROMPT):
+                # unattended: no edits, web pages only from primary sources, injection flags noted in the report
+                async for ev in runner.run(DAILY_PROMPT, unattended=True):
                     if ev["type"] == "error":
                         log.warning("daily report: %s", ev["message"])
         except asyncio.CancelledError:
