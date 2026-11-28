@@ -1,0 +1,784 @@
+{
+ "about": "Offline samples from each source (trimmed) and the answer both the PC (invest/macro.py) and the phone (local/macro.ts) must give.",
+ "today": "2026-11-28",
+ "treasury_xml": "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\" ?>\n<feed xml:base=\"https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml\" xmlns:d=\"http://schemas.microsoft.com/ado/2007/08/dataservices\" xmlns:m=\"http://schemas.microsoft.com/ado/2007/08/dataservices/metadata\" xmlns=\"http://www.w3.org/2005/Atom\"> \n<title type=\"text\">DailyTreasuryYieldCurveRateData</title>\n<id>https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml-item?data=daily_treasury_yield_curve</id>\n  <updated>2026-11-28T01:01:54Z</updated>\n  <link rel=\"self\" title=\"DailyTreasuryYieldCurveRateData\" href=\"DailyTreasuryYieldCurveRateData\"/>\n<entry>\n<id>https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml-item?data=daily_treasury_yield_curve&amp;id=364</id>\n<title type=\"text\"></title>\n<updated>2026-11-28T01:01:54Z</updated>\n<author><name /></author>\n<link rel=\"edit\" title=\"DailyTreasuryYieldCurveRateDatum\" href=\"/resource-center/data-chart-center/interest-rates/pages/xml-item?data=daily_treasury_yield_curve&amp;id=364\" />\n<category term=\"TreasuryDataWarehouseModel.DailyTreasuryYieldCurveRateDatum\" scheme=\"http://schemas.microsoft.com/ado/2007/08/dataservices/scheme\" />\n<content type=\"application/xml\">\n<m:properties>\n<d:Id m:type=\"Edm.Int32\">364</d:Id>\n<d:NEW_DATE m:type=\"Edm.DateTime\">2026-11-24T00:00:00</d:NEW_DATE>\n<d:BC_1MONTH m:type=\"Edm.Double\">4.21</d:BC_1MONTH>\n<d:BC_1_5MONTH m:type=\"Edm.Double\">4.27</d:BC_1_5MONTH>\n<d:BC_2MONTH m:type=\"Edm.Double\">4.28</d:BC_2MONTH>\n<d:BC_3MONTH m:type=\"Edm.Double\">4.36</d:BC_3MONTH>\n<d:BC_4MONTH m:type=\"Edm.Double\">4.36</d:BC_4MONTH>\n<d:BC_6MONTH m:type=\"Edm.Double\">4.46</d:BC_6MONTH>\n<d:BC_1YEAR m:type=\"Edm.Double\">4.59</d:BC_1YEAR>\n<d:BC_2YEAR m:type=\"Edm.Double\">4.63</d:BC_2YEAR>\n<d:BC_3YEAR m:type=\"Edm.Double\">4.67</d:BC_3YEAR>\n<d:BC_5YEAR m:type=\"Edm.Double\">4.69</d:BC_5YEAR>\n<d:BC_7YEAR m:type=\"Edm.Double\">4.79</d:BC_7YEAR>\n<d:BC_10YEAR m:type=\"Edm.Double\">4.91</d:BC_10YEAR>\n<d:BC_20YEAR m:type=\"Edm.Double\">5.33</d:BC_20YEAR>\n<d:BC_30YEAR m:type=\"Edm.Double\">5.30</d:BC_30YEAR>\n<d:BC_30YEARDISPLAY m:type=\"Edm.Double\">5.30</d:BC_30YEARDISPLAY>\n</m:properties>\n</content>\n</entry><entry>\n<id>https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml-item?data=daily_treasury_yield_curve&amp;id=365</id>\n<title type=\"text\"></title>\n<updated>2026-11-28T01:01:54Z</updated>\n<author><name /></author>\n<link rel=\"edit\" title=\"DailyTreasuryYieldCurveRateDatum\" href=\"/resource-center/data-chart-center/interest-rates/pages/xml-item?data=daily_treasury_yield_curve&amp;id=365\" />\n<category term=\"TreasuryDataWarehouseModel.DailyTreasuryYieldCurveRateDatum\" scheme=\"http://schemas.microsoft.com/ado/2007/08/dataservices/scheme\" />\n<content type=\"application/xml\">\n<m:properties>\n<d:Id m:type=\"Edm.Int32\">365</d:Id>\n<d:NEW_DATE m:type=\"Edm.DateTime\">2026-11-25T00:00:00</d:NEW_DATE>\n<d:BC_1MONTH m:type=\"Edm.Double\">4.27</d:BC_1MONTH>\n<d:BC_1_5MONTH m:type=\"Edm.Double\">4.27</d:BC_1_5MONTH>\n<d:BC_2MONTH m:type=\"Edm.Double\">4.30</d:BC_2MONTH>\n<d:BC_3MONTH m:type=\"Edm.Double\">4.34</d:BC_3MONTH>\n<d:BC_4MONTH m:type=\"Edm.Double\">4.37</d:BC_4MONTH>\n<d:BC_6MONTH m:type=\"Edm.Double\">4.44</d:BC_6MONTH>\n<d:BC_1YEAR m:type=\"Edm.Double\">4.56</d:BC_1YEAR>\n<d:BC_2YEAR m:type=\"Edm.Double\">4.61</d:BC_2YEAR>\n<d:BC_3YEAR m:type=\"Edm.Double\">4.64</d:BC_3YEAR>\n<d:BC_5YEAR m:type=\"Edm.Double\">4.65</d:BC_5YEAR>\n<d:BC_7YEAR m:type=\"Edm.Double\">4.74</d:BC_7YEAR>\n<d:BC_10YEAR m:type=\"Edm.Double\">4.85</d:BC_10YEAR>\n<d:BC_20YEAR m:type=\"Edm.Double\">5.28</d:BC_20YEAR>\n<d:BC_30YEAR m:type=\"Edm.Double\">5.24</d:BC_30YEAR>\n<d:BC_30YEARDISPLAY m:type=\"Edm.Double\">5.24</d:BC_30YEARDISPLAY>\n</m:properties>\n</content>\n</entry><entry>\n<id>https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml-item?data=daily_treasury_yield_curve&amp;id=366</id>\n<title type=\"text\"></title>\n<updated>2026-11-28T01:01:54Z</updated>\n<author><name /></author>\n<link rel=\"edit\" title=\"DailyTreasuryYieldCurveRateDatum\" href=\"/resource-center/data-chart-center/interest-rates/pages/xml-item?data=daily_treasury_yield_curve&amp;id=366\" />\n<category term=\"TreasuryDataWarehouseModel.DailyTreasuryYieldCurveRateDatum\" scheme=\"http://schemas.microsoft.com/ado/2007/08/dataservices/scheme\" />\n<content type=\"application/xml\">\n<m:properties>\n<d:Id m:type=\"Edm.Int32\">366</d:Id>\n<d:NEW_DATE m:type=\"Edm.DateTime\">2026-11-27T00:00:00</d:NEW_DATE>\n<d:BC_1MONTH m:type=\"Edm.Double\">4.27</d:BC_1MONTH>\n<d:BC_1_5MONTH m:type=\"Edm.Double\">4.28</d:BC_1_5MONTH>\n<d:BC_2MONTH m:type=\"Edm.Double\">4.30</d:BC_2MONTH>\n<d:BC_3MONTH m:type=\"Edm.Double\">4.35</d:BC_3MONTH>\n<d:BC_4MONTH m:type=\"Edm.Double\">4.38</d:BC_4MONTH>\n<d:BC_6MONTH m:type=\"Edm.Double\">4.46</d:BC_6MONTH>\n<d:BC_1YEAR m:type=\"Edm.Double\">4.61</d:BC_1YEAR>\n<d:BC_2YEAR m:type=\"Edm.Double\">4.69</d:BC_2YEAR>\n<d:BC_3YEAR m:type=\"Edm.Double\">4.72</d:BC_3YEAR>\n<d:BC_5YEAR m:type=\"Edm.Double\">4.74</d:BC_5YEAR>\n<d:BC_7YEAR m:type=\"Edm.Double\">4.82</d:BC_7YEAR>\n<d:BC_10YEAR m:type=\"Edm.Double\">4.94</d:BC_10YEAR>\n<d:BC_20YEAR m:type=\"Edm.Double\">5.36</d:BC_20YEAR>\n<d:BC_30YEAR m:type=\"Edm.Double\">5.33</d:BC_30YEAR>\n<d:BC_30YEARDISPLAY m:type=\"Edm.Double\">5.33</d:BC_30YEARDISPLAY>\n</m:properties>\n</content>\n</entry><entry>\n<id>https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml-item?data=daily_treasury_yield_curve&amp;id=366</id>\n<title type=\"text\"></title>\n<updated>2026-11-28T01:01:54Z</updated>\n<author><name /></author>\n<link rel=\"edit\" title=\"DailyTreasuryYieldCurveRateDatum\" href=\"/resource-center/data-chart-center/interest-rates/pages/xml-item?data=daily_treasury_yield_curve&amp;id=366\" />\n<category term=\"TreasuryDataWarehouseModel.DailyTreasuryYieldCurveRateDatum\" scheme=\"http://schemas.microsoft.com/ado/2007/08/dataservices/scheme\" />\n<content type=\"application/xml\">\n<m:properties>\n<d:Id m:type=\"Edm.Int32\">366</d:Id>\n<d:NEW_DATE m:type=\"Edm.DateTime\">2026-11-28T00:00:00</d:NEW_DATE>\n<d:BC_1MONTH m:type=\"Edm.Double\">4.27</d:BC_1MONTH>\n<d:BC_1_5MONTH m:type=\"Edm.Double\">4.28</d:BC_1_5MONTH>\n<d:BC_2MONTH m:type=\"Edm.Double\">4.30</d:BC_2MONTH>\n<d:BC_3MONTH m:type=\"Edm.Double\">4.35</d:BC_3MONTH>\n<d:BC_4MONTH m:type=\"Edm.Double\">4.38</d:BC_4MONTH>\n<d:BC_6MONTH m:type=\"Edm.Double\">4.46</d:BC_6MONTH>\n<d:BC_1YEAR m:type=\"Edm.Double\">4.61</d:BC_1YEAR>\n<d:BC_2YEAR m:type=\"Edm.Double\" m:null=\"true\" />\n<d:BC_3YEAR m:type=\"Edm.Double\">4.72</d:BC_3YEAR>\n<d:BC_5YEAR m:type=\"Edm.Double\">4.74</d:BC_5YEAR>\n<d:BC_7YEAR m:type=\"Edm.Double\">4.82</d:BC_7YEAR>\n<d:BC_10YEAR m:type=\"Edm.Double\">4.94</d:BC_10YEAR>\n<d:BC_20YEAR m:type=\"Edm.Double\">5.36</d:BC_20YEAR>\n<d:BC_30YEAR m:type=\"Edm.Double\">5.33</d:BC_30YEAR>\n<d:BC_30YEARDISPLAY m:type=\"Edm.Double\">5.33</d:BC_30YEARDISPLAY>\n</m:properties>\n</content>\n</entry></feed>",
+ "effr": {
+  "refRates": [
+   {
+    "effectiveDate": "2026-11-25",
+    "type": "EFFR",
+    "percentRate": 3.88,
+    "percentPercentile1": 3.85,
+    "percentPercentile25": 3.88,
+    "percentPercentile75": 3.89,
+    "percentPercentile99": 3.95,
+    "targetRateFrom": 3.75,
+    "targetRateTo": 4.0,
+    "volumeInBillions": 84,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-11-24",
+    "type": "EFFR",
+    "percentRate": 3.88,
+    "percentPercentile1": 3.85,
+    "percentPercentile25": 3.88,
+    "percentPercentile75": 3.89,
+    "percentPercentile99": 3.95,
+    "targetRateFrom": 3.75,
+    "targetRateTo": 4.0,
+    "volumeInBillions": 88,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-10-29",
+    "type": "EFFR",
+    "percentRate": 3.88,
+    "percentPercentile1": 3.83,
+    "percentPercentile25": 3.87,
+    "percentPercentile75": 3.89,
+    "percentPercentile99": 3.94,
+    "targetRateFrom": 3.75,
+    "targetRateTo": 4.0,
+    "volumeInBillions": 117,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-10-28",
+    "type": "EFFR",
+    "percentRate": 3.88,
+    "percentPercentile1": 3.85,
+    "percentPercentile25": 3.87,
+    "percentPercentile75": 3.89,
+    "percentPercentile99": 3.91,
+    "targetRateFrom": 3.75,
+    "targetRateTo": 4.0,
+    "volumeInBillions": 116,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-10-27",
+    "type": "EFFR",
+    "percentRate": 3.88,
+    "percentPercentile1": 3.85,
+    "percentPercentile25": 3.87,
+    "percentPercentile75": 3.89,
+    "percentPercentile99": 3.94,
+    "targetRateFrom": 3.75,
+    "targetRateTo": 4.0,
+    "volumeInBillions": 115,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-09-17",
+    "type": "EFFR",
+    "percentRate": 3.88,
+    "percentPercentile1": 3.85,
+    "percentPercentile25": 3.88,
+    "percentPercentile75": 3.88,
+    "percentPercentile99": 3.89,
+    "targetRateFrom": 3.75,
+    "targetRateTo": 4.0,
+    "volumeInBillions": 100,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-09-16",
+    "type": "EFFR",
+    "percentRate": 3.63,
+    "percentPercentile1": 3.6,
+    "percentPercentile25": 3.63,
+    "percentPercentile75": 3.64,
+    "percentPercentile99": 3.65,
+    "targetRateFrom": 3.5,
+    "targetRateTo": 3.75,
+    "volumeInBillions": 90,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-09-15",
+    "type": "EFFR",
+    "percentRate": 3.63,
+    "percentPercentile1": 3.6,
+    "percentPercentile25": 3.62,
+    "percentPercentile75": 3.63,
+    "percentPercentile99": 3.64,
+    "targetRateFrom": 3.5,
+    "targetRateTo": 3.75,
+    "volumeInBillions": 100,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-01-29",
+    "type": "EFFR",
+    "percentRate": 3.64,
+    "percentPercentile1": 3.6,
+    "percentPercentile25": 3.63,
+    "percentPercentile75": 3.64,
+    "percentPercentile99": 3.68,
+    "targetRateFrom": 3.5,
+    "targetRateTo": 3.75,
+    "volumeInBillions": 104,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-01-28",
+    "type": "EFFR",
+    "percentRate": 3.64,
+    "percentPercentile1": 3.6,
+    "percentPercentile25": 3.63,
+    "percentPercentile75": 3.64,
+    "percentPercentile99": 3.68,
+    "targetRateFrom": 3.5,
+    "targetRateTo": 3.75,
+    "volumeInBillions": 89,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2026-01-27",
+    "type": "EFFR",
+    "percentRate": 3.64,
+    "percentPercentile1": 3.6,
+    "percentPercentile25": 3.63,
+    "percentPercentile75": 3.64,
+    "percentPercentile99": 3.68,
+    "targetRateFrom": 3.5,
+    "targetRateTo": 3.75,
+    "volumeInBillions": 88,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2025-12-11",
+    "type": "EFFR",
+    "percentRate": 3.64,
+    "percentPercentile1": 3.6,
+    "percentPercentile25": 3.63,
+    "percentPercentile75": 3.65,
+    "percentPercentile99": 3.66,
+    "targetRateFrom": 3.5,
+    "targetRateTo": 3.75,
+    "volumeInBillions": 99,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2025-12-10",
+    "type": "EFFR",
+    "percentRate": 3.89,
+    "percentPercentile1": 3.84,
+    "percentPercentile25": 3.88,
+    "percentPercentile75": 3.9,
+    "percentPercentile99": 3.91,
+    "targetRateFrom": 3.75,
+    "targetRateTo": 4.0,
+    "volumeInBillions": 98,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2025-12-09",
+    "type": "EFFR",
+    "percentRate": 3.89,
+    "percentPercentile1": 3.84,
+    "percentPercentile25": 3.88,
+    "percentPercentile75": 3.9,
+    "percentPercentile99": 3.91,
+    "targetRateFrom": 3.75,
+    "targetRateTo": 4.0,
+    "volumeInBillions": 85,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2025-10-31",
+    "type": "EFFR",
+    "percentRate": 3.86,
+    "percentPercentile1": 3.84,
+    "percentPercentile25": 3.85,
+    "percentPercentile75": 3.87,
+    "percentPercentile99": 3.93,
+    "targetRateFrom": 3.75,
+    "targetRateTo": 4.0,
+    "volumeInBillions": 107,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2025-10-30",
+    "type": "EFFR",
+    "percentRate": 3.87,
+    "percentPercentile1": 3.84,
+    "percentPercentile25": 3.86,
+    "percentPercentile75": 3.87,
+    "percentPercentile99": 3.9,
+    "targetRateFrom": 3.75,
+    "targetRateTo": 4.0,
+    "volumeInBillions": 104,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2025-10-29",
+    "type": "EFFR",
+    "percentRate": 4.12,
+    "percentPercentile1": 4.09,
+    "percentPercentile25": 4.11,
+    "percentPercentile75": 4.12,
+    "percentPercentile99": 4.15,
+    "targetRateFrom": 4.0,
+    "targetRateTo": 4.25,
+    "volumeInBillions": 98,
+    "revisionIndicator": ""
+   },
+   {
+    "effectiveDate": "2025-10-28",
+    "type": "EFFR",
+    "percentRate": 4.12,
+    "percentPercentile1": 4.09,
+    "percentPercentile25": 4.11,
+    "percentPercentile75": 4.12,
+    "percentPercentile99": 4.15,
+    "targetRateFrom": 4.0,
+    "targetRateTo": 4.25,
+    "volumeInBillions": 92,
+    "revisionIndicator": ""
+   }
+  ]
+ },
+ "fomc_html": "<html><body>\n<div class=\"panel-heading\"><h4><a id=\"45694\">2027 FOMC Meetings</a></h4></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>January</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">26-27</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>March</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">16-17</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>April</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">27-28</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>June</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">8-9</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>July</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">27-28</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>September</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">14-15</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>October</strong></div>\n    <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-2\">26-27</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>November</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">16-17</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"panel-heading\"><h4><a id=\"42828\">2026 FOMC Meetings</a></h4></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>January</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">27-28</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>March</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">17-18*</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>April</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">28-29</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>June</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">16-17*</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>July</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">28-29</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>September</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">15-16*</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>October</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">27-28</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>December</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">8-9*</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"panel-heading\"><h4><a id=\"42827\">2025 FOMC Meetings</a></h4></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>January</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">28-29</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>March</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">18-19*</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>May</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">6-7</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>June</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">17-18*</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>July</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">29-30</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>August</strong></div>\n    <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-2\">22 (notation vote)</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>September</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">16-17*</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>October</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">28-29</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>December</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">9-10*</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"panel-heading\"><h4><a id=\"39116\">2024 FOMC Meetings</a></h4></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>January</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">30-31</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>March</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">19-20*</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>Apr/May</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">30-1</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>June</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">11-12*</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>July</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">30-31</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>September</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">17-18*</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>November</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">6-7</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n<div class=\"row fomc-meeting\"><div class=\"fomc-meeting--shaded fomc-meeting__month col-xs-5 col-sm-3 col-md-2\"><strong>December</strong></div>\n                \n            <div class=\"fomc-meeting__date col-xs-4 col-sm-9 col-md-10 col-lg-1\">17-18*</div><div>Statement: <a href=\"/x.htm\">HTML</a></div></div>\n</body></html>",
+ "bls": {
+  "cpi": {
+   "status": "REQUEST_SUCCEEDED",
+   "responseTime": 17,
+   "message": [],
+   "Results": {
+    "series": [
+     {
+      "seriesID": "CUUR0000SA0",
+      "data": [
+       {
+        "year": "2026",
+        "period": "M10",
+        "periodName": "October",
+        "latest": "true",
+        "value": "337.511",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M09",
+        "periodName": "September",
+        "value": "336.940",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M08",
+        "periodName": "August",
+        "value": "334.980",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M07",
+        "periodName": "July",
+        "value": "333.918",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M06",
+        "periodName": "June",
+        "value": "333.952",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M05",
+        "periodName": "May",
+        "value": "335.123",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M04",
+        "periodName": "April",
+        "value": "333.020",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M03",
+        "periodName": "March",
+        "value": "330.213",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M02",
+        "periodName": "February",
+        "value": "326.785",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M01",
+        "periodName": "January",
+        "value": "325.252",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2025",
+        "period": "M13",
+        "periodName": "Annual",
+        "value": "321.943",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2025",
+        "period": "M12",
+        "periodName": "December",
+        "value": "324.054",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2025",
+        "period": "M11",
+        "periodName": "November",
+        "value": "324.122",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2025",
+        "period": "M10",
+        "periodName": "October",
+        "value": "-",
+        "footnotes": [
+         {
+          "code": "X",
+          "text": "Data unavailable due to the 2025 lapse in appropriations"
+         }
+        ]
+       },
+       {
+        "year": "2025",
+        "period": "M09",
+        "periodName": "September",
+        "value": "324.800",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2025",
+        "period": "M08",
+        "periodName": "August",
+        "value": "323.976",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2025",
+        "period": "M07",
+        "periodName": "July",
+        "value": "323.048",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2025",
+        "period": "M06",
+        "periodName": "June",
+        "value": "322.561",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2025",
+        "period": "M05",
+        "periodName": "May",
+        "value": "321.465",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2025",
+        "period": "M04",
+        "periodName": "April",
+        "value": "320.795",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2025",
+        "period": "M03",
+        "periodName": "March",
+        "value": "319.799",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2025",
+        "period": "M02",
+        "periodName": "February",
+        "value": "319.082",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2025",
+        "period": "M01",
+        "periodName": "January",
+        "value": "317.671",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2024",
+        "period": "M13",
+        "periodName": "Annual",
+        "value": "313.689",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2024",
+        "period": "M12",
+        "periodName": "December",
+        "value": "315.605",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2024",
+        "period": "M11",
+        "periodName": "November",
+        "value": "315.493",
+        "footnotes": [
+         {}
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "jobs": {
+   "status": "REQUEST_SUCCEEDED",
+   "responseTime": 17,
+   "message": [],
+   "Results": {
+    "series": [
+     {
+      "seriesID": "CES0000000001",
+      "data": [
+       {
+        "year": "2026",
+        "period": "M10",
+        "periodName": "October",
+        "latest": "true",
+        "value": "159293",
+        "footnotes": [
+         {
+          "code": "P",
+          "text": "preliminary"
+         }
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M09",
+        "periodName": "September",
+        "value": "159128",
+        "footnotes": [
+         {
+          "code": "P",
+          "text": "preliminary"
+         }
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M08",
+        "periodName": "August",
+        "value": "159068",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M07",
+        "periodName": "July",
+        "value": "158882",
+        "footnotes": [
+         {}
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "unemployment": {
+   "status": "REQUEST_SUCCEEDED",
+   "responseTime": 16,
+   "message": [],
+   "Results": {
+    "series": [
+     {
+      "seriesID": "LNS14000000",
+      "data": [
+       {
+        "year": "2026",
+        "period": "M10",
+        "periodName": "October",
+        "latest": "true",
+        "value": "4.1",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M09",
+        "periodName": "September",
+        "value": "4.2",
+        "footnotes": [
+         {}
+        ]
+       },
+       {
+        "year": "2026",
+        "period": "M08",
+        "periodName": "August",
+        "value": "4.1",
+        "footnotes": [
+         {}
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "expected": {
+  "fed": {
+   "date": "2026-11-25",
+   "effr": 3.88,
+   "low": 3.75,
+   "high": 4.0
+  },
+  "yields": {
+   "date": "2026-11-27",
+   "m3": 4.35,
+   "y2": 4.69,
+   "y10": 4.94,
+   "y30": 5.33,
+   "spread": 0.25,
+   "curve": "normal"
+  },
+  "events": [
+   {
+    "date": "2025-10-29",
+    "kind": "fed",
+    "label": "Fed −0.25",
+    "detail": "Fed cut 0.25 → 3.75–4.00%",
+    "past": true,
+    "bp": -25
+   },
+   {
+    "date": "2025-12-10",
+    "kind": "fed",
+    "label": "Fed −0.25",
+    "detail": "Fed cut 0.25 → 3.50–3.75%",
+    "past": true,
+    "bp": -25
+   },
+   {
+    "date": "2026-01-28",
+    "kind": "fed",
+    "label": "Fed hold",
+    "detail": "Fed held at 3.50–3.75%",
+    "past": true,
+    "bp": 0
+   },
+   {
+    "date": "2026-03-18",
+    "kind": "fed",
+    "label": "Fed decision",
+    "detail": "Result not confirmed",
+    "past": true,
+    "bp": null
+   },
+   {
+    "date": "2026-04-29",
+    "kind": "fed",
+    "label": "Fed decision",
+    "detail": "Result not confirmed",
+    "past": true,
+    "bp": null
+   },
+   {
+    "date": "2026-06-17",
+    "kind": "fed",
+    "label": "Fed decision",
+    "detail": "Result not confirmed",
+    "past": true,
+    "bp": null
+   },
+   {
+    "date": "2026-07-29",
+    "kind": "fed",
+    "label": "Fed decision",
+    "detail": "Result not confirmed",
+    "past": true,
+    "bp": null
+   },
+   {
+    "date": "2026-09-16",
+    "kind": "fed",
+    "label": "Fed +0.25",
+    "detail": "Fed raised 0.25 → 3.75–4.00%",
+    "past": true,
+    "bp": 25
+   },
+   {
+    "date": "2026-10-28",
+    "kind": "fed",
+    "label": "Fed hold",
+    "detail": "Fed held at 3.75–4.00%",
+    "past": true,
+    "bp": 0
+   },
+   {
+    "date": "2026-12-09",
+    "kind": "fed",
+    "label": "Fed decision",
+    "detail": "FOMC rate decision due",
+    "past": false,
+    "bp": null
+   },
+   {
+    "date": "2027-01-27",
+    "kind": "fed",
+    "label": "Fed decision",
+    "detail": "FOMC rate decision due",
+    "past": false,
+    "bp": null
+   },
+   {
+    "date": "2027-03-17",
+    "kind": "fed",
+    "label": "Fed decision",
+    "detail": "FOMC rate decision due",
+    "past": false,
+    "bp": null
+   },
+   {
+    "date": "2027-04-28",
+    "kind": "fed",
+    "label": "Fed decision",
+    "detail": "FOMC rate decision due",
+    "past": false,
+    "bp": null
+   },
+   {
+    "date": "2027-06-09",
+    "kind": "fed",
+    "label": "Fed decision",
+    "detail": "FOMC rate decision due",
+    "past": false,
+    "bp": null
+   },
+   {
+    "date": "2027-07-28",
+    "kind": "fed",
+    "label": "Fed decision",
+    "detail": "FOMC rate decision due",
+    "past": false,
+    "bp": null
+   },
+   {
+    "date": "2027-09-15",
+    "kind": "fed",
+    "label": "Fed decision",
+    "detail": "FOMC rate decision due",
+    "past": false,
+    "bp": null
+   },
+   {
+    "date": "2027-10-27",
+    "kind": "fed",
+    "label": "Fed decision",
+    "detail": "FOMC rate decision due",
+    "past": false,
+    "bp": null
+   },
+   {
+    "date": "2027-11-17",
+    "kind": "fed",
+    "label": "Fed decision",
+    "detail": "FOMC rate decision due",
+    "past": false,
+    "bp": null
+   }
+  ],
+  "next": {
+   "date": "2026-12-09",
+   "kind": "fed",
+   "label": "Fed decision",
+   "detail": "FOMC rate decision due",
+   "past": false,
+   "bp": null
+  },
+  "data": {
+   "cpi": {
+    "period": "2026-09",
+    "yoy": 3.7
+   },
+   "jobs": {
+    "period": "2026-10",
+    "change_k": 165,
+    "preliminary": true
+   },
+   "unemployment": {
+    "period": "2026-10",
+    "rate": 4.1
+   }
+  },
+  "note": "BLS release dates are not shown: bls.gov refuses automated requests. CPI and jobs numbers are shown with their month."
+ }
+}
