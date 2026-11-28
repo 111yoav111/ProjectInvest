@@ -1,0 +1,374 @@
+{
+ "_about": "Shared by tests/test_contracts.py (PC) and web/src/local/gov.test.ts (phone): same inputs, same outputs.",
+ "today": "2026-11-28",
+ "recipients": {
+  "parent": {
+   "company": "Acme Defense Systems Inc.",
+   "results": [
+    {
+     "id": "h1-P",
+     "uei": "AAAAAAAAAAA1",
+     "name": "ACME DEFENSE SYSTEMS INC",
+     "recipient_level": "P",
+     "amount": 9000000000.0,
+     "duns": null
+    },
+    {
+     "id": "h2-C",
+     "uei": "AAAAAAAAAAA2",
+     "name": "ACME DEFENSE SYSTEMS, INC.",
+     "recipient_level": "C",
+     "amount": 5000000000.0,
+     "duns": null
+    },
+    {
+     "id": "h3-P",
+     "uei": "AAAAAAAAAAA3",
+     "name": "ACME DEFENSE SYSTEMS INCORPORATED",
+     "recipient_level": "P",
+     "amount": 1000000000.0,
+     "duns": null
+    },
+    {
+     "id": "h4-P",
+     "uei": "AAAAAAAAAAA4",
+     "name": "ACME DEFENSE SYSTEMS SERVICES LLC",
+     "recipient_level": "P",
+     "amount": 2000000000.0,
+     "duns": null
+    },
+    {
+     "id": "h5-P",
+     "uei": "AAAAAAAAAAA5",
+     "name": "ACME DEFENSE SYSTEMS INC",
+     "recipient_level": "P",
+     "amount": 0,
+     "duns": null
+    }
+   ]
+  },
+  "name": {
+   "company": "Widget Works Corp",
+   "results": [
+    {
+     "id": "w1-C",
+     "uei": "BBBBBBBBBBB1",
+     "name": "WIDGET WORKS CORPORATION",
+     "recipient_level": "C",
+     "amount": 3000000.0,
+     "duns": null
+    },
+    {
+     "id": "w2-R",
+     "uei": "BBBBBBBBBBB2",
+     "name": "WIDGET WORKS CORP",
+     "recipient_level": "R",
+     "amount": 1000000.0,
+     "duns": null
+    },
+    {
+     "id": "w3-C",
+     "uei": "BBBBBBBBBBB3",
+     "name": "WIDGET WORKS OF OHIO LLC",
+     "recipient_level": "C",
+     "amount": 9000000.0,
+     "duns": null
+    }
+   ]
+  },
+  "none": {
+   "company": "Apple Inc.",
+   "results": [
+    {
+     "id": "a1-P",
+     "uei": "CCCCCCCCCCC1",
+     "name": "PINEAPPLE CONTRACTS INC",
+     "recipient_level": "P",
+     "amount": 900000.0,
+     "duns": null
+    },
+    {
+     "id": "a2-P",
+     "uei": "CCCCCCCCCCC2",
+     "name": "APPLE HOSPITALITY REIT, INC",
+     "recipient_level": "P",
+     "amount": 1500000.0,
+     "duns": null
+    }
+   ]
+  }
+ },
+ "picks": {
+  "parent": {
+   "how": "parent",
+   "name": "ACME DEFENSE SYSTEMS INC",
+   "uei": "AAAAAAAAAAA1",
+   "ids": [
+    "h1-P",
+    "h3-P"
+   ],
+   "ueis": [
+    "AAAAAAAAAAA1",
+    "AAAAAAAAAAA3"
+   ],
+   "money": [
+    9000000000.0,
+    1000000000.0
+   ],
+   "url": "https://www.usaspending.gov/recipient/h1-P/latest"
+  },
+  "name": {
+   "how": "name",
+   "name": "WIDGET WORKS CORPORATION",
+   "uei": "BBBBBBBBBBB1",
+   "ids": [
+    "w1-C",
+    "w2-R"
+   ],
+   "ueis": [
+    "BBBBBBBBBBB1",
+    "BBBBBBBBBBB2"
+   ],
+   "money": [
+    3000000.0,
+    1000000.0
+   ],
+   "url": "https://www.usaspending.gov/recipient/w1-C/latest"
+  },
+  "none": null
+ },
+ "ambiguous": {
+  "same_state": false,
+  "two_states": true,
+  "small_second": false
+ },
+ "answers": {
+  "years": [
+   {
+    "results": [
+     {
+      "time_period": {
+       "fiscal_year": "2022"
+      },
+      "aggregated_amount": 100.0,
+      "Contract_Obligations": 100.0
+     },
+     {
+      "time_period": {
+       "fiscal_year": "2023"
+      },
+      "aggregated_amount": 200.0,
+      "Contract_Obligations": 200.0
+     },
+     {
+      "time_period": {
+       "fiscal_year": "2024"
+      },
+      "aggregated_amount": 300.0,
+      "Contract_Obligations": 300.0
+     },
+     {
+      "time_period": {
+       "fiscal_year": "2025"
+      },
+      "aggregated_amount": 400.0,
+      "Contract_Obligations": 400.0
+     }
+    ]
+   },
+   {
+    "results": [
+     {
+      "time_period": {
+       "fiscal_year": "2026"
+      },
+      "aggregated_amount": 50.0,
+      "Contract_Obligations": 50.0
+     },
+     {
+      "time_period": {
+       "fiscal_year": "2025"
+      },
+      "aggregated_amount": 25.5,
+      "Contract_Obligations": 25.5
+     }
+    ]
+   }
+  ],
+  "agencies": [
+   {
+    "results": [
+     {
+      "name": "Department of Defense",
+      "amount": 900.0
+     },
+     {
+      "name": "NASA",
+      "amount": 30.0
+     }
+    ]
+   },
+   {
+    "results": [
+     {
+      "name": "Department of Defense",
+      "amount": 100.0
+     },
+     {
+      "name": "Department of Energy",
+      "amount": 40.0
+     },
+     {
+      "name": "GSA",
+      "amount": 0
+     }
+    ]
+   }
+  ],
+  "award": {
+   "results": [
+    {
+     "Award ID": "W1",
+     "Recipient Name": "ACME DEFENSE SYSTEMS, INC.",
+     "Award Amount": 450000000.0,
+     "Awarding Agency": "Department of Defense",
+     "Start Date": "2026-04-09",
+     "Description": "  MISSILE   PRODUCTION ",
+     "generated_internal_id": "CONT_AWD_W1_9700_-NONE-_-NONE-"
+    }
+   ]
+  }
+ },
+ "contracts_out": {
+  "matched": {
+   "name": "ACME DEFENSE SYSTEMS INC",
+   "uei": "AAAAAAAAAAA1",
+   "how": "parent",
+   "url": "https://www.usaspending.gov/recipient/h1-P/latest",
+   "recipients": 2
+  },
+  "years": [
+   {
+    "fy": 2022,
+    "amount": 100.0
+   },
+   {
+    "fy": 2023,
+    "amount": 200.0
+   },
+   {
+    "fy": 2024,
+    "amount": 300.0
+   },
+   {
+    "fy": 2025,
+    "amount": 425.5
+   },
+   {
+    "fy": 2026,
+    "amount": 50.0,
+    "still_reported": true
+   }
+  ],
+  "agencies": [
+   {
+    "name": "Department of Defense",
+    "amount": 1000.0
+   },
+   {
+    "name": "Department of Energy",
+    "amount": 40.0
+   },
+   {
+    "name": "NASA",
+    "amount": 30.0
+   }
+  ],
+  "largest": {
+   "id": "W1",
+   "recipient": "ACME DEFENSE SYSTEMS, INC.",
+   "amount": 450000000.0,
+   "agency": "Department of Defense",
+   "start": "2026-04-09",
+   "what": "MISSILE PRODUCTION",
+   "url": "https://www.usaspending.gov/award/CONT_AWD_W1_9700_-NONE-_-NONE-"
+  },
+  "as_of": "2026-11-28",
+  "source": "USAspending.gov",
+  "source_url": "https://www.usaspending.gov/search"
+ },
+ "contracts_early": {
+  "matched": {
+   "name": "ACME DEFENSE SYSTEMS INC",
+   "uei": "AAAAAAAAAAA1",
+   "how": "parent",
+   "url": "https://www.usaspending.gov/recipient/h1-P/latest",
+   "recipients": 2
+  },
+  "years": [
+   {
+    "fy": 2022,
+    "amount": 100.0
+   },
+   {
+    "fy": 2023,
+    "amount": 200.0
+   },
+   {
+    "fy": 2024,
+    "amount": 300.0
+   },
+   {
+    "fy": 2025,
+    "amount": 425.5
+   },
+   {
+    "fy": 2026,
+    "amount": 50.0
+   }
+  ],
+  "agencies": [
+   {
+    "name": "Department of Defense",
+    "amount": 1000.0
+   },
+   {
+    "name": "Department of Energy",
+    "amount": 40.0
+   },
+   {
+    "name": "NASA",
+    "amount": 30.0
+   }
+  ],
+  "largest": null,
+  "as_of": "2027-02-01",
+  "source": "USAspending.gov",
+  "source_url": "https://www.usaspending.gov/search"
+ },
+ "broken": {
+  "years": [
+   {
+    "fy": 2022,
+    "amount": 27000000000.0
+   },
+   {
+    "fy": 2023,
+    "amount": 31000000000.0
+   },
+   {
+    "fy": 2024,
+    "amount": 1300000000.0
+   },
+   {
+    "fy": 2025,
+    "amount": 10000000.0
+   },
+   {
+    "fy": 2026,
+    "amount": 38000000000.0
+   }
+  ],
+  "out": true
+ }
+}

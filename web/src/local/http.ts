@@ -77,6 +77,39 @@ export async function getJson<T>(url: string, headers?: Record<string, string>):
   return r.data as T;
 }
 
+/** A JSON POST (USAspending's search API takes its filters as a body). Native on the phone, fetch in a browser. */
+export type HttpPost = (url: string, body: unknown, headers?: Record<string, string>) => Promise<{ status: number; data: unknown }>;
+const nativePost: HttpPost = async (url, body, headers) => {
+  const h: Record<string, string> = { Accept: "application/json", "Content-Type": "application/json", ...headers };
+  if (webviewUA && !h["User-Agent"]) h["User-Agent"] = webviewUA;
+  const r = await CapacitorHttp.post({ url, headers: h, data: body, responseType: "json", connectTimeout: 15000, readTimeout: 45000 });
+  let data: unknown = r.data;
+  if (typeof data === "string") { try { data = JSON.parse(data); } catch { /* text */ } }
+  return { status: r.status, data };
+};
+const browserPost: HttpPost = async (url, body, headers) => {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+  const text = await r.text();
+  let data: unknown = text;
+  try { data = JSON.parse(text); } catch { /* text */ }
+  return { status: r.status, data };
+};
+let postImpl: HttpPost = Capacitor.isNativePlatform() ? nativePost : browserPost;
+/** Tests swap in a fake. */
+export function setHttpPost(fn: HttpPost) { postImpl = fn; }
+
+export async function postJson<T>(url: string, body: unknown, headers?: Record<string, string>): Promise<T> {
+  const host = new URL(url).host;
+  let r: { status: number; data: unknown };
+  try {
+    r = await postImpl(url, body, headers);
+  } catch (e) {
+    throw new HttpError(0, host, `Can't reach ${host} (${(e as Error).message || "no connection"}).`);
+  }
+  if (r.status < 200 || r.status >= 300) throw new HttpError(r.status, host, `HTTP ${r.status} from ${host}`, r.data);
+  return r.data as T;
+}
+
 /** Run async jobs with at most `n` in flight (be gentle with free data sources). */
 export async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
