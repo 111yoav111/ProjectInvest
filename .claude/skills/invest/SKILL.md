@@ -85,7 +85,7 @@ Wrong or old numbers are the main way this job fails. These rules outrank speed.
 python -m invest.tools now                           # today's date, New York time, market open/closed
 python -m invest.tools quote TICKER [TICKER ...]     # LIVE price + time of last trade + pre/after hours
 python -m invest.tools portfolio                     # holdings, weights, P/L, profile, watchlist (live prices)
-python -m invest.tools brief TICKER                  # live quote + freshness checks + areas 1,2,3,4,5(contracts),6,7(company news),8(numbers)
+python -m invest.tools brief TICKER [--fresh]        # live quote + freshness checks + areas 1-8; blocks reused for 5 min (quote always live)
 python -m invest.tools scan --style dip|long_term|momentum|value [--universe sp500|nasdaq100|us_all|watchlist] [--top 12]
 python -m invest.tools patterns TICKER --window 1m|2m|3m|6m|1y [--end YYYY-MM-DD]
 python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov|lobbying TICKER

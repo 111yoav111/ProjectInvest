@@ -35,6 +35,9 @@ export function ChatBox({ mode, context, chips, initial = "", placeholder, compa
   // While the advisor is still answering, keep what was typed (it used to vanish unsent).
   const send = (text: string) => { if (chat.busy || !text.trim()) return; setInput(""); sendChat(text, mode, context); };
   const off = chat.status !== null && !chat.status.available;
+  // A quick answer that offers the full scan gets a one-tap way to ask for it (it runs on the full scan's model).
+  const last = chat.msgs[chat.msgs.length - 1];
+  const offerFull = mode === "quick" && !chat.busy && last?.role === "assistant" && /full scan/i.test(last.text);
 
   return (
     <div className={`chat ${compact ? "compact" : ""}`}>
@@ -54,6 +57,7 @@ export function ChatBox({ mode, context, chips, initial = "", placeholder, compa
               : <>· {m.text}</>}
           </div>
         ) : <div key={i} className={`msg ${m.role}`}>{m.role === "assistant" ? rich(parseAnswer(m.text).text || m.text) : questionOf(m.text)}</div>)}
+        {offerFull && <div className="chips"><button type="button" className="chip" disabled={off} onClick={() => send("full scan")}>Full scan</button></div>}
         {chat.busy && <div className="msg tool working"><span className="spinner" /> working{chat.started && <span aria-hidden> · <Elapsed since={chat.started} /></span>}</div>}
       </div>
       <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>

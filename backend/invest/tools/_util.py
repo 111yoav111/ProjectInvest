@@ -89,6 +89,48 @@ def cached(key: str, ttl_s: float, fn: Callable[[], Any]) -> Any:
     return val
 
 
+def cached_blocks(key: str, ttl_s: float, jobs: dict[str, Callable[[], Any]], refresh: bool = False,
+                  workers: int = 8) -> tuple[dict[str, Any], dict[str, int]]:
+    """Run several fetches in parallel, reusing each block saved under `key` less than `ttl_s` ago (an answer that
+    failed is never reused). Returns (results, {block: age in seconds} for the reused ones). Keeps follow-up questions
+    on the same ticker fast and cheap; callers keep live values (quotes) out of `jobs`."""
+    from concurrent.futures import ThreadPoolExecutor
+    f = cache_dir() / f"blk-{hashlib.sha1(key.encode()).hexdigest()[:20]}.json"
+    now = time.time()
+    saved: dict[str, Any] = {}
+    if not refresh and f.exists():
+        try:
+            saved = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            saved = {}
+    res: dict[str, Any] = {}
+    ages: dict[str, int] = {}
+    todo = {}
+    for k, fn in jobs.items():
+        hit = saved.get(k) if isinstance(saved.get(k), dict) else None
+        if hit and 0 <= now - float(hit.get("at", 0)) < ttl_s:
+            res[k], ages[k] = hit.get("v"), int(now - float(hit["at"]))
+        else:
+            todo[k] = fn
+    if todo:
+        with ThreadPoolExecutor(max(1, min(workers, len(todo)))) as ex:
+            futs = {k: ex.submit(safe, fn, k) for k, fn in todo.items()}
+            for k, fu in futs.items():
+                res[k] = fu.result()
+    keep = {k: v for k, v in saved.items() if isinstance(v, dict) and 0 <= now - float(v.get("at", 0)) < ttl_s}
+    for k in todo:
+        v = res[k]
+        if not (isinstance(v, dict) and v.get("error")):
+            keep[k] = {"at": now, "v": v}
+        else:
+            keep.pop(k, None)
+    try:
+        f.write_text(json.dumps(keep, default=str), encoding="utf-8")
+    except Exception:
+        pass
+    return res, ages
+
+
 def safe(fn: Callable[[], Any], what: str) -> Any:
     """Run one data fetch; on failure return an error marker instead of crashing
     the whole brief. Missing data must be visible, never silently filled."""

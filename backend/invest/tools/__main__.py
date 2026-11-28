@@ -4,7 +4,8 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools now                        today's date, New York time, market open/closed
   python -m invest.tools quote NVDA AMD             LIVE prices with the time of the last trade (never cached)
   python -m invest.tools portfolio                  holdings, weights, P/L + profile + watchlist
-  python -m invest.tools brief NVDA                 all structured scan areas at once + live quote + freshness checks
+  python -m invest.tools brief NVDA [--fresh]       all structured scan areas at once + live quote + freshness checks
+                                                    (blocks reused for 5 min; the quote is always live)
   python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov|lobbying NVDA
   python -m invest.tools fundamentals NVDA          10 years of yearly figures (SEC filings with a contact, else Yahoo)
   python -m invest.tools fundamentals-check AAPL MSFT [--years 4] [--ref FILE]   SEC vs Yahoo: speed, coverage, differences
@@ -113,10 +114,16 @@ def cmd_portfolio() -> dict:
     }
 
 
-def cmd_brief(ticker: str, skip: set[str]) -> dict:
+BRIEF_TTL = 300          # a ticker's brief is reused for 5 minutes (follow-up questions); the quote is always live
+BRIEF_LIVE = {"quote", "insiders"}      # never saved: the live price, and insider trades (kept in memory only)
+
+
+def cmd_brief(ticker: str, skip: set[str], refresh: bool = False) -> dict:
     from . import fresh, gov, patterns, peers, yahoo
+    from ._util import cached_blocks
     t0 = time.time()
-    co = safe(lambda: yahoo.company(ticker), "company")
+    got, _ = cached_blocks(f"brief:co:{ticker}", BRIEF_TTL, {"company": lambda: yahoo.company(ticker)}, refresh)
+    co = got["company"]
     name = co.get("name") if isinstance(co, dict) else None
     jobs = {
         "quote": lambda: fresh.quote([ticker])["quotes"].get(ticker) or {"error": "no live price"},
@@ -132,9 +139,12 @@ def cmd_brief(ticker: str, skip: set[str]) -> dict:
         "patterns": lambda: patterns.search(ticker),
     }
     jobs = {k: v for k, v in jobs.items() if k not in skip or k == "quote"}
+    live = {k: v for k, v in jobs.items() if k in BRIEF_LIVE}
     with ThreadPoolExecutor(len(jobs)) as ex:
-        futs = {k: ex.submit(safe, fn, k) for k, fn in jobs.items()}
-        res = {k: f.result() for k, f in futs.items()}
+        live_futs = {k: ex.submit(safe, fn, k) for k, fn in live.items()}
+        res, reused = cached_blocks(f"brief:{ticker}", BRIEF_TTL, {k: v for k, v in jobs.items() if k not in BRIEF_LIVE}, refresh)
+        res.update({k: f.result() for k, f in live_futs.items()})
+    res = {k: res[k] for k in jobs}                                      # the usual order
     home = co.get("country") if isinstance(co, dict) else None
     res["gov_lens"] = gov.lens(home, co.get("industry") if isinstance(co, dict) else None)
     full = {"ticker": ticker, "company": co, **res}
@@ -146,6 +156,9 @@ def cmd_brief(ticker: str, skip: set[str]) -> dict:
                 "5 politics: congress trades (quiverquant.com/congresstrading/stock/" + ticker + "), policy/subsidies, which political agenda is gaining power",
                 "8 competitors: launches, wins/losses of the peers above",
                 "3 credit rating if debt is material"],
+            **({"reused": {"blocks": sorted(reused), "max_age_s": max(reused.values()),
+                           "note": "From this ticker's brief a few minutes ago (quote and insiders are live). `brief T --fresh` re-reads all."}}
+               if reused else {}),
             "seconds": round(time.time() - t0, 1)}
 
 
@@ -263,6 +276,7 @@ def main(argv=None) -> int:
     sub.add_parser("now")
     p = sub.add_parser("quote"); p.add_argument("tickers", nargs="+")
     b = sub.add_parser("brief"); b.add_argument("ticker"); b.add_argument("--skip", default="", help="comma list, e.g. patterns,gov_contracts")
+    b.add_argument("--fresh", action="store_true", help="re-read every block (else blocks under 5 min old are reused)")
     for c in ("company", "ratings", "insiders", "financials", "news", "price", "peers", "gov", "lobbying"):
         p = sub.add_parser(c); p.add_argument("ticker")
     p = sub.add_parser("fundamentals"); p.add_argument("ticker")
@@ -315,7 +329,7 @@ def main(argv=None) -> int:
         elif a.cmd == "quote":
             out(fresh.quote(a.tickers))
         elif a.cmd == "brief":
-            out(cmd_brief(t, {s.strip() for s in a.skip.split(",") if s.strip()}))
+            out(cmd_brief(t, {s.strip() for s in a.skip.split(",") if s.strip()}, a.fresh))
         elif a.cmd in ("company", "ratings", "insiders", "financials", "news"):
             out(getattr(yahoo, a.cmd)(t))
         elif a.cmd == "price":

@@ -181,11 +181,49 @@ def model_of(pid: str, settings: dict) -> str:
     return m if MODEL_RE.match(m) else str(PROVIDERS[pid].get("model") or "")
 
 
+# A model per kind of question: quick asks and chart sessions on a smaller, faster model, the full scan on the big one.
+# "" = the provider's own default (a CLI's: for Claude Code, the best model the user's plan has). Settings can override
+# each one (agent.mode_models[provider][mode]).
+MODES = ("quick", "chart", "full")
+MODE_MODELS: dict[str, dict[str, str]] = {
+    "claude": {"quick": "haiku", "chart": "sonnet", "full": ""},
+    "codex": {"quick": "", "chart": "", "full": ""},
+    "gemini": {"quick": "gemini-2.5-flash", "chart": "gemini-2.5-flash", "full": "gemini-2.5-pro"},
+    "ollama": {"quick": "", "chart": "", "full": ""},           # local: whatever model the user pulled
+    "openai_api": {"quick": "gpt-5-mini", "chart": "gpt-5-mini", "full": "gpt-5"},
+    "gemini_api": {"quick": "gemini-2.5-flash", "chart": "gemini-2.5-flash", "full": ""},
+    "anthropic_api": {"quick": "claude-haiku-5-5", "chart": "claude-sonnet-5-5", "full": "claude-opus-5-5"},
+}
+# A quick question that asks for the full scan or a report runs on the full scan's model.
+FULL_RE = re.compile(r"\bfull[ -](?:scan|report|analysis)\b|\bsave (?:a|the) report\b|\b8-area\b", re.I)
+
+
+def model_mode(message: str, mode: str) -> str:
+    """Which model slot a message runs on: "full" when a quick or chart question escalates to the full scan."""
+    return "full" if mode in ("quick", "chart") and FULL_RE.search(message or "") else (mode if mode in MODES else "full")
+
+
+def model_for(pid: str, settings: dict, mode: str) -> str:
+    """The model for this provider and mode: the user's choice, else the default for the mode, else the provider's
+    model (for the full scan, a model saved before per-mode models existed still counts)."""
+    agent = settings.get("agent", {})
+    saved = str(((agent.get("mode_models") or {}).get(pid) or {}).get(mode) or "")
+    if MODEL_RE.match(saved):
+        return saved
+    legacy = str((agent.get("models") or {}).get(pid) or "")
+    if mode == "full" and MODEL_RE.match(legacy):
+        return legacy
+    d = MODE_MODELS.get(pid, {}).get(mode) or ""
+    return d or (model_of(pid, settings) if PROVIDERS[pid]["kind"] == "loop" else "")
+
+
 def provider_status(pid: str, settings: dict, quick: bool = False) -> dict:
     """Is this provider ready? With what to run (or open) to connect it when not."""
     p = PROVIDERS[pid]
     plat = "win32" if _windows() else sys.platform if sys.platform in ("darwin",) else "linux"
-    out: dict[str, Any] = {"id": pid, "name": p["name"], "via": p["via"], "web_search": p["web"], "signup": p.get("signup")}
+    out: dict[str, Any] = {"id": pid, "name": p["name"], "via": p["via"], "web_search": p["web"], "signup": p.get("signup"),
+                           "mode_models": {m: model_for(pid, settings, m) for m in MODES},
+                           "mode_defaults": {m: MODE_MODELS.get(pid, {}).get(m) or "" for m in MODES}}
     if p["kind"] == "cli":
         found = bool(cli_bin(pid))
         signed = (False if _auth_failed(pid) else None) if quick or not found else _signed_in(pid)
@@ -272,10 +310,12 @@ def first_prompt(brief: str, message: str) -> str:
     return f"<advisor_instructions>\n{brief}\n</advisor_instructions>\n\n{message}"
 
 
-def codex_cmd(message: str, session_id: Optional[str], brief: str) -> list[str]:
+def codex_cmd(message: str, session_id: Optional[str], brief: str, model: str = "") -> list[str]:
     repo = str(config.REPO_ROOT)
     # writes only inside the project folder (report drafts); the data tools need the network
     opts = ["--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true"]
+    if model and MODEL_RE.match(model):
+        opts += ["-m", model]
     if _has("codex", "--search", "exec"):
         opts.append("--search")
     if session_id:
@@ -333,8 +373,10 @@ def parse_codex(line: str, seen: set) -> list[dict]:
 GEMINI_TOOLS = ("run_shell_command(python -m invest.tools)", "google_web_search", "web_fetch", "read_file", "write_file")
 
 
-def gemini_cmd(message: str, session_id: Optional[str], brief: str) -> list[str]:
+def gemini_cmd(message: str, session_id: Optional[str], brief: str, model: str = "") -> list[str]:
     cmd = [*cli_argv("gemini"), "--output-format", "stream-json"]
+    if model and MODEL_RE.match(model):
+        cmd += ["-m", model]
     if _has("gemini", "--approval-mode") and _has("gemini", "--allowed-tools"):
         cmd += ["--approval-mode", "default"]
         for t in GEMINI_TOOLS:
@@ -532,7 +574,7 @@ def _label(name: str, args: dict) -> str:
 
 
 async def loop(pid: str, settings: dict, brief: str, history: list[dict], message: str, env: dict,
-               max_steps: int = 30, transport: Any = None) -> AsyncIterator[dict]:
+               max_steps: int = 30, transport: Any = None, model: Optional[str] = None) -> AsyncIterator[dict]:
     """A plain tool-calling loop over an OpenAI-compatible chat API (Ollama's, OpenAI's, Gemini's and Anthropic's)."""
     import httpx
     p = PROVIDERS[pid]
@@ -546,7 +588,7 @@ async def loop(pid: str, settings: dict, brief: str, history: list[dict], messag
     async with httpx.AsyncClient(timeout=300, transport=transport) as client:
         for _ in range(max_steps):
             r = await client.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key}"},
-                                  json={"model": model_of(pid, settings), "messages": msgs, "tools": TOOLS})
+                                  json={"model": model or model_of(pid, settings), "messages": msgs, "tools": TOOLS})
             if r.status_code != 200:
                 yield {"type": "error", "message": f"{p['name']}: HTTP {r.status_code} {r.text[:240]}"}
                 return

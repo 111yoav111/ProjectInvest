@@ -271,7 +271,7 @@ def cli_supports(option: str) -> bool:
 
 
 def build_cmd(message: str, session_id: Optional[str], edit_policy: str, mode: str = "full",
-              context: Optional[str] = None) -> list[str]:
+              context: Optional[str] = None, model: str = "") -> list[str]:
     allowed = READ_TOOLS + (EDIT_TOOLS if edit_policy == "on_request" else [])
     # The CLI reads any argument that starts with "-" as an option ("-5% drop, sell?" broke the chat).
     # A leading space makes it the prompt (checked against `claude`: "--output-format=x" after -p is
@@ -284,6 +284,9 @@ def build_cmd(message: str, session_id: Optional[str], edit_policy: str, mode: s
         cmd += ["--disallowedTools", *EDIT_TOOLS]
     if mode == "chart" and cli_supports("--tools"):
         cmd += ["--tools", CHART_TOOLS]
+    from .agents import MODEL_RE
+    if model and MODEL_RE.match(model) and cli_supports("--model"):
+        cmd += ["--model", model]               # a smaller model for quick and chart questions (agents.MODE_MODELS)
     cmd += hardening_args()
     if session_id:
         cmd += ["--resume", session_id]
@@ -554,8 +557,9 @@ class ChatRunner:
         async with self.lock:
             before = self._max_report()
             policy = settings["agent"]["allow_portfolio_edits"]
+            model = agents.model_for("claude", settings, agents.model_mode(message, mode))
             proc = await asyncio.create_subprocess_exec(
-                *build_cmd(message, session_id, policy, mode, context), cwd=str(config.REPO_ROOT),
+                *build_cmd(message, session_id, policy, mode, context, model), cwd=str(config.REPO_ROOT),
                 env=agents.cli_env("claude", self._env()),
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                 limit=16 * 1024 * 1024)
@@ -605,17 +609,18 @@ class ChatRunner:
             yield {"type": "error", "message": "The advisor is busy with another request. Try again when it finishes."}
             return
         brief = system_prompt(settings["agent"]["allow_portfolio_edits"], mode, context)
+        model = agents.model_for(pid, settings, agents.model_mode(message, mode))
         # sessions are stored as "provider:id", so a chat moved to another provider starts a new session there
         own = session_id.split(":", 1)[1] if session_id and session_id.startswith(pid + ":") else None
         async with self.lock:
             before = self._max_report()
             if agents.PROVIDERS[pid]["kind"] == "loop":
-                async for ev in agents.loop(pid, settings, brief, history, message, self._env()):
+                async for ev in agents.loop(pid, settings, brief, history, message, self._env(), model=model):
                     yield ev
             else:
                 # (their --help is read once to know their options: off the event loop)
                 build = agents.codex_cmd if pid == "codex" else agents.gemini_cmd
-                cmd = await asyncio.to_thread(build, message, own, brief)
+                cmd = await asyncio.to_thread(build, message, own, brief, model)
                 state: Any = set() if pid == "codex" else []
                 parse = agents.parse_codex if pid == "codex" else agents.parse_gemini
                 proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(config.REPO_ROOT), env=agents.cli_env(pid, self._env()),

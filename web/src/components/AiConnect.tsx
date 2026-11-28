@@ -7,7 +7,10 @@ import { getBackend, ServerBackend } from "../api";
 import { checkChatStatus } from "../chatStore";
 import { extLink } from "../safe";
 
-type Prov = { id: string; name: string; via: string; ready: boolean; reason?: string; installed?: boolean; web_search: boolean; model?: string; signup?: string };
+type Mode = "quick" | "chart" | "full";
+type Prov = { id: string; name: string; via: string; ready: boolean; reason?: string; installed?: boolean; web_search: boolean; model?: string; signup?: string;
+  mode_models?: Record<Mode, string>; mode_defaults?: Record<Mode, string> };
+const MODES: [Mode, string][] = [["quick", "Quick ask"], ["chart", "Chart"], ["full", "Full scan"]];
 type Conn = { state: "ready" | "running" | "done" | "failed" | "terminal" | "manual" | "key" | "none"; command?: string; link?: string; log?: string; then?: string | null };
 const srv = () => getBackend() as ServerBackend;
 
@@ -108,6 +111,7 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
           ) : (
             <button type="button" className="btn primary" onClick={() => connect(cur.id)}>Connect {cur.name}</button>
           )}
+          {!compact && cur.mode_models && <ModeModels key={cur.id} p={cur} onSaved={load} />}
           {cur.model != null && cur.model !== "" && !compact && (
             <div className="row" style={{ marginTop: 8 }}>
               <label htmlFor={modelId} className="small muted" style={{ alignSelf: "center" }}>Model</label>
@@ -118,4 +122,38 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
       )}
     </div>
   );
+}
+
+/** Which model answers each kind of question: quick asks and chart sessions on a smaller, faster one, the full scan on
+ *  the big one. Empty = the default shown in the box. Saved when a box loses focus. */
+function ModeModels({ p, onSaved }: { p: Prov; onSaved: () => Promise<unknown> }) {
+  const id = useId();
+  const [v, setV] = useState<Record<Mode, string>>(() => ({ quick: "", chart: "", full: "", ...(saved(p)) }));
+  const save = async (m: Mode) => {
+    await srv().req("PATCH", "/api/settings", { agent: { mode_models: { [p.id]: { [m]: v[m].trim() } } } });
+    await onSaved();
+  };
+  return (
+    <fieldset className="ai-modes">
+      <legend className="small muted">Model per question</legend>
+      {MODES.map(([m, label]) => (
+        <div key={m} className="ai-mode">
+          <label htmlFor={`${id}-${m}`} className="small muted">{label}</label>
+          <input id={`${id}-${m}`} name={`model-${m}`} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                 value={v[m]} placeholder={p.mode_defaults?.[m] || (p.id === "ollama" ? (p.model ?? "") : "default")}
+                 onChange={(e) => setV({ ...v, [m]: e.target.value })} onBlur={() => save(m)} />
+        </div>
+      ))}
+    </fieldset>
+  );
+}
+
+/** The user's own choices only (the boxes show the defaults as placeholders). */
+function saved(p: Prov): Partial<Record<Mode, string>> {
+  const out: Partial<Record<Mode, string>> = {};
+  for (const [m] of MODES) {
+    const cur = p.mode_models?.[m] ?? "";
+    if (cur && cur !== (p.mode_defaults?.[m] ?? "")) out[m] = cur;
+  }
+  return out;
 }

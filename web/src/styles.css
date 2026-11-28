@@ -1099,3 +1099,9 @@ a.inf-award:hover { text-decoration: underline; }
 .rep-flag { margin: 6px 0 0; }
 .fact-badge { white-space: nowrap; color: var(--text-2); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; }
 .fact-badge.part { color: var(--warn); }
+
+/* feature: advisor-a */
+.ai-modes { border: 0; padding: 0; margin: 12px 0 0; min-inline-size: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.ai-modes legend { padding: 0; margin-bottom: 6px; }
+.ai-mode { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ai-mode input { min-width: 0; }
