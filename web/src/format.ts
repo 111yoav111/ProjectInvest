@@ -56,6 +56,18 @@ export function signedMoney(v: number | null | undefined, cur = "USD"): string {
   return (v > 0 ? "+" : v < 0 ? "−" : "") + money(Math.abs(v), cur);
 }
 
+/** A signed amount for a small chip: "+$1.2K", "−$300", "+$4.5M" (hidden with the amounts). */
+export function signedShort(v: number | null | undefined, cur = "USD"): string {
+  if (v == null || !isFinite(v)) return "—";
+  if (hidden) return "••••";
+  const a = Math.abs(v);
+  const opts: Intl.NumberFormatOptions = a >= 1000 ? { style: "currency", currency: cur, notation: "compact", maximumFractionDigits: 1 }
+    : { style: "currency", currency: cur, maximumFractionDigits: a >= 100 ? 0 : 2, minimumFractionDigits: a >= 100 ? 0 : 2 };
+  let s: string;
+  try { s = nf(`${cur}|short|${a >= 1000 ? "k" : a >= 100 ? "int" : "c"}`, opts).format(a); } catch { s = `${a.toFixed(0)} ${cur}`; }
+  return (v >= 0.005 ? "+" : v <= -0.005 ? "−" : "") + s;
+}
+
 export function pct(v: number | null | undefined, signed = true, digits = 2): string {
   if (v == null || !isFinite(v)) return "—";
   const s = (Math.abs(v) * 100).toFixed(digits) + "%";

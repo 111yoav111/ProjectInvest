@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useEffect, useRef, useState } from "react";
+import { Area, AreaChart, CartesianGrid, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type History } from "../api";
-import { axisDate, money, pct, spanDays, tipDate, tone } from "../format";
+import { axisDate, money, pct, shortDay, signedShort, spanDays, tipDate, tone } from "../format";
+import { periodMoves } from "../moves";
 import { RangePicker } from "./RangePicker";
 
 const RANGES = ["1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "MAX"];
@@ -17,6 +18,13 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
   const [h, setH] = useState<History | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // What moved the line: hover (or scrub) a point for the stretch since the chart's start; drag (or hold, then
+  // slide) for any stretch. `from` is where the drag began.
+  const [from, setFrom] = useState<number | null>(null);
+  const [at, setAt] = useState<number | null>(null);
+  const hold = useRef<{ timer: number; x: number; armed: boolean } | null>(null);
+  const atNow = useRef<number | null>(null);
+  atNow.current = at;
 
   useEffect(() => {
     let alive = true;
@@ -43,6 +51,12 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
   const cut = pts.length > 1 && (wanted[range] ?? spanDays(range) ?? 0) > shown + 21;        // three weeks short or more: say why
   const by = h?.started_by ?? [];
   const joined = (h?.joined ?? []).filter((j) => pts.length && j.from > pts[0].date);
+  const idxOf = (st: { activeTooltipIndex?: unknown } | null | undefined) => {
+    const i = Number(st?.activeTooltipIndex);
+    return Number.isInteger(i) && i >= 0 && i < pts.length ? i : null;
+  };
+  const span = from != null && at != null && from !== at ? [Math.min(from, at), Math.max(from, at)] as const : null;
+  const endDrag = () => { if (hold.current) window.clearTimeout(hold.current.timer); hold.current = null; setFrom(null); };
 
   return (
     <div className="card">
@@ -64,10 +78,21 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
         </div>
       </div>
       {err && <div className="err">{err}</div>}
-      <div style={{ height: 260, opacity: loading ? 0.5 : 1 }}>
+      <div className="hv-chart" style={{ height: 260, opacity: loading ? 0.5 : 1 }}
+           onTouchStart={(e) => {           // hold still a moment, then slide: a stretch (a quick slide is a point, as on the PC)
+             const x = e.touches[0]?.clientX ?? 0;
+             if (hold.current) window.clearTimeout(hold.current.timer);
+             hold.current = { x, armed: false, timer: window.setTimeout(() => { if (hold.current) { hold.current.armed = true; setFrom(atNow.current); } }, 380) };
+           }}
+           onTouchMove={(e) => { const hc = hold.current; if (hc && !hc.armed && Math.abs((e.touches[0]?.clientX ?? hc.x) - hc.x) > 8) { window.clearTimeout(hc.timer); hold.current = null; } }}
+           onTouchEnd={endDrag} onTouchCancel={endDrag}
+           onMouseDown={(e) => e.preventDefault()}>{/* a drag must not focus the chart (focus jumps its tooltip to the first point) */}
         {pts.length > 1 ? (
           <ResponsiveContainer>
-            <AreaChart data={pts} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+            <AreaChart data={pts} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
+                       onMouseDown={(st) => setFrom(idxOf(st))} onMouseUp={() => setFrom(null)}
+                       onMouseMove={(st) => setAt(idxOf(st))} onTouchMove={(st) => { const i = idxOf(st); setAt(i); if (hold.current?.armed && from == null) setFrom(i); }}
+                       onMouseLeave={() => { setFrom(null); setAt(null); }}>
               <defs>
                 <linearGradient id="hv" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#3987e5" stopOpacity={0.18} />
@@ -80,13 +105,26 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
                      tickFormatter={tick} />
               <YAxis tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} width={64}
                      domain={["auto", "auto"]} tickFormatter={(v: number) => money(v, cur, true).replace(/\.00$/, "")} />
-              <Tooltip cursor={{ stroke: "var(--axis)" }} content={({ active, payload }) =>
-                active && payload?.length ? (
+              {span && <ReferenceArea x1={pts[span[0]].date} x2={pts[span[1]].date} fill="var(--accent)" fillOpacity={0.1} stroke="none" ifOverflow="hidden" />}
+              <Tooltip cursor={{ stroke: "var(--axis)" }} isAnimationActive={false} content={({ active, payload }) => {
+                if (!active || !payload?.length) return null;
+                const i = pts.findIndex((p) => p.date === payload[0].payload.date);
+                const [a, b] = span ?? [0, i];
+                const moves = i > 0 || span ? periodMoves(h, a, b) : null;
+                const d = b > a ? pts[b].value - pts[a].value : null;
+                return (
                   <div className="chart-tip">
-                    <div className="t">{tipDate(payload[0].payload.date)}</div>
-                    <div className="v">{money(payload[0].value as number, cur)}</div>
+                    <div className="t">{span ? `${shortDay(pts[a].date, true)} → ${shortDay(pts[b].date, true)}` : tipDate(payload[0].payload.date)}</div>
+                    <div className="v">{span ? money(pts[b].value, cur) : money(payload[0].value as number, cur)}
+                      {d != null && <span className={`hv-d ${tone(d)}`}>{signedShort(d, cur)}</span>}</div>
+                    {moves && moves.length > 0 && (
+                      <div className="hv-moves">{moves.slice(0, 3).map((m) => (
+                        <span key={m.ticker} className="hv-chip"><b>{m.ticker}</b> <span className={tone(m.gain)}>{signedShort(m.gain, cur)}</span></span>
+                      ))}</div>
+                    )}
                   </div>
-                ) : null} />
+                );
+              }} />
               <Area type={sparse ? "linear" : "monotone"} dataKey="value" stroke="#3987e5" strokeWidth={2} fill="url(#hv)"
                     dot={sparse ? { r: 3, fill: "#3987e5", strokeWidth: 0 } : false} activeDot={{ r: 4, stroke: "var(--surface)", strokeWidth: 2 }} isAnimationActive={false} />
             </AreaChart>
