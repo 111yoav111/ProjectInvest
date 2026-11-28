@@ -4,9 +4,10 @@
 // company the filing's header names; a fund's 13F by quarter, amendments applied and totals checked.
 // Requests carry the user's own contact (Settings > Data sources) through one gate of at most 8 a second (sec.ts).
 // Kept in memory only. Reading stops soon after the page is closed and goes on from where it was.
-import type { FundAnswer, FundHolding, FundSearch, WhaleRow, WhalesAnswer } from "../../api";
+import type { FamousFunds, FamousHolder, FundAnswer, FundHistory, FundHolding, FundQuarter, FundSearch, WhaleRow, WhalesAnswer } from "../../api";
 import { parseForm4 } from "../../notify/market";
-import { SecRefused, secJson, secText } from "./sec";
+import { pool } from "../http";
+import { SecRefused, companyOf, norm, secJson, secText } from "./sec";
 
 export const EFTS = "https://efts.sec.gov/LATEST/search-index";
 export const MIN_VALUE = 1_000_000;
@@ -255,7 +256,7 @@ export function whales(contact: string, n = 2, now = new Date()): WhalesAnswer {
 /** Tests: forget everything read. */
 export function resetWhales() {
   Object.assign(feed, { rows: [], pending: null, done: 0, total: 0, failed: 0, state: "idle", error: null, loadedAt: 0, run: feed.run + 1 });
-  opened = new Map(); days = new Map(); searches.clear(); reports.clear(); subs.clear();
+  opened = new Map(); days = new Map(); searches.clear(); reports.clear(); subs.clear(); pages.clear(); hist.clear(); resetFamous();
 }
 
 // ---------------------------------------------------------------- funds (Form 13F)
@@ -400,19 +401,29 @@ const subs = new Map<number, { at: number; sub: Sub }>();
 const take = (r: Recent | undefined): Filing[] => !r || !Array.isArray(r.form) ? [] : r.form.map((f, i) => [f, r.accessionNumber[i], r.filingDate[i], r.reportDate[i]] as Filing)
   .filter((x) => x[0] === "13F-HR" || x[0] === "13F-HR/A");
 
-/** A filer's holdings at the latest quarter's end (by value, with weights, amendments applied) and the changes since the quarter before. */
-export async function fund(cik: number, contact: string): Promise<FundAnswer> {
-  if (!contact) throw new Error(NEEDS);
-  const hit = subs.get(cik);                                          // a filer's list, asked again after an hour
+const pages = new Map<string, Filing[]>();          // older pages of a filer's list (a past page never changes)
+/** All of a filer's 13F-HR and 13F-HR/A filings: the recent list (asked again after an hour), plus the older pages when the
+ *  recent list has fewer than `need` quarters. */
+async function filingsOf(cik: number, contact: string, need = 2): Promise<[Sub, Filing[]]> {
+  const hit = subs.get(cik);
   const sub = hit && Date.now() - hit.at < SEARCH_TTL ? hit.sub
     : await secJson<Sub>(`https://data.sec.gov/submissions/CIK${String(cik).padStart(10, "0")}.json`, contact);
   if (!hit || hit.sub !== sub) { if (subs.size > 40) subs.clear(); subs.set(cik, { at: Date.now(), sub }); }
   if (!sub?.filings?.recent) throw new Error("the SEC sent no filing list");
   const filings = take(sub.filings.recent);
-  for (const f of sub.filings.files ?? []) {                         // older pages, when the recent list has fewer than two quarters
-    if (new Set(filings.filter((x) => x[0] === "13F-HR").map((x) => x[3])).size >= 2) break;
-    filings.push(...take(await secJson<Recent>(`https://data.sec.gov/submissions/${f.name}`, contact)));
+  for (const f of sub.filings.files ?? []) {
+    if (new Set(filings.filter((x) => x[0] === "13F-HR").map((x) => x[3])).size >= need) break;
+    let page = pages.get(f.name);
+    if (!page) { page = take(await secJson<Recent>(`https://data.sec.gov/submissions/${f.name}`, contact)); if (pages.size > 60) pages.clear(); pages.set(f.name, page); }
+    filings.push(...page);
   }
+  return [sub, filings];
+}
+
+/** A filer's holdings at the latest quarter's end (by value, with weights, amendments applied) and the changes since the quarter before. */
+export async function fund(cik: number, contact: string): Promise<FundAnswer> {
+  if (!contact) throw new Error(NEEDS);
+  const [sub, filings] = await filingsOf(cik, contact);
   const name = niceName(sub.name ?? "");
   const periods = [...new Set(filings.filter((f) => f[0] === "13F-HR").map((f) => f[3]))].sort().reverse();
   if (!periods.length) throw new Error(`${name || cik} has no 13F holdings report`);
@@ -426,4 +437,144 @@ export async function fund(cik: number, contact: string): Promise<FundAnswer> {
   return { cik, name, period: periods[0], filed: first[2], previous_period: periods[1] ?? null, total, holdings: rows, sold_out: gone,
     amended_since: applied, warnings, url: indexUrl(cik, first[1]),
     note: "Form 13F: US-listed holdings at the quarter's end, filed up to 45 days later. Long positions; options listed apart. Positions given confidential treatment are left out until the SEC releases them." };
+}
+
+// ---------------------------------------------------------------- one position over the quarters (a fund's page)
+export const HIST_Q = 8;                         // quarters shown; one more is read so the oldest shown has its change
+const DAY = 86_400_000;
+const long = (rows: Raw[] | null | undefined, cusip: string) => (rows ?? []).find((r) => r.cusip === cusip && !r.put_call);
+export type HistQuarter = { period: string; filed: string; rows: Raw[] | null; applied?: string[]; warnings?: string[] };
+
+/** One holding (by CUSIP, long position) at each quarter's end, oldest first: shares, value, and what changed since the quarter
+ *  before (new, added, cut, sold, the same, or a split). rows null = not read (yet, or it failed): that quarter and the change
+ *  after it are unknown, never guessed. */
+export function positionHistory(quarters: HistQuarter[], cusip: string, n = HIST_Q): FundQuarter[] {
+  const qs = [...quarters].sort((a, b) => (a.period < b.period ? -1 : a.period > b.period ? 1 : 0));
+  const out = qs.map((q, i): FundQuarter => {
+    const read = q.rows != null, before = i ? qs[i - 1] : null, known = before != null && before.rows != null;
+    const r = long(q.rows, cusip), p = known ? long(before!.rows, cusip) : undefined;
+    let change: FundQuarter["change"] = null, split: string | null = null, pct: number | null = null;
+    if (read && known) {
+      if (r && !p) change = "new";
+      else if (r && p) {
+        split = splitOf(r, p);
+        change = split || r.shares === p.shares ? "same" : r.shares > p.shares ? "added" : "cut";
+        if ((change === "added" || change === "cut") && p.shares) pct = Math.round((r.shares / p.shares - 1) * 1000) / 10;
+      } else if (p) change = "sold";
+    }
+    return { period: q.period, filed: q.filed, read, shares: r ? r.shares : read ? 0 : null, value: r ? r.value : read ? 0 : null,
+      change, change_pct: pct, split };
+  });
+  return out.slice(-n);
+}
+
+type Job = { at: number; state: "loading" | "ready" | "error"; rows: HistQuarter[]; total: number; failed: number; error: string | null };
+const hist = new Map<number, Job>();             // per filer: its quarters as read (each filing is kept per accession in `reports`)
+function readHistory(cik: number, contact: string): Job {
+  const job: Job = { at: Date.now(), state: "loading", rows: [], total: 0, failed: 0, error: null };
+  if (hist.size >= 12) for (const [k, j] of hist) if (j.state !== "loading") { hist.delete(k); break; }   // a dozen funds at most
+  hist.set(cik, job);
+  (async () => {
+    const [, filings] = await filingsOf(cik, contact, HIST_Q + 1);
+    const periods = [...new Set(filings.filter((f) => f[0] === "13F-HR").map((f) => f[3]))].sort().reverse().slice(0, HIST_Q + 1);
+    job.total = periods.length;
+    await pool(periods, 2, async (p) => {
+      const filed = filings.filter((f) => f[0] === "13F-HR" && f[3] === p).map((f) => f[2]).sort().pop()!;
+      try {
+        const [rows, applied, warnings] = await quarter(cik, filings, p, contact);
+        job.rows.push({ period: p, filed, rows, applied, warnings });
+      } catch (e) {
+        if (e instanceof SecRefused) throw e;
+        job.failed++;                              // counted; that quarter stays unknown
+        job.rows.push({ period: p, filed, rows: null });
+      }
+    });
+    Object.assign(job, { state: "ready", at: Date.now() });
+  })().catch((e: unknown) => Object.assign(job, { state: job.rows.length ? "ready" : "error", at: Date.now(),
+    error: (e instanceof Error ? e.message : String(e)).slice(0, 240) }));
+  return job;
+}
+
+/** One holding of a fund over its last HIST_Q quarters. Read in the background the first time (all the fund's quarters at once,
+ *  so its other holdings open at once too); the answer is partial while quarters arrive. */
+export function fundHistory(cik: number, cusip: string, contact: string): FundHistory {
+  cusip = cusip.trim().toUpperCase();
+  if (!contact) return { cik, cusip, quarters: [], partial: false, done: 0, total: 0, failed: 0, error: null, amended: [], warnings: [], needs_contact: NEEDS };
+  let job = hist.get(cik);
+  if (!job || job.state === "error" || (job.state === "ready" && Date.now() - job.at > DAY)) job = readHistory(cik, contact);
+  const quarters = positionHistory(job.rows, cusip), shown = new Set(quarters.map((q) => q.period));
+  const mine = job.rows.filter((r) => shown.has(r.period)).sort((a, b) => (a.period < b.period ? -1 : 1));
+  return { cik, cusip, quarters, partial: job.state === "loading", done: job.rows.length, total: job.total, failed: job.failed,
+    error: job.state === "error" ? job.error : null, amended: mine.flatMap((r) => r.applied ?? []), warnings: mine.flatMap((r) => r.warnings ?? []) };
+}
+
+// ---------------------------------------------------------------- famous funds holding one stock (the stock page)
+const LEGAL = new Set(["INC", "CORP", "CORPORATION", "CO", "COMPANY", "LTD", "LIMITED", "PLC", "THE", "NEW", "LLC", "LP", "NV", "SA", "AG", "SE"]);
+const NOT_COMMON = /-(?:P[A-Z]?|WT?|WS|UN?|RT?)$/;           // preferred, warrants, units, rights under the same filer
+/** An issuer's name for comparing the SEC's company list with a 13F table: case, punctuation, a state tag (/DE/) and legal forms
+ *  aside. "Apple Inc." and "APPLE INC" match; "BANK AMER CORP" and "Bank of America Corp" do not. */
+export const issuerKey = (name: string) => name.toUpperCase().replace(/\/[A-Z]{2,}\/?/g, " ").replace(/[^A-Z0-9&]+/g, " ").split(" ")
+  .filter((w) => w && !LEGAL.has(w)).join(" ");
+/** The stock's CUSIP from the 13F tables themselves: the one CUSIP the rows naming this issuer (exactly as the SEC's company list
+ *  does) use for a long share position. None when the company lists another share class (GOOG and GOOGL), when no row names it,
+ *  or when they disagree. */
+export function cusipFor(ticker: string, title: string, tickers: string[], rows: { name: string; cusip: string }[]): [string | null, string] {
+  if (tickers.some((t) => t !== ticker && !NOT_COMMON.test(t))) return [null, "several share classes"];
+  const key = issuerKey(title), found = new Set(rows.filter((r) => key && r.cusip && issuerKey(r.name) === key).map((r) => r.cusip));
+  if (found.size !== 1) return [null, found.size ? "the filings disagree" : "no filing names it"];
+  return [[...found][0], ""];
+}
+
+type FamFund = { cik: number; name: string; period: string; filed: string; url: string;
+  rows: Pick<FundHolding, "cusip" | "name" | "value" | "shares" | "weight" | "change" | "change_pct" | "split">[] };
+const fam = { state: "idle" as "idle" | "loading" | "ready" | "error", read: new Map<number, FamFund | null>(), key: "", at: 0, asked: 0, total: 0 };
+export function resetFamous() { Object.assign(fam, { state: "idle", read: new Map(), key: "", at: 0, asked: 0, total: 0 }); }
+/** The famous funds' latest 13Fs, two at a time through the SEC gate; a pause when the stock page is closed (phone data),
+ *  going on from there next time. */
+function readFamous(ciks: number[], contact: string) {
+  Object.assign(fam, { state: "loading", total: ciks.length });
+  for (const c of ciks) if (fam.read.get(c) === null) fam.read.delete(c);           // a fund that could not be read: asked again
+  let paused = false;
+  pool(ciks.filter((c) => !fam.read.has(c)), 2, async (c) => {
+    if (paused || Date.now() - fam.asked > IDLE_STOP) { paused = true; return; }
+    try {
+      const d = await fund(c, contact);
+      fam.read.set(c, { cik: c, name: d.name, period: d.period, filed: d.filed, url: d.url,
+        rows: d.holdings.filter((h) => !h.put_call && h.unit === "SH").map(({ cusip, name, value, shares, weight, change, change_pct, split }) =>
+          ({ cusip, name, value, shares, weight, change, change_pct, split })) });
+    } catch (e) { if (e instanceof SecRefused) throw e; fam.read.set(c, null); }
+  }).then(() => Object.assign(fam, paused ? { state: "idle" } : { state: "ready", at: Date.now() }),
+    () => Object.assign(fam, { state: "error", at: Date.now() }));
+}
+
+/** Which of the famous funds (`ciks`, the page's list) held this stock at their latest quarter's end, and how it changed. Their
+ *  13Fs are read once (kept a day in memory) and shared by every stock page; holders show as the funds arrive. Matched by CUSIP
+ *  only, and the CUSIP only when the filings name the company unambiguously. */
+export async function famousHolders(ticker: string, ciks: number[], contact: string): Promise<FamousFunds> {
+  const progress = () => {
+    const done = ciks.filter((c) => fam.read.has(c)).length, failed = ciks.filter((c) => fam.read.get(c) === null).length;
+    return { done, total: ciks.length, failed };
+  };
+  if (!contact) return { ticker, cusip: null, holders: [], partial: false, progress: { done: 0, total: 0, failed: 0 }, needs_contact: NEEDS };
+  const co = await companyOf(ticker, contact);
+  if (!co) return { ticker, cusip: null, holders: [], partial: false, progress: { done: 0, total: 0, failed: 0 }, unmatched: "not in the SEC's company list" };
+  ciks = [...new Set(ciks)].slice(0, 40);              // (not a US filer: a fund, crypto, a foreign listing: nothing read)
+  fam.asked = Date.now();
+  const key = ciks.join(","), age = Date.now() - fam.at, failed = progress().failed;
+  if (fam.state !== "loading" && (fam.state !== "ready" || fam.key !== key || age > (failed ? 600_000 : DAY))) {
+    if (fam.state === "ready" && age > DAY) fam.read = new Map();
+    fam.key = key;
+    readFamous(ciks, contact);
+  }
+  const base = { ticker, partial: fam.state === "loading", progress: progress() };
+  const funds = ciks.map((c) => fam.read.get(c)).filter((f): f is FamFund => !!f);
+  const [cusip, why] = cusipFor(norm(ticker), co.title, co.tickers, funds.flatMap((f) => f.rows));
+  const holders: FamousHolder[] = [];
+  for (const f of funds) {
+    const r = cusip ? f.rows.find((x) => x.cusip === cusip) : undefined;
+    if (r) holders.push({ cik: f.cik, name: f.name, period: f.period, filed: f.filed, url: f.url, value: r.value, shares: r.shares,
+      weight: r.weight ?? null, change: r.change ?? null, change_pct: r.change_pct ?? null, split: r.split ?? null });
+  }
+  holders.sort((a, b) => b.value - a.value);
+  return { ...base, cusip, holders, unmatched: why || null };
 }

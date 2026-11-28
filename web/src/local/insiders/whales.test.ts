@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { setHttp, setHttpRaw } from "../http";
-import { businessDays, changes, famous, fund, hits, merged, niceName, parse13f, resetWhales, stakeRow, subjectCik, whaleRows, whales } from "./whales";
+import { businessDays, changes, cusipFor, famous, famousHolders, fund, fundHistory, hits, issuerKey, merged, niceName, parse13f, positionHistory, resetWhales, stakeRow, subjectCik, whaleRows, whales } from "./whales";
 
 // The same samples as the PC's tests/test_whales.py: both apps must give the same rows.
 const FORM4 = `<?xml version="1.0"?>
@@ -218,5 +218,99 @@ describe("a fund (the PC's test)", () => {
     resetWhales();
     files["a-1"][0] = cover("", 3, 30_000);
     expect((await fund(1067983, CONTACT)).warnings![0]).toContain("says 3 rows but its table has 2");
+  });
+});
+
+// ---------------------------------------------------------------- one position over the quarters (the PC's tests, same samples)
+const APPLE = "037833100";
+const pos = (shares: number, value: number, cusip = APPLE, put_call: string | null = null) =>
+  ({ name: "Apple Inc", class: "COM", cusip, value, shares, unit: "SH", put_call });
+const HISTORY: [string, ReturnType<typeof pos>[] | null][] = [
+  ["2024-09-30", [pos(10, 900, "060505104")]],
+  ["2024-12-31", [pos(100, 20_000)]],
+  ["2025-03-31", [pos(150, 27_000)]],
+  ["2025-06-30", [pos(150, 30_000)]],
+  ["2025-09-30", [pos(600, 31_000)]],              // a 4:1 split: four times the shares, about the same value
+  ["2025-12-31", null],
+  ["2026-03-31", [pos(450, 25_000)]],
+  ["2026-06-30", [pos(300, 18_000)]],
+  ["2026-09-30", [pos(50, 400, APPLE, "Put")]],    // only a put left: the shares were sold
+];
+const wait = async (done: () => boolean) => { for (let i = 0; i < 200 && !done(); i++) await new Promise((r) => setTimeout(r, 10)); };
+
+describe("a position over the quarters (as on the PC)", () => {
+  it("marks new, added, cut, sold and splits, and never guesses across a gap", () => {
+    const qs = positionHistory([...HISTORY].reverse().map(([period, rows]) => ({ period, filed: period, rows })), APPLE);
+    expect(qs.map((q) => [q.period, q.shares, q.change, q.change_pct, q.split])).toEqual([
+      ["2024-12-31", 100, "new", null, null], ["2025-03-31", 150, "added", 50, null], ["2025-06-30", 150, "same", null, null],
+      ["2025-09-30", 600, "same", null, "4:1"], ["2025-12-31", null, null, null, null], ["2026-03-31", 450, null, null, null],
+      ["2026-06-30", 300, "cut", -33.3, null], ["2026-09-30", 0, "sold", null, null]]);
+    expect(qs.map((q) => q.value).slice(-3)).toEqual([25_000, 18_000, 0]);
+    expect(qs[4].read).toBe(false);
+  });
+
+  it("reads a fund's history in the background with amendments applied", async () => {
+    const files: Record<string, [string, string, string]> = {
+      "a-1": [cover("", 1, 20_000), "infotable.xml", table(row("APPLE INC", APPLE, 20_000, 100))],
+      "a-2": [cover("RESTATEMENT", 1, 24_000), "x1.xml", table(row("APPLE INC", APPLE, 24_000, 120))],
+      "b-1": [cover("", 1, 99), "t.xml", table(row("APPLE INC", APPLE, 15_000, 80))],
+    };
+    const sub = { name: "BERKSHIRE HATHAWAY INC", filings: { recent: { form: ["13F-HR/A", "13F-HR", "13F-HR"], accessionNumber: ["a-2", "a-1", "b-1"],
+      filingDate: ["2026-11-20", "2026-11-14", "2026-08-14"], reportDate: ["2026-09-30", "2026-09-30", "2026-06-30"] } } };
+    const acc = (url: string) => Object.keys(files).find((k) => k.replace(/-/g, "") === url.split("/").slice(-2)[0])!;
+    let asked = 0;
+    setHttp(async (url) => { asked++; return { status: 200, data: url.includes("submissions") ? sub
+      : { directory: { item: [{ name: files[acc(url)][1] }, { name: "primary_doc.xml" }] } } }; });
+    setHttpRaw(async (url) => { asked++; return { status: 200, data: url.endsWith("primary_doc.xml") ? files[acc(url)][0] : files[acc(url)][2], headers: {} }; });
+    expect(fundHistory(1067983, APPLE, "").needs_contact).toBeTruthy();
+    fundHistory(1067983, APPLE, CONTACT);
+    await wait(() => !fundHistory(1067983, APPLE, CONTACT).partial);
+    const d = fundHistory(1067983, APPLE.toLowerCase(), CONTACT);
+    expect([d.partial, d.done, d.total, d.failed]).toEqual([false, 2, 2, 0]);
+    expect(d.quarters.map((q) => [q.period, q.shares, q.change, q.change_pct])).toEqual([["2026-06-30", 80, null, null], ["2026-09-30", 120, "added", 50]]);
+    expect(d.amended).toEqual(["2026-11-20 (restatement)"]);
+    expect(d.warnings[0]).toContain("stated total differs");
+    const n = asked;
+    fundHistory(1067983, "00206R102", CONTACT);                    // another holding: nothing asked again
+    expect(asked).toBe(n);
+  });
+
+  it("takes a stock's CUSIP from the 13F tables only when the name is unambiguous", () => {
+    const rows = [pos(1, 1), { ...pos(1, 1, "060505104"), name: "Bank Amer Corp" }];
+    expect([issuerKey("Apple Inc."), issuerKey("APPLE INC"), issuerKey("MOODYS CORP /DE/")]).toEqual(["APPLE", "APPLE", "MOODYS"]);
+    expect(cusipFor("AAPL", "Apple Inc.", ["AAPL"], rows)).toEqual([APPLE, ""]);
+    expect(cusipFor("BAC", "BANK OF AMERICA CORP /DE/", ["BAC", "BAC-PB", "BAC-WT"], rows)[0]).toBeNull();
+    expect(cusipFor("GOOGL", "Alphabet Inc.", ["GOOGL", "GOOG"], [{ ...pos(1, 1, "02079K305"), name: "Alphabet Inc" }])[1]).toBe("several share classes");
+    expect(cusipFor("AAPL", "Apple Inc.", ["AAPL"], [pos(1, 1), pos(1, 1, "037833999")])).toEqual([null, "the filings disagree"]);
+  });
+
+  it("matches famous funds holding a stock by CUSIP", async () => {
+    // fund 1 names Apple as the SEC does; fund 2 abbreviates it (found by its CUSIP); fund 3 cannot be read
+    const subs: Record<string, unknown> = {
+      "0000000001": { name: "FUND 1", filings: { recent: { form: ["13F-HR"], accessionNumber: ["f-1"], filingDate: ["2026-11-14"], reportDate: ["2026-09-30"] } } },
+      "0000000002": { name: "FUND 2", filings: { recent: { form: ["13F-HR"], accessionNumber: ["f-2"], filingDate: ["2026-11-14"], reportDate: ["2026-09-30"] } } },
+    };
+    const tables: Record<string, string> = { "f-1": table(row("APPLE INC", APPLE, 20_000, 100), row("TESLA INC", "88160R101", 500, 5)), "f-2": table(row("APPLE INC COM", APPLE, 90, 9)) };
+    const acc = (url: string) => Object.keys(tables).find((k) => k.replace(/-/g, "") === url.split("/").slice(-2)[0])!;
+    setHttp(async (url) => {
+      if (url.includes("company_tickers")) return { status: 200, data: { 0: { cik_str: 320193, ticker: "AAPL", title: "Apple Inc." }, 1: { cik_str: 1318605, ticker: "TSLA", title: "Tesla, Inc." } } };
+      const m = url.match(/CIK(\d{10})/);
+      if (m) return subs[m[1]] ? { status: 200, data: subs[m[1]] } : { status: 404, data: {} };
+      return { status: 200, data: { directory: { item: [{ name: "t.xml" }, { name: "primary_doc.xml" }] } } };
+    });
+    setHttpRaw(async (url) => ({ status: 200, data: url.endsWith("primary_doc.xml") ? cover("", url.includes("f-1") || url.includes("f1") ? 2 : 1) : tables[acc(url)], headers: {} }));
+    expect((await famousHolders("AAPL", [1, 2, 3], "")).needs_contact).toBeTruthy();
+    await famousHolders("AAPL", [1, 2, 3], CONTACT);
+    let d = await famousHolders("AAPL", [1, 2, 3], CONTACT);
+    for (let i = 0; i < 200 && d.partial; i++) { await new Promise((r) => setTimeout(r, 10)); d = await famousHolders("AAPL", [1, 2, 3], CONTACT); }
+    expect(d.cusip).toBe(APPLE);
+    expect(d.holders.map((h) => [h.cik, h.value, h.change])).toEqual([[1, 20_000, "new"], [2, 90, "new"]]);
+    expect([d.progress, d.partial]).toEqual([{ done: 3, total: 3, failed: 1 }, false]);
+    expect((await famousHolders("MSFT", [1, 2, 3], CONTACT)).holders).toEqual([]);
+    resetWhales();
+    let asked = 0;
+    setHttp(async (url) => { asked++; return { status: 200, data: url.includes("company_tickers") ? { 0: { cik_str: 1318605, ticker: "TSLA", title: "Tesla, Inc." } } : {} }; });
+    expect((await famousHolders("BTC-USD", [1, 2, 3], CONTACT)).progress.total).toBe(0);    // not a US filer: no fund is read
+    expect(asked).toBe(0);                     // the company list was read already (kept for the app session)
   });
 });

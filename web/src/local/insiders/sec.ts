@@ -56,14 +56,30 @@ export async function secText(url: string, contact: string): Promise<string | nu
 }
 
 let tickers: Map<string, number> | null = null;
+let filers: Map<number, { title: string; tickers: string[] }> | null = null;
 const filings = new Map<string, InsiderTrade[]>();         // accession -> its rows (a filed Form 4 never changes)
-const norm = (t: string) => t.trim().toUpperCase().replace(/[./]/g, "-");
-async function cik(ticker: string, contact: string): Promise<number> {
+export const norm = (t: string) => t.trim().toUpperCase().replace(/[./]/g, "-");
+async function table(contact: string): Promise<Map<string, number>> {
   if (!tickers) {
-    const j = await secJson<Record<string, { cik_str: number; ticker: string }>>("https://www.sec.gov/files/company_tickers.json", contact);
+    const j = await secJson<Record<string, { cik_str: number; ticker: string; title?: string }>>("https://www.sec.gov/files/company_tickers.json", contact);
+    const by = new Map<number, { title: string; tickers: string[] }>();
+    for (const x of Object.values(j)) {
+      const f = by.get(x.cik_str) ?? { title: x.title ?? "", tickers: [] };
+      f.tickers.push(norm(x.ticker));
+      by.set(x.cik_str, f);
+    }
     tickers = new Map(Object.values(j).map((x) => [norm(x.ticker), x.cik_str]));
+    filers = by;
   }
-  const c = tickers.get(norm(ticker));
+  return tickers;
+}
+/** The SEC's own company list: the name a ticker's company files under and every ticker of that filer (null: not in it). */
+export async function companyOf(ticker: string, contact: string): Promise<{ cik: number; title: string; tickers: string[] } | null> {
+  const c = (await table(contact)).get(norm(ticker));
+  return c && filers?.get(c) ? { cik: c, ...filers.get(c)! } : null;
+}
+async function cik(ticker: string, contact: string): Promise<number> {
+  const c = (await table(contact)).get(norm(ticker));
   if (!c) throw new Error(`${ticker} has no SEC filer (not a US-listed company?)`);
   return c;
 }

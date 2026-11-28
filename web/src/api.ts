@@ -147,6 +147,16 @@ export type FundHolding = { name: string; class: string; cusip: string; value: n
 export type FundAnswer = { cik: number; name: string; period: string; filed: string; previous_period: string | null; total: number;
   holdings: FundHolding[]; sold_out: FundHolding[]; amended_since: string[]; warnings?: string[]; url: string; note: string; needs_contact?: string };
 export type FundSearch = { query: string; matches: { cik: number; name: string; last_filed?: string }[]; suggest: string[]; needs_contact?: string };
+/** One holding of a fund over its last 8 quarters (Form 13F, amendments applied; read false: that filing could not be read). */
+export type FundQuarter = { period: string; filed: string; read: boolean; shares: number | null; value: number | null;
+  change: "new" | "added" | "cut" | "sold" | "same" | null; change_pct: number | null; split: string | null };
+export type FundHistory = { cik: number; cusip: string; quarters: FundQuarter[]; partial: boolean; done: number; total: number; failed: number;
+  error: string | null; amended: string[]; warnings: string[]; needs_contact?: string };
+/** Famous funds holding one stock at their latest 13F (matched by CUSIP only). */
+export type FamousHolder = { cik: number; name: string; period: string; filed: string; url: string; value: number; shares: number;
+  weight: number | null; change: FundHolding["change"]; change_pct: number | null; split: string | null };
+export type FamousFunds = { ticker: string; cusip: string | null; holders: FamousHolder[]; partial: boolean;
+  progress: { done: number; total: number; failed: number }; unmatched?: string | null; needs_contact?: string };
 
 /** Insiders tab (PC): official disclosures, read live by the server. */
 export type OfficialTrade = {
@@ -323,6 +333,8 @@ export interface Backend {
   insidersWhales?(): Promise<WhalesAnswer>;
   insidersFunds?(q: string): Promise<FundSearch>;
   insidersFund?(cik: number): Promise<FundAnswer>;
+  insidersFundHistory?(cik: number, cusip: string): Promise<FundHistory>;
+  famousFunds?(ticker: string, ciks: number[]): Promise<FamousFunds>;
   /** Phone only: read 4 more months of reports. */
   insidersMore?(): Promise<{ months: number }>;
 }
@@ -386,6 +398,8 @@ export class ServerBackend implements Backend {
   insidersWhales = () => this.req<WhalesAnswer>("GET", "/api/insiders/whales");
   insidersFunds = (q: string) => this.req<FundSearch>("GET", `/api/insiders/funds?q=${encodeURIComponent(q)}`);
   insidersFund = (cik: number) => this.req<FundAnswer>("GET", `/api/insiders/fund/${cik}`);
+  insidersFundHistory = (cik: number, cusip: string) => this.req<FundHistory>("GET", `/api/insiders/fund/${cik}/history?cusip=${encodeURIComponent(cusip)}`);
+  famousFunds = (t: string, ciks: number[]) => this.req<FamousFunds>("GET", `/api/insiders/famous-funds/${encodeURIComponent(t)}?ciks=${ciks.join(",")}`);
   insidersUk = (company?: string) => this.req<UkAnswer>("GET", `/api/insiders/uk${company ? `?company=${encodeURIComponent(company)}` : ""}`);
   insidersSummary = (t: string) => this.req<StockInsiders>("GET", `/api/insiders/summary/${encodeURIComponent(t)}`);
   insidersAiRead = (url: string) => this.req<{ state: string }>("POST", "/api/insiders/ai-read", { url });
@@ -444,6 +458,8 @@ export const api: Omit<Backend, "kind"> = {
   insidersWhales: () => active.insidersWhales ? active.insidersWhales() : Promise.reject(new Error("Not available here")),
   insidersFunds: (q) => active.insidersFunds ? active.insidersFunds(q) : Promise.reject(new Error("Not available here")),
   insidersFund: (c) => active.insidersFund ? active.insidersFund(c) : Promise.reject(new Error("Not available here")),
+  insidersFundHistory: (c, u) => active.insidersFundHistory ? active.insidersFundHistory(c, u) : Promise.reject(new Error("Not available here")),
+  famousFunds: (t, c) => active.famousFunds ? active.famousFunds(t, c) : Promise.reject(new Error("Not available here")),
 };
 
 /** FastAPI validation errors ([{loc: ["body", "amount"], msg: "..."}]) as one sentence. */

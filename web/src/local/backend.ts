@@ -349,6 +349,8 @@ export class LocalBackend implements Backend {
   insidersWhales = async () => (await this.whale()).whales(await this.contact());
   insidersFunds = async (q: string) => (await this.whale()).fundSearch(q, await this.contact());
   insidersFund = async (cik: number) => (await this.whale()).fund(cik, await this.contact());
+  insidersFundHistory = async (cik: number, cusip: string) => (await this.whale()).fundHistory(cik, cusip, await this.contact());
+  famousFunds = async (t: string, ciks: number[]) => (await this.whale()).famousHolders(t, ciks, await this.contact());
   async insidersCompany(ticker: string, _year?: number, quick = false) {
     const t = validTicker(ticker);
     if (quick) return (await this.ins()).company(t, (await this.load()).assets[t]?.name ?? null, true);
