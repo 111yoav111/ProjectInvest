@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type WatchItem } from "../api";
 import { TickerInput } from "../components/Modals";
+import { Tick } from "../components/Tick";
 import { phoneUi } from "../device";
 import { pct, price, tone } from "../format";
 
@@ -81,7 +82,7 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
             <div className="watch-row" key={w.ticker}>
               <button className="hold-item" onClick={() => onOpenStock?.(w.ticker)} aria-label={`Open ${w.ticker}`}>
                 <div className="tk">{w.ticker}</div>
-                <div className="r">{w.quote ? price(w.quote.price, w.quote.currency) : "—"}</div>
+                <div className="r"><Tick value={w.quote?.price}>{w.quote ? price(w.quote.price, w.quote.currency) : "—"}</Tick></div>
                 <div className="sub">{w.name ?? ""}</div>
                 <div className={`r small ${tone(w.quote?.change_pct)}`}>{pct(w.quote?.change_pct)}</div>
               </button>
@@ -97,7 +98,7 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
               {shown.map((w) => (
                 <tr key={w.ticker} className="click" onClick={() => onOpenStock?.(w.ticker)}>
                   <td><div className="tk">{onOpenStock ? <button type="button" className="cell-link" aria-label={`Open ${w.ticker}`}>{w.ticker}</button> : w.ticker}</div><div className="tk-name">{w.name}</div></td>
-                  <td>{w.quote ? price(w.quote.price, w.quote.currency) : "—"}</td>
+                  <td><Tick value={w.quote?.price}>{w.quote ? price(w.quote.price, w.quote.currency) : "—"}</Tick></td>
                   <td className={tone(w.quote?.change_pct)}>{pct(w.quote?.change_pct)}</td>
                   <td className="muted small">{w.added_at.slice(0, 10)}</td>
                   <td><button type="button" className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); remove(w.ticker); }} aria-label={`Remove ${w.ticker}`}>✕</button></td>
