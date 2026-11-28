@@ -925,3 +925,26 @@ body.phone-ui .undo-toast { bottom: calc(88px + env(safe-area-inset-bottom, 0px)
 @keyframes tick-up { from { background-color: rgba(12, 163, 12, 0.3); background-color: color-mix(in srgb, var(--up) 30%, transparent); } }
 @keyframes tick-down { from { background-color: rgba(230, 103, 103, 0.3); background-color: color-mix(in srgb, var(--down) 30%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .tick-up, .tick-down { animation: none; } }
+/* rows that scroll sideways (tabs on a narrow screen, chip rows) fade at an edge with more beyond it:
+   a mask band at each end, sized by a scroll-driven animation (scrollHints.ts marks them in older WebViews) */
+@property --fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.tabs, .alerts-page .chips, .ws-presets {
+  --fade-size: 28px; scroll-padding-inline: var(--fade-size);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  transition: --fade-start 0.2s, --fade-end 0.2s;
+}
+.tabs.more-start, .alerts-page .chips.more-start, .ws-presets.more-start { --fade-start: var(--fade-size); }
+.tabs.more-end, .alerts-page .chips.more-end, .ws-presets.more-end { --fade-end: var(--fade-size); }
+@supports (animation-timeline: scroll()) {
+  .tabs, .alerts-page .chips, .ws-presets {
+    transition: none;
+    /* longhands: the minifier would turn the shorthand's duration into 0s, and a scroll timeline needs "auto" */
+    animation-name: reveal-fade-start, hide-fade-end; animation-duration: auto; animation-timing-function: linear; animation-fill-mode: both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  }
+}
+@keyframes reveal-fade-start { to { --fade-start: var(--fade-size); } }
+@keyframes hide-fade-end { from { --fade-end: var(--fade-size); } }
