@@ -507,3 +507,100 @@ describe("stock calendar", () => {
     expect(parseCalendar("Y", {}, today)).toEqual({ ticker: "Y", earnings: { next: null, in_days: null, last: null }, dividends: null });
   });
 });
+
+// ---------------------------------------------------------------- what moved the portfolio
+// The same sample as tests/test_attribution.py on the PC: the phone's port must give the same numbers.
+import { attribute, explain, lineParts, liveFrame, type Frame } from "./portfolio";
+describe("attribution (same math and sample as tests/test_attribution.py)", () => {
+  // AAA (USD) is held, then 3 more are bought on day 2 at 11.50 (fee 1). BBB (EUR, base USD) is sold on day 3 at 22.50
+  // (fee 0.50) while the euro falls from 1.20 to 1.00.
+  const SAMPLE: Frame = {
+    dates: ["2026-03-02", "2026-03-03", "2026-03-04", "2026-03-05"],
+    cols: {
+      AAA: { px: [10, 11, 12, 11], fx: [1, 1, 1, 1], sh: [5, 5, 8, 8], tr: [[2, 3, 11.5, 1]], cur: "USD", fx_known: true },
+      BBB: { px: [20, 20, 21, 22], fx: [1.1, 1.2, 1.2, 1.0], sh: [2, 2, 2, 0], tr: [[3, -2, 22.5, 0.5]], cur: "EUR", fx_known: true },
+    },
+    line: [94, 103, 146.4, 88], scale: null, from_empty: false, missing: [],
+  };
+  const close = (got: number[], want: number[]) => got.forEach((g, i) => expect(g).toBeCloseTo(want[i], 9));
+
+  it("each day: price + currency + flow is the value change", () => {
+    const p = attribute(SAMPLE.cols, 4);
+    close(p.AAA.price, [0, 5, 10.5, 2.5]); close(p.AAA.fx, [0, 0, 0, 0]); close(p.AAA.flow, [0, 0, 35.5, 35.5]);
+    close(p.BBB.price, [0, 0, 2.4, 5.3]); close(p.BBB.fx, [0, 4, 4, -4.8]); close(p.BBB.flow, [0, 0, 0, -44.5]);
+    for (let i = 0; i < 4; i++) {
+      const got = Object.values(p).reduce((a, x) => a + x.price[i] + x.fx[i] + x.flow[i], 0);
+      expect(got).toBeCloseTo(SAMPLE.line[i] - SAMPLE.line[0], 9);
+    }
+  });
+  it("ranks holdings and adds up", () => {
+    const a = explain(SAMPLE, "USD");
+    expect(a.exact).toBe(true);
+    expect([a.from, a.to]).toEqual(["2026-03-02", "2026-03-05"]);
+    expect(a.rows.map((r) => r.ticker)).toEqual(["AAA", "BBB"]);
+    const [aaa, bbb] = a.rows;
+    expect(aaa.gain).toBeCloseTo(2.5, 9); expect(aaa.fx).toBeNull(); expect(aaa.flow).toBeCloseTo(35.5, 9);
+    expect(aaa.pct!).toBeCloseTo(2.5 / (50 + 35.5), 12);
+    expect(bbb.gain).toBeCloseTo(0.5, 9); expect(bbb.price).toBeCloseTo(5.3, 9); expect(bbb.fx!).toBeCloseTo(-4.8, 9);
+    expect(bbb.pct!).toBeCloseTo(0.5 / 44, 12);
+    expect(a.gain!).toBeCloseTo(3, 9); expect(a.flows!).toBeCloseTo(-9, 9);
+    expect(a.start_value! + a.gain! + a.flows!).toBeCloseTo(a.end_value!, 9);
+    expect(a.pct!).toBeCloseTo(3 / (94 + 35.5), 12);
+  });
+  it("parts that do not add up show nothing", () => {
+    const broken = { ...SAMPLE, line: [94, 103, 146.4, 90] };
+    const a = explain(broken, "USD");
+    expect(a.exact).toBe(false); expect(a.rows).toEqual([]); expect(a.gain).toBeNull();
+    expect(lineParts(broken)).toBeNull();
+  });
+  it("line parts are running totals per point", () => {
+    expect(lineParts(SAMPLE)).toEqual({ tickers: ["AAA", "BBB"], gain: [[0, 5, 10.5, 2.5], [0, 4, 6.4, 0.5]], flow: [0, 0, 35.5, -9] });
+  });
+  it("from nothing, the first day's buys are flows", () => {
+    const a = explain({ dates: ["d0", "d1"], cols: { AAA: { px: [10, 12], fx: [1, 1], sh: [4, 4], tr: [[0, 4, 9, 0]], cur: "USD", fx_known: true } },
+                        line: [40, 48], scale: null, from_empty: true, missing: [] }, "USD");
+    expect(a.start_value).toBe(0); expect(a.flows!).toBeCloseTo(36, 9); expect(a.gain!).toBeCloseTo(12, 9);
+  });
+  it("since the last close: live prices, today's trades as flows (as test_since_the_last_close...)", () => {
+    const tx = (id: number, t: string, sh: number, p: number, date: string): Tx => ({ id, ticker: t, side: "buy", shares: sh, price: p, fee: 0, date, cost_known: 1, source: "trade", note: null });
+    const q = (price: number, prev: number) => ({ price, prev_close: prev, currency: "USD", change_pct: null, fetched_at: 0 });
+    const a = explain(liveFrame({ txs: [tx(1, "AAPL", 10, 150, "2024-01-02"), tx(2, "NVDA", 5, 95, "2026-11-28")], today: "2026-11-28", base: "USD",
+                                  quotes: { AAPL: q(200, 196), NVDA: q(100, 102) }, fxQuote: () => null }), "USD");
+    const rows = Object.fromEntries(a.rows.map((r) => [r.ticker, r]));
+    expect(rows.AAPL.gain).toBeCloseTo(40, 9);
+    expect(rows.NVDA.gain).toBeCloseTo(25, 9); expect(rows.NVDA.flow).toBeCloseTo(475, 9);
+    expect(a.start_value).toBeCloseTo(1960, 9); expect(a.end_value).toBeCloseTo(2500, 9);
+  });
+  it("the history's parts follow the chained line past a recent IPO, and actual holdings count trades as flows", () => {
+    const dates = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+    const m = (from: number, f: (i: number) => number) => new Map(dates.slice(from).map((d, i) => [d, f(from + i)] as [string, number]));
+    const tx = (id: number, t: string, sh: number, side: "buy" | "sell" = "buy", date = "2025-06-01", price = 1): Tx =>
+      ({ id, ticker: t, side, shares: sh, price, fee: 0, date, cost_known: 1, source: "trade", note: null });
+    const A = (t: string, currency = "USD") => ({ ticker: t, name: t, kind: "stock", currency, exchange: null, sector: null, industry: null, country: null });
+    const aaa = (i: number) => 100 + i, neu = (i: number) => 50 + 2 * i;
+    const h = historySeries({ txs: [tx(1, "AAA", 2), tx(2, "NEW", 3)], mode: "current", base: "USD", start: dates[0],
+                              closes: { AAA: m(0, aaa), NEW: m(15, neu) }, fxCloses: {}, assets: { AAA: A("AAA"), NEW: A("NEW") } });
+    const lp = h.parts!;
+    for (let i = 1; i < h.points.length; i++)
+      expect(lp.gain.reduce((s, g) => s + g[i] - g[0], 0)).toBeCloseTo(h.points[i].value - h.points[0].value, 1);
+    expect(lp.flow.every((f) => f === 0)).toBe(true);
+    const act = historySeries({ txs: [tx(1, "AAA", 2, "buy", dates[0], 100), tx(2, "EUX", 10, "buy", dates[5], 20), tx(3, "AAA", 1, "sell", dates[30], 131)],
+                                mode: "actual", base: "USD", start: dates[0], closes: { AAA: m(0, aaa), EUX: m(0, (i) => 20 + i / 4) },
+                                fxCloses: { EUR: m(0, (i) => 1.1 + i / 200) }, assets: { AAA: A("AAA"), EUX: A("EUX", "EUR") } });
+    const ap = act.parts!, pts = act.points;
+    const moved = ap.gain.reduce((s, g) => s + g[pts.length - 1] - g[0], 0) + ap.flow[pts.length - 1] - ap.flow[0];
+    expect(moved).toBeCloseTo(pts[pts.length - 1].value - pts[0].value, 1);
+  });
+});
+describe("LocalBackend.attribution", () => {
+  it("1D: each holding's move since the last close, adding up to the change", async () => {
+    const b = new LocalBackend();
+    await b.setHolding({ mode: "shares", ticker: "AAPL", shares: 10, avg_cost: 150, date: "2024-01-02" });
+    await b.setHolding({ mode: "shares", ticker: "NVDA", shares: 5, avg_cost: 90, date: "2024-01-02" });
+    const a = await b.attribution("1d");
+    expect(a.range).toBe("1D");
+    expect(a.exact).toBe(true);
+    expect(a.rows.map((r) => [r.ticker, Math.round(r.gain * 100) / 100])).toEqual([["AAPL", 40], ["NVDA", -10]]);
+    expect(a.start_value! + a.gain! + a.flows!).toBeCloseTo(a.end_value!, 9);
+  });
+});

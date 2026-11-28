@@ -1,9 +1,9 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
-import type { LobbyingAnswer, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, Trade, WatchItem } from "../api";
+import type { Attribution, LobbyingAnswer, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
-import { asOf, historySeries, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
+import { asOf, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
 import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as yahoo from "./yahoo";
 import { spanDays } from "../format";
@@ -180,6 +180,26 @@ export class LocalBackend implements Backend {
   }
 
   async history(range: string, mode: string): Promise<History> {
+    return historySeries(await this.historyArgs(range, mode));
+  }
+
+  /** What moved the portfolio over a range (same as /api/attribution on the PC): 1D from the live prices, the rest
+   *  from the daily closes of what was actually held, trades counted as flows. */
+  async attribution(range: string): Promise<Attribution> {
+    const r = range.trim().toUpperCase();
+    const base = (await this.settings()).base_currency;
+    if (r !== "1D") return { ...explain(historyBuild(await this.historyArgs(r, "actual")).frame, base), range: r };
+    const d = await this.load();
+    const txs = await this.adjusted(d.txs);
+    const day = today();
+    const tickers = [...new Set(txs.filter((t) => t.date >= day).map((t) => t.ticker).concat([...openPositions(txs.filter((t) => t.date < day)).keys()]))];
+    const qs = await this.quotes(tickers);
+    const curs = [...new Set(Object.values(qs).map((q) => q.currency))].filter((c) => c !== base);
+    const fq = await this.quotes(curs.map((c) => yahoo.fxTicker(c, base)));
+    return { ...explain(liveFrame({ txs, today: day, base, quotes: qs, fxQuote: (c) => fq[yahoo.fxTicker(c, base)] ?? null }), base), range: r };
+  }
+
+  private async historyArgs(range: string, mode: string) {
     const d = await this.load();
     const base = (await this.settings()).base_currency;
     const r = range.toUpperCase();
@@ -195,7 +215,7 @@ export class LocalBackend implements Backend {
     const curs = [...new Set(tickers.map((t) => d.assets[t]?.currency || "USD"))].filter((c) => c !== base);
     const fxCloses: Record<string, Map<string, number>> = {};
     await Promise.all(curs.map(async (c) => { try { fxCloses[c] = await yahoo.history(yahoo.fxTicker(c, base), start); } catch { /* missing */ } }));
-    return historySeries({ txs, mode: m, base, start, closes, fxCloses, assets: d.assets });
+    return { txs, mode: m, base, start, closes, fxCloses, assets: d.assets } as const;
   }
 
   async setHolding(h: Record<string, unknown>): Promise<unknown> {
