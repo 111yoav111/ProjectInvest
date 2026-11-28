@@ -10,6 +10,7 @@ import { HoldingsTable } from "../components/HoldingsTable";
 import { ExportModal } from "../components/ExportModal";
 import { ImportModal } from "../components/ImportModal";
 import { CashModal, HoldingModal, TradesModal } from "../components/Modals";
+import { Hint } from "../components/Hint";
 import { phoneUi } from "../device";
 import { localDay, money, pct, price, signedMoney, tone } from "../format";
 
@@ -64,16 +65,19 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
         {snap.ext_change != null && (
           <Tile label={snap.ext_session === "pre" ? "Pre-market" : "After hours"} value={signedMoney(snap.ext_change, cur)}
                 delta={pct(snap.invested_value ? snap.ext_change / snap.invested_value : null)} t={tone(snap.ext_change)}
-                note="vs the last close" />
+                hint="Change of your holdings since the last regular close." />
         )}
         <Tile label="Total P/L" value={signedMoney(snap.total_pl, cur)} delta={pct(snap.total_pl_pct)} t={tone(snap.total_pl)}
-              note={snap.cost_coverage != null && snap.cost_coverage < 1 ? `${Math.round(snap.cost_coverage * 100)}% of holdings have a buy price` : undefined} />
+              note={snap.cost_coverage != null && snap.cost_coverage < 1 ? `${Math.round(snap.cost_coverage * 100)}% of holdings have a buy price` : undefined}
+              hint="Value now minus what you paid for the shares you hold (holdings with a buy price)." />
         <Tile label="Invested" value={money(snap.invested_value, cur)} />
         <Tile label="Cash" value={money(snap.cash_value, cur)} />
         <div className="hero-actions">
           <button className="btn" onClick={() => setCash(true)}>Cash</button>
-          <button className="btn" onClick={() => setImporting(true)} title="Paste a list, a broker file or a transfer code to add many holdings at once">Import</button>
-          <button className="btn" onClick={() => setExporting(true)} title="Move this portfolio to another device (PC ↔ phone)">Export</button>
+          <button className="btn" onClick={() => setImporting(true)}>Import</button>
+          <button className="btn" onClick={() => setExporting(true)}>Export</button>
+          <span className="hint-slot"><Hint label="About Import and Export">Import: paste a list, a broker file or a transfer code to add many holdings at once.
+            Export: move this portfolio to another device (PC ↔ phone).</Hint></span>
           <button className="btn primary" onClick={() => setAdding(true)}>+ Add holding</button>
         </div>
       </section>}
@@ -218,10 +222,10 @@ function MarketLine({ m }: { m: NonNullable<Snapshot["market"]> }) {
   );
 }
 
-function Tile({ label, value, delta, t, note }: { label: string; value: string; delta?: string; t?: string; note?: string }) {
+function Tile({ label, value, delta, t, note, hint }: { label: string; value: string; delta?: string; t?: string; note?: string; hint?: string }) {
   return (
-    <div className="tile" title={note}>
-      <div className="label">{label}</div>
+    <div className="tile">
+      <div className="label">{label}{hint && <Hint label={`About ${label}`}>{hint}</Hint>}</div>
       <div className={`value ${t ?? ""}`}>{value}</div>
       {delta && <div className={`delta ${t ?? ""}`}>{delta}</div>}
       {note && <div className="muted small">{note}</div>}

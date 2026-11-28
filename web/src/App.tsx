@@ -4,6 +4,7 @@ import { QuickAsk, useDockOpen, useWide } from "./components/QuickAsk";
 import { initBackend, phoneUi } from "./device";
 import { ago, setHideAmounts } from "./format";
 import { Dashboard } from "./pages/Dashboard";
+import { Hint } from "./components/Hint";
 
 // Pages other than the dashboard load when first opened: a smaller app to start (phone and PC).
 const PAGES = {
@@ -238,8 +239,9 @@ export default function App() {
         {snap && (
           <div className="status">
             <span className={`dot-live ${stale ? "stale" : ""}`} />
-            <span title={snap.price_errors ? "Some prices could not be refreshed: the data source did not answer" : "Age of the prices on screen"}>
-              {ago(pricesAt)}</span>
+            <span>{ago(pricesAt)}</span>
+            <Hint label="About the price age">{snap.price_errors ? "Some prices could not be refreshed: the data source did not answer. This is the age of the oldest price on screen."
+              : "Age of the prices on screen. They refresh by themselves while the app is open."}</Hint>
             <button className="btn sm ghost" onClick={reload} title="Refresh prices now" aria-label="Refresh prices">↻</button>
           </div>
         )}
