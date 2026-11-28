@@ -49,3 +49,19 @@ describe("dates and stored times", () => {
       .toEqual(["23s ago", "5m ago", "1h ago", "3h ago", "47h ago", "2d ago", "0s ago"]);
   });
 });
+
+import { signedPrice } from "./format";
+describe("signedPrice", () => {
+  it("shows changes of 10 cents or more in cents", () => {
+    expect(signedPrice(0.7494)).toBe("+$0.75");
+    expect(signedPrice(-0.1)).toBe("−$0.10");
+    expect(signedPrice(6.0412)).toBe("+$6.04");
+    expect(signedPrice(-12.5)).toBe("−$12.50");
+  });
+  it("keeps more digits below 10 cents, so a small change never rounds to nothing", () => {
+    expect(signedPrice(0.0123)).toBe("+$0.0123");
+    expect(signedPrice(-0.004)).toBe("−$0.004");
+    expect(signedPrice(0)).toBe("$0.00");
+    expect(signedPrice(null)).toBe("—");
+  });
+});

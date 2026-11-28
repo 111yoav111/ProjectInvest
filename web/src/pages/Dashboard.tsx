@@ -49,11 +49,12 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
     onReload();
   }
 
-  const empty = snap.holdings.length === 0 && snap.cash_value === 0;
+  // Empty = nothing saved. Holdings whose prices did not load are not "empty" (they are listed in the note below).
+  const empty = snap.holdings.length === 0 && snap.cash_value === 0 && snap.missing_quotes.length === 0;
 
   return (
     <>
-      <section className="hero">
+      {!empty && <section className="hero">
         <div className="hero-total">
           <div className="label">Total value</div>
           <div className="value">{money(snap.total_value, cur)}</div>
@@ -76,7 +77,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
           <button className="btn" onClick={() => setExporting(true)} title="Move this portfolio to another device (PC ↔ phone)">Export</button>
           <button className="btn primary" onClick={() => setAdding(true)}>+ Add holding</button>
         </div>
-      </section>
+      </section>}
 
       {snap.missing_quotes.length > 0 && (
         <div className="note" style={{ marginBottom: 16 }}>
@@ -104,6 +105,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
             <button className="btn" onClick={() => setAdding(true)}>+ Add one by one</button>
           </div>
           <p className="muted small" style={{ marginTop: 12 }}>London: <code>VOD.L</code> · Tel Aviv: <code>.TA</code> · Crypto: <code>BTC-USD</code>.</p>
+          <button type="button" className="btn sm ghost" onClick={() => setCash(true)}>Cash only? Set cash</button>
         </div>
       ) : (
         <div className="stack">
@@ -144,6 +146,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
             <div className="card sec-table">
               <div className="card-head"><h2>Holdings</h2><span className="muted small">{snap.holdings.length} positions · prices via {snap.provider}</span></div>
               <HoldingsTable holdings={snap.holdings} currency={cur} onEdit={setEditing} onTrades={setTrades} onDelete={del} compact={phoneUi()}
+                             extShown={!!snap.ext_session}
                              onOpen={onOpenStock ? (h) => onOpenStock(h.ticker) : undefined} />
             </div>
           )}

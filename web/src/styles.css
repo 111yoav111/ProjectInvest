@@ -731,7 +731,6 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 .bottom-nav.many button:not(.on) span { display: none; }
 /* phone: tap targets of at least 36px */
 body.phone-ui .btn.sm, body.phone-ui .chip, body.phone-ui .seg button { min-height: 36px; }
-.hold-item .tot { opacity: 0.85; }
 
 .chips.facts .chip { cursor: default; font-size: 12px; opacity: 0.85; }
 .warn-chip { display: inline-block; margin: 2px 0 8px; border-color: rgba(250, 178, 25, 0.5); color: #f5d68f; text-decoration: none; }
@@ -908,3 +907,6 @@ body.phone-ui .overlay { padding-top: calc(4vh + env(safe-area-inset-top, 0px));
 .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 html:has(body.phone-ui) { overscroll-behavior-y: none; }   /* on the root: overscroll-behavior on <body> is not used for the page */
 body.phone-ui { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+
+/* feature: polish */
+.hold-lbl { color: var(--muted); font-size: 11px; }    /* "today" / "total" after the two % on a phone holding row */
