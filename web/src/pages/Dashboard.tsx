@@ -9,7 +9,7 @@ const ChartSlot = ({ h }: { h: number }) => <div className="skeleton" style={{ h
 import { HoldingsTable } from "../components/HoldingsTable";
 import { ExportModal } from "../components/ExportModal";
 import { ImportModal } from "../components/ImportModal";
-import { CashModal, HoldingModal, TradesModal } from "../components/Modals";
+import { CashModal, confirmDeleteHolding, HoldingModal, TradesModal } from "../components/Modals";
 import { Hint } from "../components/Hint";
 import { phoneUi } from "../device";
 import { localDay, money, pct, price, signedMoney, tone } from "../format";
@@ -44,7 +44,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
   const second = L.main_chart === "sector" ? "holdings" : "sector";
 
   async function del(h: Holding) {
-    if (!confirm(`Remove ${h.ticker} and all its trades?`)) return;
+    if (!(await confirmDeleteHolding(h.ticker))) return;
     await api.deleteHolding(h.ticker);
     onReload();
   }

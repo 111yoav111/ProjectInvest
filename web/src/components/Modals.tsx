@@ -334,3 +334,10 @@ export function TradesModal({ holding, onClose, onChanged }: { holding: Holding;
     </Modal>
   );
 }
+
+/** Deleting a holding cannot be undone: the question names what goes ("Delete NVDA and 3 trades?"). */
+export async function confirmDeleteHolding(ticker: string): Promise<boolean> {
+  const n = await api.trades(ticker).then((r) => r.length).catch(() => null);
+  const what = n == null ? "all its trades" : `${n} trade${n === 1 ? "" : "s"}`;
+  return confirm(`Delete ${ticker} and ${what}? This cannot be undone.`);
+}

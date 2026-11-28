@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type WatchItem } from "../api";
 import { TickerInput } from "../components/Modals";
 import { phoneUi } from "../device";
@@ -12,12 +12,47 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
   const load = () => api.watchlist().then(setItems).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, [tick]);
 
+  // ✕ hides the stock at once and offers Undo for 5 s; the removal is saved when that time is up (or on leaving
+  // the page, or on the next ✕). Undo simply cancels it, so the stock keeps its place and its "added" date.
+  const [gone, setGone] = useState<string[]>([]);
+  const [undoable, setUndoable] = useState<string | null>(null);
+  const pending = useRef<{ t: string; timer: number } | null>(null);
+  const commit = async () => {
+    const p = pending.current;
+    if (!p) return;
+    window.clearTimeout(p.timer);
+    pending.current = null;
+    await api.unwatch(p.t).then(load).catch((e) => { setGone((g) => g.filter((x) => x !== p.t)); setErr((e as Error).message); });
+  };
+  const arm = (t: string) => {
+    if (pending.current) window.clearTimeout(pending.current.timer);
+    pending.current = { t, timer: window.setTimeout(() => { commit(); setUndoable(null); }, 5000) };
+  };
+  const remove = (t: string) => {
+    commit();
+    setGone((g) => [...g, t]);
+    setUndoable(t);
+    arm(t);
+  };
+  const undo = () => {
+    const p = pending.current;
+    if (!p) return;
+    window.clearTimeout(p.timer);
+    pending.current = null;
+    setGone((g) => g.filter((x) => x !== p.t));
+    setUndoable(null);
+  };
+  useEffect(() => () => { commit(); }, []);        // leaving the page saves a pending removal
+  const shown = items?.filter((w) => !gone.includes(w.ticker)) ?? null;
+
   /** Add by symbol; if what was typed is a company name ("tesla"), use the top search match. */
   async function add(typed = t) {
     const q = typed.trim();
     if (!q || busy) return;
     setErr(null);
     setBusy(true);
+    await commit();              // a removal still waiting for Undo is saved first (the stock may be added back now)
+    setUndoable(null);
     try {
       try {
         await api.watch(q);
@@ -27,6 +62,7 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
         await api.watch(hit.ticker);
       }
       setT("");
+      setGone([]);
       await load();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
@@ -39,9 +75,9 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
         <TickerInput value={t} onChange={setT} onPick={(sym) => add(sym)} />
         <button className="btn primary" style={{ flex: "none" }} disabled={busy || !t.trim()}>{busy ? "Adding…" : "Add"}</button>
       </form>
-      {!items ? <div className="skeleton" style={{ height: 120 }} /> : items.length === 0 ? <p className="muted">Nothing here yet. Search a company above, or open any stock and tap ☆ Watch.</p> : phoneUi() ? (
+      {!shown ? <div className="skeleton" style={{ height: 120 }} /> : shown.length === 0 ? <p className="muted">Nothing here yet. Search a company above, or open any stock and tap ☆ Watch.</p> : phoneUi() ? (
         <div className="hold-list">
-          {items.map((w) => (
+          {shown.map((w) => (
             <div className="watch-row" key={w.ticker}>
               <button className="hold-item" onClick={() => onOpenStock?.(w.ticker)} aria-label={`Open ${w.ticker}`}>
                 <div className="tk">{w.ticker}</div>
@@ -49,7 +85,7 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
                 <div className="sub">{w.name ?? ""}</div>
                 <div className={`r small ${tone(w.quote?.change_pct)}`}>{pct(w.quote?.change_pct)}</div>
               </button>
-              <button className="btn sm ghost" onClick={() => api.unwatch(w.ticker).then(load)} aria-label={`Remove ${w.ticker}`}>✕</button>
+              <button className="btn sm ghost" onClick={() => remove(w.ticker)} aria-label={`Remove ${w.ticker}`}>✕</button>
             </div>
           ))}
         </div>
@@ -58,19 +94,37 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
           <table>
             <thead><tr><th scope="col">Ticker</th><th scope="col">Price</th><th scope="col">Today</th><th scope="col">Added</th><th scope="col"><span className="visually-hidden">Remove</span></th></tr></thead>
             <tbody>
-              {items.map((w) => (
+              {shown.map((w) => (
                 <tr key={w.ticker} className="click" onClick={() => onOpenStock?.(w.ticker)}>
                   <td><div className="tk">{onOpenStock ? <button type="button" className="cell-link" aria-label={`Open ${w.ticker}`}>{w.ticker}</button> : w.ticker}</div><div className="tk-name">{w.name}</div></td>
                   <td>{w.quote ? price(w.quote.price, w.quote.currency) : "—"}</td>
                   <td className={tone(w.quote?.change_pct)}>{pct(w.quote?.change_pct)}</td>
                   <td className="muted small">{w.added_at.slice(0, 10)}</td>
-                  <td><button type="button" className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); api.unwatch(w.ticker).then(load); }} aria-label={`Remove ${w.ticker}`}>✕</button></td>
+                  <td><button type="button" className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); remove(w.ticker); }} aria-label={`Remove ${w.ticker}`}>✕</button></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {undoable && <UndoToast key={undoable} text={`Removed ${undoable}`} onUndo={undo} onPause={(p) => (p ? pending.current && window.clearTimeout(pending.current.timer) : arm(undoable))} />}
+    </div>
+  );
+}
+
+/** "Removed NVDA · Undo": a native popover="manual" toast (stays until its time is up; no light-dismiss). The time is
+ *  paused while focus is inside it, so a keyboard user can reach Undo. */
+function UndoToast({ text, onUndo, onPause }: { text: string; onUndo: () => void; onPause: (paused: boolean) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    try { if (el && "showPopover" in el && !el.matches(":popover-open")) el.showPopover(); } catch { /* shown in place without the popover API */ }
+  }, []);
+  return (
+    <div ref={ref} popover="manual" className="undo-toast" role="status"
+         onFocus={() => onPause(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onPause(false); }}>
+      <span>{text}</span>
+      <button type="button" className="btn sm ghost" onClick={onUndo}>Undo</button>
     </div>
   );
 }

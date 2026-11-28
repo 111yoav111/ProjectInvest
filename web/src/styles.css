@@ -909,3 +909,12 @@ body.phone-ui { overscroll-behavior-y: none; -webkit-tap-highlight-color: transp
 }
 .hero-actions .hint-slot { display: flex; align-items: center; }
 body.phone-ui .hero-actions .hint-slot { display: none; }
+/* "Removed NVDA · Undo" (watchlist): a toast above everything, clear of the phone's bottom bar */
+.undo-toast { position: fixed; inset: auto 0 calc(24px + env(safe-area-inset-bottom, 0px)); z-index: 60; margin: 0 auto; inline-size: fit-content;
+  max-inline-size: calc(100vw - 32px); display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 16px; border: 1px solid var(--glass-border, var(--border));
+  border-radius: 12px; background: var(--surface-2); color: var(--text); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); font-size: 13px;
+  animation: undo-in 0.18s ease-out; }
+.undo-toast .btn { color: var(--accent); font-weight: 600; }
+body.phone-ui .undo-toast { bottom: calc(88px + env(safe-area-inset-bottom, 0px)); }
+@keyframes undo-in { from { opacity: 0; translate: 0 8px; } }
+@media (prefers-reduced-motion: reduce) { .undo-toast { animation: none; } }
