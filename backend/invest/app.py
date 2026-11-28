@@ -410,6 +410,12 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         from . import stock
         return await run(stock.calendar, _ticker(ticker))
 
+    @app.get("/api/stock/{ticker}/financials")
+    async def stock_financials(ticker: str):
+        """Ten years of yearly figures: the SEC's filings with the user's contact, else Yahoo (fundamentals.py)."""
+        from . import fundamentals
+        return await run(fundamentals.annual, _ticker(ticker), get_settings(db))
+
     # ---------------------------------------------------------------- rates and the economic calendar (macro.py)
     @app.get("/api/macro")
     async def macro_ep():

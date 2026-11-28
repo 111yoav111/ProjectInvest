@@ -89,6 +89,7 @@ python -m invest.tools brief TICKER                  # live quote + freshness ch
 python -m invest.tools scan --style dip|long_term|momentum|value [--universe sp500|nasdaq100|us_all|watchlist] [--top 12]
 python -m invest.tools patterns TICKER --window 1m|2m|3m|6m|1y [--end YYYY-MM-DD]
 python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov TICKER
+python -m invest.tools fundamentals TICKER           # 10 years of yearly figures; src SEC = as filed (each with its filing), Yahoo = ~4 years
 python -m invest.tools officials ticker|person|overview|uk ...   # officials' & insiders' trades (see the deep check below)
 python -m invest.tools timing TICKER [--view 1h|30m|15m]   # time of day the low usually falls, vs chance (also the app's Timing page)
 python -m invest.tools alerts                        # big moves + earnings within 7 days on holdings
@@ -148,7 +149,7 @@ minister, an executive) or a stock. This must be exact: every trade you mention 
 | 3 | Ratings | `ratings`: analyst mix, targets, up/downgrades, ESG | Credit rating (S&P/Moody's/Fitch) if debt is material |
 | 4 | Insiders & funds | `insiders`: open-market buys vs sales, 13F top holders | Notable fund moves in news (optional) |
 | 5 | Government | `gov_lens` (which governments to check), `gov_contracts` (US federal prime contracts, by name) | **Government money from the governments that matter, with sense**: first the company's **home government** (an Israeli bank: Israel's state holdings, Bank of Israel/Treasury programs, Israeli contracts; never assume US federal money for a non-US company), then **any other government** that funds or buys from it where it builds or sells (TSMC: Taiwan's National Development Fund stake AND US CHIPS Act grants for its Arizona fabs, Japan's subsidies for Kumamoto). Say which government, how much, since when, for what. Plus **US Congress trades** for US-listed stocks (WebFetch `https://www.quiverquant.com/congresstrading/stock/TICKER` or search), **policy/subsidies/tariffs/regulation** for this business, and **which political agenda is gaining power** that affects it (elections, budget priorities, export controls) |
-| 6 | Reported data | `financials`: annual + quarterly, margins, FCF, EPS surprises, next earnings | Guidance from the last earnings call (one search) |
+| 6 | Reported data | `financials`: annual + quarterly, margins, FCF, EPS surprises, next earnings; `fundamentals` for the 10-year trend (revenue, net income, EPS, FCF, cash, debt, shares, buybacks; cite the SEC filing it gives) | Guidance from the last earnings call (one search) |
 | 7 | News | `news` (company headlines) | **7A** world: rates, inflation, tariffs, wars, as they hit THIS business. **7B** the company's home country. **7C** its sector, e.g. AI capex, chips export rules |
 | 8 | Competitors | `peers`: side-by-side table, leaders | What competitors launched/won/lost recently, and whether they're pulling ahead |
 
