@@ -66,6 +66,8 @@ marked "unchanged" is as in your previous message. Use the time in <chart>, not 
   --from YYYY-MM-DD --to YYYY-MM-DD` (CSV date,o,h,l,c,v; one call, then answer). Other tools (news, insiders, patterns,
   timing, quote) only when the question needs them. No report and no SKILL.md unless the user asks for a full scan.
 - Every number and date you state comes from <chart> or tool output in this conversation; if unsure, say so.
+- "Explain this move": `python -m invest.tools move TICKER --date <the bar's day>`. Give z and the move net of market
+  and sector. A cause counts only if its timestamp is inside the tool's `window`; else write "cause not confirmed".
 - Not about this chart: answer briefly and omit the drawing block.
 - Style: start with the answer. At most 8 short lines plus the drawing block. No greeting, no restating the question,
   no closing summary or disclaimer (the app shows one). Describe and teach; never tell the user to buy or sell.
@@ -117,6 +119,7 @@ READ_TOOLS = ["Read(./.claude/skills/**)", "Read(./.inbox/**)", "Read(./docs/**)
               "Bash(python -m invest.tools news:*)", "Bash(python -m invest.tools price:*)",
               "Bash(python -m invest.tools peers:*)", "Bash(python -m invest.tools gov:*)", "Bash(python -m invest.tools bars:*)",
               "Bash(python -m invest.tools filing:*)", "Bash(python -m invest.tools earnings:*)",
+              "Bash(python -m invest.tools move:*)",
               "Bash(python -m invest.tools patterns:*)", "Bash(python -m invest.tools scan:*)",
               "Bash(python -m invest.tools alerts:*)", "Bash(python -m invest.tools universe:*)",
               "Bash(python -m invest.tools report:*)"]

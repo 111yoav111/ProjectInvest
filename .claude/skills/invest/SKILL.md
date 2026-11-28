@@ -95,6 +95,7 @@ python -m invest.tools filing TICKER --form 10-K|10-Q|8-K --section 1A|mda|7|2.0
                                                      # one section of the company's own SEC filing + its URL; --diff: risk
                                                      # factor paragraphs added/removed since the filing before
 python -m invest.tools earnings TICKER               # last results press release (8-K 2.02) vs the one before: guidance quoted
+python -m invest.tools move TICKER --date YYYY-MM-DD # one day's move: z vs own volatility, net of market/sector, window
 python -m invest.tools timing TICKER [--view 1h|30m|15m]   # time of day the low usually falls, vs chance (also the app's Timing page)
 python -m invest.tools alerts                        # big moves + earnings within 7 days on holdings
 python -m invest.tools macro                         # Fed range, Treasury yields/curve, FOMC results + next dates, CPI, jobs (7A world)
@@ -187,6 +188,10 @@ checked, and offer the full scan.
    (`--skip patterns` if time is tight). Screen prices are cached daily closes: the `brief` quote is the live one.
 4. One report: a comparison table section first (chart: bar of the scores or upside), then a short
    section per candidate with its 8 signals. Say why the others on the screen list were dropped.
+
+**"Why did X move on <day>?"** → `move TICKER --date DAY`: quote `z` and the move net of market and sector. A cause
+counts only if its timestamp (a filing's accepted time, an article's published time) is inside `window`; check the
+time of every web result too. Nothing inside the window: write "cause not confirmed", never a likely story.
 
 **Earnings digest** ("how were NVDA's results?", "did they raise guidance?", area 6's guidance line):
 1. `earnings TICKER`: the company's own press release (8-K Item 2.02, Exhibit 99.1) and the one before it.

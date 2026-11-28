@@ -145,7 +145,7 @@ export function ChartSession(props: {
     <div className="pro-session">
       {off && <div className="note">{status?.reason}</div>}
       <div className="pro-session-log" ref={log} aria-live="polite">
-        {!msgs.length && <p className="muted small">Ask about the chart on screen. The advisor answers here and draws on the chart. Point at a bar, select a span, or draw your own lines, then ask about them.</p>}
+        {!msgs.length && <p className="muted small">Ask about the chart on screen. The advisor answers here and draws on the chart. Point at a bar, select a span, or draw your own lines, then ask about them. Right-click a candle (or press and hold) to explain its move.</p>}
         {shown.map((m, i) => m.role === "tool" ? <div key={i} className="msg tool">· {m.text}</div>
           : m.role === "user" ? <div key={i} className="msg user">{questionOf(m.text)}</div>
           : <div key={i} className="msg assistant">{rich(parseAnswer(m.text).text, onHighlight)}</div>)}

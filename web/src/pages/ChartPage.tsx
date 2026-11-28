@@ -171,6 +171,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
   const series = useRef<ISeriesApi<SeriesType>[]>([]);
   const shownRef = useRef<Shown>({ bars: [], times: [] });
   const click = useRef<(x: number, y: number) => void>(() => undefined);
+  const explain = useRef<(x: number, y: number) => void>(() => undefined);   // right-click / long-press on a candle
   const dataKey = useRef("");
   const fitting = useRef(0);              // a "fit all bars" not drawn yet: a rebuild in that frame fits again instead of keeping a stale view
 
@@ -319,6 +320,17 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     commit([...draw.list, { id: uid(), kind: tool, a: pending, b: pt }]);
     setPending(null);
   };
+  // "Explain this move": the bar under the pointer becomes the advisor's pointer, and the chart session is asked.
+  explain.current = (x, y) => {
+    const c = chart.current, times = shownRef.current.times;
+    if (!c || !main.current || !times.length || y > c.panes()[0].getHeight()) return;
+    const lg = c.timeScale().coordinateToLogical(x), raw = main.current.coordinateToPrice(y);
+    if (lg == null || raw == null) return;
+    const i = Math.max(0, Math.min(times.length - 1, Math.round(lg)));
+    setPointer({ t: times[i], p: raw as number });
+    setPointing("");
+    askAbout(`Explain this move on ${dayOf(times[i])}.`);
+  };
   const pickTool = useCallback((t: Tool) => { setTool(t); setPending(null); if (t !== "measure") setMeasure(null); }, []);
 
   // ---------- keyboard
@@ -361,14 +373,32 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     // click); a press that moved is a pan, not a click.
     const el = box.current;
     let down: { x: number; y: number } | null = null;
-    const pd = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY }; };
+    let press = 0, fired = false;               // a long press (touch, pen) explains the move under the finger
+    const at = (e: { clientX: number; clientY: number }) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] as const; };
+    const pd = (e: PointerEvent) => {
+      down = { x: e.clientX, y: e.clientY };
+      fired = false;
+      window.clearTimeout(press);
+      if (e.pointerType !== "mouse") press = window.setTimeout(() => { fired = true; down = null; explain.current(...at(e)); }, 550);
+    };
+    const pm = (e: PointerEvent) => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) window.clearTimeout(press); };
     const pu = (e: PointerEvent) => {
+      window.clearTimeout(press);
       if (!down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
-      const r = el.getBoundingClientRect();
-      click.current(e.clientX - r.left, e.clientY - r.top);
+      click.current(...at(e));
+    };
+    const cm = (e: MouseEvent) => {             // right-click; a touch long press fires it too: ask once
+      e.preventDefault();
+      window.clearTimeout(press);
+      if (fired) { fired = false; return; }
+      down = null;
+      explain.current(...at(e));
     };
     el.addEventListener("pointerdown", pd);
+    el.addEventListener("pointermove", pm);
     el.addEventListener("pointerup", pu);
+    el.addEventListener("pointercancel", pu);
+    el.addEventListener("contextmenu", cm);
     c.subscribeCrosshairMove(move);
     let raf = 0;
     const visible = () => {
@@ -380,7 +410,8 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
       });
     };
     c.timeScale().subscribeVisibleLogicalRangeChange(visible);
-    return () => { el.removeEventListener("pointerdown", pd); el.removeEventListener("pointerup", pu); cancelAnimationFrame(raf); c.remove(); chart.current = null; main.current = null; series.current = []; };
+    return () => { el.removeEventListener("pointerdown", pd); el.removeEventListener("pointermove", pm); el.removeEventListener("pointerup", pu);
+                   el.removeEventListener("pointercancel", pu); el.removeEventListener("contextmenu", cm); window.clearTimeout(press); cancelAnimationFrame(raf); c.remove(); chart.current = null; main.current = null; series.current = []; };
   }, []);
   const ivRef = useRef(iv);
   ivRef.current = iv;

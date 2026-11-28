@@ -18,6 +18,8 @@ document (small on purpose: tokens are time and money).
                                                     factors added/removed since the filing before; needs the SEC contact)
   python -m invest.tools earnings NVDA               the last results press release (8-K Item 2.02) vs the one before:
                                                     guidance as quoted, with period and units, and what changed
+  python -m invest.tools move NVDA [--date YYYY-MM-DD]   one day's move: z-score vs its own volatility, net of market and
+                                                    sector, and what is timestamped inside its window (the cause rule)
   python -m invest.tools timing NVDA [--view 30m|15m|1h]   time of day the low usually falls (with chance baseline)
   python -m invest.tools universe sp500 [--refresh]        the tickers in a scan universe
   python -m invest.tools scan [--universe sp500] [--style dip|long_term|momentum|value] [--top 12]
@@ -272,6 +274,7 @@ def main(argv=None) -> int:
     p.add_argument("--section", default="1A"); p.add_argument("--diff", action="store_true")
     p.add_argument("--max", type=int, default=6000); p.add_argument("--offset", type=int, default=0)
     p = sub.add_parser("earnings"); p.add_argument("ticker")
+    p = sub.add_parser("move"); p.add_argument("ticker"); p.add_argument("--date")
     p = sub.add_parser("officials"); p.add_argument("action", choices=["overview", "person", "ticker", "uk", "executive", "eu"]); p.add_argument("name", nargs="?")
     p.add_argument("--years"); p.add_argument("--limit", type=int, default=40)
     p = sub.add_parser("timing"); p.add_argument("ticker"); p.add_argument("--view", default="1h", choices=["15m", "30m", "1h"])
@@ -343,6 +346,9 @@ def main(argv=None) -> int:
         elif a.cmd == "earnings":
             from . import earnings
             out(earnings.digest(t))
+        elif a.cmd == "move":
+            from . import move
+            out(move.explain(t, a.date))
         elif a.cmd == "officials":
             from . import officials
             if a.action in ("person", "ticker") and not a.name:
