@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Holding } from "../api";
 import { Hint } from "./Hint";
+import { Tick } from "./Tick";
 import { money, pct, price, shares, signedMoney, tone } from "../format";
 
 type Key = "ticker" | "value" | "weight" | "change_pct" | "day_change" | "pl" | "pl_pct";
@@ -32,7 +33,7 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
         {rows.map((h) => (
           <button className="hold-item" key={h.ticker} onClick={() => onOpen?.(h)} aria-label={`Open ${h.ticker}`}>
             <div><span className="tk">{h.ticker}</span> <span className="muted small">{pct(h.weight, false, 1)}</span></div>
-            <div className="r">{money(h.value, currency)}</div>
+            <div className="r"><Tick value={h.price}>{money(h.value, currency)}</Tick></div>
             <div className="sub">{shares(h.shares)} × {price(h.price, h.currency)} · {h.name}</div>
             <div className="r small"><span className={tone(h.change_pct)}>{pct(h.change_pct)}</span> <span className="hold-lbl">today</span>{" · "}
               <span className={tone(h.pl_pct)}>{pct(h.pl_pct)}</span> <span className="hold-lbl">total</span></div>
@@ -68,7 +69,7 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
                 <div className="tk-name">{h.name}{h.sector ? ` · ${h.sector}` : ""}</div>
               </td>
               <td>{shares(h.shares)}</td>
-              <td>{price(h.price, h.currency)}</td>
+              <td><Tick value={h.price}>{price(h.price, h.currency)}</Tick></td>
               <td className={tone(h.change_pct)}>
                 {pct(h.change_pct)}
                 {h.ext_price != null && (
