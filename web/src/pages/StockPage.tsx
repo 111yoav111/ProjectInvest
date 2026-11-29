@@ -1,8 +1,8 @@
 // One stock: price (incl. pre-market / after-hours), chart, your position,
 // key numbers and news. Opened by tapping a holding (pie, legend, list) or a watchlist row.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries } from "../api";
+import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries, type ThesisCheck, type ThesisCondition, type ThesisInfo } from "../api";
 import { confirmDeleteHolding, HoldingModal, Modal, TradesModal } from "../components/Modals";
 import { axisDate, money, pct, price, seriesChange, shares, signedMoney, signedPrice, tipDate, tone } from "../format";
 import { RangePicker } from "../components/RangePicker";
@@ -187,6 +187,8 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
           </div>
         </div>
       )}
+
+      {holding && getBackend().thesis && <ThesisPanel ticker={ticker} />}
 
       {/* ---------- key numbers ---------- */}
       {d && (
@@ -647,5 +649,96 @@ function InsidersBox({ ticker }: { ticker: string }) {
         </>
       )}
     </div>
+  );
+}
+
+/** Thesis tracker (PC server; a backend without it hides this): why the user owns it, and 2-4 conditions tested by
+ *  code on the server. A failed one says "thesis condition failed": what to do is the user's call. */
+function ThesisPanel({ ticker }: { ticker: string }) {
+  const b = getBackend();
+  const [info, setInfo] = useState<ThesisInfo | null>(null);
+  const [chk, setChk] = useState<ThesisCheck | null>(null);
+  const [edit, setEdit] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const load = () => b.thesis!(ticker).then((x) => {
+    setInfo(x);
+    if (x.thesis?.conditions.length) b.thesisCheck!(ticker).then(setChk).catch(() => setChk(null));
+  }).catch((e) => setErr((e as Error).message));
+  useEffect(() => { setInfo(null); setChk(null); setEdit(false); load(); }, [ticker]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!info) return null;
+  const t = info.thesis;
+  if (edit) return <ThesisEdit info={info} onDone={(saved) => { setEdit(false); if (saved) { setChk(null); load(); } }} />;
+  return (
+    <div className="card thesis">
+      <div className="card-head"><h2>Thesis</h2>
+        <button type="button" className="btn sm ghost" onClick={() => setEdit(true)}>{t ? "Edit" : "Write it"}</button></div>
+      {err && <div className="err">{err}</div>}
+      {!t ? <p className="muted small">Why you own {ticker}, and 2–4 conditions the app checks for you.</p> : <>
+        {t.why && <p className="thesis-why">{t.why}</p>}
+        {info.review_due && (
+          <div className="note thesis-review">{info.review_due} review due: does the reason still hold?
+            <button type="button" className="btn sm" onClick={() => b.thesisReviewed!(ticker).then(load)}>Reviewed</button></div>
+        )}
+        <ul className="thesis-conds">
+          {t.conditions.map((c, i) => {
+            const r = chk?.conditions?.[i];
+            const st = r?.status;
+            return (
+              <li key={i} className={st ?? ""}>
+                <span className="thesis-dot" aria-hidden>{st === "holds" ? "✓" : st === "failed" ? "!" : "·"}</span>
+                <span>{r?.text ?? condText(c, info)}</span>
+                <span className="muted small">{[!chk ? "checking…" : st === "failed" ? "thesis condition failed" : st === "unknown" ? "not available" : "",
+                  r?.value != null ? `now ${+r.value.toFixed(2)}${r.as_of ? `, ${r.as_of}` : ""}` : ""].filter(Boolean).join(" · ")}</span>
+              </li>
+            );
+          })}
+        </ul>
+      </>}
+    </div>
+  );
+}
+
+const condText = (c: ThesisCondition, info: ThesisInfo) => {
+  const m = info.metrics.find((x) => x.id === c.metric);
+  return `${m?.label ?? c.metric} ${c.op} ${c.value}${m?.unit ?? ""}`;
+};
+
+function ThesisEdit({ info, onDone }: { info: ThesisInfo; onDone: (saved: boolean) => void }) {
+  const f = useId();
+  const [why, setWhy] = useState(info.thesis?.why || info.buy_note || "");
+  const [conds, setConds] = useState<{ metric: string; op: ">" | "<"; value: string }[]>(
+    (info.thesis?.conditions ?? []).map((c) => ({ ...c, value: String(c.value) })));
+  const [err, setErr] = useState<string | null>(null);
+  const set = (i: number, p: Partial<(typeof conds)[number]>) => setConds(conds.map((c, j) => (j === i ? { ...c, ...p } : c)));
+  async function save() {
+    const out = conds.map((c) => ({ metric: c.metric, op: c.op, value: Number(c.value.replace(",", ".")) }));
+    if (out.some((c) => !isFinite(c.value) || conds.find((x) => x.value.trim() === ""))) return setErr("Each condition needs a number.");
+    try { await getBackend().saveThesis!(info.ticker, { why, conditions: out }); onDone(true); } catch (e) { setErr((e as Error).message); }
+  }
+  return (
+    <form className="card thesis" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <h2>Thesis</h2>
+      {err && <div className="err" role="alert">{err}</div>}
+      <div className="field"><label htmlFor={`${f}-why`}>Why I own it</label>
+        <textarea id={`${f}-why`} name="why" rows={2} maxLength={2000} value={why} onChange={(e) => setWhy(e.target.value)} /></div>
+      <fieldset className="thesis-edit">
+        <legend className="small muted">Conditions that must stay true (up to 4)</legend>
+        {conds.map((c, i) => (
+          <div key={i} className="thesis-row">
+            <select aria-label="Metric" value={c.metric} onChange={(e) => set(i, { metric: e.target.value })}>
+              {info.metrics.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select>
+            <select aria-label="Above or below" value={c.op} onChange={(e) => set(i, { op: e.target.value as ">" | "<" })}>
+              <option value=">">above</option><option value="<">below</option></select>
+            <input aria-label="Value" inputMode="decimal" autoComplete="off" value={c.value} onChange={(e) => set(i, { value: e.target.value })} />
+            <button type="button" className="btn sm ghost danger" aria-label="Remove condition" onClick={() => setConds(conds.filter((_, j) => j !== i))}>✕</button>
+          </div>
+        ))}
+        {conds.length < 4 && <button type="button" className="btn sm" onClick={() => setConds([...conds, { metric: "revenue_growth", op: ">", value: "" }])}>+ Condition</button>}
+      </fieldset>
+      <div className="modal-foot">
+        <button type="button" className="btn ghost" onClick={() => onDone(false)}>Cancel</button>
+        <button type="submit" className="btn primary">Save</button>
+      </div>
+    </form>
   );
 }

@@ -286,6 +286,13 @@ export type ReportBody = {
 export type ReportMeta = { id: number; created_at: string; title: string; kind: string; tickers: string[]; source: string; summary: string };
 export type Report = ReportMeta & { body: ReportBody };
 
+/** Thesis tracker (PC server): the user's "why" and 2-4 conditions, tested by code. */
+export type ThesisCondition = { metric: string; op: ">" | "<"; value: number };
+export type ThesisInfo = { ticker: string; thesis: { why: string; conditions: ThesisCondition[]; created_at: string; reviewed_at: string | null } | null;
+  review_due: string | null; buy_note: string | null; metrics: { id: string; label: string; unit: string }[] };
+export type ThesisCheck = { ticker: string; conditions?: { text: string; status: "holds" | "failed" | "unknown"; value?: number; as_of?: string; source?: string }[];
+  failed?: string[]; review_due?: string | null };
+
 /** A stock's calendar: the next (and last) earnings day and its dividend; null parts are not known. */
 export type StockCalendar = {
   ticker: string;
@@ -380,6 +387,11 @@ export interface Backend {
   famousFunds?(ticker: string, ciks: number[]): Promise<FamousFunds>;
   /** Phone only: read 4 more months of reports. */
   insidersMore?(): Promise<{ months: number }>;
+  // thesis tracker: the PC server only (a backend without it hides the panel)
+  thesis?(t: string): Promise<ThesisInfo>;
+  saveThesis?(t: string, body: { why: string; conditions: ThesisCondition[] }): Promise<unknown>;
+  thesisCheck?(t: string): Promise<ThesisCheck>;
+  thesisReviewed?(t: string): Promise<unknown>;
 }
 
 /** Talks to the Python server: same origin on the PC, or your PC's address
@@ -458,6 +470,10 @@ export class ServerBackend implements Backend {
   insidersEu = (name?: string) => this.req<InsidersEu>("GET", `/api/insiders/eu${name ? `?name=${encodeURIComponent(name)}` : ""}`);
   insidersDefaults = () => this.req<{ companies: string[] }>("GET", "/api/insiders/defaults");
   timing = (t: string, view: TimingView) => this.req<Timing>("GET", `/api/timing/${encodeURIComponent(t)}?view=${view}`);
+  thesis = (t: string) => this.req<ThesisInfo>("GET", `/api/thesis/${encodeURIComponent(t)}`);
+  saveThesis = (t: string, body: { why: string; conditions: ThesisCondition[] }) => this.req("PUT", `/api/thesis/${encodeURIComponent(t)}`, body);
+  thesisCheck = (t: string) => this.req<ThesisCheck>("GET", `/api/thesis/${encodeURIComponent(t)}/check`);
+  thesisReviewed = (t: string) => this.req("POST", `/api/thesis/${encodeURIComponent(t)}/reviewed`);
 }
 
 let active: Backend = new ServerBackend();

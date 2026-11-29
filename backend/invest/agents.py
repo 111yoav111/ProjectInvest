@@ -480,8 +480,8 @@ def parse_gemini(line: str, buf: list[str]) -> list[dict]:
 
 # ------------------------------------------------------------------ the tool loop (Ollama, API keys)
 TOOL_CMDS = {"portfolio", "brief", "quote", "timing", "officials", "now", "company", "ratings", "insiders", "financials",
-             "news", "price", "peers", "gov", "bars", "patterns", "scan", "alerts", "changes", "universe", "report", "filing", "earnings",
-             "move", "compare"}
+             "news", "price", "peers", "gov", "bars", "patterns", "scan", "alerts", "changes", "thesis", "universe", "report", "filing",
+             "earnings", "move", "compare"}
 EDIT_CMDS = {"edit", "peers-set"}
 READABLE = (".claude/skills", "docs", ".inbox", "README.md")
 TOOLS = [

@@ -55,6 +55,40 @@ def check_alerts(db: DB, pf: Portfolio, now: dt.datetime) -> list[int]:
         ids.append(Reports(db).add(f"Alert: {h['ticker']} {direction} {abs(cp) * 100:.1f}%", body, "alert", [h["ticker"]], "schedule"))
         sent[h["ticker"]] = h["prev_close"]
     db.set_json(STATE_KEY, {**state, "alerted_session": sent})
+    ids += check_theses(db, now)
+    return ids
+
+
+THESIS_EVERY_S = 3600
+
+
+def check_theses(db: DB, now: dt.datetime, facts_fn=None) -> list[int]:
+    """Part of the alert check (at most hourly): one alert when a thesis condition newly fails, and one when a 3- or
+    12-month review comes due. Says "thesis condition failed", never what to do about it."""
+    from . import thesis
+    state = db.get_json(STATE_KEY, {})
+    if now.timestamp() - float(state.get("thesis_at") or 0) < THESIS_EVERY_S:
+        return []
+    failed: dict = state.get("thesis_failed", {})
+    asked: dict = state.get("thesis_review", {})
+    ids = []
+    for t in thesis.all_tickers(db):
+        r = thesis.check(db, t, facts_fn or thesis.facts, now.date())
+        new = [x for x in r.get("conditions") or [] if x["status"] == "failed" and x["text"] not in failed.get(t, [])]
+        if new:
+            pts = [f"{x['text']}: now {x['value']:g} ({x.get('as_of') or 'latest'})" for x in new]
+            body = {"summary": f"{t}: thesis condition failed ({len(new)}). Your own rule; review your thesis.", "tickers": [t],
+                    "sections": [{"title": "Thesis", "signal": "n/a", "points": pts,
+                                  "sources": [{"title": "Data", "url": x["source"]} for x in new if x.get("source")][:3]}]}
+            ids.append(Reports(db).add(f"{t}: thesis condition failed", body, "alert", [t], "schedule"))
+        failed[t] = [x["text"] for x in r.get("conditions") or [] if x["status"] == "failed"]
+        due = r.get("review_due")
+        if due and asked.get(t) != due:
+            ids.append(Reports(db).add(f"{t}: {due} thesis review", {"summary": f"{t}: your {due} thesis review is due. "
+                                       "Reread why you bought it and whether the conditions still fit.", "tickers": [t], "sections": []},
+                                       "alert", [t], "schedule"))
+            asked[t] = due
+    db.set_json(STATE_KEY, {**db.get_json(STATE_KEY, {}), "thesis_at": now.timestamp(), "thesis_failed": failed, "thesis_review": asked})
     return ids
 
 

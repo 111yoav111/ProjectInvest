@@ -85,6 +85,19 @@ class ChatIn(BaseModel):
     context: Optional[str] = Field(None, max_length=80)   # what the user is looking at, e.g. "the NVDA stock page"
 
 
+class ConditionIn(BaseModel):
+    model_config = _STRICT
+    metric: Literal["price", "revenue_growth", "gross_margin", "op_margin", "pe"]
+    op: Literal[">", "<"]
+    value: float
+
+
+class ThesisIn(BaseModel):
+    model_config = _STRICT
+    why: str = Field("", max_length=2000)
+    conditions: list[ConditionIn] = Field([], max_length=4)
+
+
 class ReportIn(BaseModel):
     model_config = _STRICT
     title: str = Field(max_length=300)
@@ -636,6 +649,42 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         with db.tx() as c:
             c.execute("DELETE FROM watchlist WHERE ticker=?", (ticker.upper(),))
         return {"ok": True}
+
+    # ---------------------------------------------------------------- thesis tracker (PC: thesis.py)
+    @app.get("/api/thesis/{ticker}")
+    async def thesis_get(ticker: str):
+        from . import thesis
+        t = _ticker(ticker)
+        row = thesis.get(db, t)
+        notes = [x["note"] for x in pf.transactions(t) if x.get("side") == "buy" and x.get("note")]
+        return {"ticker": t, "thesis": row, "review_due": thesis.review_due(row, dt.date.today()) if row else None,
+                "buy_note": notes[-1] if notes else None,
+                "metrics": [{"id": k, **v} for k, v in thesis.METRICS.items()]}
+
+    @app.put("/api/thesis/{ticker}")
+    async def thesis_put(ticker: str, body: ThesisIn):
+        from . import thesis
+        try:
+            return thesis.save(db, _ticker(ticker), body.why, [c.model_dump() for c in body.conditions])
+        except ValueError as e:
+            bad(e)
+
+    @app.delete("/api/thesis/{ticker}")
+    async def thesis_delete(ticker: str):
+        from . import thesis
+        thesis.delete(db, _ticker(ticker))
+        return {"ok": True}
+
+    @app.post("/api/thesis/{ticker}/reviewed")
+    async def thesis_reviewed(ticker: str):
+        from . import thesis
+        thesis.reviewed(db, _ticker(ticker))
+        return {"ok": True}
+
+    @app.get("/api/thesis/{ticker}/check")
+    async def thesis_check(ticker: str):
+        from . import thesis
+        return await run(thesis.check, db, _ticker(ticker))
 
     # ---------------------------------------------------------------- settings
     @app.get("/api/settings")
