@@ -368,6 +368,7 @@ export class LocalBackend implements Backend {
       const h = await lob.house();
       return { lobbying: l, overlap: lob.overlap(people, l.issues, h), partial: false, committees_as_of: h.published };
     } catch { return { lobbying: l, overlap: [], partial: false }; }
+  }
 
   /** Time-of-day statistics, computed on the phone (same algorithm as the PC: packages/intraday_timing). */
   private timingCache = new Map<string, { at: number; res: Timing }>();

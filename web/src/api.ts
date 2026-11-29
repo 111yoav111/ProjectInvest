@@ -322,16 +322,19 @@ export type FinFigure = { label: string; source: "SEC" | "Yahoo"; tag: string; u
 export type StockFinancials = {
   ticker: string; cik: number | null; name: string | null; currency: string | null; source: string | null;
   last_filed: string | null; figures: Partial<Record<FinKey, FinFigure>>; notes: string[]; fetched_at: number;
+};
 /** Government contracts (USAspending.gov) and lobbying (LDA.gov) on the stock page: null = nothing to show. */
 export type GovContracts = {
   matched: { name: string; uei: string; how: "parent" | "name"; url: string; recipients: number };
   years: { fy: number; amount: number; still_reported?: boolean }[] | null; agencies: { name: string; amount: number }[];
   largest: { id: string | null; recipient: string | null; amount: number; agency: string | null; start: string | null; what: string | null; url: string } | null;
   as_of: string; source: string; source_url: string;
+};
 export type Lobbying = {
   client: string; total: number; quarters: { year: number; quarter: number; amount: number; own_report: boolean; firms: number }[];
   period: string; self_filer: boolean; firms: number; issues: { code: string; label: string; reports: number }[]; bills: string[];
   reports: number; document: string | null; search_url: string; retrieved: string; source: string; disclaimer: string;
+};
 export type LobbyingOverlap = { name: string; district: string; buys: number; sells: number; committees: string[]; issues: string[] };
 export type LobbyingAnswer = { lobbying: Lobbying | null; overlap: LobbyingOverlap[]; partial: boolean; committees_as_of?: string | null };
 export interface Backend {
