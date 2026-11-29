@@ -967,3 +967,20 @@ body.phone-ui .undo-toast { bottom: calc(88px + env(safe-area-inset-bottom, 0px)
 }
 @keyframes reveal-fade-start { to { --fade-start: var(--fade-size); } }
 @keyframes hide-fade-end { from { --fade-end: var(--fade-size); } }
+/* phone portfolio header: "+ Add holding" and a "⋯" menu (Cash, Import, Export); the cash sits in the Invested tile */
+body.phone-ui .hero-actions.compact { grid-template-columns: minmax(0, 1fr) auto; }
+body.phone-ui .hero-actions.compact .btn.primary { grid-column: auto; }
+.more-btn { min-inline-size: 48px; font-size: 18px; line-height: 1; letter-spacing: 1px; }
+.tile-cash { color: var(--muted); font-size: 12px; font-weight: 400; }
+.menu-pop { min-inline-size: 220px; padding: 6px; border: 1px solid var(--glass-border, var(--border)); border-radius: 12px; background: var(--surface-2);
+  color: var(--text); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
+.menu-item { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; inline-size: 100%; min-block-size: 44px; padding: 8px 12px;
+  border: 0; border-radius: 8px; background: none; color: var(--text); font-size: 14px; text-align: start; cursor: pointer; }
+.menu-item:hover, .menu-item:active { background: var(--surface-3); }
+.menu-item .small { font-size: 12px; }
+@supports (position-area: block-end) {                     /* under the "⋯", its right edge on the button's */
+  .menu-pop { inset: auto; margin: 6px 0; position-area: block-end span-inline-start; position-try-fallbacks: flip-block; }
+}
+@supports not (position-area: block-end) {                 /* older WebViews: a sheet above the bottom navigation */
+  .menu-pop { inset: auto 16px calc(88px + env(safe-area-inset-bottom, 0px)); margin: 0; }
+}
