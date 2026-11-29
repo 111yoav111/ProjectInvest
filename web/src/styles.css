@@ -984,3 +984,16 @@ body.phone-ui .hero-actions.compact .btn.primary { grid-column: auto; }
 @supports not (position-area: block-end) {                 /* older WebViews: a sheet above the bottom navigation */
   .menu-pop { inset: auto 16px calc(88px + env(safe-area-inset-bottom, 0px)); margin: 0; }
 }
+/* PC: the Holdings table header stays in view while the page scrolls, with a shadow once stuck. Only where the table
+   fits its card (a sideways-scrolling wrapper would hold the header instead of the page) and the browser can tell
+   when it is stuck. */
+@supports (container-type: scroll-state) {
+  @container (min-width: 1000px) {
+    body:not(.phone-ui) .sec-table .table-wrap { overflow: visible; }
+    body:not(.phone-ui) .sec-table thead { position: sticky; top: 0; z-index: 2; container-type: scroll-state; container-name: hold-head; }
+    body:not(.phone-ui) .sec-table thead th { background: var(--surface); transition: box-shadow 0.2s; }
+  }
+  @container hold-head scroll-state(stuck: top) {
+    .sec-table thead th { box-shadow: 0 6px 10px -6px rgba(0, 0, 0, 0.6); }
+  }
+}
