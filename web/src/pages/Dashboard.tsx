@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useState, type ReactNode } from "react";
+import React, { lazy, Suspense, useId, useState, type ReactNode } from "react";
 import { api, type Holding, type Settings, type Snapshot } from "../api";
 import type { Slice } from "../components/Donut";
 
@@ -15,10 +15,10 @@ import { RatesStrip } from "../components/RatesStrip";
 import { phoneUi } from "../device";
 import { localDay, money, pct, price, signedMoney, tone } from "../format";
 
-export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenStock, onOpenSector, onOpenCalendar }: {
+export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenStock, onOpenSector, onOpenCalendar, onOpenPortfolio }: {
   snap: Snapshot; settings: Settings; tick: number;
   onReload: () => void; onSettings: (p: Record<string, unknown>) => void; onOpenStock?: (t: string) => void;
-  onOpenSector?: (name: string) => void; onOpenCalendar?: () => void;
+  onOpenSector?: (name: string) => void; onOpenCalendar?: () => void; onOpenPortfolio?: () => void;
 }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Holding | null>(null);
@@ -60,9 +60,12 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
   return (
     <>
       {!empty && <section className="hero">
-        <div className="hero-total">
-          <div className="label">Total value</div>
-          <div className="value">{money(snap.total_value, cur)}</div>
+        <div className={`hero-total ${onOpenPortfolio ? "tap" : ""}`} {...(onOpenPortfolio ? {
+          role: "button", tabIndex: 0, "aria-label": `Total value ${money(snap.total_value, cur)}: open your portfolio`, onClick: onOpenPortfolio,
+          onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpenPortfolio(); } },
+        } : {})}>
+          <div className="label">Total value{onOpenPortfolio && <span className="tap-hint" aria-hidden> ›</span>}</div>
+          <div className="value" style={{ viewTransitionName: "pf-total" } as React.CSSProperties}>{money(snap.total_value, cur)}</div>
           {snap.market && <MarketLine m={snap.market} />}
         </div>
         <Tile label={!snap.market || snap.market.state === "open" ? "Today" : "Last session"}
@@ -148,6 +151,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
                 </div>
               </div>
               <Suspense fallback={<ChartSlot h={300} />}><Donut slices={bySlices[L.main_chart]} currency={cur} centerLabel="Total"
+                     onCenter={onOpenPortfolio} vtName="pf-donut"
                      onSelect={L.main_chart === "holdings" ? onOpenStock : L.main_chart === "sector" ? onOpenSector : undefined} /></Suspense>
               {L.main_chart !== "kind" && <p className="muted small" style={{ margin: "8px 0 0" }}>
                 {L.main_chart === "holdings" ? "Tap a stock for details." : "Tap a sector for its index, news and big companies."}</p>}

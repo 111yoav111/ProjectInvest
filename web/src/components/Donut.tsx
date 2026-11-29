@@ -1,12 +1,14 @@
-import { useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 import { CASH, money, pct, seriesColor } from "../format";
 
 export type Slice = { key: string; label: string; sub?: string; value: number; order?: number };
 
 /** Part-to-whole donut. Colors follow the entity (stable per key), not its rank. */
-export function Donut({ slices, currency, centerLabel, onSelect }: {
+export function Donut({ slices, currency, centerLabel, onSelect, onCenter, vtName }: {
   slices: Slice[]; currency: string; centerLabel: string; onSelect?: (key: string) => void;
+  onCenter?: () => void;              // the hole opens the whole portfolio
+  vtName?: string;                    // view-transition-name, to morph into the page it opens
 }) {
   const pickable = (k: string) => !!onSelect && k !== "Cash" && k !== "Unknown";
   const [hot, setHot] = useState<string | null>(null);
@@ -32,7 +34,7 @@ export function Donut({ slices, currency, centerLabel, onSelect }: {
 
   return (
     <div className="donut-wrap">
-      <div className="donut-box" role="img"
+      <div className="donut-box" role="img" style={vtName ? { viewTransitionName: vtName } as React.CSSProperties : undefined}
            aria-label={`${centerLabel}: ${data.slice(0, 6).map((d) => `${d.label} ${total ? Math.round((d.value / total) * 100) : 0}%`).join(", ")}${data.length > 6 ? `, and ${data.length - 6} more` : ""}`}>
         <ResponsiveContainer>
           <PieChart accessibilityLayer={false} tabIndex={-1}>
@@ -48,6 +50,7 @@ export function Donut({ slices, currency, centerLabel, onSelect }: {
             </Pie>
           </PieChart>
         </ResponsiveContainer>
+        {onCenter && <button type="button" className="donut-hole" onClick={onCenter} aria-label="Open your portfolio" title="Open your portfolio" />}
         <div className="donut-center">
           {hotItem ? (
             <>
