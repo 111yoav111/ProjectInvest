@@ -17,6 +17,7 @@ const PAGES = {
   insiders: () => import("./pages/InsidersPage"),
   chart: () => import("./pages/ChartPage"),
   watchlist: () => import("./pages/Watchlist"),
+  calendar: () => import("./pages/CalendarPage"),
 };
 const Advisor = lazy(() => PAGES.advisor().then((m) => ({ default: m.Advisor })));
 const SettingsPage = lazy(() => PAGES.settings().then((m) => ({ default: m.SettingsPage })));
@@ -27,11 +28,12 @@ const StockPage = lazy(() => PAGES.stock().then((m) => ({ default: m.StockPage }
 const InsidersPage = lazy(() => PAGES.insiders().then((m) => ({ default: m.InsidersPage })));
 const ChartPage = lazy(() => PAGES.chart().then((m) => ({ default: m.ChartPage })));
 const Watchlist = lazy(() => PAGES.watchlist().then((m) => ({ default: m.Watchlist })));
+const CalendarPage = lazy(() => PAGES.calendar().then((m) => ({ default: m.CalendarPage })));
 
 /** Start loading the opened page's code (and the dashboard's charts) at once, beside the settings and prices
  *  it waits for, instead of after them. The same import() later resolves from the module map. */
 function preloadRoute(r: Route) {
-  const page = r.search ? PAGES.search : r.sector ? PAGES.sector : r.chart ? PAGES.chart : r.stock ? PAGES.stock
+  const page = r.calendar ? PAGES.calendar : r.search ? PAGES.search : r.sector ? PAGES.sector : r.chart ? PAGES.chart : r.stock ? PAGES.stock
     : r.tab === "portfolio" ? null : r.tab === "advisor" && !phoneUi() ? PAGES.advisor : r.tab === "advisor" ? PAGES.settings : PAGES[r.tab];
   const load = page ?? (() => Promise.all([import("./components/Donut"), import("./components/HistoryChart")]));
   load().catch(() => undefined);              // a failed load is retried (and shown) by the page's own lazy()
@@ -54,7 +56,7 @@ const PHONE_TABS = ALL_TABS.filter(([t]) => t !== "advisor");     // the advisor
 const SEARCH_ICON = "M10.5 4a6.5 6.5 0 1 0 4.1 11.6l4.4 4.4 1.4-1.4-4.4-4.4A6.5 6.5 0 0 0 10.5 4zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z";
 const PULL_TRIGGER = 72;
 
-type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null; insiders?: string; chart?: string | null };
+type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null; insiders?: string; chart?: string | null; calendar?: boolean };
 /** decodeURIComponent that never throws: a stray "%" in a typed or pasted address keeps the raw text. */
 function decode(s: string): string {
   try { return decodeURIComponent(s); } catch { return s; }
@@ -71,6 +73,7 @@ function parseHash(tabs: [Tab, string][]): Route {
   if ((path === "insiders" || path.startsWith("insiders/")) && tabs.some(([t]) => t === "insiders"))
     return { tab: "insiders", stock: null, sector: null, q: null, insiders: path.slice("insiders".length) };
   if (path.startsWith("timing/")) return { tab: "timing", stock: null, sector: null, q: null, timing: decode(path.slice(7)).toUpperCase() || null };
+  if (path === "calendar") return { tab: "portfolio", stock: null, sector: null, q: null, calendar: true };
   if (path === "search") return { tab: "portfolio", stock: null, sector: null, q: null, search: true };
   if (path.startsWith("sector/")) return { tab: "portfolio", stock: null, sector: decode(path.slice(7)) || null, q: null };
   const tab = tabs.some(([t]) => t === path) ? (path as Tab) : "portfolio";
@@ -202,6 +205,7 @@ export default function App() {
   const openStock = (t: string) => { inApp.current = true; window.location.hash = `#/stock/${encodeURIComponent(t)}`; };
   const openSearch = () => { inApp.current = true; window.location.hash = "#/search"; };
   const openTiming = (t: string) => { inApp.current = true; window.location.hash = `#/timing/${encodeURIComponent(t)}`; };
+  const openCalendar = () => { inApp.current = true; };
   const openSector = (n: string) => { inApp.current = true; window.location.hash = `#/sector/${encodeURIComponent(n)}`; };
   const back = () => { if (inApp.current && window.history.length > 1) window.history.back(); else go("portfolio"); };
   const ask = (question: string) => { inApp.current = true; window.location.hash = `#/advisor?q=${encodeURIComponent(question)}`; };
@@ -261,6 +265,8 @@ export default function App() {
       <Suspense fallback={<div className="skeleton" style={{ height: 320 }} />}>
       {!settings || !snap ? (
         !err && <p className="muted">Loading…</p>
+      ) : route.calendar ? (
+        <CalendarPage holdings={snap.holdings} onBack={back} onOpenStock={openStock} />
       ) : route.search ? (
         <SearchPage holdings={snap.holdings} onOpen={openStock} onBack={back} tab={phone} />
       ) : route.sector ? (
@@ -272,7 +278,7 @@ export default function App() {
         <StockPage key={route.stock} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
                    base={snap.base_currency} onBack={back} onChanged={reload} onAsk={phone ? undefined : ask} onTiming={openTiming} />
       ) : tab === "portfolio" ? (
-        <Dashboard snap={snap} settings={settings} tick={tick} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector} />
+        <Dashboard snap={snap} settings={settings} tick={tick} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector} onOpenCalendar={openCalendar} />
       ) : tab === "watchlist" ? (
         <Watchlist tick={tick} onOpenStock={openStock} />
       ) : tab === "timing" ? (
