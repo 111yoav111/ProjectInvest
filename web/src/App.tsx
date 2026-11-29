@@ -4,6 +4,7 @@ import { api, type Settings, type Snapshot } from "./api";
 import { getDevice, initBackend, isNative, patchDevice, phoneUi } from "./device";
 import { ago, setHideAmounts } from "./format";
 import { lockUnusable, unlock } from "./lock";
+import * as offline from "./offline";
 import { Dashboard } from "./pages/Dashboard";
 import { Hint } from "./components/Hint";
 
@@ -86,14 +87,29 @@ export default function App() {
   const [pull, setPull] = useState(0);            // phone: pull-to-refresh distance (px)
   const [refreshing, setRefreshing] = useState(false);
 
+  const [offlineAt, setOfflineAt] = useState<number | null>(null);   // phone: showing the saved snapshot from then
   const load = useCallback(async (force = false) => {
     if (inflight.current) return;
     inflight.current = true;
+    const showCached = async (fresh?: Snapshot) => {
+      const c = await offline.loadSnap();
+      if (!c || (fresh && !offline.sameHoldings(fresh, c.data))) return false;
+      setSnap(offline.offlineView(c.data));
+      setOfflineAt(c.at);
+      return true;
+    };
     try {
-      setSnap(await api.portfolio(force));
+      const s = await api.portfolio(force);
+      // phone: no price came back at all (no network, data source down): the last good snapshot, marked "as of"
+      if (!(phoneUi() && offline.pricesDead(s) && await showCached(s))) {
+        setSnap(s);
+        setOfflineAt(null);
+        if (phoneUi()) offline.saveSnap(s).catch(() => undefined);
+      }
       setErr(null);
     } catch (e) {
-      setErr((e as Error).message);
+      if (phoneUi() && offline.isNetworkError(e) && await showCached()) setErr(null);
+      else setErr((e as Error).message);
     } finally {
       inflight.current = false;
     }
@@ -284,6 +300,18 @@ export default function App() {
     return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", vis); };
   }, [settings, load, locked]);
 
+  // Offline: try again as soon as the network is back, and every so often meanwhile (10 s, then slower, up to 60 s).
+  const isOffline = offlineAt != null;
+  useEffect(() => {
+    if (!isOffline || locked) return;
+    let wait = 10_000, id = 0;
+    const retry = () => { load(true).then(() => setTick((t) => t + 1)); };
+    const step = () => { id = window.setTimeout(() => { if (!document.hidden) retry(); wait = Math.min(wait * 2, 60_000); step(); }, wait); };
+    step();
+    window.addEventListener("online", retry);
+    return () => { window.clearTimeout(id); window.removeEventListener("online", retry); };
+  }, [isOffline, locked, load]);
+
   const patchSettings = useCallback(async (p: Record<string, unknown>) => {
     const s = await api.patchSettings(p);
     const curChanged = settings && s.base_currency !== settings.base_currency;
@@ -294,6 +322,7 @@ export default function App() {
   const reload = useCallback(() => { load(true); setTick((t) => t + 1); }, [load]);
   const sourceChanged = useCallback(async () => {
     setSnap(null);
+    await offline.clearCache();                 // the saved snapshot belonged to the other data source
     const dev = await getDevice();
     setHideAmounts(dev.hide_amounts);
     try { setSettings(await api.settings()); } catch (e) { setErr((e as Error).message); }
@@ -303,7 +332,7 @@ export default function App() {
   // Age of the prices on screen: the oldest price used (a saved one when the data source is unreachable),
   // not when the page was put together.
   const pricesAt = snap ? Math.min(snap.as_of, ...snap.holdings.map((h) => h.quote_time ?? snap.as_of)) : 0;
-  const stale = snap ? !!snap.price_errors || Date.now() / 1000 - pricesAt > (settings?.refresh_seconds ?? 60) * 2 : true;
+  const stale = snap ? offlineAt != null || !!snap.price_errors || Date.now() / 1000 - pricesAt > (settings?.refresh_seconds ?? 60) * 2 : true;
   const go = (t: Tab) => { inApp.current = true; window.location.hash = `#/${t}`; };
   const openStock = (t: string) => { inApp.current = true; window.location.hash = `#/stock/${encodeURIComponent(t)}`; };
   const openSearch = () => { inApp.current = true; window.location.hash = "#/search"; };
@@ -368,6 +397,7 @@ export default function App() {
           <span className={refreshing ? "spinner" : "pull-arrow"} aria-hidden />{refreshing ? "Refreshing…" : pull >= PULL_TRIGGER ? "Release to refresh" : "Pull to refresh"}
         </div>
       )}
+      {offlineAt != null && tab === "portfolio" && onMainTab && <div className="offline-bar" role="status"><span className="dot-live stale" />{offline.asOfText(offlineAt, navigator.onLine)}</div>}
       {err && <div className="err">{err}</div>}
       {notice && <div className="note" role="status" onClick={() => setNotice(null)}>{notice}</div>}
       <div className="shell">
@@ -390,7 +420,7 @@ export default function App() {
         <StockPage key={route.stock} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
                    base={snap.base_currency} onBack={back} onChanged={reload} onTiming={openTiming} />
       ) : tab === "portfolio" ? (
-        <Dashboard snap={snap} settings={settings} tick={tick} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector} />
+        <Dashboard snap={snap} settings={settings} tick={tick} asOf={offlineAt} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector} />
       ) : tab === "watchlist" ? (
         <Watchlist tick={tick} onOpenStock={openStock} />
       ) : tab === "timing" ? (

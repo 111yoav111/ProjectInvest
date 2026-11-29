@@ -4,6 +4,7 @@ import { api, type WatchItem } from "../api";
 import { TickerInput } from "../components/Modals";
 import { Tick } from "../components/Tick";
 import { phoneUi } from "../device";
+import * as offline from "../offline";
 import { pct, price, tone } from "../format";
 
 export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (t: string) => void }) {
@@ -11,7 +12,20 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
   const [t, setT] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const load = () => api.watchlist().then(setItems).catch((e) => setErr(e.message));
+  const [cachedAt, setCachedAt] = useState<number | null>(null);   // phone, offline: the saved list from then
+  const load = () => api.watchlist().then(async (w) => {
+    if (phoneUi()) {
+      const sameList = (c: WatchItem[]) => c.map((x) => x.ticker).join() === w.map((x) => x.ticker).join();
+      const c = w.length && w.every((x) => !x.quote) ? await offline.loadWatch() : null;
+      if (c && sameList(c.data)) { setItems(c.data); setCachedAt(c.at); return; }
+      offline.saveWatch(w).catch(() => undefined);
+    }
+    setItems(w);
+    setCachedAt(null);
+  }).catch(async (e) => {
+    const c = phoneUi() && offline.isNetworkError(e) ? await offline.loadWatch() : null;
+    if (c) { setItems(c.data); setCachedAt(c.at); } else setErr(e.message);
+  });
   useEffect(() => { load(); }, [tick]);
 
   // ✕ hides the stock at once and offers Undo for 5 s; the removal is saved when that time is up (or on leaving
@@ -72,6 +86,7 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
   return (
     <div className="card">
       <div className="card-head"><div><h2>Watchlist <Info>Stocks you follow but don’t own. Pick a result to add it.</Info></h2></div></div>
+      {cachedAt != null && <div className="offline-bar" role="status"><span className="dot-live stale" />{offline.asOfText(cachedAt, navigator.onLine)}</div>}
       {err && <div className="err" role="alert">{err}</div>}
       <form className="row" style={{ marginBottom: 16, alignItems: "flex-start" }} onSubmit={(e) => { e.preventDefault(); add(); }}>
         <TickerInput value={t} onChange={setT} onPick={(sym) => add(sym)} />

@@ -997,3 +997,6 @@ body.phone-ui .hero-actions.compact .btn.primary { grid-column: auto; }
     .sec-table thead th { box-shadow: 0 6px 10px -6px rgba(0, 0, 0, 0.6); }
   }
 }
+/* phone offline mode: the saved numbers, under a small "As of 10:42 · offline" bar */
+.offline-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 6px 12px; border: 1px solid var(--glass-border, var(--border));
+  border-radius: 10px; background: var(--surface-2); color: var(--text-2); font-size: 12px; }

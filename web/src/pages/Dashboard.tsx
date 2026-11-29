@@ -15,8 +15,9 @@ import { Hint } from "../components/Hint";
 import { phoneUi } from "../device";
 import { localDay, money, pct, price, signedMoney, tone } from "../format";
 
-export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenStock, onOpenSector }: {
+export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenStock, onOpenSector, asOf }: {
   snap: Snapshot; settings: Settings; tick: number;
+  asOf?: number | null;                  // phone, offline: the numbers are a saved snapshot from then
   onReload: () => void; onSettings: (p: Record<string, unknown>) => void; onOpenStock?: (t: string) => void;
   onOpenSector?: (name: string) => void;
 }) {
@@ -65,7 +66,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
           <div className="value">{money(snap.total_value, cur)}</div>
           {snap.market && <MarketLine m={snap.market} />}
         </div>
-        <Tile label={!snap.market || snap.market.state === "open" ? "Today" : "Last session"}
+        <Tile label={asOf != null ? dayOf(asOf) : !snap.market || snap.market.state === "open" ? "Today" : "Last session"}
               value={signedMoney(snap.day_change, cur)} delta={pct(snap.day_change_pct)} t={tone(snap.day_change)} />
         {snap.ext_change != null && (
           <Tile label={snap.ext_session === "pre" ? "Pre-market" : "After hours"} value={signedMoney(snap.ext_change, cur)}
@@ -254,6 +255,12 @@ function Tile({ label, value, delta, t, note, hint, extra }: { label: string; va
       {note && <div className="muted small">{note}</div>}
     </div>
   );
+}
+
+/** The day change of a saved snapshot: "Today" if it is from today, else its weekday ("Fri"). */
+function dayOf(at: number): string {
+  const d = new Date(at * 1000);
+  return d.toDateString() === new Date().toDateString() ? "Today" : d.toLocaleDateString(undefined, { weekday: "short" });
 }
 
 export function kindLabel(k: string): string {
