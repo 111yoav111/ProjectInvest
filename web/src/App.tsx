@@ -237,8 +237,10 @@ export default function App() {
     };
     const move = (e: TouchEvent) => {
       if (startY == null) return;
+      const was = dist;
       dist = Math.max(0, (e.touches[0].clientY - startY) * 0.5);
       if (window.scrollY > 0) { startY = null; dist = 0; }
+      if (was < PULL_TRIGGER && dist >= PULL_TRIGGER) navigator.vibrate?.(10);   // a light tick: "release now refreshes"
       setPull(Math.min(dist, 110));
     };
     const end = async () => {
