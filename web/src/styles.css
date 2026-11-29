@@ -971,7 +971,7 @@ body.phone-ui .undo-toast { bottom: calc(88px + env(safe-area-inset-bottom, 0px)
 body.phone-ui .hero-actions.compact { grid-template-columns: minmax(0, 1fr) auto; }
 body.phone-ui .hero-actions.compact .btn.primary { grid-column: auto; }
 .more-btn { min-inline-size: 48px; font-size: 18px; line-height: 1; letter-spacing: 1px; }
-.tile-cash { color: var(--muted); font-size: 12px; font-weight: 400; }
+.tile-cash { color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; }
 .menu-pop { min-inline-size: 220px; padding: 6px; border: 1px solid var(--glass-border, var(--border)); border-radius: 12px; background: var(--surface-2);
   color: var(--text); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
 .menu-item { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; inline-size: 100%; min-block-size: 44px; padding: 8px 12px;
