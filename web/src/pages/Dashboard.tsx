@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useId, useState, type ReactNode } from "react";
 import { api, type Holding, type Settings, type Snapshot } from "../api";
 import type { Slice } from "../components/Donut";
 
@@ -27,6 +27,10 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
   const [exporting, setExporting] = useState(false);
   const cur = snap.base_currency;
   const L = settings.layout;
+  // Phone: a shorter header. Cash, Import and Export sit in a "⋯" menu (a native popover; where a WebView has none,
+  // the buttons stay as they were) and the cash shows inside the Invested tile.
+  const compactHead = phoneUi() && typeof HTMLElement !== "undefined" && "popover" in HTMLElement.prototype;
+  const moreId = `more-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   const order = new Map(snap.holdings.map((h) => [h.ticker, h.first_date ?? ""]));
   const sortedOrder = [...order.entries()].sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]));
@@ -70,16 +74,34 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
         <Tile label="Total P/L" value={signedMoney(snap.total_pl, cur)} delta={pct(snap.total_pl_pct)} t={tone(snap.total_pl)}
               note={snap.cost_coverage != null && snap.cost_coverage < 1 ? `${Math.round(snap.cost_coverage * 100)}% of holdings have a buy price` : undefined}
               hint="Value now minus what you paid for the shares you hold (holdings with a buy price)." />
-        <Tile label="Invested" value={money(snap.invested_value, cur)} />
-        <Tile label="Cash" value={money(snap.cash_value, cur)} />
-        <div className="hero-actions">
+        {compactHead ? (
+          <Tile label="Invested" value={money(snap.invested_value, cur)} extra={<span className="tile-cash"> · cash {money(snap.cash_value, cur)}</span>} />
+        ) : (
+          <>
+            <Tile label="Invested" value={money(snap.invested_value, cur)} />
+            <Tile label="Cash" value={money(snap.cash_value, cur)} />
+          </>
+        )}
+        {compactHead ? (
+          <div className="hero-actions compact">
+            <button className="btn primary" onClick={() => setAdding(true)}>+ Add holding</button>
+            <button type="button" className="btn more-btn" popoverTarget={moreId} aria-label="More: cash, import, export">⋯</button>
+            <div id={moreId} popover="auto" className="menu-pop">
+              {([["Cash", "", () => setCash(true)], ["Import", "a list, a broker file or a transfer code", () => setImporting(true)],
+                 ["Export", "to another device (PC ↔ phone)", () => setExporting(true)]] as const).map(([l, sub, go]) => (
+                <button key={l} type="button" className="menu-item" onClick={() => { document.getElementById(moreId)?.hidePopover(); go(); }}>
+                  {l}{sub && <span className="muted small">{sub}</span>}</button>
+              ))}
+            </div>
+          </div>
+        ) : <div className="hero-actions">
           <button className="btn" onClick={() => setCash(true)}>Cash</button>
           <button className="btn" onClick={() => setImporting(true)}>Import</button>
           <button className="btn" onClick={() => setExporting(true)}>Export</button>
           <span className="hint-slot"><Hint label="About Import and Export">Import: paste a list, a broker file or a transfer code to add many holdings at once.
             Export: move this portfolio to another device (PC ↔ phone).</Hint></span>
           <button className="btn primary" onClick={() => setAdding(true)}>+ Add holding</button>
-        </div>
+        </div>}
       </section>}
 
       {snap.missing_quotes.length > 0 && (
@@ -222,11 +244,11 @@ function MarketLine({ m }: { m: NonNullable<Snapshot["market"]> }) {
   );
 }
 
-function Tile({ label, value, delta, t, note, hint }: { label: string; value: string; delta?: string; t?: string; note?: string; hint?: string }) {
+function Tile({ label, value, delta, t, note, hint, extra }: { label: string; value: string; delta?: string; t?: string; note?: string; hint?: string; extra?: ReactNode }) {
   return (
     <div className="tile">
       <div className="label">{label}{hint && <Hint label={`About ${label}`}>{hint}</Hint>}</div>
-      <div className={`value ${t ?? ""}`}>{value}</div>
+      <div className={`value ${t ?? ""}`}>{value}{extra}</div>
       {delta && <div className={`delta ${t ?? ""}`}>{delta}</div>}
       {note && <div className="muted small">{note}</div>}
     </div>
