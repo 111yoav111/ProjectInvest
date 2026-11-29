@@ -27,7 +27,7 @@ export function ReportView({ report }: { report: Report }) {
       <div className="card-head">
         <div>
           <h2 style={{ fontSize: 18 }}>{report.title}</h2>
-          <div className="muted small">{sqlTime(report.created_at)?.toLocaleString() ?? report.created_at} · {report.kind} · via {report.source}</div>
+          <div className="muted small">{sqlTime(report.created_at)?.toLocaleString() ?? report.created_at} · {report.kind === "preopen" ? "pre-open" : report.kind} · via {report.source}</div>
         </div>
       </div>
       <p className="summary">{b.summary}</p>

@@ -27,6 +27,8 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools scan [--universe sp500] [--style dip|long_term|momentum|value] [--top 12]
   python -m invest.tools alerts                     big moves / upcoming earnings on holdings
   python -m invest.tools macro                      Fed range, Treasury yields and curve, FOMC results/dates, CPI, jobs
+  python -m invest.tools changes [--since YYYY-MM-DD]   per holding, what is new since the last pre-open brief:
+                                                    pre-market move, SEC filings, earnings today, analyst changes
   python -m invest.tools report save .inbox/report.json --title "..." [--kind analysis] [--source terminal]
   python -m invest.tools report list
   python -m invest.tools peers-set NVDA --add AMD --remove INTC
@@ -240,6 +242,21 @@ def unattended(db) -> bool:
     return bool(isinstance(st, dict) and float(st.get("until") or 0) > time.time())
 
 
+def cmd_changes(since: str | None) -> dict:
+    """Read-only: the pre-open brief's marker only moves when the brief itself runs."""
+    import datetime as dt
+    from .. import preopen
+    from ..settings import get_settings
+    db = _db()
+    start = None
+    if since:
+        from zoneinfo import ZoneInfo
+        start = dt.datetime.combine(dt.date.fromisoformat(since), dt.time(0, 0), ZoneInfo(preopen.NY))
+    ch = preopen.changes(db, get_settings(db), start)
+    ch["holdings"] = [r for r in ch["holdings"] if not r["quiet"]] + [{"quiet": [r["t"] for r in ch["holdings"] if r["quiet"]]}]
+    return ch
+
+
 def cmd_edit(a) -> dict:
     from ..settings import get_settings
     db = _db()
@@ -320,6 +337,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("universe"); p.add_argument("name"); p.add_argument("--refresh", action="store_true")
     sub.add_parser("alerts")
     sub.add_parser("macro")
+    p = sub.add_parser("changes"); p.add_argument("--since", help="YYYY-MM-DD (default: since the last pre-open brief)")
     p = sub.add_parser("peers-set"); p.add_argument("ticker"); p.add_argument("--add", nargs="*", default=[]); p.add_argument("--remove", nargs="*", default=[])
     p = sub.add_parser("report"); p.add_argument("action", choices=["save", "list"]); p.add_argument("file", nargs="?")
     p.add_argument("--title"); p.add_argument("--kind", default="analysis"); p.add_argument("--source", default="terminal")
@@ -408,6 +426,8 @@ def main(argv=None) -> int:
             out(cmd_alerts())
         elif a.cmd == "macro":
             out(cmd_macro())
+        elif a.cmd == "changes":
+            out(cmd_changes(a.since))
         elif a.cmd == "peers-set":
             if unattended(_db()):
                 raise SystemExit("Refused: this is a scheduled run with nobody at the chat. Changes need the user in the chat.")

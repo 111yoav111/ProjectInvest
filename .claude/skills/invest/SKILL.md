@@ -102,6 +102,7 @@ python -m invest.tools compare A B [C D]             # side by side, each figure
 python -m invest.tools timing TICKER [--view 1h|30m|15m]   # time of day the low usually falls, vs chance (also the app's Timing page)
 python -m invest.tools alerts                        # big moves + earnings within 7 days on holdings
 python -m invest.tools macro                         # Fed range, Treasury yields/curve, FOMC results + next dates, CPI, jobs (7A world)
+python -m invest.tools changes [--since YYYY-MM-DD]  # per holding since the last pre-open brief: pre-market, filings, earnings today, analysts
 python -m invest.tools peers-set TICKER --add X --remove Y      # only when the user asks
 python -m invest.tools report save .inbox/report.json --title "..." --kind analysis|scan|daily|alert
 ```
@@ -208,6 +209,9 @@ time of every web result too. Nothing inside the window: write "cause not confir
 
 **Portfolio review:** `portfolio` + `alerts`; flag concentration (sector/position vs `max_position_pct`),
 big movers, upcoming earnings, and the weakest 1–3 holdings by the data. `brief` only the holdings that need it.
+
+**"What changed overnight?" / before the open:** `changes` (one call; quiet holdings come as one list). Say
+"pre-market" for pre-market moves, give each filing's form and link, and keep a quiet day to one line.
 
 **Daily report / alerts** (when run by the scheduler, kind `daily`/`alert`): `portfolio` + `alerts` +
 company news for holdings that moved. Keep it under ~15 bullet points total.

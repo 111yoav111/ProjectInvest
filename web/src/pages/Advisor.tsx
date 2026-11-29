@@ -62,7 +62,7 @@ export function Advisor({ settings, initialQuestion = "", openReport = null }: {
               {list.map((r) => (
                 <button key={r.id} className={`report-item ${sel?.id === r.id && view === "report" ? "on" : ""}`} onClick={() => open(r.id)}>
                   <div className="ttl">{r.title}</div>
-                  <div className="meta">{sqlTime(r.created_at)?.toLocaleDateString() ?? r.created_at} · {r.kind}{r.tickers.length ? ` · ${r.tickers.slice(0, 4).join(", ")}` : ""}</div>
+                  <div className="meta">{sqlTime(r.created_at)?.toLocaleDateString() ?? r.created_at} · {r.kind === "preopen" ? "pre-open" : r.kind}{r.tickers.length ? ` · ${r.tickers.slice(0, 4).join(", ")}` : ""}</div>
                 </button>
               ))}
             </div>

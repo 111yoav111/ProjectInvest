@@ -87,6 +87,8 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
               <option value="holdings">My holdings</option><option value="holdings+watchlist">Holdings + watchlist</option><option value="market">Market-wide ideas</option>
             </select></div>
         </div>
+        <label className="check"><input type="checkbox" checked={!!s.scans.preopen?.enabled}
+          onChange={(e) => setS({ ...s, scans: { ...s.scans, preopen: { time: "08:45", ...s.scans.preopen, enabled: e.target.checked } } })} /> Pre-open brief <span className="muted">(weekdays, 8:45 New York time: what changed overnight)</span></label>
         <label className="check"><input type="checkbox" checked={s.scans.alerts.enabled}
           onChange={(e) => setS({ ...s, scans: { ...s.scans, alerts: { ...s.scans.alerts, enabled: e.target.checked } } })} /> Alerts on holdings</label>
         <div className="row">

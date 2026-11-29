@@ -4,6 +4,8 @@
   gets one 'alert' report per day.
 * Daily report (uses Claude Code, i.e. your subscription): once a day at the
   set time, runs the /invest daily workflow headless and saves a 'daily' report.
+* Pre-open brief (no AI, free): weekdays at 8:45 New York time, what changed overnight
+  for each holding (preopen.py), saved as a 'preopen' report.
 
 They only run while the local server is running.
 """
@@ -65,6 +67,19 @@ def daily_due(db: DB, now: dt.datetime) -> bool:
     return now.time() >= dt.time(hh, mm) and state.get("daily_done") != now.date().isoformat()
 
 
+def preopen_due(db: DB, now: dt.datetime) -> bool:
+    from . import preopen
+    return preopen.due(get_settings(db), db.get_json(STATE_KEY, {}), now)
+
+
+def run_preopen(db: DB, now: dt.datetime) -> int:
+    """The pre-open brief (preopen.py): built by code, no AI. Marked done first, so a failure does not repeat all morning."""
+    from . import preopen
+    ny = now.astimezone(preopen._ny().tzinfo)
+    db.set_json(STATE_KEY, {**db.get_json(STATE_KEY, {}), "preopen_done": ny.date().isoformat()})
+    return preopen.run(db, get_settings(db), ny)
+
+
 async def loop(db: DB, pf: Portfolio, runner: ChatRunner) -> None:
     last_alert: float | None = None
     while True:
@@ -73,6 +88,10 @@ async def loop(db: DB, pf: Portfolio, runner: ChatRunner) -> None:
             if last_alert is None or asyncio.get_running_loop().time() - last_alert > 15 * 60:
                 last_alert = asyncio.get_running_loop().time()
                 await asyncio.to_thread(check_alerts, db, pf, now)
+            utc = dt.datetime.now(dt.timezone.utc)
+            if preopen_due(db, utc):
+                log.info("building the pre-open brief")
+                await asyncio.to_thread(run_preopen, db, utc)
             if daily_due(db, now) and not runner.lock.locked():
                 db.set_json(STATE_KEY, {**db.get_json(STATE_KEY, {}), "daily_done": now.date().isoformat()})
                 log.info("running daily report")

@@ -35,6 +35,7 @@ DEFAULTS: dict[str, Any] = {
     "scans": {
         "daily_report": {"enabled": False, "time": "08:30", "scope": "holdings"},
         "alerts": {"enabled": False, "move_pct": 5.0, "news": True},
+        "preopen": {"enabled": False, "time": "08:45"},   # New York time, weekdays: what changed overnight (no AI)
         "default_universe": "sp500",       # sp500 | nasdaq100 | us_all | watchlist
     },
     "agent": {
@@ -102,6 +103,9 @@ def update_settings(db: DB, patch: dict) -> dict:
         raise ValueError("scans.daily_report and scans.alerts must be objects")
     if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", str(scans["daily_report"].get("time"))):
         raise ValueError("scans.daily_report.time must be HH:MM (24-hour), e.g. 08:30")
+    if not isinstance(scans.get("preopen"), dict) or not re.match(r"^0[4-9]:[0-5]\d$", str(scans["preopen"].get("time"))) \
+            or str(scans["preopen"].get("time")) >= "09:30":
+        raise ValueError("scans.preopen.time must be HH:MM New York time before the 09:30 open, e.g. 08:45")
     mp = scans["alerts"].get("move_pct")
     if isinstance(mp, bool) or not isinstance(mp, (int, float)) or not mp > 0 or mp == float("inf"):
         raise ValueError("scans.alerts.move_pct must be a number > 0 (percent)")

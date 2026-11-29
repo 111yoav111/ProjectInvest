@@ -261,7 +261,8 @@ export type Settings = {
             show_table: boolean; history_range: string; history_mode: "actual" | "current"; accent?: Accent };
   profile: Profile;
   scans: { daily_report: { enabled: boolean; time: string; scope: string };
-           alerts: { enabled: boolean; move_pct: number; news: boolean }; default_universe: string };
+           alerts: { enabled: boolean; move_pct: number; news: boolean }; default_universe: string;
+           preopen?: { enabled: boolean; time: string } };   // PC: the pre-open brief (New York time, weekdays)
   agent: { allow_portfolio_edits: "never" | "on_request"; web_chat: boolean; provider?: string; models?: Record<string, string>; keys?: Record<string, string> };
   sources?: { senate_terms_accepted: boolean; sec_contact_name: string; sec_contact_email: string };
 };
