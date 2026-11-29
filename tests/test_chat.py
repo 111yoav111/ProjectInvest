@@ -133,7 +133,7 @@ def test_chat_is_saved_the_moment_it_is_sent_and_survives_a_closed_page(db):
         r = chat.ChatRunner(db)
         gate = asyncio.Event()
 
-        async def slow_run(message, session_id=None, mode="full", context=None, history=None):
+        async def slow_run(message, session_id=None, mode="full", context=None, history=None, **kw):
             yield {"type": "session", "session_id": "s-1"}
             await gate.wait()
             yield {"type": "text", "text": "late answer"}

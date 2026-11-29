@@ -235,6 +235,10 @@ company news for holdings that moved. Keep it under ~15 bullet points total.
 - Sections in order 1–8 with titles like `"4 · Insiders & funds"`. 2–5 points each, one line per point.
   A section that states facts needs at least one source URL, or the save is refused.
 - Web facts carry their date in the point: `"Raised FY guidance to $X (Nov 6, company release)"`.
+- **Fact check (fail closed):** every figure in a point or summary sentence must appear in a data tool's output in THIS
+  chat (copy it as printed, same rounding or less), or the point must carry its own source:
+  `{"text": "Raised FY guidance to $X", "url": "https://...", "date": "2026-11-06"}` (web facts, or any save from a terminal).
+  Points that fail are removed and listed in `data_gaps`; the report shows "Verified X/Y".
 - `table` is optional: `{"columns": ["", "A", "B"], "rows": [["Revenue (Q)", "57.0B", "9.2B"]], "flags": [...]}`. Paste
   `compare`'s `table` as it is (its period-end rows and flags included); never fill an "n/a".
 - `chart` is optional: `bar` (labels/values) or `line` (`series: [{name, points: [[date, value], ...]}]`).

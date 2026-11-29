@@ -7,11 +7,17 @@ import { extLink, hostOf, safeUrl } from "../safe";
 /** A side-by-side table in a section (`compare` gives it ready): the first column names the row. */
 type SecTable = { columns: string[]; rows: (string | number)[][]; flags?: string[] };
 
+/** A point is text, or text with its own source (the fact check keeps figures that carry a URL and date). */
+type Point = string | { text?: string; url?: string; date?: string };
+const pointText = (p: unknown) => (typeof p === "string" ? p : String((p as { text?: unknown })?.text ?? ""));
+type Facts = { status?: string; verified?: number; total?: number; against?: string };
+
 const SIGNAL_LABEL: Record<string, string> = { bullish: "Bullish", bearish: "Bearish", neutral: "Neutral", mixed: "Mixed", "n/a": "No data" };
 
 export function ReportView({ report }: { report: Report }) {
   const [showOpinion, setShowOpinion] = useState(false);
   const b = report.body;
+  const facts = (b.checked as { facts?: Facts } | undefined)?.facts;
   return (
     <div>
       <div className="card-head">
@@ -24,6 +30,13 @@ export function ReportView({ report }: { report: Report }) {
       {b.checked && (
         <div className="report-check" title="When this report was saved, its prices were compared with the live market.">
           <span>✓ Checked {b.checked.at}</span>
+          {facts?.status === "checked" && (facts.total ?? 0) > 0 && (
+            <span className={`fact-badge ${facts.verified === facts.total ? "" : "part"}`}
+                  title={`Figures in points that match ${facts.against ?? "the tool output"}. Points that did not were removed and are listed under Data gaps.`}>
+              Verified {facts.verified}/{facts.total}
+            </span>
+          )}
+          {facts?.status === "pending" && <span className="warn-text">Figures not checked yet</span>}
           {Object.entries(b.checked.prices ?? {}).map(([t, p]) => (
             <span key={t}><b>{t}</b> {p.price} {p.currency ?? ""}{p.last_trade ? ` · last trade ${p.last_trade}` : ""}</span>
           ))}
@@ -42,7 +55,7 @@ export function ReportView({ report }: { report: Report }) {
                 <tr key={i}>
                   <td><a href={`#sec-${i}`} style={{ color: "inherit" }}>{s.title}</a></td>
                   <td style={{ textAlign: "left" }}><span className={`signal ${s.signal ?? "n/a"}`}>{SIGNAL_LABEL[s.signal ?? "n/a"]}</span></td>
-                  <td style={{ textAlign: "left", whiteSpace: "normal" }} className="small">{s.points?.[0] ?? ""}</td>
+                  <td style={{ textAlign: "left", whiteSpace: "normal" }} className="small">{pointText(s.points?.[0])}</td>
                 </tr>
               ))}
             </tbody>
@@ -53,7 +66,9 @@ export function ReportView({ report }: { report: Report }) {
       {(b.sections ?? []).map((s, i) => (
         <div className="section" id={`sec-${i}`} key={i}>
           <h3>{s.title} <span className={`signal ${s.signal ?? "n/a"}`}>{SIGNAL_LABEL[s.signal ?? "n/a"]}</span></h3>
-          {s.points && s.points.length > 0 && <ul>{s.points.map((p, j) => <li key={j}>{p}</li>)}</ul>}
+          {s.points && s.points.length > 0 && <ul>{(s.points as Point[]).map((p, j) => (
+            <li key={j}>{pointText(p)}{typeof p === "object" && p && safeUrl(p.url) ? <> <a className="small" {...extLink(p.url!)}>{hostOf(p.url!)}{p.date ? `, ${p.date}` : ""} ↗</a></> : null}</li>
+          ))}</ul>}
           {s.chart && <ReportChart chart={s.chart} />}
           {"table" in s && <ReportTable t={(s as { table?: unknown }).table} label={s.title} />}
           {s.sources && s.sources.length > 0 && (

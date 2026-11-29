@@ -216,4 +216,130 @@ def check_report(body: dict, kind: str, quote_fn: Callable[[list[str]], dict] = 
         raise ValueError("Report not saved. Fix and save again: " + " | ".join(problems))
     n_src = sum(len(s.get("sources") or []) for s in sections if isinstance(s, dict))
     stamp["sources"] = n_src
+    import os
+    # In an app chat the server checks the figures against that chat's tool output when the run ends;
+    # from a terminal there is no chat memory: only figures with their own URL and date stay.
+    stamp["facts"] = {"status": "pending"} if os.environ.get("INVEST_CHAT_RUN") else fact_check(body, None)
     return clean(stamp)
+
+
+# --------------------------------------------------------------------------- fact check (every number in a point)
+# A figure in a report point must be one the data tools printed in THIS chat (kept in the server's memory per chat,
+# `Evidence`), or the point must carry its own source URL and date. Points that fail are taken out of the report and
+# listed in data_gaps: fail closed. Saved from a terminal (no chat memory), only URL + date points keep their figures.
+import re as _re  # noqa: E402
+
+_SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "bn": 1e9, "billion": 1e9, "t": 1e12, "trillion": 1e12}
+_NUM = _re.compile(r"(?<![\w.])\$?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s?(%|percent|bn\b|billion\b|million\b|thousand\b|trillion\b|[KMBT]\b))?")
+_URL = _re.compile(r"https?://\S+")
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
+_EXEMPT = [_URL, _re.compile(r"\b\d{4}-\d{2}(?:-\d{2})?(?:[ T]\d{2}:\d{2})?\b"), _re.compile(r"\b\d{1,2}:\d{2}\b"),
+           _re.compile(rf"\b{_MONTH}\s\d{{1,2}}(?:st|nd|rd|th)?(?:,?\s(?:19|20)\d\d)?\b", _re.I),
+           _re.compile(rf"\b\d{{1,2}}\s{_MONTH}(?:\s(?:19|20)\d\d)?\b", _re.I),
+           _re.compile(r"\b(?:10-K|10-Q|8-K|20-F|6-K|13F|13D|13G|S-1|278-T|278e|10b5-1|Form\s\d+|Item\s\d+[A-C]?(?:\.\d+)?|"
+                       r"Exhibit\s\d+(?:\.\d+)?|EX-\d+(?:\.\d+)?|S&P\s?500|Nasdaq[- ]?100|Russell\s\d{4}|FTSE\s100|Nikkei\s225|"
+                       r"TA-\d+|DAX\s?40|CAC\s?40|Stoxx\s600|Dow\s30)\b", _re.I),
+           _re.compile(r"\b[A-Za-z]+\d+[A-Za-z0-9]*\b"), _re.compile(r"\b\d+(?:st|nd|rd|th)\b"),
+           _re.compile(r"\b\d{1,3}(?:d|w|m|y|mo|yr)\b"), _re.compile(r"\b\d{1,3}-(?:day|week|month|year|bar|session)\b"),
+           _re.compile(r"#\d+"), _re.compile(r"(?<![\d.$])(?:19|20)\d\d(?![\d.%])")]
+
+
+def _numbers(text: str) -> list[tuple[float, float, bool]]:
+    """(value, half a unit of its last written digit, is a percent) for each figure."""
+    out = []
+    for m in _NUM.finditer(text):
+        whole, dec, unit = m.group(1).replace(",", ""), m.group(2) or "", (m.group(3) or "").lower()
+        scale = _SCALE.get(unit, 1.0)
+        v = float(f"{whole}.{dec}" if dec else whole) * scale
+        out.append((v, 0.5 * 10 ** -len(dec) * scale, unit in ("%", "percent")))
+    return out
+
+
+class Evidence:
+    """The figures the data tools printed in one chat (memory only)."""
+
+    def __init__(self, limit: int = 400_000):
+        self.vals: set[float] = set()
+        self.limit = limit
+        self._sorted: Optional[list[float]] = None
+
+    def add(self, text: str, cmd: str = "") -> None:
+        echo = {v for v, _, _ in _numbers(cmd)}              # what the command line itself said is not evidence
+        for v, _, _ in _numbers(str(text)[:4_000_000]):
+            if v not in echo and len(self.vals) < self.limit:
+                self.vals.add(v)
+        self._sorted = None
+
+    def has(self, v: float, tol: float) -> bool:
+        import bisect
+        if self._sorted is None:
+            self._sorted = sorted(self.vals)
+        s = self._sorted
+        i = bisect.bisect_left(s, v - tol - 1e-9 * max(1.0, v))
+        return i < len(s) and s[i] <= v + tol + 1e-9 * max(1.0, v)
+
+
+def _text_of(p: Any) -> str:
+    return str(p.get("text") or "") if isinstance(p, dict) else str(p)
+
+
+def _cited(p: Any) -> bool:
+    """The point carries its own source: an http(s) URL and a date."""
+    if isinstance(p, dict):
+        return str(p.get("url") or "").startswith(("http://", "https://")) and bool(str(p.get("date") or "").strip())
+    s = str(p)
+    return bool(_URL.search(s)) and any(rx.search(_URL.sub(" ", s)) for rx in _EXEMPT[1:5])
+
+
+def _figures(text: str, tickers: list[str]) -> list[tuple[float, float, bool]]:
+    for t in sorted(tickers, key=len, reverse=True):
+        text = text.replace(t, " ")
+    for rx in _EXEMPT:
+        text = rx.sub(" ", text)
+    return _numbers(text)
+
+
+def _ok(text: str, ev: Optional[Evidence], tickers: list[str]) -> bool:
+    figs = _figures(text, tickers)
+    return not figs or (ev is not None and all(ev.has(abs(v), tol) or (pc and ev.has(abs(v) / 100, tol / 100)) for v, tol, pc in figs))
+
+
+def fact_check(body: dict, ev: Optional[Evidence]) -> dict:
+    """Removes every point (and summary sentence) whose figures are not in `ev` and that carries no URL + date; they
+    go to data_gaps. Returns {verified, total}: points with figures that passed / that had figures."""
+    tickers = [str(t).upper() for t in body.get("tickers") or []]
+    gaps = list(body.get("data_gaps") or [])
+    ok = total = 0
+    for s in body.get("sections") or []:
+        if not isinstance(s, dict):
+            continue
+        keep = []
+        for p in s.get("points") or []:
+            text = _text_of(p)
+            if not _figures(text, tickers):
+                keep.append(p)
+                continue
+            total += 1
+            if _cited(p) or _ok(text, ev, tickers):
+                ok += 1
+                keep.append(p)
+            else:
+                gaps.append(f"Not verified, removed ({s.get('title', '')}): {text[:200]}")
+        s["points"] = keep
+    summ = str(body.get("summary") or "")
+    parts = [x for x in _re.split(r"(?<=[.!?])\s+", summ) if x.strip()]
+    good = []
+    for x in parts:
+        if _figures(x, tickers):
+            total += 1
+            if _cited(x) or _ok(x, ev, tickers):
+                ok += 1
+            else:
+                gaps.append(f"Not verified, removed (summary): {x[:200]}")
+                continue
+        good.append(x)
+    body["summary"] = " ".join(good) if good else "Summary withheld: its figures could not be verified (see data gaps)."
+    if gaps:
+        body["data_gaps"] = gaps
+    return {"status": "checked", "verified": ok, "total": total,
+            "against": "this chat's tool output" if ev is not None else "source URL and date in the point only"}

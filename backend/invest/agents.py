@@ -308,6 +308,11 @@ def parse_codex(line: str, seen: set) -> list[dict]:
     elif t in ("item.started", "item.completed"):
         item = ev.get("item") or {}
         iid = item.get("id")
+        if t == "item.completed" and item.get("type") == "command_execution":
+            from .chat import evidence_cmd
+            cmd = evidence_cmd("Bash", {"command": str(item.get("command") or "")})
+            if cmd and item.get("aggregated_output"):
+                out.append({"type": "evidence", "text": str(item["aggregated_output"]), "cmd": cmd})
         if item.get("type") == "agent_message" and t == "item.completed" and str(item.get("text") or "").strip():
             out.append({"type": "text", "text": str(item["text"]).strip()})
         elif iid not in seen:
@@ -562,5 +567,10 @@ async def loop(pid: str, settings: dict, brief: str, history: list[dict], messag
                     args = {}
                 yield {"type": "tool", "label": _label(fn.get("name", ""), args)}
                 res = await _run_tool(fn.get("name", ""), args, env, edits)
+                if fn.get("name") == "invest_tool":
+                    from .chat import evidence_cmd
+                    cmd = evidence_cmd("Bash", {"command": "python -m invest.tools " + str(args.get("args") or "")})
+                    if cmd:
+                        yield {"type": "evidence", "text": res, "cmd": cmd}
                 msgs.append({"role": "tool", "tool_call_id": c.get("id") or fn.get("name"), "content": res})
     yield {"type": "error", "message": f"Stopped after {max_steps} steps."}

@@ -74,6 +74,22 @@ class Reports:
             r["tickers"] = [t for t in (r["tickers"] or "").split(",") if t]
         return r
 
+    def set_body(self, rid: int, body: dict) -> None:
+        with self.db.tx() as c:
+            c.execute("UPDATE reports SET body=? WHERE id=?", (json.dumps(body), rid))
+
+    def verify_pending(self, ids: Optional[list[int]], evidence) -> None:
+        """Runs the fact check on reports saved in an app chat (facts "pending"): against that chat's tool output, or
+        with no evidence (only URL + date points keep their figures) when the chat's memory is gone."""
+        from .tools.fresh import fact_check
+        q = "SELECT id, body FROM reports" + (f" WHERE id IN ({','.join('?' * len(ids))})" if ids else " WHERE body LIKE '%pending%'")
+        for r in self.db.all(q, tuple(ids or ())):
+            body = json.loads(r["body"])
+            chk = body.get("checked") if isinstance(body.get("checked"), dict) else None
+            if chk and (chk.get("facts") or {}).get("status") == "pending":
+                chk["facts"] = fact_check(body, evidence)
+                self.set_body(r["id"], body)
+
     def delete(self, rid: int) -> None:
         with self.db.tx() as c:
             c.execute("DELETE FROM reports WHERE id=?", (rid,))

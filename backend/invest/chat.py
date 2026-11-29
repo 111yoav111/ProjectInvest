@@ -306,14 +306,36 @@ def tool_label(name: str, inp: dict) -> str:
     return "Working" if name in ("ToolSearch", "Task", "TodoWrite", "Agent") else name
 
 
-def parse_line(line: str) -> list[dict]:
-    """One stream-json line -> zero or more UI events."""
+def evidence_cmd(name: str, inp: dict) -> Optional[str]:
+    """The data-tool command whose output counts as evidence for the fact check (None: it does not). Report saves
+    and Claude Code's own reads of long tool outputs it saved are handled; a draft or a web page never counts."""
+    if name == "Bash":
+        c = str(inp.get("command", ""))
+        if "invest.tools" in c and not re.match(r"\s*(report|edit|peers-set)\b", c.split("invest.tools", 1)[1]):
+            return c
+    if name == "Read" and "tool-results" in str(inp.get("file_path", "")).replace("\\", "/"):
+        return "read"
+    return None
+
+
+def _result_text(block: dict) -> str:
+    c = block.get("content")
+    return c if isinstance(c, str) else "\n".join(str(x.get("text") or "") for x in c or [] if isinstance(x, dict))
+
+
+def parse_line(line: str, state: Optional[dict] = None) -> list[dict]:
+    """One stream-json line -> zero or more UI events (and, with `state`, "evidence" events: data-tool output)."""
     try:
         ev = json.loads(line)
     except json.JSONDecodeError:
         return []
     t = ev.get("type")
     out: list[dict] = []
+    if t == "user" and state is not None:
+        for block in (ev.get("message") or {}).get("content") or []:
+            if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("tool_use_id") in state:
+                out.append({"type": "evidence", "text": _result_text(block), "cmd": state.pop(block["tool_use_id"])})
+        return out
     if t == "system" and ev.get("subtype") == "init" and ev.get("session_id"):
         out.append({"type": "session", "session_id": ev["session_id"]})
     elif t == "assistant":
@@ -322,6 +344,9 @@ def parse_line(line: str) -> list[dict]:
                 out.append({"type": "text", "text": block["text"].strip()})
             elif block.get("type") == "tool_use":
                 out.append({"type": "tool", "label": tool_label(block.get("name", ""), block.get("input") or {})})
+                cmd = evidence_cmd(block.get("name", ""), block.get("input") or {}) if state is not None else None
+                if cmd and block.get("id"):
+                    state[block["id"]] = cmd
     elif t == "result":
         if ev.get("is_error") or ev.get("subtype", "success") != "success":
             out.append({"type": "error", "message": str(ev.get("result") or ev.get("subtype"))[:300]})
@@ -406,6 +431,9 @@ class ChatRunner:
         self.lock = asyncio.Lock()
         self.chats = Chats(db)
         self._tasks: dict[str, asyncio.Task] = {}
+        self._evidence: dict[str, Any] = {}        # chat id -> the figures its data tools printed (memory only)
+        from .reports import Reports
+        Reports(db).verify_pending(None, None)     # a run cut off by a restart: its memory is gone, check strictly
         self._subs: dict[str, set[asyncio.Queue]] = {}
 
     # ---- saved chats: the run belongs to the server, not to the browser tab that started it ----
@@ -444,8 +472,13 @@ class ChatRunner:
         # the conversation so far (for providers that do not keep sessions themselves), without the message just added
         msgs = (self.chats.get(cid) or {}).get("messages") or []
         history = [{"role": m["role"], "content": m["text"]} for m in msgs[:-1] if m["role"] in ("user", "assistant")][-20:]
+        from .tools.fresh import Evidence
+        evidence = self._evidence.pop(cid, None) or Evidence()
+        self._evidence[cid] = evidence                         # newest last; the 40 most recent chats are kept
+        for old in list(self._evidence)[:-40]:
+            self._evidence.pop(old, None)
         try:
-            async for ev in self.run(message, session, mode, context, history=history):
+            async for ev in self.run(message, session, mode, context, history=history, evidence=evidence):
                 t = ev["type"]
                 if t == "session":
                     self.chats.set(cid, session_id=ev["session_id"])
@@ -477,6 +510,7 @@ class ChatRunner:
         # Make `python` resolve to this server's interpreter (the venv with our packages).
         env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
         env["PYTHONUTF8"] = "1"            # the tools print UTF-8 on every system (Windows' console default is not)
+        env["INVEST_CHAT_RUN"] = "1"       # `report save` leaves the figures to the fact check at the end of this run
         return env
 
     def _max_report(self) -> int:
@@ -484,7 +518,23 @@ class ChatRunner:
         return int(r["m"] or 0) if r else 0
 
     async def run(self, message: str, session_id: Optional[str] = None, mode: str = "full",
-                  context: Optional[str] = None, history: Optional[list[dict]] = None) -> AsyncIterator[dict]:
+                  context: Optional[str] = None, history: Optional[list[dict]] = None, evidence: Any = None) -> AsyncIterator[dict]:
+        """The advisor's events. Data-tool output seen on the way is kept in `evidence` (memory only); reports saved in
+        this run get their figures checked against it before they are announced."""
+        from . import agents
+        from .tools.fresh import Evidence
+        ev_store = evidence if evidence is not None else Evidence()
+        async for ev in self._run(message, session_id, mode, context, history, ev_store):
+            if ev["type"] == "evidence":
+                ev_store.add(ev.get("text") or "", ev.get("cmd") or "")
+                continue
+            if ev["type"] == "report":
+                from .reports import Reports
+                Reports(self.db).verify_pending([ev["id"]], ev_store)
+            yield ev
+
+    async def _run(self, message: str, session_id: Optional[str], mode: str, context: Optional[str],
+                   history: Optional[list[dict]], ev_store: Any) -> AsyncIterator[dict]:
         from . import agents
         settings = get_settings(self.db)
         pid = agents.active(settings)
@@ -515,8 +565,9 @@ class ChatRunner:
             try:
                 assert proc.stdout is not None
                 auth_failed = False
+                ids: dict = {}
                 async for raw in proc.stdout:
-                    for ev in parse_line(raw.decode("utf-8", "replace")):
+                    for ev in parse_line(raw.decode("utf-8", "replace"), ids):
                         if ev["type"] == "error" and agents.auth_error(ev["message"]):
                             auth_failed = True        # said once, plainly, at the end (not the raw message twice)
                             continue

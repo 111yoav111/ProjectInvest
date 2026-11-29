@@ -1094,6 +1094,8 @@ a.inf-award:hover { text-decoration: underline; }
 /* feature: advisor-b */
 .rep-table { margin-top: 10px; }
 .rep-table table { font-size: 13px; }
-.rep-table tbody th { position: sticky; inset-inline-start: 0; background: var(--surface); text-align: left; font-weight: 500; color: var(--text-2); white-space: nowrap; }
+.rep-table tbody th { text-align: left; font-weight: 500; color: var(--text-2); white-space: nowrap; }
 .rep-table td { font-variant-numeric: tabular-nums; }
 .rep-flag { margin: 6px 0 0; }
+.fact-badge { white-space: nowrap; color: var(--text-2); border: 1px solid var(--border); border-radius: 999px; padding: 0 8px; }
+.fact-badge.part { color: var(--warn); }
