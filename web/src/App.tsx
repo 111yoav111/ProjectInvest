@@ -23,6 +23,7 @@ const Watchlist = lazy(() => import("./pages/Watchlist").then((m) => ({ default:
 const WidgetStudio = lazy(() => import("./widget/WidgetStudio").then((m) => ({ default: m.WidgetStudio })));
 const WeeklyStudio = lazy(() => import("./weekly/WeeklyStudio").then((m) => ({ default: m.WeeklyStudio })));
 const WeeklyPopup = lazy(() => import("./weekly/WeeklyCard").then((m) => ({ default: m.WeeklyPopup })));
+const CalendarPage = lazy(() => import("./pages/CalendarPage").then((m) => ({ default: m.CalendarPage })));
 
 type Tab = "portfolio" | "watchlist" | "timing" | "insiders" | "alerts" | "settings";
 // Drawn icons (Unicode symbols render inconsistently across Android fonts).
@@ -46,7 +47,7 @@ const RELOCK_AFTER_MS = 60_000;
 const alerts = () => import("./notify/client");
 
 type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null; insiders?: string;
-               studio?: "widget" | "weekly" };
+               studio?: "widget" | "weekly"; calendar?: boolean };
 /** decodeURIComponent that never throws: a stray "%" in a typed or pasted address keeps the raw text. */
 function decode(s: string): string {
   try { return decodeURIComponent(s); } catch { return s; }
@@ -62,6 +63,7 @@ function parseHash(tabs: [Tab, string][]): Route {
   if ((path === "insiders" || path.startsWith("insiders/")) && tabs.some(([t]) => t === "insiders"))
     return { tab: "insiders", stock: null, sector: null, q: null, insiders: path.slice("insiders".length) };
   if (path.startsWith("timing/")) return { tab: "timing", stock: null, sector: null, q: null, timing: decode(path.slice(7)).toUpperCase() || null };
+  if (path === "calendar") return { tab: "portfolio", stock: null, sector: null, q: null, calendar: true };
   if (path === "search") return { tab: "portfolio", stock: null, sector: null, q: null, search: true };
   if (path === "widget" || path === "weekly") return { tab: "settings", stock: null, sector: null, q: null, studio: path };
   if (path.startsWith("sector/")) return { tab: "portfolio", stock: null, sector: decode(path.slice(7)) || null, q: null };
@@ -337,6 +339,7 @@ export default function App() {
   const openStock = (t: string) => { inApp.current = true; window.location.hash = `#/stock/${encodeURIComponent(t)}`; };
   const openSearch = () => { inApp.current = true; window.location.hash = "#/search"; };
   const openTiming = (t: string) => { inApp.current = true; window.location.hash = `#/timing/${encodeURIComponent(t)}`; };
+  const openCalendar = () => { inApp.current = true; };
   const openSector = (n: string) => { inApp.current = true; window.location.hash = `#/sector/${encodeURIComponent(n)}`; };
   const back = () => { if (inApp.current && window.history.length > 1) window.history.back(); else go("portfolio"); };
 
@@ -411,6 +414,8 @@ export default function App() {
         <WidgetStudio snap={snap} onBack={back} />
       ) : route.studio === "weekly" ? (
         <WeeklyStudio snap={snap} onBack={back} onOpenStock={openStock} />
+      ) : route.calendar ? (
+        <CalendarPage holdings={snap.holdings} onBack={back} onOpenStock={openStock} />
       ) : route.search ? (
         <SearchPage holdings={snap.holdings} onOpen={openStock} onBack={back} tab={phone} />
       ) : route.sector ? (
@@ -420,7 +425,7 @@ export default function App() {
         <StockPage key={route.stock} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
                    base={snap.base_currency} onBack={back} onChanged={reload} onTiming={openTiming} />
       ) : tab === "portfolio" ? (
-        <Dashboard snap={snap} settings={settings} tick={tick} asOf={offlineAt} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector} />
+        <Dashboard snap={snap} settings={settings} tick={tick} asOf={offlineAt} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector} onOpenCalendar={openCalendar} />
       ) : tab === "watchlist" ? (
         <Watchlist tick={tick} onOpenStock={openStock} />
       ) : tab === "timing" ? (
