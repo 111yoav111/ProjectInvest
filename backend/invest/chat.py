@@ -550,12 +550,13 @@ class ChatRunner:
     # ---- scheduled runs: the edit lock, and prompt-injection flags noted in the reports they save ----
     @contextlib.asynccontextmanager
     async def _edits_locked(self, on: bool) -> AsyncIterator[None]:
-        """While a scheduled run goes, the data tools refuse every edit (the lock ends with the run, or in an hour)."""
+        """While a scheduled run goes, the data tools refuse every edit. The lock ends with the run (and the server clears a
+        leftover one when it starts), never by a clock: the tools run in another process, whose clock need not agree."""
         from .tools.__main__ import UNATTENDED_KEY
         if not on:
             yield
             return
-        self.db.set_json(UNATTENDED_KEY, {"until": time.time() + 3600})
+        self.db.set_json(UNATTENDED_KEY, {"active": True, "since": time.time()})
         try:
             yield
         finally:

@@ -240,7 +240,7 @@ def unattended(db) -> bool:
     if os.environ.get("INVEST_UNATTENDED") == "1":
         return True
     st = db.get_json(UNATTENDED_KEY, None)
-    return bool(isinstance(st, dict) and float(st.get("until") or 0) > time.time())
+    return bool(isinstance(st, dict) and st.get("active"))
 
 
 def cmd_changes(since: str | None) -> dict:

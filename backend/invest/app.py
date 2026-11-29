@@ -246,6 +246,8 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = None
+        from .tools.__main__ import UNATTENDED_KEY
+        db.set_json(UNATTENDED_KEY, None)      # a scheduled run's edit lock left by a crash ends when the server starts again
         if background:
             from . import scheduler
             task = asyncio.create_task(scheduler.loop(db, pf, runner))

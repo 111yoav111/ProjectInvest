@@ -83,12 +83,12 @@ def test_the_tools_refuse_edits_while_a_scheduled_run_goes(tmp_path, monkeypatch
     monkeypatch.setenv("INVEST_DATA_DIR", str(tmp_path))
     from invest.tools import __main__ as m
     db = DB(config.db_path())
-    db.set_json(m.UNATTENDED_KEY, {"until": time.time() + 600})
+    db.set_json(m.UNATTENDED_KEY, {"active": True, "since": time.time() - 10 ** 7})   # no clock: on while the run goes
     with pytest.raises(SystemExit, match="scheduled run"):
         m.main(["edit", "cash", "USD", "5", "--user-asked"])
     with pytest.raises(SystemExit, match="scheduled run"):
         m.main(["peers-set", "AAPL", "--add", "MSFT"])
-    db.set_json(m.UNATTENDED_KEY, {"until": time.time() - 1})      # a lock left by a crash ends by itself
+    db.set_json(m.UNATTENDED_KEY, None)                              # the run ended (or the server started again)
     monkeypatch.setenv("INVEST_UNATTENDED", "1")
     with pytest.raises(SystemExit, match="scheduled run"):
         m.main(["edit", "cash", "USD", "5", "--user-asked"])
