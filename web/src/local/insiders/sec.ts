@@ -73,6 +73,8 @@ async function table(contact: string): Promise<Map<string, number>> {
   }
   return tickers;
 }
+/** The SEC's ticker -> CIK table (read once per app session). */
+export const secTickers = (contact: string) => table(contact);
 /** The SEC's own company list: the name a ticker's company files under and every ticker of that filer (null: not in it). */
 export async function companyOf(ticker: string, contact: string): Promise<{ cik: number; title: string; tickers: string[] } | null> {
   const c = (await table(contact)).get(norm(ticker));

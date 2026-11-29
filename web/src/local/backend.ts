@@ -331,6 +331,8 @@ export class LocalBackend implements Backend {
   stockCalendar(ticker: string): Promise<StockCalendar> { return yahoo.stockCalendar(validTicker(ticker)); }
   /** Rates and the economic calendar, read on the phone from the official sources (local/macro.ts). */
   macro = async () => (await import("./macro")).macro();
+  /** Ten years of yearly figures: SEC filings with the user's contact, else Yahoo (local/fundamentals.ts). */
+  stockFinancials = async (ticker: string) => (await import("./fundamentals")).stockFinancials(validTicker(ticker), await this.contact());
 
   /** Time-of-day statistics, computed on the phone (same algorithm as the PC: packages/intraday_timing). */
   private timingCache = new Map<string, { at: number; res: Timing }>();

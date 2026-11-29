@@ -1,0 +1,1852 @@
+{
+ "companyfacts": {
+  "apple": {
+   "cik": 320193,
+   "entityName": "Apple Inc.",
+   "facts": {
+    "dei": {
+     "EntityCommonStockSharesOutstanding": {
+      "units": {
+       "shares": [
+        {
+         "end": "2026-10-17",
+         "val": 14697926000,
+         "accn": "0000320193-26-000026",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-11-03"
+        }
+       ]
+      }
+     }
+    },
+    "us-gaap": {
+     "Revenues": {
+      "units": {
+       "USD": [
+        {
+         "end": "2016-09-24",
+         "val": 215639000000,
+         "accn": "0000320193-18-000145",
+         "fy": 2018,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2018-11-05",
+         "start": "2015-09-27"
+        },
+        {
+         "end": "2018-09-29",
+         "val": 265595000000,
+         "accn": "0000320193-18-000145",
+         "fy": 2018,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2018-11-05",
+         "start": "2017-10-01"
+        }
+       ]
+      }
+     },
+     "RevenueFromContractWithCustomerExcludingAssessedTax": {
+      "units": {
+       "USD": [
+        {
+         "end": "2023-09-30",
+         "val": 383285000000,
+         "accn": "0000320193-24-000123",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-11-01",
+         "start": "2022-09-25"
+        },
+        {
+         "end": "2024-09-28",
+         "val": 391035000000,
+         "accn": "0000320193-24-000123",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-11-01",
+         "start": "2023-10-01"
+        },
+        {
+         "end": "2024-09-28",
+         "val": 391035000000,
+         "accn": "0000320193-25-000079",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-10-31",
+         "start": "2023-10-01"
+        },
+        {
+         "end": "2025-09-27",
+         "val": 416161000000,
+         "accn": "0000320193-25-000079",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-10-31",
+         "start": "2024-09-29"
+        },
+        {
+         "end": "2025-09-27",
+         "val": 416161000000,
+         "accn": "0000320193-26-000026",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-11-03",
+         "start": "2024-09-29"
+        },
+        {
+         "end": "2026-09-26",
+         "val": 478834000000,
+         "accn": "0000320193-26-000026",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-11-03",
+         "start": "2025-09-28"
+        },
+        {
+         "end": "2026-09-26",
+         "val": 102466000000,
+         "accn": "0000320193-26-000026",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-11-03",
+         "start": "2026-06-28"
+        },
+        {
+         "end": "2026-03-28",
+         "val": 95359000000,
+         "accn": "0000320193-26-000011",
+         "fy": 2026,
+         "fp": "Q2",
+         "form": "10-Q",
+         "filed": "2026-05-01",
+         "start": "2025-12-28"
+        }
+       ]
+      }
+     },
+     "NetIncomeLoss": {
+      "units": {
+       "USD": [
+        {
+         "end": "2024-09-28",
+         "val": 93736000000,
+         "accn": "0000320193-24-000123",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-11-01",
+         "start": "2023-10-01"
+        },
+        {
+         "end": "2025-09-27",
+         "val": 112010000000,
+         "accn": "0000320193-25-000079",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-10-31",
+         "start": "2024-09-29"
+        },
+        {
+         "end": "2026-09-26",
+         "val": 132175000000,
+         "accn": "0000320193-26-000026",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-11-03",
+         "start": "2025-09-28"
+        }
+       ]
+      }
+     },
+     "EarningsPerShareDiluted": {
+      "units": {
+       "USD/shares": [
+        {
+         "end": "2024-09-28",
+         "val": 6.08,
+         "accn": "0000320193-24-000123",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-11-01",
+         "start": "2023-10-01"
+        },
+        {
+         "end": "2025-09-27",
+         "val": 7.46,
+         "accn": "0000320193-25-000079",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-10-31",
+         "start": "2024-09-29"
+        },
+        {
+         "end": "2026-09-26",
+         "val": 8.98,
+         "accn": "0000320193-26-000026",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-11-03",
+         "start": "2025-09-28"
+        }
+       ]
+      }
+     },
+     "NetCashProvidedByUsedInOperatingActivities": {
+      "units": {
+       "USD": [
+        {
+         "end": "2025-09-27",
+         "val": 111482000000,
+         "accn": "0000320193-25-000079",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-10-31",
+         "start": "2024-09-29"
+        },
+        {
+         "end": "2026-09-26",
+         "val": 120000000000,
+         "accn": "0000320193-26-000026",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-11-03",
+         "start": "2025-09-28"
+        }
+       ]
+      }
+     },
+     "PaymentsToAcquirePropertyPlantAndEquipment": {
+      "units": {
+       "USD": [
+        {
+         "end": "2025-09-27",
+         "val": 12715000000,
+         "accn": "0000320193-25-000079",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-10-31",
+         "start": "2024-09-29"
+        },
+        {
+         "end": "2026-09-26",
+         "val": 14000000000,
+         "accn": "0000320193-26-000026",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-11-03",
+         "start": "2025-09-28"
+        }
+       ]
+      }
+     },
+     "CashAndCashEquivalentsAtCarryingValue": {
+      "units": {
+       "USD": [
+        {
+         "end": "2024-09-28",
+         "val": 29943000000,
+         "accn": "0000320193-24-000123",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-11-01"
+        },
+        {
+         "end": "2025-09-27",
+         "val": 35934000000,
+         "accn": "0000320193-25-000079",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-10-31"
+        },
+        {
+         "end": "2026-09-26",
+         "val": 36305000000,
+         "accn": "0000320193-26-000026",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-11-03"
+        },
+        {
+         "end": "2026-03-28",
+         "val": 28162000000,
+         "accn": "0000320193-26-000011",
+         "fy": 2026,
+         "fp": "Q2",
+         "form": "10-Q",
+         "filed": "2026-05-01"
+        },
+        {
+         "end": "2021-12-25",
+         "val": 37119000000,
+         "accn": "0000320193-24-000123",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-11-01"
+        }
+       ]
+      }
+     },
+     "LongTermDebtNoncurrent": {
+      "units": {
+       "USD": [
+        {
+         "end": "2025-09-27",
+         "val": 78328000000,
+         "accn": "0000320193-25-000079",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-10-31"
+        },
+        {
+         "end": "2026-09-26",
+         "val": 68208000000,
+         "accn": "0000320193-26-000026",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-11-03"
+        }
+       ]
+      }
+     },
+     "WeightedAverageNumberOfDilutedSharesOutstanding": {
+      "units": {
+       "shares": [
+        {
+         "end": "2025-09-27",
+         "val": 15004697000,
+         "accn": "0000320193-25-000079",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-10-31",
+         "start": "2024-09-29"
+        },
+        {
+         "end": "2026-09-26",
+         "val": 14720306000,
+         "accn": "0000320193-26-000026",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-11-03",
+         "start": "2025-09-28"
+        }
+       ]
+      }
+     },
+     "PaymentsForRepurchaseOfCommonStock": {
+      "units": {
+       "USD": [
+        {
+         "end": "2025-09-27",
+         "val": 90711000000,
+         "accn": "0000320193-25-000079",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-10-31",
+         "start": "2024-09-29"
+        },
+        {
+         "end": "2026-09-26",
+         "val": 86390000000,
+         "accn": "0000320193-26-000026",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-11-03",
+         "start": "2025-09-28"
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  "nvidia": {
+   "cik": 1045810,
+   "entityName": "NVIDIA CORP",
+   "facts": {
+    "us-gaap": {
+     "Revenues": {
+      "units": {
+       "USD": [
+        {
+         "end": "2024-01-28",
+         "val": 60922000000,
+         "accn": "0001045810-24-000029",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-02-21",
+         "start": "2023-01-30"
+        },
+        {
+         "end": "2025-01-26",
+         "val": 130497000000,
+         "accn": "0001045810-25-000023",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-02-26",
+         "start": "2024-01-29"
+        },
+        {
+         "end": "2026-01-25",
+         "val": 215938000000,
+         "accn": "0001045810-26-000021",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-02-25",
+         "start": "2025-01-27"
+        }
+       ]
+      }
+     },
+     "EarningsPerShareDiluted": {
+      "units": {
+       "USD/shares": [
+        {
+         "end": "2024-01-28",
+         "val": 11.93,
+         "accn": "0001045810-24-000029",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-02-21",
+         "start": "2023-01-30"
+        },
+        {
+         "end": "2024-01-28",
+         "val": 1.19,
+         "accn": "0001045810-25-000023",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-02-26",
+         "start": "2023-01-30"
+        },
+        {
+         "end": "2025-01-26",
+         "val": 2.94,
+         "accn": "0001045810-25-000023",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-02-26",
+         "start": "2024-01-29"
+        },
+        {
+         "end": "2026-01-25",
+         "val": 4.9,
+         "accn": "0001045810-26-000021",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-02-25",
+         "start": "2025-01-27"
+        }
+       ]
+      }
+     },
+     "WeightedAverageNumberOfDilutedSharesOutstanding": {
+      "units": {
+       "shares": [
+        {
+         "end": "2024-01-28",
+         "val": 2494000000,
+         "accn": "0001045810-24-000029",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-02-21",
+         "start": "2023-01-30"
+        },
+        {
+         "end": "2024-01-28",
+         "val": 24940000000,
+         "accn": "0001045810-25-000023",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-02-26",
+         "start": "2023-01-30"
+        },
+        {
+         "end": "2025-01-26",
+         "val": 24804000000,
+         "accn": "0001045810-25-000023",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2025-02-26",
+         "start": "2024-01-29"
+        },
+        {
+         "end": "2026-01-25",
+         "val": 24514000000,
+         "accn": "0001045810-26-000021",
+         "fy": 2026,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2026-02-25",
+         "start": "2025-01-27"
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  "berkshire": {
+   "cik": 1067983,
+   "entityName": "BERKSHIRE HATHAWAY INC",
+   "facts": {
+    "us-gaap": {
+     "Revenues": {
+      "units": {
+       "USD": [
+        {
+         "end": "2022-12-31",
+         "val": 302089000000,
+         "accn": "0000950170-23-004451",
+         "fy": 2023,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2023-02-27",
+         "start": "2022-01-01"
+        },
+        {
+         "end": "2022-12-31",
+         "val": 302020000000,
+         "accn": "0000950170-24-019719",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-02-26",
+         "start": "2022-01-01"
+        },
+        {
+         "end": "2023-12-31",
+         "val": 364482000000,
+         "accn": "0000950170-24-019719",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-02-26",
+         "start": "2023-01-01"
+        }
+       ]
+      }
+     },
+     "NetIncomeLoss": {
+      "units": {
+       "USD": [
+        {
+         "end": "2022-12-31",
+         "val": -22819000000,
+         "accn": "0000950170-23-004451",
+         "fy": 2023,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2023-02-27",
+         "start": "2022-01-01"
+        },
+        {
+         "end": "2022-12-31",
+         "val": -22759000000,
+         "accn": "0000950170-24-019719",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-02-26",
+         "start": "2022-01-01"
+        },
+        {
+         "end": "2023-12-31",
+         "val": 96223000000,
+         "accn": "0000950170-24-019719",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-02-26",
+         "start": "2023-01-01"
+        }
+       ]
+      }
+     },
+     "PaymentsForRepurchaseOfCommonStock": {
+      "units": {
+       "USD": [
+        {
+         "end": "2023-12-31",
+         "val": 9171000000,
+         "accn": "0000950170-24-019719",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-02-26",
+         "start": "2023-01-01"
+        },
+        {
+         "end": "2023-12-31",
+         "val": 9172000000,
+         "accn": "0000950170-24-030000",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K/A",
+         "filed": "2024-03-15",
+         "start": "2023-01-01"
+        }
+       ]
+      }
+     },
+     "CashAndCashEquivalentsAtCarryingValue": {
+      "units": {
+       "JPY": [
+        {
+         "end": "2023-12-31",
+         "val": 1000000000,
+         "accn": "0000950170-24-019719",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "10-K",
+         "filed": "2024-02-26"
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  "tsmc": {
+   "cik": 1046179,
+   "entityName": "Taiwan Semiconductor Manufacturing Company Limited",
+   "facts": {
+    "ifrs-full": {
+     "Revenue": {
+      "units": {
+       "TWD": [
+        {
+         "end": "2022-12-31",
+         "val": 2263891300000,
+         "accn": "0001193125-24-099840",
+         "fy": 2024,
+         "fp": "FY",
+         "form": "20-F",
+         "filed": "2024-04-18",
+         "start": "2022-01-01"
+        },
+        {
+         "end": "2023-12-31",
+         "val": 2161735800000,
+         "accn": "0001193125-25-083423",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "20-F",
+         "filed": "2025-04-17",
+         "start": "2023-01-01"
+        },
+        {
+         "end": "2024-12-31",
+         "val": 2894307700000,
+         "accn": "0001193125-25-083423",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "20-F",
+         "filed": "2025-04-17",
+         "start": "2024-01-01"
+        }
+       ],
+       "USD": [
+        {
+         "end": "2024-12-31",
+         "val": 88268000000,
+         "accn": "0001193125-25-083423",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "20-F",
+         "filed": "2025-04-17",
+         "start": "2024-01-01"
+        }
+       ]
+      }
+     },
+     "ProfitLossAttributableToOwnersOfParent": {
+      "units": {
+       "TWD": [
+        {
+         "end": "2023-12-31",
+         "val": 851740000000,
+         "accn": "0001193125-25-083423",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "20-F",
+         "filed": "2025-04-17",
+         "start": "2023-01-01"
+        },
+        {
+         "end": "2024-12-31",
+         "val": 1158380200000,
+         "accn": "0001193125-25-083423",
+         "fy": 2025,
+         "fp": "FY",
+         "form": "20-F",
+         "filed": "2025-04-17",
+         "start": "2024-01-01"
+        }
+       ]
+      }
+     }
+    }
+   }
+  }
+ },
+ "yahoo": {
+  "tsmc": {
+   "timeseries": {
+    "result": [
+     {
+      "meta": {
+       "symbol": [
+        "TSM"
+       ],
+       "type": [
+        "annualTotalRevenue"
+       ]
+      },
+      "timestamp": [
+       0,
+       0,
+       0,
+       0
+      ],
+      "annualTotalRevenue": [
+       {
+        "dataId": 1,
+        "asOfDate": "2022-12-31",
+        "periodType": "12M",
+        "currencyCode": "TWD",
+        "reportedValue": {
+         "raw": 2263891300000,
+         "fmt": ""
+        }
+       },
+       {
+        "dataId": 1,
+        "asOfDate": "2023-12-31",
+        "periodType": "12M",
+        "currencyCode": "TWD",
+        "reportedValue": {
+         "raw": 2161735800000,
+         "fmt": ""
+        }
+       },
+       {
+        "dataId": 1,
+        "asOfDate": "2024-12-31",
+        "periodType": "12M",
+        "currencyCode": "TWD",
+        "reportedValue": {
+         "raw": 2894307700000,
+         "fmt": ""
+        }
+       },
+       {
+        "dataId": 1,
+        "asOfDate": "2025-12-31",
+        "periodType": "12M",
+        "currencyCode": "TWD",
+        "reportedValue": {
+         "raw": 3809054000000,
+         "fmt": ""
+        }
+       }
+      ]
+     },
+     {
+      "meta": {
+       "symbol": [
+        "TSM"
+       ],
+       "type": [
+        "annualNetIncome"
+       ]
+      },
+      "timestamp": [
+       0,
+       0,
+       0,
+       0
+      ],
+      "annualNetIncome": [
+       {
+        "dataId": 1,
+        "asOfDate": "2023-12-31",
+        "periodType": "12M",
+        "currencyCode": "TWD",
+        "reportedValue": {
+         "raw": 851740000000,
+         "fmt": ""
+        }
+       },
+       null,
+       {
+        "dataId": 1,
+        "asOfDate": "2024-12-31",
+        "periodType": "12M",
+        "currencyCode": "TWD",
+        "reportedValue": {
+         "raw": 1158380200000,
+         "fmt": ""
+        }
+       },
+       {
+        "dataId": 1,
+        "asOfDate": "2025-12-31",
+        "periodType": "12M",
+        "currencyCode": "TWD",
+        "reportedValue": {
+         "raw": 1717895000000,
+         "fmt": ""
+        }
+       }
+      ]
+     },
+     {
+      "meta": {
+       "symbol": [
+        "TSM"
+       ],
+       "type": [
+        "annualDilutedEPS"
+       ]
+      },
+      "timestamp": [
+       0
+      ],
+      "annualDilutedEPS": [
+       {
+        "dataId": 1,
+        "asOfDate": "2025-12-31",
+        "periodType": "12M",
+        "currencyCode": "TWD",
+        "reportedValue": {
+         "raw": 66.25,
+         "fmt": ""
+        }
+       }
+      ]
+     },
+     {
+      "meta": {
+       "symbol": [
+        "TSM"
+       ],
+       "type": [
+        "annualRepurchaseOfCapitalStock"
+       ]
+      },
+      "timestamp": [
+       0
+      ],
+      "annualRepurchaseOfCapitalStock": [
+       {
+        "dataId": 1,
+        "asOfDate": "2025-12-31",
+        "periodType": "12M",
+        "currencyCode": "TWD",
+        "reportedValue": {
+         "raw": -1000000000,
+         "fmt": ""
+        }
+       }
+      ]
+     },
+     {
+      "meta": {
+       "symbol": [
+        "TSM"
+       ],
+       "type": [
+        "annualCashAndCashEquivalents"
+       ]
+      },
+      "timestamp": [
+       0
+      ],
+      "annualCashAndCashEquivalents": [
+       {
+        "dataId": 1,
+        "asOfDate": "2025-12-31",
+        "periodType": "12M",
+        "currencyCode": "USD",
+        "reportedValue": {
+         "raw": 1,
+         "fmt": ""
+        }
+       }
+      ]
+     },
+     {
+      "meta": {
+       "symbol": [
+        "TSM"
+       ],
+       "type": [
+        "annualDilutedAverageShares"
+       ]
+      },
+      "timestamp": [
+       0
+      ],
+      "annualDilutedAverageShares": [
+       {
+        "dataId": 1,
+        "asOfDate": "2025-12-31",
+        "periodType": "12M",
+        "currencyCode": null,
+        "reportedValue": {
+         "raw": 25930000000,
+         "fmt": ""
+        }
+       }
+      ]
+     },
+     {
+      "meta": {
+       "symbol": [
+        "TSM"
+       ],
+       "type": [
+        "annualFreeCashFlow"
+       ]
+      },
+      "timestamp": []
+     }
+    ]
+   }
+  }
+ },
+ "expected": {
+  "companyfacts": {
+   "apple": {
+    "cik": 320193,
+    "name": "Apple Inc.",
+    "currency": "USD",
+    "figures": {
+     "revenue": {
+      "label": "Revenue",
+      "source": "SEC",
+      "tag": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2023-09-30",
+        "value": 383285000000.0,
+        "form": "10-K",
+        "filed": "2024-11-01",
+        "accn": "0000320193-24-000123",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/0000320193-24-000123-index.htm"
+       },
+       {
+        "end": "2024-09-28",
+        "value": 391035000000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2025-09-27",
+        "value": 416161000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 478834000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "net_income": {
+      "label": "Net income",
+      "source": "SEC",
+      "tag": "us-gaap:NetIncomeLoss",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2024-09-28",
+        "value": 93736000000.0,
+        "form": "10-K",
+        "filed": "2024-11-01",
+        "accn": "0000320193-24-000123",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/0000320193-24-000123-index.htm"
+       },
+       {
+        "end": "2025-09-27",
+        "value": 112010000000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 132175000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "eps": {
+      "label": "EPS (diluted)",
+      "source": "SEC",
+      "tag": "us-gaap:EarningsPerShareDiluted",
+      "unit": "USD/shares",
+      "points": [
+       {
+        "end": "2024-09-28",
+        "value": 6.08,
+        "form": "10-K",
+        "filed": "2024-11-01",
+        "accn": "0000320193-24-000123",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/0000320193-24-000123-index.htm"
+       },
+       {
+        "end": "2025-09-27",
+        "value": 7.46,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 8.98,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "fcf": {
+      "label": "Free cash flow",
+      "source": "SEC",
+      "tag": "us-gaap:NetCashProvidedByUsedInOperatingActivities - us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2025-09-27",
+        "value": 98767000000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 106000000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "cash": {
+      "label": "Cash",
+      "source": "SEC",
+      "tag": "us-gaap:CashAndCashEquivalentsAtCarryingValue",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2024-09-28",
+        "value": 29943000000.0,
+        "form": "10-K",
+        "filed": "2024-11-01",
+        "accn": "0000320193-24-000123",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/0000320193-24-000123-index.htm"
+       },
+       {
+        "end": "2025-09-27",
+        "value": 35934000000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 36305000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "debt": {
+      "label": "Long-term debt",
+      "source": "SEC",
+      "tag": "us-gaap:LongTermDebtNoncurrent",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2025-09-27",
+        "value": 78328000000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 68208000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "shares": {
+      "label": "Shares (diluted)",
+      "source": "SEC",
+      "tag": "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+      "unit": "shares",
+      "points": [
+       {
+        "end": "2025-09-27",
+        "value": 15004697000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 14720306000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "buybacks": {
+      "label": "Buybacks",
+      "source": "SEC",
+      "tag": "us-gaap:PaymentsForRepurchaseOfCommonStock",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2025-09-27",
+        "value": 90711000000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 86390000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     }
+    }
+   },
+   "nvidia": {
+    "cik": 1045810,
+    "name": "NVIDIA CORP",
+    "currency": "USD",
+    "figures": {
+     "revenue": {
+      "label": "Revenue",
+      "source": "SEC",
+      "tag": "us-gaap:Revenues",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2024-01-28",
+        "value": 60922000000.0,
+        "form": "10-K",
+        "filed": "2024-02-21",
+        "accn": "0001045810-24-000029",
+        "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581024000029/0001045810-24-000029-index.htm"
+       },
+       {
+        "end": "2025-01-26",
+        "value": 130497000000.0,
+        "form": "10-K",
+        "filed": "2025-02-26",
+        "accn": "0001045810-25-000023",
+        "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/0001045810-25-000023-index.htm"
+       },
+       {
+        "end": "2026-01-25",
+        "value": 215938000000.0,
+        "form": "10-K",
+        "filed": "2026-02-25",
+        "accn": "0001045810-26-000021",
+        "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+       }
+      ]
+     },
+     "eps": {
+      "label": "EPS (diluted)",
+      "source": "SEC",
+      "tag": "us-gaap:EarningsPerShareDiluted",
+      "unit": "USD/shares",
+      "points": [
+       {
+        "end": "2024-01-28",
+        "value": 1.19,
+        "form": "10-K",
+        "filed": "2025-02-26",
+        "accn": "0001045810-25-000023",
+        "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/0001045810-25-000023-index.htm"
+       },
+       {
+        "end": "2025-01-26",
+        "value": 2.94,
+        "form": "10-K",
+        "filed": "2025-02-26",
+        "accn": "0001045810-25-000023",
+        "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/0001045810-25-000023-index.htm"
+       },
+       {
+        "end": "2026-01-25",
+        "value": 4.9,
+        "form": "10-K",
+        "filed": "2026-02-25",
+        "accn": "0001045810-26-000021",
+        "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+       }
+      ]
+     },
+     "shares": {
+      "label": "Shares (diluted)",
+      "source": "SEC",
+      "tag": "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+      "unit": "shares",
+      "points": [
+       {
+        "end": "2024-01-28",
+        "value": 24940000000.0,
+        "form": "10-K",
+        "filed": "2025-02-26",
+        "accn": "0001045810-25-000023",
+        "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/0001045810-25-000023-index.htm"
+       },
+       {
+        "end": "2025-01-26",
+        "value": 24804000000.0,
+        "form": "10-K",
+        "filed": "2025-02-26",
+        "accn": "0001045810-25-000023",
+        "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000023/0001045810-25-000023-index.htm"
+       },
+       {
+        "end": "2026-01-25",
+        "value": 24514000000.0,
+        "form": "10-K",
+        "filed": "2026-02-25",
+        "accn": "0001045810-26-000021",
+        "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/0001045810-26-000021-index.htm"
+       }
+      ]
+     }
+    }
+   },
+   "berkshire": {
+    "cik": 1067983,
+    "name": "BERKSHIRE HATHAWAY INC",
+    "currency": "USD",
+    "figures": {
+     "revenue": {
+      "label": "Revenue",
+      "source": "SEC",
+      "tag": "us-gaap:Revenues",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2022-12-31",
+        "value": 302020000000.0,
+        "form": "10-K",
+        "filed": "2024-02-26",
+        "accn": "0000950170-24-019719",
+        "url": "https://www.sec.gov/Archives/edgar/data/1067983/000095017024019719/0000950170-24-019719-index.htm"
+       },
+       {
+        "end": "2023-12-31",
+        "value": 364482000000.0,
+        "form": "10-K",
+        "filed": "2024-02-26",
+        "accn": "0000950170-24-019719",
+        "url": "https://www.sec.gov/Archives/edgar/data/1067983/000095017024019719/0000950170-24-019719-index.htm"
+       }
+      ]
+     },
+     "net_income": {
+      "label": "Net income",
+      "source": "SEC",
+      "tag": "us-gaap:NetIncomeLoss",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2022-12-31",
+        "value": -22759000000.0,
+        "form": "10-K",
+        "filed": "2024-02-26",
+        "accn": "0000950170-24-019719",
+        "url": "https://www.sec.gov/Archives/edgar/data/1067983/000095017024019719/0000950170-24-019719-index.htm"
+       },
+       {
+        "end": "2023-12-31",
+        "value": 96223000000.0,
+        "form": "10-K",
+        "filed": "2024-02-26",
+        "accn": "0000950170-24-019719",
+        "url": "https://www.sec.gov/Archives/edgar/data/1067983/000095017024019719/0000950170-24-019719-index.htm"
+       }
+      ]
+     },
+     "buybacks": {
+      "label": "Buybacks",
+      "source": "SEC",
+      "tag": "us-gaap:PaymentsForRepurchaseOfCommonStock",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2023-12-31",
+        "value": 9172000000.0,
+        "form": "10-K/A",
+        "filed": "2024-03-15",
+        "accn": "0000950170-24-030000",
+        "url": "https://www.sec.gov/Archives/edgar/data/1067983/000095017024030000/0000950170-24-030000-index.htm"
+       }
+      ]
+     }
+    }
+   },
+   "tsmc": {
+    "cik": 1046179,
+    "name": "Taiwan Semiconductor Manufacturing Company Limited",
+    "currency": "TWD",
+    "figures": {
+     "revenue": {
+      "label": "Revenue",
+      "source": "SEC",
+      "tag": "ifrs-full:Revenue",
+      "unit": "TWD",
+      "points": [
+       {
+        "end": "2022-12-31",
+        "value": 2263891300000.0,
+        "form": "20-F",
+        "filed": "2024-04-18",
+        "accn": "0001193125-24-099840",
+        "url": "https://www.sec.gov/Archives/edgar/data/1046179/000119312524099840/0001193125-24-099840-index.htm"
+       },
+       {
+        "end": "2023-12-31",
+        "value": 2161735800000.0,
+        "form": "20-F",
+        "filed": "2025-04-17",
+        "accn": "0001193125-25-083423",
+        "url": "https://www.sec.gov/Archives/edgar/data/1046179/000119312525083423/0001193125-25-083423-index.htm"
+       },
+       {
+        "end": "2024-12-31",
+        "value": 2894307700000.0,
+        "form": "20-F",
+        "filed": "2025-04-17",
+        "accn": "0001193125-25-083423",
+        "url": "https://www.sec.gov/Archives/edgar/data/1046179/000119312525083423/0001193125-25-083423-index.htm"
+       }
+      ]
+     },
+     "net_income": {
+      "label": "Net income",
+      "source": "SEC",
+      "tag": "ifrs-full:ProfitLossAttributableToOwnersOfParent",
+      "unit": "TWD",
+      "points": [
+       {
+        "end": "2023-12-31",
+        "value": 851740000000.0,
+        "form": "20-F",
+        "filed": "2025-04-17",
+        "accn": "0001193125-25-083423",
+        "url": "https://www.sec.gov/Archives/edgar/data/1046179/000119312525083423/0001193125-25-083423-index.htm"
+       },
+       {
+        "end": "2024-12-31",
+        "value": 1158380200000.0,
+        "form": "20-F",
+        "filed": "2025-04-17",
+        "accn": "0001193125-25-083423",
+        "url": "https://www.sec.gov/Archives/edgar/data/1046179/000119312525083423/0001193125-25-083423-index.htm"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "yahoo": {
+   "tsmc": {
+    "currency": "TWD",
+    "figures": {
+     "revenue": {
+      "label": "Revenue",
+      "source": "Yahoo",
+      "tag": "yahoo:annualTotalRevenue",
+      "unit": "TWD",
+      "points": [
+       {
+        "end": "2022-12-31",
+        "value": 2263891300000.0
+       },
+       {
+        "end": "2023-12-31",
+        "value": 2161735800000.0
+       },
+       {
+        "end": "2024-12-31",
+        "value": 2894307700000.0
+       },
+       {
+        "end": "2025-12-31",
+        "value": 3809054000000.0
+       }
+      ]
+     },
+     "net_income": {
+      "label": "Net income",
+      "source": "Yahoo",
+      "tag": "yahoo:annualNetIncome",
+      "unit": "TWD",
+      "points": [
+       {
+        "end": "2023-12-31",
+        "value": 851740000000.0
+       },
+       {
+        "end": "2024-12-31",
+        "value": 1158380200000.0
+       },
+       {
+        "end": "2025-12-31",
+        "value": 1717895000000.0
+       }
+      ]
+     },
+     "eps": {
+      "label": "EPS (diluted)",
+      "source": "Yahoo",
+      "tag": "yahoo:annualDilutedEPS",
+      "unit": "TWD/shares",
+      "points": [
+       {
+        "end": "2025-12-31",
+        "value": 66.25
+       }
+      ]
+     },
+     "shares": {
+      "label": "Shares (diluted)",
+      "source": "Yahoo",
+      "tag": "yahoo:annualDilutedAverageShares",
+      "unit": "shares",
+      "points": [
+       {
+        "end": "2025-12-31",
+        "value": 25930000000.0
+       }
+      ]
+     },
+     "buybacks": {
+      "label": "Buybacks",
+      "source": "Yahoo",
+      "tag": "yahoo:annualRepurchaseOfCapitalStock",
+      "unit": "TWD",
+      "points": [
+       {
+        "end": "2025-12-31",
+        "value": 1000000000.0
+       }
+      ]
+     }
+    }
+   }
+  },
+  "merge": {
+   "tsmc": {
+    "currency": "TWD",
+    "figures": {
+     "revenue": {
+      "label": "Revenue",
+      "source": "Yahoo",
+      "tag": "yahoo:annualTotalRevenue",
+      "unit": "TWD",
+      "points": [
+       {
+        "end": "2022-12-31",
+        "value": 2263891300000.0
+       },
+       {
+        "end": "2023-12-31",
+        "value": 2161735800000.0
+       },
+       {
+        "end": "2024-12-31",
+        "value": 2894307700000.0
+       },
+       {
+        "end": "2025-12-31",
+        "value": 3809054000000.0
+       }
+      ]
+     },
+     "net_income": {
+      "label": "Net income",
+      "source": "Yahoo",
+      "tag": "yahoo:annualNetIncome",
+      "unit": "TWD",
+      "points": [
+       {
+        "end": "2023-12-31",
+        "value": 851740000000.0
+       },
+       {
+        "end": "2024-12-31",
+        "value": 1158380200000.0
+       },
+       {
+        "end": "2025-12-31",
+        "value": 1717895000000.0
+       }
+      ]
+     },
+     "eps": {
+      "label": "EPS (diluted)",
+      "source": "Yahoo",
+      "tag": "yahoo:annualDilutedEPS",
+      "unit": "TWD/shares",
+      "points": [
+       {
+        "end": "2025-12-31",
+        "value": 66.25
+       }
+      ]
+     },
+     "shares": {
+      "label": "Shares (diluted)",
+      "source": "Yahoo",
+      "tag": "yahoo:annualDilutedAverageShares",
+      "unit": "shares",
+      "points": [
+       {
+        "end": "2025-12-31",
+        "value": 25930000000.0
+       }
+      ]
+     },
+     "buybacks": {
+      "label": "Buybacks",
+      "source": "Yahoo",
+      "tag": "yahoo:annualRepurchaseOfCapitalStock",
+      "unit": "TWD",
+      "points": [
+       {
+        "end": "2025-12-31",
+        "value": 1000000000.0
+       }
+      ]
+     }
+    },
+    "source": "Yahoo",
+    "last_filed": null
+   },
+   "apple_no_yahoo": {
+    "currency": "USD",
+    "figures": {
+     "revenue": {
+      "label": "Revenue",
+      "source": "SEC",
+      "tag": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2023-09-30",
+        "value": 383285000000.0,
+        "form": "10-K",
+        "filed": "2024-11-01",
+        "accn": "0000320193-24-000123",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/0000320193-24-000123-index.htm"
+       },
+       {
+        "end": "2024-09-28",
+        "value": 391035000000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2025-09-27",
+        "value": 416161000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 478834000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "net_income": {
+      "label": "Net income",
+      "source": "SEC",
+      "tag": "us-gaap:NetIncomeLoss",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2024-09-28",
+        "value": 93736000000.0,
+        "form": "10-K",
+        "filed": "2024-11-01",
+        "accn": "0000320193-24-000123",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/0000320193-24-000123-index.htm"
+       },
+       {
+        "end": "2025-09-27",
+        "value": 112010000000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 132175000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "eps": {
+      "label": "EPS (diluted)",
+      "source": "SEC",
+      "tag": "us-gaap:EarningsPerShareDiluted",
+      "unit": "USD/shares",
+      "points": [
+       {
+        "end": "2024-09-28",
+        "value": 6.08,
+        "form": "10-K",
+        "filed": "2024-11-01",
+        "accn": "0000320193-24-000123",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/0000320193-24-000123-index.htm"
+       },
+       {
+        "end": "2025-09-27",
+        "value": 7.46,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 8.98,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "fcf": {
+      "label": "Free cash flow",
+      "source": "SEC",
+      "tag": "us-gaap:NetCashProvidedByUsedInOperatingActivities - us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2025-09-27",
+        "value": 98767000000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 106000000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "cash": {
+      "label": "Cash",
+      "source": "SEC",
+      "tag": "us-gaap:CashAndCashEquivalentsAtCarryingValue",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2024-09-28",
+        "value": 29943000000.0,
+        "form": "10-K",
+        "filed": "2024-11-01",
+        "accn": "0000320193-24-000123",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/0000320193-24-000123-index.htm"
+       },
+       {
+        "end": "2025-09-27",
+        "value": 35934000000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 36305000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "debt": {
+      "label": "Long-term debt",
+      "source": "SEC",
+      "tag": "us-gaap:LongTermDebtNoncurrent",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2025-09-27",
+        "value": 78328000000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 68208000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "shares": {
+      "label": "Shares (diluted)",
+      "source": "SEC",
+      "tag": "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+      "unit": "shares",
+      "points": [
+       {
+        "end": "2025-09-27",
+        "value": 15004697000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 14720306000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     },
+     "buybacks": {
+      "label": "Buybacks",
+      "source": "SEC",
+      "tag": "us-gaap:PaymentsForRepurchaseOfCommonStock",
+      "unit": "USD",
+      "points": [
+       {
+        "end": "2025-09-27",
+        "value": 90711000000.0,
+        "form": "10-K",
+        "filed": "2025-10-31",
+        "accn": "0000320193-25-000079",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019325000079/0000320193-25-000079-index.htm"
+       },
+       {
+        "end": "2026-09-26",
+        "value": 86390000000.0,
+        "form": "10-K",
+        "filed": "2026-11-03",
+        "accn": "0000320193-26-000026",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.htm"
+       }
+      ]
+     }
+    },
+    "source": "SEC",
+    "last_filed": "2026-11-03"
+   }
+  }
+ }
+}
