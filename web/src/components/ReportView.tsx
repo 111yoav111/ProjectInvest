@@ -4,6 +4,9 @@ import type { Chart, Report } from "../api";
 import { SERIES, sqlTime } from "../format";
 import { extLink, hostOf, safeUrl } from "../safe";
 
+/** A side-by-side table in a section (`compare` gives it ready): the first column names the row. */
+type SecTable = { columns: string[]; rows: (string | number)[][]; flags?: string[] };
+
 const SIGNAL_LABEL: Record<string, string> = { bullish: "Bullish", bearish: "Bearish", neutral: "Neutral", mixed: "Mixed", "n/a": "No data" };
 
 export function ReportView({ report }: { report: Report }) {
@@ -52,6 +55,7 @@ export function ReportView({ report }: { report: Report }) {
           <h3>{s.title} <span className={`signal ${s.signal ?? "n/a"}`}>{SIGNAL_LABEL[s.signal ?? "n/a"]}</span></h3>
           {s.points && s.points.length > 0 && <ul>{s.points.map((p, j) => <li key={j}>{p}</li>)}</ul>}
           {s.chart && <ReportChart chart={s.chart} />}
+          {"table" in s && <ReportTable t={(s as { table?: unknown }).table} label={s.title} />}
           {s.sources && s.sources.length > 0 && (
             <div className="sources">
               {s.sources.filter((x) => safeUrl(x?.url)).map((x, j) => (
@@ -83,6 +87,30 @@ export function ReportView({ report }: { report: Report }) {
         </div>
       )}
       <p className="muted small" style={{ marginTop: 16 }}>Not financial advice. Data can be delayed or wrong; verify with the sources.</p>
+    </div>
+  );
+}
+
+function ReportTable({ t, label }: { t: unknown; label: string }) {
+  // From an AI report: anything malformed shows nothing.
+  const x = t as SecTable | null;
+  if (!x || !Array.isArray(x.columns) || !Array.isArray(x.rows) || x.columns.length < 2) return null;
+  const rows = x.rows.filter(Array.isArray).slice(0, 40);
+  const cell = (v: unknown) => (v == null || v === "" || v === "n/a" ? <span className="muted">n/a</span> : String(v));
+  return (
+    <div className="table-wrap rep-table" tabIndex={0} role="region" aria-label={`${label}: table`}>
+      <table>
+        <thead><tr>{x.columns.slice(0, 6).map((c, i) => <th key={i} scope="col">{String(c ?? "")}</th>)}</tr></thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              <th scope="row">{String(r[0] ?? "")}</th>
+              {x.columns.slice(1, 6).map((_, j) => <td key={j}>{cell(r[j + 1])}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {Array.isArray(x.flags) && x.flags.slice(0, 4).map((f, i) => <p key={i} className="small warn-text rep-flag">⚠ {String(f)}</p>)}
     </div>
   );
 }

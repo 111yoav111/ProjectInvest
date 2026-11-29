@@ -20,6 +20,7 @@ document (small on purpose: tokens are time and money).
                                                     guidance as quoted, with period and units, and what changed
   python -m invest.tools move NVDA [--date YYYY-MM-DD]   one day's move: z-score vs its own volatility, net of market and
                                                     sector, and what is timestamped inside its window (the cause rule)
+  python -m invest.tools compare NVDA AMD [AVGO INTC]  side by side, each figure with its period end (one ticker: vs its peers)
   python -m invest.tools timing NVDA [--view 30m|15m|1h]   time of day the low usually falls (with chance baseline)
   python -m invest.tools universe sp500 [--refresh]        the tickers in a scan universe
   python -m invest.tools scan [--universe sp500] [--style dip|long_term|momentum|value] [--top 12]
@@ -275,6 +276,7 @@ def main(argv=None) -> int:
     p.add_argument("--max", type=int, default=6000); p.add_argument("--offset", type=int, default=0)
     p = sub.add_parser("earnings"); p.add_argument("ticker")
     p = sub.add_parser("move"); p.add_argument("ticker"); p.add_argument("--date")
+    p = sub.add_parser("compare"); p.add_argument("tickers", nargs="+")
     p = sub.add_parser("officials"); p.add_argument("action", choices=["overview", "person", "ticker", "uk", "executive", "eu"]); p.add_argument("name", nargs="?")
     p.add_argument("--years"); p.add_argument("--limit", type=int, default=40)
     p = sub.add_parser("timing"); p.add_argument("ticker"); p.add_argument("--view", default="1h", choices=["15m", "30m", "1h"])
@@ -302,8 +304,8 @@ def main(argv=None) -> int:
         # every symbol from the command line is checked once, here (they reach URLs, cache keys and the advisor's text)
         if t and a.cmd != "edit":
             t = a.ticker = valid_ticker(t)
-        if a.cmd in ("quote", "fundamentals-check"):
-            a.tickers = [valid_ticker(x) for x in a.tickers][:200]
+        if a.cmd in ("quote", "fundamentals-check", "compare"):
+            a.tickers = [valid_ticker(x) for x in a.tickers][:4 if a.cmd == "compare" else 200]
         if a.cmd == "peers-set":
             a.add, a.remove = [valid_ticker(x) for x in a.add], [valid_ticker(x) for x in a.remove]
         if a.cmd == "portfolio":
@@ -349,6 +351,9 @@ def main(argv=None) -> int:
         elif a.cmd == "move":
             from . import move
             out(move.explain(t, a.date))
+        elif a.cmd == "compare":
+            from . import compare
+            out(compare.compare(a.tickers))
         elif a.cmd == "officials":
             from . import officials
             if a.action in ("person", "ticker") and not a.name:

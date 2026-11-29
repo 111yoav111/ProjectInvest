@@ -96,6 +96,7 @@ python -m invest.tools filing TICKER --form 10-K|10-Q|8-K --section 1A|mda|7|2.0
                                                      # factor paragraphs added/removed since the filing before
 python -m invest.tools earnings TICKER               # last results press release (8-K 2.02) vs the one before: guidance quoted
 python -m invest.tools move TICKER --date YYYY-MM-DD # one day's move: z vs own volatility, net of market/sector, window
+python -m invest.tools compare A B [C D]             # side by side, each figure with its period end; `table` goes in a section
 python -m invest.tools timing TICKER [--view 1h|30m|15m]   # time of day the low usually falls, vs chance (also the app's Timing page)
 python -m invest.tools alerts                        # big moves + earnings within 7 days on holdings
 python -m invest.tools macro                         # Fed range, Treasury yields/curve, FOMC results + next dates, CPI, jobs (7A world)
@@ -234,6 +235,8 @@ company news for holdings that moved. Keep it under ~15 bullet points total.
 - Sections in order 1–8 with titles like `"4 · Insiders & funds"`. 2–5 points each, one line per point.
   A section that states facts needs at least one source URL, or the save is refused.
 - Web facts carry their date in the point: `"Raised FY guidance to $X (Nov 6, company release)"`.
+- `table` is optional: `{"columns": ["", "A", "B"], "rows": [["Revenue (Q)", "57.0B", "9.2B"]], "flags": [...]}`. Paste
+  `compare`'s `table` as it is (its period-end rows and flags included); never fill an "n/a".
 - `chart` is optional: `bar` (labels/values) or `line` (`series: [{name, points: [[date, value], ...]}]`).
   Add one only where it explains faster than text (pattern outcomes, peer comparison, revenue trend).
 - `sources[].url` must be http(s). Write the JSON with the Write tool to `.inbox/report.json` (repo root,

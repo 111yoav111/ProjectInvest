@@ -1090,3 +1090,10 @@ a.inf-award { color: inherit; text-decoration: none; }
 a.inf-award:hover { text-decoration: underline; }
 .inf-overlap { margin-top: 10px; display: grid; gap: 3px; }
 .inf-foot { margin-top: 8px; overflow-wrap: anywhere; }
+
+/* feature: advisor-b */
+.rep-table { margin-top: 10px; }
+.rep-table table { font-size: 13px; }
+.rep-table tbody th { position: sticky; inset-inline-start: 0; background: var(--surface); text-align: left; font-weight: 500; color: var(--text-2); white-space: nowrap; }
+.rep-table td { font-variant-numeric: tabular-nums; }
+.rep-flag { margin: 6px 0 0; }
