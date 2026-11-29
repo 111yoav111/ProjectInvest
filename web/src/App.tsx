@@ -7,6 +7,7 @@ import { lockUnusable, unlock } from "./lock";
 import * as offline from "./offline";
 import { Dashboard } from "./pages/Dashboard";
 import { Hint } from "./components/Hint";
+import { navigate } from "./viewNav";
 
 // Pages other than the dashboard load when first opened: a smaller app to start (phone and PC).
 const UpdateBar = lazy(() => import("./components/UpdateBar").then((m) => ({ default: m.UpdateBar })));
@@ -24,6 +25,7 @@ const WidgetStudio = lazy(() => import("./widget/WidgetStudio").then((m) => ({ d
 const WeeklyStudio = lazy(() => import("./weekly/WeeklyStudio").then((m) => ({ default: m.WeeklyStudio })));
 const WeeklyPopup = lazy(() => import("./weekly/WeeklyCard").then((m) => ({ default: m.WeeklyPopup })));
 const CalendarPage = lazy(() => import("./pages/CalendarPage").then((m) => ({ default: m.CalendarPage })));
+const PortfolioPage = lazy(() => import("./pages/PortfolioPage").then((m) => ({ default: m.PortfolioPage })));
 
 type Tab = "portfolio" | "watchlist" | "timing" | "insiders" | "alerts" | "settings";
 // Drawn icons (Unicode symbols render inconsistently across Android fonts).
@@ -47,7 +49,7 @@ const RELOCK_AFTER_MS = 60_000;
 const alerts = () => import("./notify/client");
 
 type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null; insiders?: string;
-               studio?: "widget" | "weekly"; calendar?: boolean };
+               studio?: "widget" | "weekly"; calendar?: boolean; breakdown?: boolean };
 /** decodeURIComponent that never throws: a stray "%" in a typed or pasted address keeps the raw text. */
 function decode(s: string): string {
   try { return decodeURIComponent(s); } catch { return s; }
@@ -64,6 +66,7 @@ function parseHash(tabs: [Tab, string][]): Route {
     return { tab: "insiders", stock: null, sector: null, q: null, insiders: path.slice("insiders".length) };
   if (path.startsWith("timing/")) return { tab: "timing", stock: null, sector: null, q: null, timing: decode(path.slice(7)).toUpperCase() || null };
   if (path === "calendar") return { tab: "portfolio", stock: null, sector: null, q: null, calendar: true };
+  if (path === "portfolio/breakdown") return { tab: "portfolio", stock: null, sector: null, q: null, breakdown: true };
   if (path === "search") return { tab: "portfolio", stock: null, sector: null, q: null, search: true };
   if (path === "widget" || path === "weekly") return { tab: "settings", stock: null, sector: null, q: null, studio: path };
   if (path.startsWith("sector/")) return { tab: "portfolio", stock: null, sector: decode(path.slice(7)) || null, q: null };
@@ -337,6 +340,11 @@ export default function App() {
   const stale = snap ? offlineAt != null || !!snap.price_errors || Date.now() / 1000 - pricesAt > (settings?.refresh_seconds ?? 60) * 2 : true;
   const go = (t: Tab) => { inApp.current = true; window.location.hash = `#/${t}`; };
   const openStock = (t: string) => { inApp.current = true; window.location.hash = `#/stock/${encodeURIComponent(t)}`; };
+  const openBreakdown = () => {
+    import("./pages/PortfolioPage").catch(() => undefined);
+    navigate(() => { inApp.current = true; window.location.hash = "#/portfolio/breakdown"; },
+             () => !!document.querySelector(".pf-page"), () => document.querySelector<HTMLElement>(".pf-title"));
+  };
   const openSearch = () => { inApp.current = true; window.location.hash = "#/search"; };
   const openTiming = (t: string) => { inApp.current = true; window.location.hash = `#/timing/${encodeURIComponent(t)}`; };
   const openCalendar = () => { inApp.current = true; };
@@ -416,6 +424,9 @@ export default function App() {
         <WeeklyStudio snap={snap} onBack={back} onOpenStock={openStock} />
       ) : route.calendar ? (
         <CalendarPage holdings={snap.holdings} onBack={back} onOpenStock={openStock} />
+      ) : route.breakdown ? (
+        <PortfolioPage snap={snap} onOpenStock={openStock}
+                       onBack={() => navigate(back, () => !!document.querySelector(".hero-total"), () => document.querySelector<HTMLElement>(".hero-total"))} />
       ) : route.search ? (
         <SearchPage holdings={snap.holdings} onOpen={openStock} onBack={back} tab={phone} />
       ) : route.sector ? (
@@ -425,7 +436,8 @@ export default function App() {
         <StockPage key={route.stock} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
                    base={snap.base_currency} onBack={back} onChanged={reload} onTiming={openTiming} />
       ) : tab === "portfolio" ? (
-        <Dashboard snap={snap} settings={settings} tick={tick} asOf={offlineAt} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector} onOpenCalendar={openCalendar} />
+        <Dashboard snap={snap} settings={settings} tick={tick} asOf={offlineAt} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector}
+                   onOpenCalendar={openCalendar} onOpenPortfolio={openBreakdown} />
       ) : tab === "watchlist" ? (
         <Watchlist tick={tick} onOpenStock={openStock} />
       ) : tab === "timing" ? (
