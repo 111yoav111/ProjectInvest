@@ -9,6 +9,7 @@ import { RangePicker } from "../components/RangePicker";
 import { FamousFunds } from "../components/FamousFunds";
 import { YearlyFigures } from "../components/YearlyFigures";
 import { extLink } from "../safe";
+import { GovContractsCard, LobbyingCard } from "../components/Influence";
 
 const SESSION = { pre: "Pre-market", post: "After hours" } as const;
 const STATE = { open: "Market open", pre: "Pre-market", post: "After hours", closed: "Market closed", "24h": "Trades 24/7" } as const;
@@ -236,6 +237,11 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
           </div>
         </div>
       )}
+
+      {d && d.kind === "stock" && d.name && d.name !== ticker && <>
+        <GovContractsCard ticker={ticker} name={d.name} />
+        <LobbyingCard ticker={ticker} name={d.name} />
+      </>}
 
       {onTiming && (
         <button className="btn big" onClick={() => onTiming(ticker)}>◷ Time of day: when is {ticker} usually at its low?</button>

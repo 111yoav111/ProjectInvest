@@ -1074,3 +1074,19 @@ dialog .fin-bars { height: 56px; margin-bottom: 8px; }
 .fin-table th { cursor: default; }
 .fin-table td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
 .fin-table td:first-child, .fin-table th:first-child { text-align: left; }
+
+/* feature: influence */
+.inf-card { padding-top: 14px; padding-bottom: 14px; }
+.inf-head { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.inf-head h2 { margin: 0 0 6px; }
+.inf-why { flex-basis: 100%; margin: 2px 0 8px; }
+.inf-lobby { margin: 0; flex: 1 1 0; min-width: 0; line-height: 1.5; }
+.inf-bars { display: flex; align-items: flex-end; gap: 6px; height: 44px; margin: 8px 0 10px; max-width: 240px; }
+.inf-bar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; font-size: 10px; }
+.inf-bar i { display: block; width: 100%; border-radius: 3px 3px 0 0; background: #5598e7; min-height: 2px; }
+.inf-bar i.soft { opacity: 0.45; }
+.inf-line { display: block; margin-top: 4px; }
+a.inf-award { color: inherit; text-decoration: none; }
+a.inf-award:hover { text-decoration: underline; }
+.inf-overlap { margin-top: 10px; display: grid; gap: 3px; }
+.inf-foot { margin-top: 8px; overflow-wrap: anywhere; }
