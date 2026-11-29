@@ -1,6 +1,6 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
-import type { StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, Trade, WatchItem } from "../api";
+import type { LobbyingAnswer, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
 import { asOf, historySeries, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
@@ -333,6 +333,21 @@ export class LocalBackend implements Backend {
   macro = async () => (await import("./macro")).macro();
   /** Ten years of yearly figures: SEC filings with the user's contact, else Yahoo (local/fundamentals.ts). */
   stockFinancials = async (ticker: string) => (await import("./fundamentals")).stockFinancials(validTicker(ticker), await this.contact());
+  /** Government contracts (USAspending.gov) and lobbying (LDA.gov), read on the phone; null = nothing to show. */
+  async stockContracts(ticker: string, name: string) {
+    validTicker(ticker);
+    return { contracts: await (await import("./gov")).stockContracts(name) };
+  }
+  async stockLobbying(ticker: string, name: string): Promise<LobbyingAnswer> {
+    const t = validTicker(ticker), lob = await import("./lobbying");
+    const l = await lob.lobbying(name);
+    if (!l?.issues.length) return { lobbying: l, overlap: [], partial: false };
+    try {   // officials' trades only when the Insiders tab has already read them: the stock page never starts that
+      const people = (await this.ins()).tradersIfRead(t);
+      if (!people?.length) return { lobbying: l, overlap: [], partial: false };
+      const h = await lob.house();
+      return { lobbying: l, overlap: lob.overlap(people, l.issues, h), partial: false, committees_as_of: h.published };
+    } catch { return { lobbying: l, overlap: [], partial: false }; }
 
   /** Time-of-day statistics, computed on the phone (same algorithm as the PC: packages/intraday_timing). */
   private timingCache = new Map<string, { at: number; res: Timing }>();

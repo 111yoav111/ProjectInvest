@@ -325,7 +325,7 @@ export function ticker(symbol: string): InsidersCompany["officials"] & { partial
 /** The officials who traded this stock, only when the Insiders tab has already read the reports (null otherwise):
  *  the stock page's lobbying cross-link never starts reading House reports on its own. */
 export function tradersIfRead(symbol: string): InsidersCompany["officials"]["people"] | null {
-  if (state.house.state === "idle" || state.house.busy()) return null;
+  if (state.house.state !== "ready" || Date.now() - state.house.loadedAt > FRESH) return null;     // read, and fresh: ticker() starts nothing
   return ticker(symbol).people;
 }
 

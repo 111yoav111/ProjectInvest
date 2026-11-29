@@ -302,6 +302,18 @@ export type FinFigure = { label: string; source: "SEC" | "Yahoo"; tag: string; u
 export type StockFinancials = {
   ticker: string; cik: number | null; name: string | null; currency: string | null; source: string | null;
   last_filed: string | null; figures: Partial<Record<FinKey, FinFigure>>; notes: string[]; fetched_at: number;
+/** Government contracts (USAspending.gov) and lobbying (LDA.gov) on the stock page: null = nothing to show. */
+export type GovContracts = {
+  matched: { name: string; uei: string; how: "parent" | "name"; url: string; recipients: number };
+  years: { fy: number; amount: number; still_reported?: boolean }[] | null; agencies: { name: string; amount: number }[];
+  largest: { id: string | null; recipient: string | null; amount: number; agency: string | null; start: string | null; what: string | null; url: string } | null;
+  as_of: string; source: string; source_url: string;
+export type Lobbying = {
+  client: string; total: number; quarters: { year: number; quarter: number; amount: number; own_report: boolean; firms: number }[];
+  period: string; self_filer: boolean; firms: number; issues: { code: string; label: string; reports: number }[]; bills: string[];
+  reports: number; document: string | null; search_url: string; retrieved: string; source: string; disclaimer: string;
+export type LobbyingOverlap = { name: string; district: string; buys: number; sells: number; committees: string[]; issues: string[] };
+export type LobbyingAnswer = { lobbying: Lobbying | null; overlap: LobbyingOverlap[]; partial: boolean; committees_as_of?: string | null };
 export interface Backend {
   readonly kind: "server" | "phone";
   portfolio(force?: boolean): Promise<Snapshot>;
@@ -328,6 +340,8 @@ export interface Backend {
   macro?(): Promise<Macro>;
   /** Ten years of yearly figures; a backend without them leaves the stock page's yearly row out. */
   stockFinancials?(ticker: string): Promise<StockFinancials>;
+  stockContracts?(ticker: string, name: string): Promise<{ contracts: GovContracts | null }>;
+  stockLobbying?(ticker: string, name: string): Promise<LobbyingAnswer>;
   sector(name: string): Promise<SectorDetail>;
   timing(ticker: string, view: TimingView): Promise<Timing>;
   // Insiders tab (the phone reads a window of recent reports itself; the PC server reads whole years)
@@ -400,6 +414,8 @@ export class ServerBackend implements Backend {
   stockCalendar = (t: string) => this.req<StockCalendar>("GET", `/api/stock/${encodeURIComponent(t)}/calendar`);
   macro = () => this.req<Macro>("GET", "/api/macro");
   stockFinancials = (t: string) => this.req<StockFinancials>("GET", `/api/stock/${encodeURIComponent(t)}/financials`);
+  stockContracts = (t: string, name: string) => this.req<{ contracts: GovContracts | null }>("GET", `/api/stock/${encodeURIComponent(t)}/contracts?name=${encodeURIComponent(name)}`);
+  stockLobbying = (t: string, name: string) => this.req<LobbyingAnswer>("GET", `/api/stock/${encodeURIComponent(t)}/lobbying?name=${encodeURIComponent(name)}`);
   sector = (name: string) => this.req<SectorDetail>("GET", `/api/sector/${encodeURIComponent(name)}`);
   patterns = (t: string, window: string) => this.req<PatternPage>("GET", `/api/patterns/${encodeURIComponent(t)}?window=${window}`);
   insidersStatus = (year: number) => this.req<InsidersStatus>("GET", `/api/insiders/status?year=${year}`);
@@ -455,6 +471,8 @@ export const api: Omit<Backend, "kind"> = {
   stockCalendar: (t) => active.stockCalendar(t),
   macro: () => active.macro ? active.macro() : Promise.reject(new Error("Not available here")),
   stockFinancials: (t) => active.stockFinancials ? active.stockFinancials(t) : Promise.reject(new Error("Not available here")),
+  stockContracts: (t, n) => active.stockContracts ? active.stockContracts(t, n) : Promise.resolve({ contracts: null }),
+  stockLobbying: (t, n) => active.stockLobbying ? active.stockLobbying(t, n) : Promise.resolve({ lobbying: null, overlap: [], partial: false }),
   sector: (n) => active.sector(n),
   timing: (t, v) => active.timing(t, v),
   insidersStatus: (y) => active.insidersStatus(y),
