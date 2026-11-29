@@ -294,6 +294,14 @@ export type Macro = {
   as_of: number;
 };
 
+/** Ten years of yearly figures (PC: backend/invest/fundamentals.py; phone: local/fundamentals.ts). Each figure comes
+ *  whole from one source: "SEC" values carry their filing (form, filed date, link); "Yahoo" fills what the SEC lacks. */
+export type FinKey = "revenue" | "net_income" | "eps" | "fcf" | "cash" | "debt" | "shares" | "buybacks";
+export type FinPoint = { end: string; value: number; form?: string; filed?: string | null; accn?: string | null; url?: string | null };
+export type FinFigure = { label: string; source: "SEC" | "Yahoo"; tag: string; unit: string; points: FinPoint[] };
+export type StockFinancials = {
+  ticker: string; cik: number | null; name: string | null; currency: string | null; source: string | null;
+  last_filed: string | null; figures: Partial<Record<FinKey, FinFigure>>; notes: string[]; fetched_at: number;
 export interface Backend {
   readonly kind: "server" | "phone";
   portfolio(force?: boolean): Promise<Snapshot>;
@@ -318,6 +326,8 @@ export interface Backend {
   stockCalendar(ticker: string): Promise<StockCalendar>;
   /** The rates strip and the calendar's Fed / Treasury / BLS events. */
   macro?(): Promise<Macro>;
+  /** Ten years of yearly figures; a backend without them leaves the stock page's yearly row out. */
+  stockFinancials?(ticker: string): Promise<StockFinancials>;
   sector(name: string): Promise<SectorDetail>;
   timing(ticker: string, view: TimingView): Promise<Timing>;
   // Insiders tab (the phone reads a window of recent reports itself; the PC server reads whole years)
@@ -389,6 +399,7 @@ export class ServerBackend implements Backend {
   stockSeries = (t: string, range: string) => this.req<StockSeries>("GET", `/api/stock/${encodeURIComponent(t)}/series?range=${range}`);
   stockCalendar = (t: string) => this.req<StockCalendar>("GET", `/api/stock/${encodeURIComponent(t)}/calendar`);
   macro = () => this.req<Macro>("GET", "/api/macro");
+  stockFinancials = (t: string) => this.req<StockFinancials>("GET", `/api/stock/${encodeURIComponent(t)}/financials`);
   sector = (name: string) => this.req<SectorDetail>("GET", `/api/sector/${encodeURIComponent(name)}`);
   patterns = (t: string, window: string) => this.req<PatternPage>("GET", `/api/patterns/${encodeURIComponent(t)}?window=${window}`);
   insidersStatus = (year: number) => this.req<InsidersStatus>("GET", `/api/insiders/status?year=${year}`);
@@ -443,6 +454,7 @@ export const api: Omit<Backend, "kind"> = {
   stockSeries: (t, r) => active.stockSeries(t, r),
   stockCalendar: (t) => active.stockCalendar(t),
   macro: () => active.macro ? active.macro() : Promise.reject(new Error("Not available here")),
+  stockFinancials: (t) => active.stockFinancials ? active.stockFinancials(t) : Promise.reject(new Error("Not available here")),
   sector: (n) => active.sector(n),
   timing: (t, v) => active.timing(t, v),
   insidersStatus: (y) => active.insidersStatus(y),

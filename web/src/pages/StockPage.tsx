@@ -7,6 +7,7 @@ import { confirmDeleteHolding, HoldingModal, Modal, TradesModal } from "../compo
 import { axisDate, money, pct, price, seriesChange, shares, signedMoney, signedPrice, tipDate, tone } from "../format";
 import { RangePicker } from "../components/RangePicker";
 import { FamousFunds } from "../components/FamousFunds";
+import { YearlyFigures } from "../components/YearlyFigures";
 import { extLink } from "../safe";
 
 const SESSION = { pre: "Pre-market", post: "After hours" } as const;
@@ -278,7 +279,7 @@ function Analysis({ d, cur }: { d: StockDetail; cur: string }) {
   const mix = a?.mix;
   const total = mix ? mix.strong_buy + mix.buy + mix.hold + mix.sell + mix.strong_sell : 0;
   const hasHealth = f && [f.rev_growth, f.op_margin, f.net_margin, f.debt_to_equity, f.free_cash_flow].some((x) => x != null);
-  if (!t && !mix && !hasHealth) return null;
+  if (!t && !mix && !hasHealth && !getBackend().stockFinancials) return null;
   return (
     <div className="card">
       <h2>Analysis</h2>
@@ -327,6 +328,7 @@ function Analysis({ d, cur }: { d: StockDetail; cur: string }) {
           </div>
         </div>
       )}
+      <YearlyFigures ticker={d.ticker} />
     </div>
   );
 }
