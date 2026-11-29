@@ -12,14 +12,15 @@ import { ExportModal } from "../components/ExportModal";
 import { ImportModal } from "../components/ImportModal";
 import { CashModal, confirmDeleteHolding, HoldingModal, TradesModal } from "../components/Modals";
 import { Hint } from "../components/Hint";
+import { RatesStrip } from "../components/RatesStrip";
 import { phoneUi } from "../device";
 import { localDay, money, pct, price, signedMoney, tone } from "../format";
 
-export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenStock, onOpenSector, asOf }: {
+export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenStock, onOpenSector, asOf, onOpenCalendar }: {
   snap: Snapshot; settings: Settings; tick: number;
   asOf?: number | null;                  // phone, offline: the numbers are a saved snapshot from then
   onReload: () => void; onSettings: (p: Record<string, unknown>) => void; onOpenStock?: (t: string) => void;
-  onOpenSector?: (name: string) => void;
+  onOpenSector?: (name: string) => void; onOpenCalendar?: () => void;
 }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Holding | null>(null);
@@ -105,6 +106,8 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
           <button className="btn primary" onClick={() => setAdding(true)}>+ Add holding</button>
         </div>}
       </section>}
+
+      <RatesStrip refreshKey={tick} onOpen={onOpenCalendar} />
 
       {snap.missing_quotes.length > 0 && (
         <div className="note" style={{ marginBottom: 16 }}>

@@ -1000,3 +1000,21 @@ body.phone-ui .hero-actions.compact .btn.primary { grid-column: auto; }
 /* phone offline mode: the saved numbers, under a small "As of 10:42 · offline" bar */
 .offline-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 6px 12px; border: 1px solid var(--glass-border, var(--border));
   border-radius: 10px; background: var(--surface-2); color: var(--text-2); font-size: 12px; }
+
+/* feature: macro */
+/* Dashboard: the rates strip (one link to the calendar) */
+.rates-strip { display: flex; align-items: center; gap: 4px 28px; padding: 12px 16px; margin-bottom: 16px; text-decoration: none; color: inherit;
+  min-height: 62px; transition: border-color 0.15s ease, background 0.15s ease; }
+.rates-strip:hover { border-color: rgba(var(--accent-rgb), 0.45); }
+.rates-strip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rates-strip-slot { height: 62px; margin-bottom: 16px; border-radius: var(--radius); }
+.rs-cell { display: flex; flex-direction: column; min-width: 0; }
+.rs-label { color: var(--muted); font-size: 12px; }
+.rs-value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rs-value.warn { color: var(--warn); }
+.rs-go { margin-left: auto; color: var(--muted); display: flex; }
+.rs-go svg { width: 18px; height: 18px; }
+@container page (max-width: 560px) {
+  .rates-strip { display: grid; grid-template-columns: repeat(4, minmax(0, auto)) 18px; justify-content: space-between; gap: 4px 10px; padding: 10px 12px; }
+  .rs-value { font-size: 13px; }
+}
