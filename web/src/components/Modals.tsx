@@ -171,6 +171,7 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
   const [price, setPrice] = useState("");
   const [fee, setFee] = useState("");
   const [date, setDate] = useState("");
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const f = useId();      // ids that tie each visible label to its box
@@ -193,7 +194,7 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
       } else if (mode === "amount") {
         await api.setHolding({ mode, ticker, amount: n(amount), currency: base, cost_basis: n(basis), date: date || undefined });
       } else {
-        await api.addTrade({ ticker, side, shares: n(shares), price: n(price), fee: n(fee) ?? 0, date: date || undefined });
+        await api.addTrade({ ticker, side, shares: n(shares), price: n(price), fee: n(fee) ?? 0, date: date || undefined, note: note.trim() || undefined });
       }
       onSaved();
       onClose();
@@ -248,6 +249,8 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
               <div className="field"><label htmlFor={`${f}-px`}>Price per share</label><input id={`${f}-px`} inputMode="decimal" autoComplete="off" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
               <div className="field"><label htmlFor={`${f}-fee`}>Fee</label><input id={`${f}-fee`} inputMode="decimal" autoComplete="off" value={fee} onChange={(e) => setFee(e.target.value)} placeholder="0" /></div>
             </div>
+            <div className="field"><label htmlFor={`${f}-note`}>{side === "buy" ? "Why I bought (optional)" : "Why I sold (optional)"}</label>
+              <input id={`${f}-note`} name="note" maxLength={500} autoComplete="off" value={note} onChange={(e) => setNote(e.target.value)} /></div>
             <p className="hint small muted">Adds to your trade history (average-cost method). Switching a holding to Shares/Money mode replaces its trades.</p>
           </>
         )}
@@ -318,7 +321,7 @@ export function TradesModal({ holding, onClose, onChanged }: { holding: Holding;
             <tbody>
               {trades.map((t) => (
                 <tr key={t.id}>
-                  <td>{t.date}</td><td>{t.side}</td>
+                  <td>{t.date}{t.note && <div className="muted small trade-note">{t.note}</div>}</td><td>{t.side}</td>
                   <td>{shares(t.shares)}{t.split_factor && t.split_factor !== 1
                     ? <div className="muted small" title="A stock split happened after this entry. Prices today are in post-split shares, so totals count it this way. The money paid is unchanged.">= {shares(t.shares * t.split_factor)} after the split</div> : null}</td>
                   <td>{t.cost_known ? money(t.price, holding.currency) : "—"}</td>

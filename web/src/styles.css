@@ -1112,3 +1112,16 @@ a.inf-award { color: inherit; text-decoration: none; }
 a.inf-award:hover { text-decoration: underline; }
 .inf-overlap { margin-top: 10px; display: grid; gap: 3px; }
 .inf-foot { margin-top: 8px; overflow-wrap: anywhere; }
+
+/* feature: advisor-a */
+.thesis .card-head { display: flex; justify-content: space-between; align-items: center; }
+.thesis-why { margin: 4px 0 10px; }
+.thesis-review { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.thesis-conds { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.thesis-conds li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.thesis-dot { inline-size: 1.2em; text-align: center; font-weight: 600; }
+.thesis-conds li.holds .thesis-dot { color: var(--up); }
+.thesis-conds li.failed .thesis-dot, .thesis-conds li.failed .muted { color: var(--warn, var(--down)); }
+.thesis-edit { border: 0; padding: 0; margin: 0; min-inline-size: 0; display: grid; gap: 8px; }
+.thesis-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.trade-note { max-inline-size: 28ch; white-space: normal; }
