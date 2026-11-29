@@ -322,6 +322,13 @@ export function ticker(symbol: string): InsidersCompany["officials"] & { partial
            loading: partial ? st.filter((x) => x.state === "loading") : null, partial };
 }
 
+/** The officials who traded this stock, only when the Insiders tab has already read the reports (null otherwise):
+ *  the stock page's lobbying cross-link never starts reading House reports on its own. */
+export function tradersIfRead(symbol: string): InsidersCompany["officials"]["people"] | null {
+  if (state.house.state === "idle" || state.house.busy()) return null;
+  return ticker(symbol).people;
+}
+
 export function executive(name?: string): InsidersExecutive {
   const f = ensureExec(), { st, partial } = progress([f]);
   st.push(dataStatus());
