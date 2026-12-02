@@ -517,6 +517,14 @@ export function PriceChart({ s, range, marks = [], onHover }: { s: StockSeries |
   let hi: Row | null = null, lo: Row | null = null;
   for (const r of data) if (r.reg != null) { if (!hi || r.p > hi.p) hi = r; if (!lo || r.p < lo.p) lo = r; }
   const tag = (v: number) => (Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(2));
+  // A price that moved 20x or more over the range (a collapse, reverse splits) would leave everything after the move
+  // as a flat line at the bottom: such a range is drawn on a log scale, with ticks at 1, 2, 5 x 10^n, and says so.
+  let pmin = Infinity, pmax = -Infinity;
+  for (const r of data) if (r.p > 0) { pmin = Math.min(pmin, r.p); pmax = Math.max(pmax, r.p); }
+  const log = pmin > 0 && pmax / pmin >= 20;
+  const logTicks: number[] = [];
+  if (log) for (let e = Math.floor(Math.log10(pmin)); e <= Math.ceil(Math.log10(pmax)); e++)
+    for (const m of [1, 2, 5]) { const v = m * 10 ** e; if (v >= pmin * 0.8 && v <= pmax * 1.25) logTicks.push(v); }
   const pick = (st: unknown) => {
     const x = st as { activeTooltipIndex?: number | string | null; activeLabel?: number | string } | null;
     const i = x?.activeTooltipIndex != null ? Number(x.activeTooltipIndex) : -1;
@@ -536,8 +544,9 @@ export function PriceChart({ s, range, marks = [], onHover }: { s: StockSeries |
           </defs>
           <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} tickFormatter={fmt} tick={{ fill: "var(--muted)", fontSize: 11 }}
                  tickLine={false} axisLine={{ stroke: "var(--axis)" }} minTickGap={50} scale="time" />
-          <YAxis domain={["auto", "auto"]} tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} width={56}
-                 tickFormatter={(v: number) => (Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(2))} />
+          <YAxis domain={log ? [pmin * 0.8, pmax * 1.25] : ["auto", "auto"]} scale={log ? "log" : "auto"} ticks={log ? logTicks : undefined}
+                 allowDataOverflow={log} tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} width={56}
+                 tickFormatter={(v: number) => (Math.abs(v) >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 0 }) : v >= 1 ? String(+v.toFixed(2)) : v.toFixed(2))} />
           {/* where the range began (1D: the previous close), dotted */}
           <ReferenceLine y={first} stroke="var(--muted)" strokeOpacity={0.6} strokeDasharray="2 4" />
           {hi && lo && hi !== lo && <>
@@ -561,6 +570,7 @@ export function PriceChart({ s, range, marks = [], onHover }: { s: StockSeries |
             );
           }} />
           <Area type="monotone" dataKey="reg" stroke={color} strokeWidth={2} fill="url(#sp)" dot={false} connectNulls={false} isAnimationActive={false}
+                baseValue={log ? "dataMin" : undefined}
                 activeDot={{ r: 4.5, fill: color, stroke: "var(--page)", strokeWidth: 2 }} />
           <Area type="monotone" dataKey="ext" stroke={color} strokeOpacity={0.45} strokeWidth={2} fill="none" dot={false} connectNulls={false} isAnimationActive={false} />
           {dots.map((d) => <ReferenceDot key={`${d.t}${d.group}${d.side}`} x={d.t} y={d.p} ifOverflow="extendDomain"
@@ -569,6 +579,7 @@ export function PriceChart({ s, range, marks = [], onHover }: { s: StockSeries |
       </ResponsiveContainer>
     </div>
     {range === "1D" && <div className="muted small" style={{ marginTop: 6 }}>Faded line = pre-market / after hours · dashed = previous close</div>}
+    {log && <div className="muted small" style={{ marginTop: 6 }}>Log scale · the price moved {Math.round(pmax / pmin).toLocaleString("en-US")}x in this range (adjusted for splits)</div>}
     </>
   );
 }
