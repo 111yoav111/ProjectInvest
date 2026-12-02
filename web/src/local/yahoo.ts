@@ -169,12 +169,44 @@ export async function quotes(tickers: string[]): Promise<{ quotes: Record<string
   return { quotes: out, errors };
 }
 
+/** Yahoo's units mistakes, cleaned before anything is drawn or added up: the PC's prices.drop_bad_prints, line by line
+ *  (tests pin both to the same sample). A jump of about 100x that jumps back by about 100x later is a units mix-up
+ *  (shekels vs agorot): the run between is scaled back; a real 1-for-100 reverse split never jumps back and is left
+ *  alone. Then a single close 4x above or below both neighbours, which agree within 1.5x, is dropped (null). */
+export function dropBadPrints(xs: (number | null)[]): (number | null)[] {
+  const idx: number[] = [];
+  xs.forEach((x, i) => { if (x != null && Number.isFinite(x)) idx.push(i); });
+  if (idx.length < 3) return xs.slice();
+  const a = idx.map((i) => xs[i] as number);
+  const [lo, hi] = [80, 125];
+  for (let i = 1; i < a.length; i++) {
+    const r = a[i - 1] > 0 && a[i] > 0 ? a[i] / a[i - 1] : 1;
+    const k = lo <= r && r <= hi ? 100 : lo <= 1 / r && 1 / r <= hi ? 0.01 : null;
+    if (k == null) continue;
+    let back: number | null = null;
+    for (let j = i + 1; j < Math.min(a.length, i + 1500); j++) {
+      if (!(a[j - 1] > 0 && a[j] > 0)) continue;
+      const q = k === 100 ? a[j - 1] / a[j] : a[j] / a[j - 1];
+      if (lo <= q && q <= hi) { back = j; break; }
+    }
+    if (back != null) { for (let j = i; j < back; j++) a[j] = a[j] / k; i = back; }
+  }
+  const out = xs.slice();
+  idx.forEach((orig, n) => { out[orig] = a[n]; });
+  for (let n = 1; n < a.length - 1; n++) {
+    const p = a[n - 1], x = a[n], q = a[n + 1];
+    if (p <= 0 || x <= 0 || q <= 0 || Math.max(p, q) / Math.min(p, q) > 1.5) continue;
+    if ((x > 4 * p && x > 4 * q) || (x * 4 < p && x * 4 < q)) out[idx[n]] = null;
+  }
+  return out;
+}
+
 /** Daily closes (major currency units) since `start` (YYYY-MM-DD). */
 export async function history(ticker: string, start: string): Promise<Map<string, number>> {
   const p1 = Math.floor(new Date(start + "T00:00:00Z").getTime() / 1000);
   const p2 = Math.floor(Date.now() / 1000) + 86400;
   const res = await chart(ticker, `period1=${p1}&period2=${p2}&interval=1d&includePrePost=false`);
-  const closes = res.indicators?.quote?.[0]?.close ?? [];
+  const closes = dropBadPrints(res.indicators?.quote?.[0]?.close ?? []);
   const off = res.meta.gmtoffset ?? 0;
   const out = new Map<string, number>();
   (res.timestamp ?? []).forEach((t, i) => {
@@ -321,7 +353,8 @@ export async function series(ticker: string, range: string): Promise<StockSeries
   }
   const res = await chart(ticker, params);
   const m = res.meta;
-  const closes = res.indicators?.quote?.[0]?.close ?? [];
+  const raw = res.indicators?.quote?.[0]?.close ?? [];
+  const closes = /interval=1(d|wk|mo)\b/.test(params) ? dropBadPrints(raw) : raw;   // daily and longer bars: Yahoo's units mistakes out
   const reg = range === "1D" ? lastRegular(m) : null;
   const points: StockSeries["points"] = [];
   (res.timestamp ?? []).forEach((t, i) => {
