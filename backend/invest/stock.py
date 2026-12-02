@@ -84,7 +84,8 @@ def detail(ticker: str, quotes) -> dict:
     price = q.price if q else (_f(i.get("currentPrice") or i.get("regularMarketPrice")) or 0) / div
     prev = q.prev_close if q else (_f(i.get("previousClose")) or 0) / div or None
     try:
-        hist = t.history(period="2y", auto_adjust=True)["Close"].dropna()      # >1y so the 1-year return exists
+        from .prices import drop_bad_prints
+        hist = drop_bad_prints(t.history(period="2y", auto_adjust=True)["Close"].dropna()).dropna()   # >1y so the 1-year return exists; Yahoo's units mistakes out
     except Exception as e:
         log.warning("price history failed for %s: %s", ticker, e)
         hist = pd.Series(dtype=float)
@@ -214,6 +215,11 @@ def series(ticker: str, rng: str) -> dict:
             raise KeyError(f"No price history for {ticker}")
     cur, _ = normalize_currency(cur_raw, None)
     div = 100.0 if cur_raw in ("ILA", "GBp", "GBX", "ZAc") else 1.0
+    from .prices import drop_bad_prints
+    if interval in ("1d", "1wk", "1mo"):                    # a day priced 100x off by Yahoo is not drawn
+        clean = drop_bad_prints(df["Close"])
+        df = df.loc[clean.index]
+        df["Close"] = clean
     pts = []
     reg_start, reg_end = None, None
     # Regular session = 09:30-16:00 exchange time for US stocks/ETFs: mark bars outside it. Other listings

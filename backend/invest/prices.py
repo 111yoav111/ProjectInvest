@@ -84,6 +84,47 @@ def prev_close(fi) -> Optional[float]:
     return None
 
 
+BAD_PRINT = 4.0          # a close this many times above (or below) BOTH neighbours, which agree with each other, is a bad print
+UNIT_JUMP = (80.0, 125.0)  # a day-to-day jump of about 100x is a units mix-up (shekels vs agorot, pounds vs pence) ...
+UNIT_RUN_MAX = 1500        # ... when it jumps back by about 100x within this many bars: the run between is rescaled
+
+
+def drop_bad_prints(s: pd.Series) -> pd.Series:
+    """Yahoo's units mistakes, cleaned before anything is drawn or added up. Two kinds, both seen on ESLT.TA:
+    - a run of days priced 100x off (14 Mar 2011 to Dec 2012: 1,918,000 where the days around say 19,000): a jump of
+      about 100x that jumps back by about 100x later is a units mix-up, so the run between is scaled back. A real
+      1-for-100 reverse split also jumps 100x but never back, and is left alone;
+    - a single day far off (28 Feb 2011: 1,938,000 between 18,500 and 18,950): a close BAD_PRINT times above or below
+      both neighbours, while they agree within 1.5x, is dropped. No listed stock quadruples and falls back the next day.
+    Ported to the phone as dropBadPrints (local/yahoo.ts); tests pin both to the same sample."""
+    v = s.dropna()
+    if len(v) < 3:
+        return s
+    a = v.to_numpy(dtype="float64").copy()
+    lo, hi = UNIT_JUMP
+    i = 1
+    while i < len(a):
+        r = a[i] / a[i - 1] if a[i - 1] > 0 and a[i] > 0 else 1.0
+        k = 100.0 if lo <= r <= hi else 0.01 if lo <= 1 / r <= hi else None
+        if k:
+            back = next((j for j in range(i + 1, min(len(a), i + UNIT_RUN_MAX)) if a[j - 1] > 0 and a[j] > 0
+                         and lo <= (a[j - 1] / a[j] if k == 100.0 else a[j] / a[j - 1]) <= hi), None)
+            if back is not None:
+                a[i:back] = a[i:back] / k
+                i = back
+        i += 1
+    bad = []
+    for i in range(1, len(a) - 1):
+        p, x, n = a[i - 1], a[i], a[i + 1]
+        if p <= 0 or x <= 0 or n <= 0 or max(p, n) / min(p, n) > 1.5:
+            continue
+        if (x > BAD_PRINT * p and x > BAD_PRINT * n) or (x * BAD_PRINT < p and x * BAD_PRINT < n):
+            bad.append(v.index[i])
+    out = s.copy()
+    out.loc[v.index] = a
+    return out.drop(bad) if bad else out
+
+
 def _direct_closes(t: str, start: str) -> Optional[pd.Series]:
     """Daily closes since `start` for one ticker through the plain chart route (raw units: the caller
     converts minor units the same way as for the bulk download)."""
@@ -236,6 +277,10 @@ class YFinanceProvider:
             cur = self._currency_cached(t)
             if cur in MINOR_UNITS:
                 df[t] = df[t] / MINOR_UNITS[cur][1]
+            col = df[t].dropna()
+            clean = drop_bad_prints(col)
+            df.loc[clean.index, t] = clean              # a run priced 100x off is scaled back
+            df.loc[col.index.difference(clean.index), t] = float("nan")   # a bad day becomes a gap, filled like any missing day
         return df
 
     _cur_cache: dict[str, str] = {}
