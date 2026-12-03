@@ -4,8 +4,9 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools now                        today's date, New York time, market open/closed
   python -m invest.tools quote NVDA AMD             LIVE prices with the time of the last trade (never cached)
   python -m invest.tools portfolio                  holdings, weights, P/L + profile + watchlist
-  python -m invest.tools brief NVDA [--fresh]       all structured scan areas at once + live quote + freshness checks
-                                                    (blocks reused for 5 min; the quote is always live)
+  python -m invest.tools brief NVDA [--fresh]       the whole scan's data in one call (compact keys, see the skill):
+                                                    live quote, must-check lines, 8 sections, signals and votes
+                                                    (blocks reused for 5 min; quote and insiders always live)
   python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov|lobbying NVDA
   python -m invest.tools fundamentals NVDA          10 years of yearly figures (SEC filings with a contact, else Yahoo)
   python -m invest.tools health|redflags|street|tape NVDA   labelled research signals {l: bull|bear|none, k, asof}:
@@ -132,7 +133,7 @@ BRIEF_LIVE = {"quote", "insiders"}      # never saved: the live price, and insid
 
 
 def cmd_brief(ticker: str, skip: set[str], refresh: bool = False) -> dict:
-    from . import fresh, gov, health, peers, street, tape, yahoo
+    from . import brief_fmt, fresh, gov, health, peers, street, tape, yahoo
     from ._util import cached_blocks
     t0 = time.time()
     got, _ = cached_blocks(f"brief:co:{ticker}", BRIEF_TTL, {"company": lambda: yahoo.company(ticker),
@@ -172,18 +173,21 @@ def cmd_brief(ticker: str, skip: set[str], refresh: bool = False) -> dict:
     home = co.get("country") if isinstance(co, dict) else None
     res["gov_lens"] = gov.lens(home, co.get("industry") if isinstance(co, dict) else None)
     full = {"ticker": ticker, "company": co, **res}
-    return {"as_of": fresh.now(), "ticker": ticker, "freshness": fresh.freshness(full), "company": co, **res,
-            "still_needed_from_web": [
-                "7A world: rates/inflation (the `macro` tool has the Fed, yields, CPI, jobs)/tariffs/wars affecting this business",
-                f"7B country: news from {co.get('country') if isinstance(co, dict) else 'the home country'}",
-                f"7C sector: {co.get('industry') if isinstance(co, dict) else 'industry'} developments",
-                "5 politics: congress trades (quiverquant.com/congresstrading/stock/" + ticker + "), policy/subsidies, which political agenda is gaining power",
-                "8 competitors: launches, wins/losses of the peers above",
-                "3 credit rating if debt is material"],
-            **({"reused": {"blocks": sorted(reused), "max_age_s": max(reused.values()),
-                           "note": "From this ticker's brief a few minutes ago (quote and insiders are live). `brief T --fresh` re-reads all."}}
-               if reused else {}),
-            "seconds": round(time.time() - t0, 1)}
+    full = {"as_of": fresh.now(), "ticker": ticker, "freshness": fresh.freshness(full), "company": co, **res}
+    c = co if isinstance(co, dict) else {}
+    web = [f"news (<=2 searches): world (rates, tariffs, wars; `macro` has the Fed, yields, CPI, jobs), "
+           f"{c.get('country') or 'home country'}, {c.get('industry') or 'sector'} - as they hit this business",
+           f"government (<=2): {c.get('country') or 'home'} government money; Congress trades "
+           f"(quiverquant.com/congresstrading/stock/{ticker}); policy, subsidies, export rules",
+           "competitors (<=1): the peers' recent launches, wins, losses"]
+    de = ((c.get("balance") or {}).get("debt_to_equity") or 0) if c else 0
+    if de and de > 100:
+        web.append("street (<=1): credit rating (S&P/Moody's/Fitch): debt/equity over 100")
+    out = brief_fmt.brief(full, web)
+    if reused:
+        out["reused"] = {"blocks": sorted(reused), "max_age_s": max(reused.values())}
+    out["s"] = round(time.time() - t0, 1)
+    return out
 
 
 def _mcap(ticker: str):

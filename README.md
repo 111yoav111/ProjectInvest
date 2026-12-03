@@ -276,7 +276,7 @@ while the app runs.
 
 ## The advisor
 
-<img src="docs/readme/advisor.webp" alt="The advisor's eight areas: pattern history, company, ratings, insiders and funds, government, reported data, news, competitors; the AI opinion is behind a Show AI opinion button" width="100%">
+<img src="docs/readme/advisor.webp" alt="An advisor report: a summary, one signal per section; the AI opinion is behind a Show AI opinion button" width="100%">
 
 <sub>Illustration: the signals shown are examples of the format, not a call on any stock.</sub>
 
@@ -313,16 +313,21 @@ as the Advisor tab.
 
 ### What it scans for each stock
 
-| # | Area | Data |
+| # | Section | Data |
 |---|---|---|
-| 1 | Pattern history | `packages/pattern_engine`: past periods shaped like the last N months, outcomes vs random baseline |
-| 2 | Company | Profile, valuation, margins, balance sheet (Yahoo) |
-| 3 | Ratings | Analyst mix, price targets, up/downgrades, ESG. Credit ratings come from web search |
-| 4 | Insiders & funds | Open-market buys vs sales (grants excluded), 13F top holders and their changes |
-| 5 | Government | Money from the governments that matter for the company: its home government first (stakes, grants, subsidies, contracts), then others where it builds or sells (e.g. US CHIPS Act grants to a foreign chip maker). US federal contracts from USAspending.gov; the rest, Congress trades, policy and the political agenda from the web |
-| 6 | Reported data | Annual + quarterly revenue, margins, FCF, EPS surprises, next earnings |
+| 1 | Company | Profile, valuation, margins, latest quarter, next earnings date (Yahoo) |
+| 2 | Street view | Analyst mix, price targets, up/downgrades; labelled: estimate revisions, target dispersion. Credit ratings come from web search |
+| 3 | Price & positioning | Returns and drawdown; labelled: trend vs the sector, the reaction to the last results (dated by the SEC filing), short interest (FINRA's public files) |
+| 4 | Insiders & funds | Open-market buys vs sales (grants excluded), 13F top holders; labelled: opportunistic insider buyers/sellers (SEC Form 4, routine and 10b5-1 trades left out) |
+| 5 | Government | Money from the governments that matter for the company: its home government first (stakes, grants, subsidies, contracts), then others where it builds or sells (e.g. US CHIPS Act grants to a foreign chip maker). US federal contracts from USAspending.gov; the rest, Congress trades and policy from the web |
+| 6 | Financial health | Annual + quarterly figures, FCF, EPS surprises; labelled from SEC filings: dilution, Piotroski F, solvency, red-flag filings, offerings, IPO lock-up |
 | 7 | News | Company headlines, plus web search for **world** (rates, tariffs, wars), **country** and **sector** |
 | 8 | Competitors | Auto peers (Yahoo industry leaders, editable) side by side, plus their recent moves from the web |
+
+Each label (bull, bear or none) comes from a fixed, published rule ([docs/advisor/signals.md](docs/advisor/signals.md)):
+it tilts the odds, it never predicts. The verdict weighs one vote per section (trend, earnings reaction and revisions
+count as one), and a severe red flag (a restatement, a late filing, a going-concern doubt) forces low confidence.
+The SEC labels need your SEC contact in Settings > Data sources; without it they say so.
 
 "What should I buy now?" first runs a market screener (`scan`: dip / long-term / momentum / value on the
 S&P 500, Nasdaq-100, all US stocks or your watchlist), then the full scan on the top 3 to 5.
@@ -340,7 +345,7 @@ Saved reports show the verified price and time.
 
 ```bash
 python -m invest.tools --help
-python -m invest.tools brief NVDA                       # all structured areas at once (~4k tokens)
+python -m invest.tools brief NVDA                       # the whole scan's data in one call (~1.7k tokens)
 python -m invest.tools scan --style dip --universe sp500
 python -m invest.tools patterns-build --universe sp500  # optional: full-universe pattern search (Timing page)
 ```
