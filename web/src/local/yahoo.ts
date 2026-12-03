@@ -25,6 +25,37 @@ const HEADERS = { Accept: "application/json" };
 export const MINOR: Record<string, [string, number]> = { ILA: ["ILS", 100], GBp: ["GBP", 100], GBX: ["GBP", 100], ZAc: ["ZAR", 100] };
 export const KIND: Record<string, string> = { EQUITY: "stock", ETF: "etf", CRYPTOCURRENCY: "crypto", MUTUALFUND: "fund", INDEX: "index", CURRENCY: "fx", FUTURE: "future" };
 
+// Double checks: two readings of the same thing from Yahoo must agree before either is used. The PC's prices.unit_fix,
+// confirm_quote and confirm_yield, line by line (tests pin both to the same samples).
+const UNIT_LO = 80, UNIT_HI = 125;
+/** v brought to ref's units when it is about 100x off it (agorot vs shekels, pence vs pounds); otherwise v as is. */
+export function unitFix(v: number | null | undefined, ref: number | null | undefined): number | null {
+  if (v == null) return null;
+  if (!v || !ref || v <= 0 || ref <= 0) return v;
+  const r = v / ref;
+  return r >= UNIT_LO && r <= UNIT_HI ? v / 100 : 1 / r >= UNIT_LO && 1 / r <= UNIT_HI ? v * 100 : v;
+}
+/** A quote's price and previous close checked against each other; a third reading from the same answer (the latest
+ *  bar, today's low) settles which one is 100x off. Without one, no previous close (no day change) rather than -99%. */
+export function confirmQuote(price: number | null, prev: number | null, third: number | null | undefined): [number | null, number | null] {
+  if (!price || !prev || unitFix(prev, price) === prev) return [price, prev];
+  if (third && unitFix(third, price) === third) return [price, unitFix(prev, price)];
+  if (third && unitFix(third, prev) === third) return [unitFix(price, prev), prev];
+  return [price, null];
+}
+/** A dividend yield (percent) double-checked against the yearly dividend over the price (same units): kept when they
+ *  agree within 1.5x, fixed when 100x off for a known reason, none at all when they disagree otherwise. */
+export function confirmYield(yieldPct: number | null | undefined, rate: number | null | undefined, price: number | null | undefined): number | null {
+  if (!rate || !price || rate <= 0 || price <= 0) return yieldPct ?? null;
+  const implied = rate / price * 100;
+  if (yieldPct == null || yieldPct <= 0) return implied;
+  const near = (a: number, b: number) => a / b >= 1 / 1.5 && a / b <= 1.5;
+  if (near(yieldPct, implied)) return yieldPct;
+  if (near(yieldPct * 100, implied)) return yieldPct * 100;        // a fraction given as a percent
+  if (near(yieldPct, implied * 100)) return yieldPct < 25 ? yieldPct : implied;   // a units mix-up on one side
+  return null;
+}
+
 export function normCurrency(cur: string | undefined, v: number | null): [string, number | null] {
   const c = cur || "USD";
   if (MINOR[c]) return [MINOR[c][0], v == null ? null : v / MINOR[c][1]];
@@ -125,8 +156,10 @@ export function parseQuote(ticker: string, res: ChartResult, now = Date.now() / 
   const rawPrev = intraday
     ? (m.previousClose ?? m.chartPreviousClose ?? null)
     : (previousClose(ts, closes, m.regularMarketTime ?? ts[ts.length - 1] ?? 0, m.gmtoffset ?? 0) ?? m.previousClose ?? null);
-  const [cur, price] = normCurrency(m.currency, rawPrice);
-  const [, prev] = normCurrency(m.currency, rawPrev);
+  const [cur, price0] = normCurrency(m.currency, rawPrice);
+  const [, prev0] = normCurrency(m.currency, rawPrev);
+  const lastBar = [...closes].reverse().find((c) => c != null) ?? null;
+  const [price, prev] = confirmQuote(price0, prev0, normCurrency(m.currency, lastBar)[1] ?? normCurrency(m.currency, m.regularMarketDayLow ?? null)[1]);
 
   // Extended hours: the newest 5-minute bar outside the regular session.
   let ext: Ext | null = null;
@@ -384,8 +417,9 @@ export async function stockDetail(ticker: string, quote: Quote | null): Promise<
   const recent = rets.slice(-63);
   const mean = recent.reduce((a, b) => a + b, 0) / (recent.length || 1);
   const vol = recent.length > 10 ? Math.sqrt(recent.reduce((a, b) => a + (b - mean) ** 2, 0) / (recent.length - 1) * 252) : null;
-  const hi = norm(m.fiftyTwoWeekHigh) ?? (closes.length ? Math.max(...closes) : null);
-  const lo = norm(m.fiftyTwoWeekLow) ?? (closes.length ? Math.min(...closes) : null);
+  const ref = quote?.price ?? last;          // the other price fields are double-checked against it (units)
+  const hi = unitFix(norm(m.fiftyTwoWeekHigh), ref) ?? (closes.length ? Math.max(...closes) : null);
+  const lo = unitFix(norm(m.fiftyTwoWeekLow), ref) ?? (closes.length ? Math.min(...closes) : null);
   const hit = found.quotes?.find((q) => q.symbol === ticker);
   const kind = KIND[m.instrumentType ?? ""] ?? "other";
   const name = m.longName || m.shortName || ticker;
@@ -402,7 +436,7 @@ export async function stockDetail(ticker: string, quote: Quote | null): Promise<
     industry: hit?.industryDisp || hit?.industry || null,
     quote: quote ? { price: quote.price, prev_close: quote.prev_close, change_pct: quote.change_pct, market_state: quote.market_state,
                      market_time: quote.market_time, ext: quote.ext } : null,
-    day: { high: norm(m.regularMarketDayHigh), low: norm(m.regularMarketDayLow), volume: m.regularMarketVolume ?? null },
+    day: { high: unitFix(norm(m.regularMarketDayHigh), ref), low: unitFix(norm(m.regularMarketDayLow), ref), volume: m.regularMarketVolume ?? null },
     range_52w: hi != null && lo != null ? [lo, hi] : null,
     stats: { ret_1m: back(21), ret_3m: back(63), ret_1y: closes.length > 200 ? last / closes[0] - 1 : null,
              off_high: hi ? (quote?.price ?? last) / hi - 1 : null, volatility: vol },
@@ -522,7 +556,7 @@ export async function wikiAbout(name: string, kind: string): Promise<StockDetail
 type Raw = { raw?: number; fmt?: string };
 type CalSummary = { calendarEvents?: { earnings?: { earningsDate?: Raw[] }; exDividendDate?: Raw; dividendDate?: Raw };
   summaryDetail?: { dividendRate?: Raw; dividendYield?: Raw; exDividendDate?: Raw };
-  defaultKeyStatistics?: { lastDividendValue?: Raw; lastDividendDate?: Raw }; price?: { currency?: string } };
+  defaultKeyStatistics?: { lastDividendValue?: Raw; lastDividendDate?: Raw }; price?: { currency?: string; regularMarketPrice?: Raw } };
 const isoDay = (s?: number) => (s ? new Date(s * 1000).toISOString().slice(0, 10) : null);
 /** Yahoo's calendar modules -> the stock page's calendar (amounts in major units: agorot and pence divided by 100). */
 export function parseCalendar(ticker: string, r: CalSummary, today = new Date()): StockCalendar {
@@ -535,7 +569,7 @@ export function parseCalendar(ticker: string, r: CalSummary, today = new Date())
     ticker,
     earnings: { next, in_days: next ? Math.round((Date.parse(next) - Date.parse(day)) / 86400000) : null, last: null },
     dividends: rate || yld || last ? {
-      yield_pct: yld != null ? yld * 100 : null, rate: rate ? rate / minor : null,
+      yield_pct: confirmYield(yld != null ? yld * 100 : null, rate, r.price?.regularMarketPrice?.raw), rate: rate ? rate / minor : null,
       ex_date: isoDay(e.exDividendDate?.raw ?? sd.exDividendDate?.raw), pay_date: isoDay(e.dividendDate?.raw),
       last: last ? { date: isoDay(ks.lastDividendDate?.raw), amount: last / minor } : null,
     } : null,
