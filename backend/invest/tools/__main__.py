@@ -178,6 +178,13 @@ def cmd_brief(ticker: str, skip: set[str], refresh: bool = False) -> dict:
     if de and de > 100:
         web.append("street (<=1): credit rating (S&P/Moody's/Fitch): debt/equity over 100")
     out = brief_fmt.brief(full, web)
+    try:                                         # facts the user kept from a map chat: this scan checks them
+        from ..reports import Reports
+        kept = Reports(_db()).kept_facts(ticker)
+    except Exception:
+        kept = []
+    if kept:
+        out["keep"] = kept
     if reused:
         out["reused"] = {"blocks": sorted(reused), "max_age_s": max(reused.values())}
     out["s"] = round(time.time() - t0, 1)

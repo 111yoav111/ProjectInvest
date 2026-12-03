@@ -42,6 +42,9 @@ with trend, earnings reaction and revisions (correlated) as ONE vote; `votes.sev
 1. `portfolio` (owned? weight? profile) and `brief TICKER`. **`brief` is the whole data set**: do not call `company`,
    `ratings`, `insiders`, `financials`, `news`, `peers`, `health`, `redflags`, `street` or `tape` after it.
 2. Work through `chk`: each line is a task (usually one search) or a `data_gaps` line.
+   `keep` (facts the user kept from a map chat: `a` area, `t` text, `u` url, `d` date): check each against its URL or
+   the brief. Confirmed → a normal point in its area (`a`, or the one it fits) with that url and date; otherwise leave
+   it out and add one `data_gaps` line ("Kept fact not confirmed: ...").
 3. Web: **at most 6 searches per stock** (plus 1 per `chk` line), only for what `web` lists. Fetch a page only when
    the snippet is not enough. `earnings TICKER` for guidance if results are new.
 4. Write the report (below) with `prices` and `votes` → `report save` (fix and retry if it refuses).

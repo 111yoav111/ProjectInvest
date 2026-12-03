@@ -256,6 +256,58 @@ class Reports:
         self.set_body(rid, body)
         return {"body": body}
 
+    def _chat_point_at(self, body: dict, node_id: str) -> dict:
+        """The chat-added point with this id (LookupError when there is none; PermissionError for the report's own)."""
+        secs = body.get("sections") or []
+        ids = point_ids(body)
+        if node_id not in ids or "." not in node_id:
+            raise LookupError("no such fact in this report")
+        sid = node_id.rsplit(".", 1)[0]
+        sids = section_ids(secs)
+        if sid not in sids:
+            raise LookupError("no such fact in this report")
+        k = [i for i in ids if i.startswith(sid + ".")].index(node_id)
+        pts = secs[sids.index(sid)].get("points") or []
+        p = pts[k] if k < len(pts) else None
+        if not (isinstance(p, dict) and p.get("source") == "chat"):
+            raise PermissionError("only facts added in chat can be kept for the next scan")
+        return p
+
+    def keep_chat_point(self, rid: int, node_id: str, keep: bool) -> dict:
+        """Marks a fact a map chat added as kept (or not): the next scan of that stock checks it against its source and,
+        when the source confirms it, writes it as a normal point (`kept_facts`, `brief`'s "keep")."""
+        r = self.get(rid)
+        if not r:
+            raise LookupError("report not found")
+        body = r["body"]
+        p = self._chat_point_at(body, node_id)
+        if keep:
+            p["keep"] = True
+        else:
+            p.pop("keep", None)
+        self.set_body(rid, body)
+        return {"body": body}
+
+    def kept_facts(self, ticker: str, limit: int = 10) -> list[dict]:
+        """Facts the user kept from map chats about this stock, for its next scan to check: from its newest single-stock
+        scan or analysis (a later scan has already checked the earlier ones) and from the newest portfolio map (the
+        stock's own area). Each: {"a": area id or "", "t": text, "u": url, "d": date}."""
+        t = ticker.upper()
+        scans = [r for r in self.list(50, t) if r["kind"] in ("scan", "analysis") and [x.upper() for x in r["tickers"]] == [t]]
+        newest = scans[0] if scans else None
+        maps = [r for r in self.list(5, "PORTFOLIO") if r["kind"] == "portfolio-map" and (not newest or r["id"] > newest["id"])]
+        area = re.sub(r"[^\w-]", "_", t)[:40]
+        out: list[dict] = []
+        for r, want in ([(newest, None)] if newest else []) + [(m, {area, f"t{area}"[:41]}) for m in maps[:1]]:
+            body = (self.get(r["id"]) or {}).get("body") or {}
+            for sid, s in zip(section_ids(body.get("sections") or []), body.get("sections") or []):
+                if want is not None and sid not in want:
+                    continue
+                for p in s.get("points") or []:
+                    if isinstance(p, dict) and p.get("source") == "chat" and p.get("keep"):
+                        out.append({"a": sid if want is None else "", "t": p["text"], "u": p.get("url"), "d": p.get("date")})
+        return out[:limit]
+
     def verify_pending(self, ids: Optional[list[int]], evidence) -> None:
         """Runs the fact check on reports saved in an app chat (facts "pending"): against that chat's tool output, or
         with no evidence (only URL + date points keep their figures) when the chat's memory is gone."""

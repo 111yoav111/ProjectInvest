@@ -116,6 +116,11 @@ class MapLinkIn(BaseModel):
     why: str = Field("", max_length=140)
 
 
+class MapKeepIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    keep: bool
+
+
 class MapAddIn(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False, extra="forbid")
     section: str = Field(max_length=64)
@@ -777,6 +782,16 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
             raise HTTPException(404, str(e).strip("'\""))
         except ValueError as e:
             bad(e)
+
+    @app.patch("/api/reports/{rid}/map/{node_id}")
+    async def map_keep(body: MapKeepIn, rid: int, node_id: str = Path(max_length=64, pattern=r"^[A-Za-z][\w-]{0,40}\.\d{1,4}$")):
+        """Keep a chat-added fact for the next scan of that stock (it checks it against its source), or stop keeping it."""
+        try:
+            return await run_in_threadpool(reports.keep_chat_point, rid, node_id, body.keep)
+        except LookupError as e:
+            raise HTTPException(404, str(e).strip("'\""))
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
 
     @app.delete("/api/reports/{rid}/map/{node_id}")
     async def map_remove(rid: int, node_id: str = Path(max_length=64, pattern=r"^[A-Za-z][\w-]{0,40}\.\d{1,4}$")):
