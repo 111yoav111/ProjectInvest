@@ -144,7 +144,10 @@ add AREA-ID bull|bear|neutral 1-3 "short label" "one-sentence fact" URL YYYY-MM-
 link FROM-ID TO-ID "why"                 a cross-link (why at most 140 characters)
 remove ID                                take off a node that was added in chat (only those)
 ```
-At most 3 add and 4 link lines per answer. Unknown or malformed lines are dropped. Omit the block when nothing changes."""
+At most 3 add and 4 link lines per answer. Unknown or malformed lines are dropped. Omit the block when nothing changes.
+A PORTFOLIO map (verdict PORTFOLIO): each area is a holding (its share of the portfolio in the title, its colour from its
+newest scan); its facts are copied from that scan. "What do they share": look for the same customer, supplier, rule,
+rate or commodity exposure in the facts or with a tool call, then link the holdings with a short why."""
 
 MAP_RULES = """- For a full scan or a report (only when asked): read .claude/skills/invest/SKILL.md and follow it; save the
   report as it says (`python -m invest.tools report save ...`).

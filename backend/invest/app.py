@@ -761,6 +761,12 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         reports.delete(rid)
         return {"ok": True}
 
+    # The Portfolio Constellation: the holdings and their saved scans as one map report (no AI run, no tokens).
+    @app.post("/api/portfolio/map")
+    async def portfolio_map_build():
+        from . import portfolio_map
+        return {"id": await run(portfolio_map.refresh, pf, reports)}
+
     # Facts a map chat adds to a report ("added in chat, not fact-checked"), and taking them off again.
     @app.post("/api/reports/{rid}/map")
     async def map_add(rid: int, body: MapAddIn):
