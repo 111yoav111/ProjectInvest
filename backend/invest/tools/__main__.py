@@ -8,6 +8,11 @@ document (small on purpose: tokens are time and money).
                                                     (blocks reused for 5 min; the quote is always live)
   python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov|lobbying NVDA
   python -m invest.tools fundamentals NVDA          10 years of yearly figures (SEC filings with a contact, else Yahoo)
+  python -m invest.tools health|redflags|street|tape NVDA   labelled research signals {l: bull|bear|none, k, asof}:
+                                                    health = dilution, Piotroski F, solvency (SEC company facts);
+                                                    redflags = 8-K red flags, offerings, IPO lock-up (SEC filings);
+                                                    street = estimate revisions, target dispersion (Yahoo);
+                                                    tape = trend, earnings reaction, short interest (bars, SEC, FINRA)
   python -m invest.tools fundamentals-check AAPL MSFT [--years 4] [--ref FILE]   SEC vs Yahoo: speed, coverage, differences
   python -m invest.tools bars NVDA [--interval 1d] [--range 1Y] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--max 150]
                                                     compact OHLCV rows (exchange time), merged into at most --max rows
@@ -127,17 +132,22 @@ BRIEF_LIVE = {"quote", "insiders"}      # never saved: the live price, and insid
 
 
 def cmd_brief(ticker: str, skip: set[str], refresh: bool = False) -> dict:
-    from . import fresh, gov, peers, yahoo
+    from . import fresh, gov, health, peers, street, tape, yahoo
     from ._util import cached_blocks
     t0 = time.time()
-    got, _ = cached_blocks(f"brief:co:{ticker}", BRIEF_TTL, {"company": lambda: yahoo.company(ticker)}, refresh)
+    got, _ = cached_blocks(f"brief:co:{ticker}", BRIEF_TTL, {"company": lambda: yahoo.company(ticker),
+                                                              "mcap": lambda: _mcap(ticker)}, refresh)
     co = got["company"]
     name = co.get("name") if isinstance(co, dict) else None
+    mcap = got["mcap"] if isinstance(got["mcap"], (int, float)) else None
+    short_pct = co.get("short_pct_float") if isinstance(co, dict) else None
     jobs = {
         "quote": lambda: fresh.quote([ticker])["quotes"].get(ticker) or {"error": "no live price"},
-        "price": lambda: yahoo.price_stats(ticker),
+        "tape": lambda: tape.tape(ticker, None, mcap, short_pct),
+        "street": lambda: street.street(ticker),
+        "sec": lambda: health.run(ticker, None, mcap),
         "ratings": lambda: yahoo.ratings(ticker),
-        "insiders": lambda: yahoo.insiders(ticker),
+        "insiders": lambda: insiders_with_signal(ticker),
         "financials": lambda: yahoo.financials(ticker),
         "news": lambda: yahoo.news(ticker, 5),
         "peers": lambda: peers.compare(ticker),
@@ -152,6 +162,13 @@ def cmd_brief(ticker: str, skip: set[str], refresh: bool = False) -> dict:
         res, reused = cached_blocks(f"brief:{ticker}", BRIEF_TTL, {k: v for k, v in jobs.items() if k not in BRIEF_LIVE}, refresh)
         res.update({k: f.result() for k, f in live_futs.items()})
     res = {k: res[k] for k in jobs}                                      # the usual order
+    sec = res.pop("sec", None)
+    if isinstance(sec, dict) and "health" in sec:
+        res["health"], res["redflags"] = sec["health"], sec["redflags"]
+        res["health"].pop("_fcf", None)
+    elif sec is not None:
+        res["health"] = sec
+    res["votes"] = votes(res)
     home = co.get("country") if isinstance(co, dict) else None
     res["gov_lens"] = gov.lens(home, co.get("industry") if isinstance(co, dict) else None)
     full = {"ticker": ticker, "company": co, **res}
@@ -167,6 +184,47 @@ def cmd_brief(ticker: str, skip: set[str], refresh: bool = False) -> dict:
                            "note": "From this ticker's brief a few minutes ago (quote and insiders are live). `brief T --fresh` re-reads all."}}
                if reused else {}),
             "seconds": round(time.time() - t0, 1)}
+
+
+def _mcap(ticker: str):
+    """Market value (Yahoo), or None: the signals that use it (earnings "weak" mark, Altman Z) then say so."""
+    from .yahoo import FRESH, _info
+    try:
+        return _info(ticker, FRESH).get("marketCap")
+    except Exception:
+        return None
+
+
+def insiders_with_signal(ticker: str) -> dict:
+    """Yahoo's insider summary and 13F holders, plus the SEC Form 4 signal (live: insider data is never cached)."""
+    from ._util import safe
+    from . import insider_sig, yahoo
+    out = safe(lambda: yahoo.insiders(ticker), "insiders")
+    sig = safe(lambda: insider_sig.signal(ticker), "insider signal")
+    return {**out, "sig": sig if "l" in sig else {"l": "none", "k": "insider signal did not load"}}
+
+
+def votes(res: dict) -> dict:
+    """Each section's label (majority of its signals; a severe red flag makes health bear) and the tally the verdict
+    weighs: one vote per section, with trend, earnings reaction and revisions (correlated) counted as ONE vote."""
+    from .signals import majority
+    g = lambda blk, k: ((res.get(blk) or {}).get(k) or {}).get("l") if isinstance(res.get(blk), dict) else None  # noqa: E731
+    ins = ((res.get("insiders") or {}).get("sig") or {}).get("l") if isinstance(res.get("insiders"), dict) else None
+    red = (res.get("redflags") or {}).get("red") if isinstance(res.get("redflags"), dict) else None
+    severe = isinstance(red, dict) and red.get("sev")
+    sec = {"street": majority([g("street", "rev"), g("street", "disp")]),
+           "price": majority([g("tape", "trend"), g("tape", "earn"), g("tape", "si")]),
+           "insiders": majority([ins]),
+           "health": "bear" if severe else majority([g("health", k) for k in ("dil", "qual", "solv")] +
+                                                    [g("redflags", k) for k in ("red", "offer", "lockup")])}
+    tally_votes = {"momentum": majority([g("tape", "trend"), g("tape", "earn"), g("street", "rev")]),
+                   "street": majority([g("street", "disp")]), "positioning": majority([g("tape", "si")]),
+                   "insiders": sec["insiders"], "health": sec["health"]}
+    tally = {k: sum(v == k for v in tally_votes.values()) for k in ("bull", "bear", "mixed")}
+    out = {"sections": sec, "tally": {k: v for k, v in tally.items() if v}}
+    if severe:
+        out["severe"] = red["k"]
+    return out
 
 
 def cmd_macro() -> dict:
@@ -314,7 +372,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("quote"); p.add_argument("tickers", nargs="+")
     b = sub.add_parser("brief"); b.add_argument("ticker"); b.add_argument("--skip", default="", help="comma list, e.g. gov_contracts,peers")
     b.add_argument("--fresh", action="store_true", help="re-read every block (else blocks under 5 min old are reused)")
-    for c in ("company", "ratings", "insiders", "financials", "news", "price", "peers", "gov", "lobbying"):
+    for c in ("company", "ratings", "insiders", "financials", "news", "price", "peers", "gov", "lobbying",
+              "health", "redflags", "street", "tape"):
         p = sub.add_parser(c); p.add_argument("ticker")
     p = sub.add_parser("fundamentals"); p.add_argument("ticker")
     p = sub.add_parser("fundamentals-check"); p.add_argument("tickers", nargs="+"); p.add_argument("--years", type=int, default=4)
@@ -370,8 +429,23 @@ def main(argv=None) -> int:
             out(fresh.quote(a.tickers))
         elif a.cmd == "brief":
             out(cmd_brief(t, {s.strip() for s in a.skip.split(",") if s.strip()}, a.fresh))
-        elif a.cmd in ("company", "ratings", "insiders", "financials", "news"):
+        elif a.cmd in ("company", "ratings", "financials", "news"):
             out(getattr(yahoo, a.cmd)(t))
+        elif a.cmd == "insiders":
+            out(insiders_with_signal(t))
+        elif a.cmd in ("health", "redflags", "street", "tape"):
+            from . import health, redflags, street, tape
+            if a.cmd == "health":
+                r = health.health(t, None, _mcap(t))
+                r.pop("_fcf", None)
+            elif a.cmd == "redflags":
+                r = redflags.redflags(t, None, health.health(t, None, _mcap(t)).get("_fcf"))
+            elif a.cmd == "street":
+                r = street.street(t)
+            else:
+                co = safe(lambda: yahoo.company(t), "company")
+                r = tape.tape(t, None, _mcap(t), co.get("short_pct_float"))
+            out(r)
         elif a.cmd == "price":
             out(yahoo.price_stats(t))
         elif a.cmd in ("fundamentals", "fundamentals-check"):

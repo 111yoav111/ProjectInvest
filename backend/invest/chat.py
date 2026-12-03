@@ -161,6 +161,8 @@ READ_TOOLS = ["Read(./.claude/skills/**)", "Read(./.inbox/**)", "Read(./docs/**)
               "Bash(python -m invest.tools insiders:*)", "Bash(python -m invest.tools financials:*)",
               "Bash(python -m invest.tools news:*)", "Bash(python -m invest.tools price:*)",
               "Bash(python -m invest.tools peers:*)", "Bash(python -m invest.tools gov:*)", "Bash(python -m invest.tools bars:*)",
+              "Bash(python -m invest.tools health:*)", "Bash(python -m invest.tools redflags:*)",
+              "Bash(python -m invest.tools street:*)", "Bash(python -m invest.tools tape:*)",
               "Bash(python -m invest.tools filing:*)", "Bash(python -m invest.tools earnings:*)",
               "Bash(python -m invest.tools move:*)", "Bash(python -m invest.tools compare:*)",
               "Bash(python -m invest.tools scan:*)",

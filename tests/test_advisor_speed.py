@@ -84,7 +84,7 @@ def test_brief_blocks_are_reused_for_a_few_minutes(tmp_path, monkeypatch):
 
 def test_brief_keeps_the_quote_and_insiders_live(tmp_path, monkeypatch):
     monkeypatch.setenv("INVEST_DATA_DIR", str(tmp_path))
-    from invest.tools import __main__ as cli, fresh, gov, peers, yahoo
+    from invest.tools import __main__ as cli, fresh, gov, health, insider_sig, peers, street, tape, yahoo
     n = {"quote": 0, "insiders": 0, "ratings": 0}
 
     def count(k, v):
@@ -100,11 +100,16 @@ def test_brief_keeps_the_quote_and_insiders_live(tmp_path, monkeypatch):
         monkeypatch.setattr(yahoo, name, lambda *a, **kw: {"ok": True})
     monkeypatch.setattr(peers, "compare", lambda t: {"ok": True})
     monkeypatch.setattr(gov, "contracts", lambda name: {"ok": True})
+    monkeypatch.setattr(cli, "_mcap", lambda t: 1e9)
+    monkeypatch.setattr(tape, "tape", lambda *a, **kw: {"trend": {"l": "none", "k": "x"}})
+    monkeypatch.setattr(street, "street", lambda t: {"rev": {"l": "none", "k": "x"}})
+    monkeypatch.setattr(health, "run", lambda *a, **kw: {"health": {"dil": {"l": "none", "k": "x"}}, "redflags": {}})
+    monkeypatch.setattr(insider_sig, "signal", count("insider_sig", {"l": "none", "k": "x"}))
     first = cli.cmd_brief("ZZZ", set())
     second = cli.cmd_brief("ZZZ", set())
     assert "reused" not in first and "ratings" in second["reused"]["blocks"]
     assert "quote" not in second["reused"]["blocks"] and "insiders" not in second["reused"]["blocks"]
-    assert n["quote"] == 2 and n["insiders"] == 2 and n["ratings"] == 1
+    assert n["quote"] == 2 and n["insiders"] == 2 and n["insider_sig"] == 2 and n["ratings"] == 1
     cli.cmd_brief("ZZZ", set(), refresh=True)
     assert n["ratings"] == 2
     # insider trades are never written to the cache folder
