@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { Chart, Report } from "../api";
+import { api, type Chart, type Report, type ReportMeta } from "../api";
 import { SERIES, sqlTime } from "../format";
 import { extLink, hostOf, safeUrl } from "../safe";
+import { CompareView } from "./CompareView";
 import { MapChat } from "./MapChat";
 import { ReportMap, type MapHandle } from "./ReportMap";
 import type { MapNode } from "./reportGraph";
@@ -31,6 +32,17 @@ export function ReportView({ report: saved }: { report: Report }) {
   const b = report.body;
   const view = mode ?? (hasMap(report) && (report.kind === "scan" || report.kind === "analysis" || report.kind === "portfolio-map") ? "map" : "text");
   const facts = (b.checked as { facts?: Facts } | undefined)?.facts;
+  // compare with another stock's scan (single-stock scans and analyses only)
+  const one = (r: { kind: string; tickers: string[] }) => (r.kind === "scan" || r.kind === "analysis") && r.tickers.length === 1;
+  const [others, setOthers] = useState<ReportMeta[] | null>(null);
+  const [other, setOther] = useState<Report | null>(null);
+  const [cmpErr, setCmpErr] = useState<string | null>(null);
+  useEffect(() => { setOther(null); setOthers(null); setCmpErr(null); }, [saved.id]);
+  const listOthers = () => api.reports().then((rs) => {
+    const seen = new Set([report.tickers[0]]);
+    setOthers(rs.filter((r) => one(r) && !seen.has(r.tickers[0]) && (seen.add(r.tickers[0]), true)));
+  }).catch((e) => setCmpErr(String((e as Error).message || e)));
+  const pick = (id: number) => api.report(id).then((r) => { setOther(r); setCmpErr(null); }).catch((e) => setCmpErr(String((e as Error).message || e)));
   // prompt-injection flags the server noted while the advisor read its sources (chat.py)
   const raw = (b as { injection_flags?: unknown }).injection_flags;
   const flags = Array.isArray(raw) ? raw.filter((f): f is Flag => !!f && typeof f.text === "string" && typeof f.source === "string").slice(0, 20) : [];
@@ -41,14 +53,23 @@ export function ReportView({ report: saved }: { report: Report }) {
           <h2 style={{ fontSize: 18 }}>{report.title}</h2>
           <div className="muted small">{sqlTime(report.created_at)?.toLocaleString() ?? report.created_at} · {report.kind === "preopen" ? "pre-open" : report.kind === "portfolio-map" ? "built from your saved scans" : report.kind} · via {report.source}</div>
         </div>
-        {hasMap(report) && (
+        {hasMap(report) && one(report) && !other && view === "map" && (others == null
+          ? <button type="button" className="btn sm" onClick={listOthers}>Compare with…</button>
+          : others.length ? <select className="cmp-pick" aria-label="Compare with another stock's scan" defaultValue=""
+                                    onChange={(e) => e.target.value && pick(Number(e.target.value))}>
+              <option value="" disabled>Pick a stock…</option>
+              {others.map((r) => <option key={r.id} value={r.id}>{r.tickers[0]} · {sqlTime(r.created_at)?.toLocaleDateString() ?? r.created_at}</option>)}
+            </select>
+          : <span className="muted small">No other stock scanned yet</span>)}
+        {hasMap(report) && !other && (
           <div className="seg" role="group" aria-label="Report view">
             <button className={view === "map" ? "on" : ""} aria-pressed={view === "map"} onClick={() => setMode("map")}>Map</button>
             <button className={view === "text" ? "on" : ""} aria-pressed={view === "text"} onClick={() => setMode("text")}>Text</button>
           </div>
         )}
       </div>
-      {view === "map" ? (
+      {cmpErr && <p className="err small">{cmpErr}</p>}
+      {other ? <CompareView left={report} right={other} onClose={() => setOther(null)} /> : view === "map" ? (
         <>
           <MapWithChat report={report} onBody={setBody} />
           <p className="muted small" style={{ marginTop: 12 }}>Not financial advice. Data can be delayed or wrong; verify with the sources.</p>
