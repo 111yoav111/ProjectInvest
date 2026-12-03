@@ -39,8 +39,10 @@ const GLYPH: Record<Sig, string> = { bull: "▲", bear: "▼", neutral: "●", n
 const K_MIN = 0.18, K_MAX = 3.2, LABEL_K = 0.62;
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
-export function ReportMap({ report, onSelect, onAsk, ref }: {
+export function ReportMap({ report, onSelect, onAsk, onKeep, ref }: {
   report: Report; onSelect?: (n: MapNode | null) => void; ref?: Ref<MapHandle>;
+  /** Keep (or stop keeping) a saved chat-added fact for the stock's next scan. */
+  onKeep?: (id: string, keep: boolean) => Promise<unknown>;
   /** "Ask about this" in a node's panel (the map chat). */
   onAsk?: (n: MapNode) => void;
 }) {
@@ -524,7 +526,7 @@ export function ReportMap({ report, onSelect, onAsk, ref }: {
           <aside className="rmap-panel" aria-label="Details" key={node.id}>
             <button type="button" className="rmap-x" aria-label="Close" onClick={() => { select(null, false); nodeEls.current.get(node.id)?.focus({ preventScroll: true }); }}>✕</button>
             <Panel node={node} graph={graph} report={report} facts={facts} go={(id) => select(id)}
-                   showOpinion={showOpinion} setShowOpinion={setShowOpinion} />
+                   showOpinion={showOpinion} setShowOpinion={setShowOpinion} onKeep={onKeep} />
             {onAsk && node.kind !== "source" && <button type="button" className="btn sm rmap-ask" onClick={() => onAsk(node)}>Ask about this</button>}
           </aside>
         )}
@@ -601,9 +603,13 @@ function Minimap({ graph, rect, hidden, onJump }: { graph: MapGraph; rect: React
   );
 }
 
-function Panel({ node, graph, report, facts, go, showOpinion, setShowOpinion }: {
+function Panel({ node, graph, report, facts, go, showOpinion, setShowOpinion, onKeep }: {
   node: MapNode; graph: MapGraph; report: Report; facts?: Facts; go: (id: string) => void; showOpinion: boolean; setShowOpinion: (v: boolean) => void;
+  onKeep?: (id: string, keep: boolean) => Promise<unknown>;
 }) {
+  const [keeping, setKeeping] = useState(false);
+  const canKeep = !!onKeep && node.status === "added" && /^[A-Za-z][\w-]*\.\d+$/.test(node.id);
+  const toggleKeep = () => { setKeeping(true); onKeep!(node.id, !node.kept).catch(() => undefined).finally(() => setKeeping(false)); };
   const b = report.body;
   const links = linksOf(graph, node.id);
   const area = node.section ? graph.byId.get(node.section) : undefined;
@@ -654,7 +660,13 @@ function Panel({ node, graph, report, facts, go, showOpinion, setShowOpinion }: 
               {areaSrcs.map((s) => <a key={s.id} className="rmap-src" {...extLink(s.url)}>↗ {s.text}</a>)}
             </div>
           )}
-          {statusText && <div className={`rmap-status ${cls}`} title={node.status === "verified" ? `Checked against ${facts?.against ?? "the data"}` : undefined}>{statusText}</div>}
+          {statusText && <div className={`rmap-status ${cls}`} title={node.status === "verified" ? `Checked against ${facts?.against ?? "the data"}` : undefined}>
+            {node.kept ? "Kept: the next scan checks it against its source" : statusText}</div>}
+          {canKeep && (
+            <button type="button" className={`btn sm rmap-keep${node.kept ? " on" : ""}`} disabled={keeping} aria-pressed={!!node.kept} onClick={toggleKeep}
+                    title="The next scan of this stock checks it against its source; if confirmed, it becomes a normal fact">
+              {node.kept ? "✓ Kept · undo" : "Keep for the next scan"}</button>
+          )}
           <Weight w={node.weight} />
         </>
       )}

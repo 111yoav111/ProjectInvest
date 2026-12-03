@@ -13,6 +13,8 @@ export type MapNode = {
   id: string; kind: NodeKind; label: string; text: string; signal: Sig; weight: number;
   parent?: string; section?: string; sectionTitle?: string; raw?: string;
   url?: string; date?: string; status?: FactStatus; sub?: string;
+  /** A chat-added fact the user kept: the stock's next scan checks it against its source. */
+  kept?: boolean;
   /** Placed by layout(): world position, the angle from the centre, and where the label sits. */
   x: number; y: number; angle: number; anchor: "start" | "end" | "middle"; labelDy: number;
 };
@@ -118,7 +120,8 @@ export function deriveGraph(body: ReportBody, extra: AddNode[] = [], extraLinks:
       const own = (o as { label?: unknown }).label;
       nodes.push({ id, kind: "fact", label: shortLabel(typeof own === "string" && own.trim() ? own : text), text, signal: psig, weight: pw, parent: sid, section: sid, sectionTitle: title,
                    url, date, status: rem ? "removed" : (o as { source?: unknown }).source === "chat" ? "added"
-                     : (o as { from_report?: unknown }).from_report != null ? "copied" : (o as { note?: unknown }).note === true ? "note" : status(id), ...blank });
+                     : (o as { from_report?: unknown }).from_report != null ? "copied" : (o as { note?: unknown }).note === true ? "note" : status(id),
+                   kept: (o as { source?: unknown; keep?: unknown }).source === "chat" && (o as { keep?: unknown }).keep === true, ...blank });
       edges.push({ id: `${sid}>${id}`, from: sid, to: id, kind: "tree", signal: psig, weight: pw });
       if (url) {
         urls.add(url);

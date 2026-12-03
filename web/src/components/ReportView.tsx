@@ -186,11 +186,12 @@ function MapWithChat({ report, onBody }: { report: Report; onBody: (b: Report["b
     setAsk({ q: n.kind === "verdict" ? "Walk me through this verdict" : `Tell me more about ${n.id} (${n.label})`, id: Date.now() });
     setOpen(true);
   };
+  const onKeep = (id: string, keep: boolean) => api.keepChatFact!(report.id, id, keep).then((r) => onBody(r.body));
   const chat = <MapChat report={report} map={map} selected={sel} askNow={ask} onBody={onBody} />;
   return (
     <div ref={wrap} className={`mapchat-wrap ${wide ? "wide" : "narrow"}`}>
       <div className="mapchat-map">
-        <ReportMap key={report.id} ref={map} report={report} onSelect={setSel} onAsk={onAsk} />
+        <ReportMap key={report.id} ref={map} report={report} onSelect={setSel} onAsk={onAsk} onKeep={onKeep} />
         {!wide && !open && <button type="button" className="btn primary mapchat-open" onClick={() => setOpen(true)}>Ask about this map</button>}
         {!wide && open && (
           <div className="mapchat-sheet" role="region" aria-label="Map chat">

@@ -37,6 +37,7 @@ export function MapChat({ report, map, selected, askNow, onBody }: {
   const server = getBackend() instanceof ServerBackend ? (getBackend() as ServerBackend) : new ServerBackend("");
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [busy, setBusy] = useState(false);
+  const [added, setAdded] = useState<string[]>([]);     // ids the last answer added (offered to keep)
   const [input, setInput] = useState("");
   const [status, setStatus] = useState<{ available: boolean; reason?: string } | null>(null);
   const chatId = useRef<string | null>(load(report.id));
@@ -79,6 +80,7 @@ export function MapChat({ report, map, selected, askNow, onBody }: {
     const removes = cmds.filter((c): c is Extract<MapCmd, { k: "remove" }> => c.k === "remove");
     let body: ReportBody | null = null;
     const fresh: string[] = [];
+    setAdded([]);
     try {
       for (const a of adds) {
         const r = await call<{ ids: string[]; body: ReportBody }>("POST", `/api/reports/${report.id}/map`, {
@@ -101,10 +103,25 @@ export function MapChat({ report, map, selected, askNow, onBody }: {
       onBody(body);
       if (fresh.length) {
         note(`Added ${fresh.length} fact${fresh.length === 1 ? "" : "s"} to the map (not fact-checked)`);
+        setAdded(fresh);
         window.setTimeout(() => { map.current?.highlight([...lit, ...fresh]); }, 80);
       }
       if (removes.length) note(`Removed ${removes.length} chat fact${removes.length === 1 ? "" : "s"}`);
     }
+  }
+
+  /** "Keep these": the facts the last answer added are kept for the stock's next scan, which checks them. */
+  async function keepAdded() {
+    const ids = added;
+    setAdded([]);
+    let body: ReportBody | null = null;
+    try {
+      for (const id of ids) body = (await call<{ body: ReportBody }>("PATCH", `/api/reports/${report.id}/map/${encodeURIComponent(id)}`, { keep: true })).body;
+      note(`Kept ${ids.length} fact${ids.length === 1 ? "" : "s"}: the next scan checks ${ids.length === 1 ? "it" : "them"} against the source`);
+    } catch (e) {
+      note(`Not kept: ${(e as Error).message}`);
+    }
+    if (body) onBody(body);
   }
 
   async function send(question: string) {
@@ -167,7 +184,7 @@ export function MapChat({ report, map, selected, askNow, onBody }: {
   ];
   const known = map.current ? knownOf(map.current.graph()) : { ids: new Set<string>(), areas: new Set<string>(), chat: new Set<string>() };
   const lastUser = msgs.map((m) => m.role).lastIndexOf("user");
-  const shown = msgs.filter((m, i) => m.role !== "tool" || i > lastUser || /^(Added|Removed|Map not)/.test(m.text));
+  const shown = msgs.filter((m, i) => m.role !== "tool" || i > lastUser || /^(Added|Removed|Map not|Kept|Not kept)/.test(m.text));
 
   return (
     <div className="mapchat">
@@ -178,6 +195,11 @@ export function MapChat({ report, map, selected, askNow, onBody }: {
           : m.role === "user" ? <div key={i} className="msg user">{mapQuestionOf(m.text)}</div>
           : <div key={i} className="msg assistant">{rich(parseMapAnswer(m.text, known).text)}</div>)}
         {busy && <div className="msg tool working"><span className="spinner" /> thinking</div>}
+        {!busy && added.length > 0 && (
+          <button type="button" className="btn sm mapchat-keep" onClick={keepAdded}
+                  title="The next scan of this stock checks them against their sources; confirmed ones become normal facts">
+            Keep {added.length === 1 ? "this fact" : `these ${added.length} facts`} for the next scan</button>
+        )}
         {!busy && <div className="chips">{chips.map((s) => <button key={s} className="chip" disabled={off} onClick={() => send(s)}>{s}</button>)}</div>}
       </div>
       <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>

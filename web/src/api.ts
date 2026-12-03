@@ -382,6 +382,8 @@ export interface Backend {
   deleteReport(id: number): Promise<unknown>;
   /** PC: build the Portfolio Constellation (the holdings and their saved scans as one map report); returns its id. */
   portfolioMap?(): Promise<{ id: number }>;
+  /** PC: keep a fact a map chat added for the stock's next scan (it checks it against its source). */
+  keepChatFact?(rid: number, nodeId: string, keep: boolean): Promise<{ body: ReportBody }>;
   stock(ticker: string): Promise<StockDetail>;
   stockSeries(ticker: string, range: string): Promise<StockSeries>;
   stockCalendar(ticker: string): Promise<StockCalendar>;
@@ -448,6 +450,8 @@ export class ServerBackend implements Backend {
 
   portfolio = (force = false) => this.req<Snapshot>("GET", `/api/portfolio${force ? "?force=true" : ""}`);
   portfolioMap = () => this.req<{ id: number }>("POST", "/api/portfolio/map", {});
+  keepChatFact = (rid: number, nodeId: string, keep: boolean) =>
+    this.req<{ body: ReportBody }>("PATCH", `/api/reports/${rid}/map/${encodeURIComponent(nodeId)}`, { keep });
   history = (range: string, mode: string) => this.req<History>("GET", `/api/history?range=${range}&mode=${mode}`);
   attribution = (range: string) => this.req<Attribution>("GET", `/api/attribution?range=${encodeURIComponent(range)}`);
   setHolding = (h: Record<string, unknown>) => this.req("POST", "/api/holdings", h);
@@ -529,6 +533,7 @@ export const api: Omit<Backend, "kind"> = {
   report: (id) => active.report(id),
   deleteReport: (id) => active.deleteReport(id),
   portfolioMap: () => active.portfolioMap ? active.portfolioMap() : Promise.reject(new Error("Not available here")),
+  keepChatFact: (r, n, k) => active.keepChatFact ? active.keepChatFact(r, n, k) : Promise.reject(new Error("Not available here")),
   stock: (t) => active.stock(t),
   stockSeries: (t, r) => active.stockSeries(t, r),
   stockCalendar: (t) => active.stockCalendar(t),
