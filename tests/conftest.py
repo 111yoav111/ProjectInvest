@@ -91,6 +91,17 @@ def _test_today():
 
 
 @pytest.fixture(autouse=True)
+def _no_installed_claude(monkeypatch):
+    """Tests never see an installed Claude Code (CI has none): a test that only passed on a machine with the CLI
+    would fail on every push. Tests that need one name a fake with CLAUDE_BIN."""
+    import shutil
+    from invest import chat
+    real = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda cmd, *a, **k: None if str(cmd).lower().startswith("claude") else real(cmd, *a, **k))
+    monkeypatch.setattr(chat, "_help", {"": ""})                # and no options when none is found, as in CI
+
+
+@pytest.fixture(autouse=True)
 def _yfinance_route_open():
     """Each test starts with yfinance's route open (prices.YF pauses it after repeated failures)."""
     from invest import prices

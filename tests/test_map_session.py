@@ -41,7 +41,8 @@ def test_map_brief_is_short_and_has_the_command_language():
     assert "```map" not in chat.system_prompt("on_request", "full")
 
 
-def test_map_mode_runs_locked_down_on_the_small_model():
+def test_map_mode_runs_locked_down_on_the_small_model(monkeypatch):
+    monkeypatch.setattr(chat, "cli_supports", lambda option: True)     # a Claude Code with --settings
     cmd = chat.build_cmd("x", None, "never", "map", model="haiku")
     deny = json.loads(cmd[cmd.index("--settings") + 1])["permissions"]["deny"]
     assert "Bash(curl:*)" in deny and "Read(./.env)" in deny
