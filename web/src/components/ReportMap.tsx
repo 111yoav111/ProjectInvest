@@ -1,7 +1,7 @@
 // The Constellation: an advisor report as a map. The verdict in the centre, the 8 areas on ring 1 coloured by
 // signal, their facts on ring 2 with purple source satellites, and the advisor's cross-links dashed. Pan, zoom,
 // hover a dot to light its path to the verdict, click it for the full text, source and fact-check result.
-// PC only (advisor). Graph and layout: reportGraph.ts.
+// PC only (advisor). Graph and layout: reportGraph.ts. Export (HTML / PNG): reportMapExport.ts.
 // A chat can drive it through MapHandle (highlight, focus, addNodes, removeNode) and listen with onSelect.
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import type { Report, ReportLink } from "../api";
@@ -11,6 +11,7 @@ import {
   type AddNode, type MapGraph, type MapNode, type Sig, balance, curve, deriveGraph, factRadius, layout, linkCurve, linksOf,
   pathToVerdict, prune, SIZE, STATUS_TEXT, VERDICT_ID,
 } from "./reportGraph";
+import { downloadMapHtml, downloadMapPng } from "./reportMapExport";
 
 /** What a chat (or any caller) can do with the map. Ids: "verdict", a section id, "<section>.<n>" for a fact. */
 export type MapHandle = {
@@ -341,6 +342,13 @@ export function ReportMap({ report, onSelect, ref }: { report: Report; onSelect?
     setTip({ x: box.left + box.width / 2 - r.left, y: box.top - r.top - 8, text });
   };
 
+  const exportIt = (kind: "html" | "png") => {
+    if (!svg.current || !root.current) return;
+    const name = `${(tick || "report").replace(/[^\w.-]+/g, "_")}-map-${report.id}`;
+    if (kind === "html") downloadMapHtml({ svg: svg.current, head: root.current.querySelector(".rmap-head") as HTMLElement, graph, report, name });
+    else void downloadMapPng({ svg: svg.current, graph, report, name });
+  };
+
   const R = graph.rings ?? [190, 340];
   const focusOn = !!lit;
   return (
@@ -369,6 +377,10 @@ export function ReportMap({ report, onSelect, ref }: { report: Report; onSelect?
             <span className="rmap-g-r">Bear {bal.bear}%</span>
           </div>
         )}
+        <div className="rmap-actions" data-noexport>
+          <button className="btn sm" onClick={() => exportIt("html")} title="A single HTML file you can open in any browser, offline">Download map</button>
+          <button className="btn sm ghost" onClick={() => exportIt("png")}>PNG</button>
+        </div>
       </div>
 
       <div className="rmap-tools" data-noexport>
