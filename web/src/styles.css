@@ -1458,3 +1458,6 @@ tr:focus-within .row-actions { opacity: 1; }
   .mapchat-sheet { animation: rmap-sheet .26s cubic-bezier(.2, .8, .2, 1); }
 }
 @keyframes mapchat-ping { 50% { transform: scale(1.7); filter: drop-shadow(0 0 6px currentColor); } }
+
+/* feature: not-refreshed prices */
+.old-px { opacity: .5; }
