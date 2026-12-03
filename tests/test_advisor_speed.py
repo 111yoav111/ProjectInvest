@@ -84,7 +84,7 @@ def test_brief_blocks_are_reused_for_a_few_minutes(tmp_path, monkeypatch):
 
 def test_brief_keeps_the_quote_and_insiders_live(tmp_path, monkeypatch):
     monkeypatch.setenv("INVEST_DATA_DIR", str(tmp_path))
-    from invest.tools import __main__ as cli, fresh, gov, patterns, peers, yahoo
+    from invest.tools import __main__ as cli, fresh, gov, peers, yahoo
     n = {"quote": 0, "insiders": 0, "ratings": 0}
 
     def count(k, v):
@@ -100,7 +100,6 @@ def test_brief_keeps_the_quote_and_insiders_live(tmp_path, monkeypatch):
         monkeypatch.setattr(yahoo, name, lambda *a, **kw: {"ok": True})
     monkeypatch.setattr(peers, "compare", lambda t: {"ok": True})
     monkeypatch.setattr(gov, "contracts", lambda name: {"ok": True})
-    monkeypatch.setattr(patterns, "search", lambda t: {"ok": True})
     first = cli.cmd_brief("ZZZ", set())
     second = cli.cmd_brief("ZZZ", set())
     assert "reused" not in first and "ratings" in second["reused"]["blocks"]

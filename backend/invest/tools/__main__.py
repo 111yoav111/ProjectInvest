@@ -11,7 +11,7 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools fundamentals-check AAPL MSFT [--years 4] [--ref FILE]   SEC vs Yahoo: speed, coverage, differences
   python -m invest.tools bars NVDA [--interval 1d] [--range 1Y] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--max 150]
                                                     compact OHLCV rows (exchange time), merged into at most --max rows
-  python -m invest.tools patterns NVDA [--window 3m] [--end YYYY-MM-DD]
+  python -m invest.tools patterns NVDA [--window 3m] [--end YYYY-MM-DD]   (the Timing page's pattern history; not part of a scan)
   python -m invest.tools officials overview|person NAME|ticker NVDA|uk [COMPANY]|executive [NAME]|eu NAME [--years 2026,2025]
                                                     officials' (US House/Senate, executive branch, UK MPs, EU MEPs) and insiders' trades
   python -m invest.tools filing NVDA --form 10-K|10-Q|8-K --section 1A|mda|2.02 [--diff] [--max 6000] [--offset N]
@@ -127,7 +127,7 @@ BRIEF_LIVE = {"quote", "insiders"}      # never saved: the live price, and insid
 
 
 def cmd_brief(ticker: str, skip: set[str], refresh: bool = False) -> dict:
-    from . import fresh, gov, patterns, peers, yahoo
+    from . import fresh, gov, peers, yahoo
     from ._util import cached_blocks
     t0 = time.time()
     got, _ = cached_blocks(f"brief:co:{ticker}", BRIEF_TTL, {"company": lambda: yahoo.company(ticker)}, refresh)
@@ -144,7 +144,6 @@ def cmd_brief(ticker: str, skip: set[str], refresh: bool = False) -> dict:
         # US federal money also reaches foreign companies' US units (e.g. CHIPS Act grants to a chip maker's US fabs),
         # so it is checked for every company; the home country's own government money is a web task (gov_lens)
         "gov_contracts": (lambda: gov.contracts(name)) if name else (lambda: {"skipped": "no company name to search"}),
-        "patterns": lambda: patterns.search(ticker),
     }
     jobs = {k: v for k, v in jobs.items() if k not in skip or k == "quote"}
     live = {k: v for k, v in jobs.items() if k in BRIEF_LIVE}
@@ -313,7 +312,7 @@ def main(argv=None) -> int:
     sub.add_parser("portfolio")
     sub.add_parser("now")
     p = sub.add_parser("quote"); p.add_argument("tickers", nargs="+")
-    b = sub.add_parser("brief"); b.add_argument("ticker"); b.add_argument("--skip", default="", help="comma list, e.g. patterns,gov_contracts")
+    b = sub.add_parser("brief"); b.add_argument("ticker"); b.add_argument("--skip", default="", help="comma list, e.g. gov_contracts,peers")
     b.add_argument("--fresh", action="store_true", help="re-read every block (else blocks under 5 min old are reused)")
     for c in ("company", "ratings", "insiders", "financials", "news", "price", "peers", "gov", "lobbying"):
         p = sub.add_parser(c); p.add_argument("ticker")

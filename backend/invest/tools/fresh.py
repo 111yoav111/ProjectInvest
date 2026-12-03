@@ -148,12 +148,6 @@ def freshness(brief: dict) -> dict:
     acts = ((brief.get("ratings") or {}).get("recent_actions") or {}).get("latest") if isinstance(brief.get("ratings"), dict) else None
     if isinstance(acts, list) and acts:
         ages["newest_analyst_action"] = acts[0].get("date")
-    pat = brief.get("patterns") or {}
-    if isinstance(pat, dict) and pat.get("data_through"):
-        ages["pattern_data_through"] = pat["data_through"]
-        d = _days_since(pat["data_through"])
-        if d is not None and d > 7:
-            warn.append(f"Pattern history ends {pat['data_through']}: the last {d} days are not in it.")
     for k, v in brief.items():
         if isinstance(v, dict) and v.get("error"):
             warn.append(f"{k} failed to load ({v['error'][:80]}): list it in data_gaps; do not fill it from memory.")

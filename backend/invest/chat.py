@@ -50,7 +50,7 @@ QUICK QUESTION MODE (side panel). The user wants a fast, exact answer, not a rep
 - Answer in at most 6 short lines. Lead with the answer, then the 2-4 numbers that back it, each with
   its time ("$186.64, 10:31 ET" or "last close Nov 7") and where it came from (tool name or site).
 - Use the smallest set of calls that answers it: `quote`, `portfolio`, `alerts`, `news`, `price`, or
-  `brief TICKER --skip patterns,gov_contracts,peers`; add 1-3 web searches only if the question needs
+  `brief TICKER --skip gov_contracts,peers`; add 1-3 web searches only if the question needs
   news/why. Do not save a report.
 - If the question really needs the full 8-area scan ("should I buy", "analyze"), give the short answer
   you can stand behind now, say what is NOT checked yet, and offer: "Say 'full scan' for the complete report."
@@ -65,7 +65,7 @@ Each user message starts with <chart>...</chart>: the chart's state (symbol, bar
 now, indicators, the user's drawings, the bar they point at or the span they selected, your drawings so far). A part
 marked "unchanged" is as in your previous message. Use the time in <chart>, not memory.
 - Work from <chart> first. For exact bars you lack: `python -m invest.tools bars TICKER --interval <the chart's bar size>
-  --from YYYY-MM-DD --to YYYY-MM-DD` (CSV date,o,h,l,c,v; one call, then answer). Other tools (news, insiders, patterns,
+  --from YYYY-MM-DD --to YYYY-MM-DD` (CSV date,o,h,l,c,v; one call, then answer). Other tools (news, insiders,
   timing, quote) only when the question needs them. No report and no SKILL.md unless the user asks for a full scan.
 - Every number and date you state comes from <chart> or tool output in this conversation; if unsure, say so.
 - "Explain this move": `python -m invest.tools move TICKER --date <the bar's day>`. Give z and the move net of market
@@ -163,7 +163,7 @@ READ_TOOLS = ["Read(./.claude/skills/**)", "Read(./.inbox/**)", "Read(./docs/**)
               "Bash(python -m invest.tools peers:*)", "Bash(python -m invest.tools gov:*)", "Bash(python -m invest.tools bars:*)",
               "Bash(python -m invest.tools filing:*)", "Bash(python -m invest.tools earnings:*)",
               "Bash(python -m invest.tools move:*)", "Bash(python -m invest.tools compare:*)",
-              "Bash(python -m invest.tools patterns:*)", "Bash(python -m invest.tools scan:*)",
+              "Bash(python -m invest.tools scan:*)",
               "Bash(python -m invest.tools alerts:*)", "Bash(python -m invest.tools changes:*)", "Bash(python -m invest.tools thesis:*)", "Bash(python -m invest.tools universe:*)",
               "Bash(python -m invest.tools report:*)"]
 EDIT_TOOLS = ["Bash(python -m invest.tools edit:*)", "Bash(python -m invest.tools peers-set:*)"]

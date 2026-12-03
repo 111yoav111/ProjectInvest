@@ -34,8 +34,8 @@ ProjectInvest does neither. It is a **local investing workstation in two parts**
 
 1. **Portfolio.** A web app that runs on your own machine: a live allocation donut, total value, P/L,
    history and holdings. No AI is involved, and your data stays in a folder on your disk.
-2. **Advisor.** A Claude Code skill that runs a deep, sourced scan of a stock or of the market: pattern
-   history, company, ratings, insiders, government, financials, news and competitors. It runs on your
+2. **Advisor.** A Claude Code skill that runs a deep, sourced scan of a stock or of the market: company,
+   analysts, price and positioning, insiders, government, financial health, news and competitors. It runs on your
    Claude Code subscription, with no API key and no per-call cost. Use it from the terminal (`/invest`)
    or from the chat box in the web app. The chat box can also run on ChatGPT (OpenAI's Codex CLI) or
    Gemini (Gemini CLI) with your own account and no API key, on a local Ollama model, or with an API key:
@@ -342,7 +342,7 @@ Saved reports show the verified price and time.
 python -m invest.tools --help
 python -m invest.tools brief NVDA                       # all structured areas at once (~4k tokens)
 python -m invest.tools scan --style dip --universe sp500
-python -m invest.tools patterns-build --universe sp500  # optional: full-universe pattern search
+python -m invest.tools patterns-build --universe sp500  # optional: full-universe pattern search (Timing page)
 ```
 
 ### Settings that control the AI
@@ -367,7 +367,7 @@ Claude Code asks before running each tool command. To pre-approve the read-only 
 ```json
 { "permissions": {
     "allow": ["Bash(python -m invest.tools brief:*)", "Bash(python -m invest.tools portfolio:*)",
-              "Bash(python -m invest.tools scan:*)", "Bash(python -m invest.tools patterns:*)",
+              "Bash(python -m invest.tools scan:*)",
               "Bash(python -m invest.tools report:*)", "Write(/.inbox/**)", "WebSearch", "WebFetch"],
     "ask": ["Bash(python -m invest.tools edit:*)"] } }
 ```
@@ -411,7 +411,7 @@ backend/invest/disclosures/  Insiders: House, Senate, OGE, SEC, EU, UK readers (
 .claude/skills/invest/    the /invest Claude Code skill
 web/                      React + Vite + Recharts dashboard (web/src/chart: the full chart page's indicators; web/src/local: the phone's data layer, also
                           used by the PC's export/transfer code; the Android project is on the Phone branch)
-packages/pattern_engine/  historical pattern search (advisor scan #1, and the Timing page)
+packages/pattern_engine/  historical pattern search (the Timing page's pattern history)
 packages/intraday_timing/ time-of-day statistics for the Timing page (ported to the phone in web/src/local/timing.ts)
 tests/                    offline tests (fake price provider)
 start.py                  one-command start on every system; its first run makes ./start.sh or start.bat
