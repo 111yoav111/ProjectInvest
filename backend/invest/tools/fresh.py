@@ -175,6 +175,13 @@ def check_report(body: dict, kind: str, quote_fn: Callable[[list[str]], dict] = 
         pts = [p for p in (s.get("points") or []) if str(p).strip()]
         if pts and s.get("signal", "n/a") != "n/a" and not [x for x in (s.get("sources") or []) if (x or {}).get("url")]:
             problems.append(f"section {s.get('title')!r} states facts without a source URL")
+    if body.get("links"):
+        from ..reports import point_ids
+        known = set(point_ids(body))
+        bad = sorted({x for k in body["links"] if isinstance(k, dict) for x in (k.get("from"), k.get("to")) if x not in known})
+        if bad:
+            problems.append(f"links name unknown ids {', '.join(map(str, bad[:6]))}: use a section id or "
+                            '"<section id>.<n>" (n = the point\'s place in that section, from 1)')
     tickers = [str(t).strip().upper() for t in (body.get("tickers") or [])][:12]
     claimed = {str(k).strip().upper(): v for k, v in (body.get("prices") or {}).items()}
     need_prices = kind in ("analysis", "scan") and tickers
@@ -307,14 +314,21 @@ def _ok(text: str, ev: Optional[Evidence], tickers: list[str]) -> bool:
 def fact_check(body: dict, ev: Optional[Evidence]) -> dict:
     """Removes every point (and summary sentence) whose figures are not in `ev` and that carries no URL + date; they
     go to data_gaps. Returns {verified, total}: points with figures that passed / that had figures."""
+    from ..reports import point_ids, section_ids
     tickers = [str(t).upper() for t in body.get("tickers") or []]
     gaps = list(body.get("data_gaps") or [])
     ok = total = 0
-    for s in body.get("sections") or []:
+    secs = body.get("sections") or []
+    ids = iter(i for i in point_ids(body) if "." in i)          # before anything is removed (a re-run keeps old removals)
+    old = (body.get("fact_ids") or {}) if isinstance(body.get("fact_ids"), dict) else {}
+    verified_ids: list[str] = []
+    removed: list[dict] = [r for r in old.get("removed") or [] if isinstance(r, dict)]
+    for sid, s in zip(section_ids(secs), secs):
         if not isinstance(s, dict):
             continue
         keep = []
         for p in s.get("points") or []:
+            pid = next(ids)
             text = _text_of(p)
             if not _figures(text, tickers):
                 keep.append(p)
@@ -322,9 +336,12 @@ def fact_check(body: dict, ev: Optional[Evidence]) -> dict:
             total += 1
             if _cited(p) or _ok(text, ev, tickers):
                 ok += 1
+                verified_ids.append(pid)
                 keep.append(p)
             else:
                 gaps.append(f"Not verified, removed ({s.get('title', '')}): {text[:200]}")
+                sig = p.get("signal") if isinstance(p, dict) and p.get("signal") in ("bull", "bear", "neutral") else None
+                removed.append({"id": pid, "section": sid, "text": text[:200], **({"signal": sig} if sig else {})})
         s["points"] = keep
     summ = str(body.get("summary") or "")
     parts = [x for x in _re.split(r"(?<=[.!?])\s+", summ) if x.strip()]
@@ -341,5 +358,6 @@ def fact_check(body: dict, ev: Optional[Evidence]) -> dict:
     body["summary"] = " ".join(good) if good else "Summary withheld: its figures could not be verified (see data gaps)."
     if gaps:
         body["data_gaps"] = gaps
+    body["fact_ids"] = {"verified": verified_ids, "removed": removed}     # for the map: each point's check result
     return {"status": "checked", "verified": ok, "total": total,
             "against": "this chat's tool output" if ev is not None else "source URL and date in the point only"}

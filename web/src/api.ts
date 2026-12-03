@@ -283,15 +283,22 @@ export type Source = { title?: string; url: string };
 export type Chart =
   | { type: "bar"; title?: string; unit?: string; labels: string[]; values: number[] }
   | { type: "line"; title?: string; unit?: string; series: { name: string; points: [string, number][] }[] };
+/** A report point: text, or text with its own source and, for the map, a signal and weight (1-3). */
+export type Point = string | { text?: string; url?: string; date?: string; signal?: "bull" | "bear" | "neutral"; weight?: number };
+/** A cross-area relation for the map: ids are a section id or "<section id>.<n>" (derived, see reportGraph.ts). */
+export type ReportLink = { from: string; to: string; why?: string };
 export type Section = {
   id?: string; title: string; signal?: "bullish" | "bearish" | "neutral" | "mixed" | "n/a";
-  points?: string[]; sources?: Source[]; chart?: Chart;
+  points?: Point[]; sources?: Source[]; chart?: Chart; weight?: number;
 };
 export type ReportBody = {
   summary: string; tickers?: string[]; sections?: Section[];
   ai_opinion?: { stance?: string; text: string; risks?: string[]; confidence?: string };
   data_gaps?: string[];
   prices?: Record<string, number>;
+  links?: ReportLink[];
+  /** Stamped by the fact check: which points passed, which were removed (their ids keep their number). */
+  fact_ids?: { verified?: string[]; removed?: { id: string; section: string; text: string; signal?: string }[] };
   /** Stamped by `report save`: prices checked against the market when the report was saved. */
   checked?: { at: string; prices?: Record<string, { price: number; currency?: string; last_trade?: string }>; unverified?: string[]; sources?: number };
 };

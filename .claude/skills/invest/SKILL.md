@@ -231,6 +231,7 @@ company news for holdings that moved. Keep it under ~15 bullet points total.
      "chart": {"type": "bar", "title": "Median return after matches vs baseline (%)", "unit": "%",
                "labels": ["1m", "3m", "6m", "1y"], "values": [1.9, 4.1, 7.2, 20.6]}}
   ],
+  "links": [{"from": "financials.1", "to": "competitors.2", "why": "cash flow offsets the P/E concern"}],
   "data_gaps": ["Credit rating not found"],
   "ai_opinion": {"stance": "Watch / wait for earnings", "confidence": "low|medium|high",
                  "text": "3-6 sentences connecting the dots.", "risks": ["...", "..."]}
@@ -250,6 +251,10 @@ company news for holdings that moved. Keep it under ~15 bullet points total.
   `compare`'s `table` as it is (its period-end rows and flags included); never fill an "n/a".
 - `chart` is optional: `bar` (labels/values) or `line` (`series: [{name, points: [[date, value], ...]}]`).
   Add one only where it explains faster than text (pattern outcomes, peer comparison, revenue trend).
+- Map (optional, cheap): a point may be `{"text": ..., "signal": "bull|bear|neutral", "weight": 1-3}` (default: the
+  section's signal, weight 1); a section may have `"weight": 1-3` (how much it moved the verdict). `links` (at most 40)
+  join two areas or points that bear on each other, with a short `why`. Ids are derived, never written: the section's
+  `id`, and `"<section id>.<n>"` for its n-th point (from 1). A link to an unknown id is refused.
 - `sources[].url` must be http(s). Write the JSON with the Write tool to `.inbox/report.json` (repo root,
   git-ignored), then `report save .inbox/report.json`. It is deleted once saved. Don't use a heredoc:
   Claude Code blocks JSON inside shell heredocs.
