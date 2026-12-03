@@ -6,8 +6,9 @@ import { money, pct, price, shares, signedMoney, tone } from "../format";
 
 type Key = "ticker" | "value" | "weight" | "change_pct" | "day_change" | "pl" | "pl_pct";
 
-export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, onOpen, compact = false, extShown = false }: {
+export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, onOpen, compact = false, extShown = false, notRefreshed }: {
   holdings: Holding[]; currency: string; compact?: boolean; onOpen?: (h: Holding) => void;
+  notRefreshed?: Record<string, string>;   // tickers whose newest price could not be fetched: their old price is dimmed
   extShown?: boolean;          // a pre-market / after-hours card above already lists every stock's move
   onEdit: (h: Holding) => void; onTrades: (h: Holding) => void; onDelete: (h: Holding) => void;
 }) {
@@ -27,13 +28,17 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
     </th>
   );
 
+  // Only a price that failed to refresh is dimmed (and says when it is from): everything else on screen is current.
+  const old = (h: Holding) => notRefreshed?.[h.ticker] != null;
+  const oldTitle = (h: Holding) => old(h) ? `Not refreshed: price from ${h.quote_time ? new Date(h.quote_time * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "earlier"}` : undefined;
+
   if (compact) {
     return (
       <div className="hold-list">
         {rows.map((h) => (
           <button className="hold-item" key={h.ticker} onClick={() => onOpen?.(h)} aria-label={`Open ${h.ticker}`}>
             <div><span className="tk">{h.ticker}</span> <span className="muted small">{pct(h.weight, false, 1)}</span></div>
-            <div className="r"><Tick value={h.price}>{money(h.value, currency)}</Tick></div>
+            <div className={`r${old(h) ? " old-px" : ""}`} title={oldTitle(h)}><Tick value={h.price}>{money(h.value, currency)}</Tick></div>
             <div className="sub">{shares(h.shares)} × {price(h.price, h.currency)} · {h.name}</div>
             <div className="r small"><span className={tone(h.change_pct)}>{pct(h.change_pct)}</span> <span className="hold-lbl">today</span>{" · "}
               <span className={tone(h.pl_pct)}>{pct(h.pl_pct)}</span> <span className="hold-lbl">total</span></div>
@@ -69,8 +74,8 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
                 <div className="tk-name">{h.name}{h.sector ? ` · ${h.sector}` : ""}</div>
               </td>
               <td>{shares(h.shares)}</td>
-              <td><Tick value={h.price}>{price(h.price, h.currency)}</Tick></td>
-              <td className={tone(h.change_pct)}>
+              <td className={old(h) ? "old-px" : undefined} title={oldTitle(h)}><Tick value={h.price}>{price(h.price, h.currency)}</Tick></td>
+              <td className={`${tone(h.change_pct)}${old(h) ? " old-px" : ""}`}>
                 {pct(h.change_pct)}
                 {h.ext_price != null && (
                   <div className={`small ${tone(h.ext_change_pct)}`} title={`${h.ext_session === "pre" ? "Pre-market" : "After hours"}: ${price(h.ext_price, h.currency)}`}>

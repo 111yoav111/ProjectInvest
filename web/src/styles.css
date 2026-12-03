@@ -1216,3 +1216,6 @@ tr:focus-within .row-actions { opacity: 1; }
 :root[data-scheme="light"] .ok-note { color: #1d6b1d; }
 /* no text below 11px */
 .ext-tag, .own { font-size: 11px; }
+
+/* feature: not-refreshed prices */
+.old-px { opacity: .5; }

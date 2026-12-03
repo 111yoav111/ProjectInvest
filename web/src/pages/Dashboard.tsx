@@ -179,7 +179,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
           {L.show_table && snap.holdings.length > 0 && (
             <div className="card sec-table">
               <div className="card-head"><h2>Holdings</h2><span className="muted small">{snap.holdings.length} positions · prices via {snap.provider}</span></div>
-              <HoldingsTable holdings={snap.holdings} currency={cur} onEdit={setEditing} onTrades={setTrades} onDelete={del} compact={phoneUi()}
+              <HoldingsTable holdings={snap.holdings} currency={cur} onEdit={setEditing} onTrades={setTrades} onDelete={del} compact={phoneUi()} notRefreshed={snap.price_errors}
                              extShown={!!snap.ext_session}
                              onOpen={onOpenStock ? (h) => onOpenStock(h.ticker) : undefined} />
             </div>
