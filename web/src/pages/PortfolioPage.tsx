@@ -5,6 +5,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 import { api, type Attribution, type Snapshot } from "../api";
 import { CASH, money, pct, seriesColor, shortDay, signedMoney, signedShort, tone } from "../format";
 import { calmMotion } from "../viewNav";
+import { RiskCard } from "../components/RiskCard";
 
 const RANGES = [["1D", "1D"], ["1W", "1W"], ["1M", "1M"], ["YTD", "YTD"], ["1Y", "1Y"], ["MAX", "All"]] as const;
 let lastRange = "1M";                                       // kept while the app runs: coming back shows the same range
@@ -170,6 +171,8 @@ export function PortfolioPage({ snap, onBack, onOpenStock }: { snap: Snapshot; o
           {a?.exact && a.to && range !== "1D" && <p className="muted small pf-asof">Daily closes to {shortDay(a.to, true)} · excludes cash</p>}
         </div>
       </div>
+
+      <RiskCard snap={snap} onOpenStock={onOpenStock} />
     </div>
   );
 }
