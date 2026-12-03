@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Responsive
 import type { Chart, Report } from "../api";
 import { SERIES, sqlTime } from "../format";
 import { extLink, hostOf, safeUrl } from "../safe";
+import { ReportMap } from "./ReportMap";
 
 /** A side-by-side table in a section (`compare` gives it ready): the first column names the row. */
 type SecTable = { columns: string[]; rows: (string | number)[][]; flags?: string[] };
@@ -15,9 +16,14 @@ type Facts = { status?: string; verified?: number; total?: number; against?: str
 type Flag = { source: string; text: string };
 const SIGNAL_LABEL: Record<string, string> = { bullish: "Bullish", bearish: "Bearish", neutral: "Neutral", mixed: "Mixed", "n/a": "No data" };
 
+/** Scans and analyses open on the map; the text view is one click away (and the only view for other reports). */
+const hasMap = (r: Report) => (r.body.sections ?? []).length >= 2;
+
 export function ReportView({ report }: { report: Report }) {
   const [showOpinion, setShowOpinion] = useState(false);
+  const [mode, setMode] = useState<"map" | "text" | null>(null);
   const b = report.body;
+  const view = mode ?? (hasMap(report) && (report.kind === "scan" || report.kind === "analysis") ? "map" : "text");
   const facts = (b.checked as { facts?: Facts } | undefined)?.facts;
   // prompt-injection flags the server noted while the advisor read its sources (chat.py)
   const raw = (b as { injection_flags?: unknown }).injection_flags;
@@ -29,7 +35,19 @@ export function ReportView({ report }: { report: Report }) {
           <h2 style={{ fontSize: 18 }}>{report.title}</h2>
           <div className="muted small">{sqlTime(report.created_at)?.toLocaleString() ?? report.created_at} · {report.kind === "preopen" ? "pre-open" : report.kind} · via {report.source}</div>
         </div>
+        {hasMap(report) && (
+          <div className="seg" role="group" aria-label="Report view">
+            <button className={view === "map" ? "on" : ""} aria-pressed={view === "map"} onClick={() => setMode("map")}>Map</button>
+            <button className={view === "text" ? "on" : ""} aria-pressed={view === "text"} onClick={() => setMode("text")}>Text</button>
+          </div>
+        )}
       </div>
+      {view === "map" ? (
+        <>
+          <ReportMap key={report.id} report={report} />
+          <p className="muted small" style={{ marginTop: 12 }}>Not financial advice. Data can be delayed or wrong; verify with the sources.</p>
+        </>
+      ) : <>
       <p className="summary">{b.summary}</p>
       {b.checked && (
         <div className="report-check" title="When this report was saved, its prices were compared with the live market.">
@@ -114,6 +132,7 @@ export function ReportView({ report }: { report: Report }) {
         </div>
       )}
       <p className="muted small" style={{ marginTop: 16 }}>Not financial advice. Data can be delayed or wrong; verify with the sources.</p>
+      </>}
     </div>
   );
 }
