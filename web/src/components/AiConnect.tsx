@@ -7,10 +7,10 @@ import { getBackend, ServerBackend } from "../api";
 import { checkChatStatus } from "../chatStore";
 import { extLink } from "../safe";
 
-type Mode = "quick" | "chart" | "full";
+type Mode = "quick" | "chart" | "map" | "full";
 type Prov = { id: string; name: string; via: string; ready: boolean; reason?: string; installed?: boolean; web_search: boolean; model?: string; signup?: string;
   mode_models?: Record<Mode, string>; mode_defaults?: Record<Mode, string> };
-const MODES: [Mode, string][] = [["quick", "Quick ask"], ["chart", "Chart"], ["full", "Full scan"]];
+const MODES: [Mode, string][] = [["quick", "Quick ask"], ["chart", "Chart"], ["map", "Map"], ["full", "Full scan"]];
 type Conn = { state: "ready" | "running" | "done" | "failed" | "terminal" | "manual" | "key" | "none"; command?: string; link?: string; log?: string; then?: string | null };
 const srv = () => getBackend() as ServerBackend;
 

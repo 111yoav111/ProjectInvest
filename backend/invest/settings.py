@@ -45,7 +45,7 @@ DEFAULTS: dict[str, Any] = {
         # openai_api | gemini_api | anthropic_api; models and keys per provider (keys stay in the data folder)
         "provider": "claude",
         "models": {},
-        "mode_models": {},                 # {provider: {quick, chart, full}}; empty = the defaults in agents.MODE_MODELS
+        "mode_models": {},                 # {provider: {quick, chart, map, full}}; empty = the defaults in agents.MODE_MODELS
         "keys": {},
         "setup_skipped": False,            # "don't ask again" in start.py's AI setup
     },
@@ -110,10 +110,10 @@ def update_settings(db: DB, patch: dict) -> dict:
     if isinstance(mp, bool) or not isinstance(mp, (int, float)) or not mp > 0 or mp == float("inf"):
         raise ValueError("scans.alerts.move_pct must be a number > 0 (percent)")
     mm = merged["agent"].get("mode_models")
-    if not isinstance(mm, dict) or any(not isinstance(v, dict) or any(k not in ("quick", "chart", "full") or not isinstance(x, str)
+    if not isinstance(mm, dict) or any(not isinstance(v, dict) or any(k not in ("quick", "chart", "map", "full") or not isinstance(x, str)
                                                                       or (x and not re.match(r"^[\w.:/-]{1,80}$", x))
                                                                       for k, x in v.items()) for v in mm.values()):
-        raise ValueError("agent.mode_models: {provider: {quick|chart|full: model name}} (letters, digits and . : / - _)")
+        raise ValueError("agent.mode_models: {provider: {quick|chart|map|full: model name}} (letters, digits and . : / - _)")
     email = str(merged["sources"].get("sec_contact_email") or "").strip()
     if email and not re.match(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$", email):
         raise ValueError("SEC contact email does not look like an email address")

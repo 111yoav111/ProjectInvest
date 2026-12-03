@@ -181,18 +181,18 @@ def model_of(pid: str, settings: dict) -> str:
     return m if MODEL_RE.match(m) else str(PROVIDERS[pid].get("model") or "")
 
 
-# A model per kind of question: quick asks and chart sessions on a smaller, faster model, the full scan on the big one.
+# A model per kind of question: quick asks, chart and map sessions on a smaller, faster model, the full scan on the big one.
 # "" = the provider's own default (a CLI's: for Claude Code, the best model the user's plan has). Settings can override
 # each one (agent.mode_models[provider][mode]).
-MODES = ("quick", "chart", "full")
+MODES = ("quick", "chart", "map", "full")
 MODE_MODELS: dict[str, dict[str, str]] = {
-    "claude": {"quick": "haiku", "chart": "sonnet", "full": ""},
-    "codex": {"quick": "", "chart": "", "full": ""},
-    "gemini": {"quick": "gemini-2.5-flash", "chart": "gemini-2.5-flash", "full": "gemini-2.5-pro"},
-    "ollama": {"quick": "", "chart": "", "full": ""},           # local: whatever model the user pulled
-    "openai_api": {"quick": "gpt-5-mini", "chart": "gpt-5-mini", "full": "gpt-5"},
-    "gemini_api": {"quick": "gemini-2.5-flash", "chart": "gemini-2.5-flash", "full": ""},
-    "anthropic_api": {"quick": "claude-haiku-5-5", "chart": "claude-sonnet-5-5", "full": "claude-opus-5-5"},
+    "claude": {"quick": "haiku", "chart": "sonnet", "map": "haiku", "full": ""},
+    "codex": {"quick": "", "chart": "", "map": "", "full": ""},
+    "gemini": {"quick": "gemini-2.5-flash", "chart": "gemini-2.5-flash", "map": "gemini-2.5-flash", "full": "gemini-2.5-pro"},
+    "ollama": {"quick": "", "chart": "", "map": "", "full": ""},           # local: whatever model the user pulled
+    "openai_api": {"quick": "gpt-5-mini", "chart": "gpt-5-mini", "map": "gpt-5-mini", "full": "gpt-5"},
+    "gemini_api": {"quick": "gemini-2.5-flash", "chart": "gemini-2.5-flash", "map": "gemini-2.5-flash", "full": ""},
+    "anthropic_api": {"quick": "claude-haiku-5-5", "chart": "claude-sonnet-5-5", "map": "claude-haiku-5-5", "full": "claude-opus-5-5"},
 }
 # A quick question that asks for the full scan or a report runs on the full scan's model.
 FULL_RE = re.compile(r"\bfull[ -](?:scan|report|analysis)\b|\bsave (?:a|the) report\b|\b8-area\b", re.I)
@@ -200,7 +200,7 @@ FULL_RE = re.compile(r"\bfull[ -](?:scan|report|analysis)\b|\bsave (?:a|the) rep
 
 def model_mode(message: str, mode: str) -> str:
     """Which model slot a message runs on: "full" when a quick or chart question escalates to the full scan."""
-    return "full" if mode in ("quick", "chart") and FULL_RE.search(message or "") else (mode if mode in MODES else "full")
+    return "full" if mode in ("quick", "chart", "map") and FULL_RE.search(message or "") else (mode if mode in MODES else "full")
 
 
 def model_for(pid: str, settings: dict, mode: str) -> str:

@@ -12,9 +12,12 @@ A report body is a JSON document (see docs/report-format.md):
 Optional, for the map view: a point may be {"text", "label": "short", "signal": "bull|bear|neutral", "weight": 1-3}; a section may have
 "weight": 1-3; top level "links": [{"from": id, "to": id, "why": "short"}] between sections or points. Ids are derived,
 never written by the AI: a section's "id" (else "sec<n>"), a point "<section id>.<n>" (n from 1, in order; see point_ids).
+A map session (chat mode "map") can add facts the user asked for: points with "source": "chat" and "fact_checked": false,
+always with a URL and a date, appended to an existing section (add_chat_points); only those can be removed again.
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from typing import Optional
@@ -100,6 +103,59 @@ def validate_body(body: dict) -> dict:
     return body
 
 
+MAX_CHAT_POINTS = 40
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _http_url(u) -> bool:
+    from urllib.parse import urlparse
+    if not isinstance(u, str) or len(u) > 500 or any(c.isspace() for c in u):
+        return False
+    p = urlparse(u)
+    return p.scheme in ("http", "https") and bool(p.netloc)
+
+
+def chat_point(p: dict) -> dict:
+    """A fact a map chat adds, checked strictly: text, a short label, signal, weight 1-3, an http(s) URL and the
+    source's date (YYYY-MM-DD, not in the future). Kept apart as "added in chat, not fact-checked"."""
+    if not isinstance(p, dict):
+        raise ValueError("a point is an object")
+    text = p.get("text")
+    if not isinstance(text, str) or not text.strip() or len(text) > 280:
+        raise ValueError("a chat point needs its text (280 characters at most)")
+    label = p.get("label") or ""
+    if not isinstance(label, str) or len(label) > 32:
+        raise ValueError("a point's label is a short string for the map (32 characters at most)")
+    if p.get("signal") not in POINT_SIGNALS:
+        raise ValueError(f"point signal must be one of {sorted(POINT_SIGNALS)}")
+    w = p.get("weight", 1)
+    if not _weight_ok(w) or w is None:
+        raise ValueError("point weight must be 1, 2 or 3")
+    if not _http_url(p.get("url")):
+        raise ValueError("a chat point needs its source: an http(s) url")
+    d = p.get("date")
+    try:
+        day = dt.date.fromisoformat(d) if isinstance(d, str) and _DATE.match(d) else None
+    except ValueError:
+        day = None
+    if day is None or day.year < 1900 or day > dt.date.today() + dt.timedelta(days=1):
+        raise ValueError("a chat point needs its source's date (YYYY-MM-DD, not in the future)")
+    out = {"text": " ".join(text.split()), "signal": p["signal"], "weight": w, "url": p["url"], "date": d,
+           "source": "chat", "fact_checked": False}
+    if label.strip():
+        out["label"] = " ".join(label.split())
+    return out
+
+
+def _chat_link(k: dict, ids: set) -> dict:
+    if not isinstance(k, dict) or k.get("from") not in ids or k.get("to") not in ids or k.get("from") == k.get("to"):
+        raise ValueError("a link joins two different ids that are on the map")
+    why = k.get("why", "")
+    if not isinstance(why, str) or len(why) > 140:
+        raise ValueError("a link's why is a short string (140 characters at most)")
+    return {"from": k["from"], "to": k["to"], "why": " ".join(why.split()), "source": "chat"}
+
+
 class Reports:
     def __init__(self, db: DB):
         self.db = db
@@ -136,6 +192,69 @@ class Reports:
     def set_body(self, rid: int, body: dict) -> None:
         with self.db.tx() as c:
             c.execute("UPDATE reports SET body=? WHERE id=?", (json.dumps(body), rid))
+
+    def add_chat_points(self, rid: int, section: str, points: list, links: Optional[list] = None) -> dict:
+        """Adds facts from a map chat to one section (it must exist), then any links between ids on the map.
+        All or nothing. Returns {"ids": the new point ids, "body": the updated body}."""
+        r = self.get(rid)
+        if not r:
+            raise LookupError("report not found")
+        body = r["body"]
+        secs = body.get("sections") or []
+        sids = section_ids(secs)
+        if section not in sids:
+            raise ValueError(f"no section {section!r} in this report")
+        new = [chat_point(p) for p in points or []]
+        if not new and not links:
+            raise ValueError("nothing to add")
+        had = sum(1 for s in secs for p in (s.get("points") or []) if isinstance(p, dict) and p.get("source") == "chat")
+        if had + len(new) > MAX_CHAT_POINTS:
+            raise ValueError(f"at most {MAX_CHAT_POINTS} facts can be added in chat to one report")
+        before = point_ids(body)
+        sec = secs[sids.index(section)]
+        sec["points"] = [*(sec.get("points") or []), *new]
+        after = point_ids(body)
+        ids = [i for i in after if i not in set(before)]
+        if links:
+            have = set(after)
+            body["links"] = [*(body.get("links") or []), *[_chat_link(k, have) for k in links]]
+        validate_body(body)
+        self.set_body(rid, body)
+        return {"ids": ids, "body": body}
+
+    def remove_chat_point(self, rid: int, node_id: str) -> dict:
+        """Removes a fact a map chat added (never one the advisor's report had), and the links to it. Later chat facts
+        of that section move up one number; links follow them."""
+        r = self.get(rid)
+        if not r:
+            raise LookupError("report not found")
+        body = r["body"]
+        secs = body.get("sections") or []
+        before = point_ids(body)
+        if node_id not in before or "." not in node_id:
+            raise LookupError("no such fact in this report")
+        sid = node_id.rsplit(".", 1)[0]
+        sids = section_ids(secs)
+        if sid not in sids:
+            raise LookupError("no such fact in this report")
+        sec = secs[sids.index(sid)]
+        k = [i for i in before if i.startswith(sid + ".")].index(node_id)      # its place among the kept points
+        pts = sec.get("points") or []
+        p = pts[k] if k < len(pts) else None
+        if not (isinstance(p, dict) and p.get("source") == "chat"):
+            raise PermissionError("only facts added in chat can be removed")
+        del pts[k]
+        rest = [i for i in before if i != node_id]
+        moved = dict(zip(rest, point_ids(body)))
+        links = []
+        for l in body.get("links") or []:
+            if not isinstance(l, dict) or node_id in (l.get("from"), l.get("to")):
+                continue
+            links.append({**l, "from": moved.get(l["from"], l["from"]), "to": moved.get(l["to"], l["to"])})
+        if "links" in body:
+            body["links"] = links
+        self.set_body(rid, body)
+        return {"body": body}
 
     def verify_pending(self, ids: Optional[list[int]], evidence) -> None:
         """Runs the fact check on reports saved in an app chat (facts "pending"): against that chat's tool output, or

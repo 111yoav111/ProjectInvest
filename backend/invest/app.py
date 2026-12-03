@@ -81,7 +81,7 @@ class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     session_id: Optional[str] = Field(None, max_length=100, pattern=r"^[A-Za-z0-9-]+$")    # legacy, unused
     chat_id: Optional[str] = Field(None, max_length=40, pattern=r"^[a-f0-9]+$")            # continue this saved chat
-    mode: Literal["quick", "full", "chart"] = "full"   # quick = side panel: short answer, no report; chart = chart session
+    mode: Literal["quick", "full", "chart", "map"] = "full"   # quick = side panel: short answer, no report; chart/map = chart or report-map session
     context: Optional[str] = Field(None, max_length=80)   # what the user is looking at, e.g. "the NVDA stock page"
 
 
@@ -96,6 +96,31 @@ class ThesisIn(BaseModel):
     model_config = _STRICT
     why: str = Field("", max_length=2000)
     conditions: list[ConditionIn] = Field([], max_length=4)
+
+
+class MapPointIn(BaseModel):
+    """A fact a map chat adds to a report (reports.chat_point checks it again, strictly)."""
+    model_config = ConfigDict(allow_inf_nan=False, extra="forbid")
+    text: str = Field(min_length=1, max_length=280)
+    label: str = Field("", max_length=32)
+    signal: Literal["bull", "bear", "neutral"]
+    weight: int = Field(1, ge=1, le=3)
+    url: str = Field(max_length=500, pattern=r"^https?://")
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
+class MapLinkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    from_: str = Field(alias="from", max_length=64)
+    to: str = Field(max_length=64)
+    why: str = Field("", max_length=140)
+
+
+class MapAddIn(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False, extra="forbid")
+    section: str = Field(max_length=64)
+    points: list[MapPointIn] = Field([], max_length=5)
+    links: list[MapLinkIn] = Field([], max_length=8)
 
 
 class ReportIn(BaseModel):
@@ -735,6 +760,26 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     async def delete_report(rid: int):
         reports.delete(rid)
         return {"ok": True}
+
+    # Facts a map chat adds to a report ("added in chat, not fact-checked"), and taking them off again.
+    @app.post("/api/reports/{rid}/map")
+    async def map_add(rid: int, body: MapAddIn):
+        try:
+            return await run_in_threadpool(reports.add_chat_points, rid, body.section, [p.model_dump() for p in body.points],
+                                           [{"from": k.from_, "to": k.to, "why": k.why} for k in body.links])
+        except LookupError as e:
+            raise HTTPException(404, str(e).strip("'\""))
+        except ValueError as e:
+            bad(e)
+
+    @app.delete("/api/reports/{rid}/map/{node_id}")
+    async def map_remove(rid: int, node_id: str = Path(max_length=64, pattern=r"^[A-Za-z][\w-]{0,40}\.\d{1,4}$")):
+        try:
+            return await run_in_threadpool(reports.remove_chat_point, rid, node_id)
+        except LookupError as e:
+            raise HTTPException(404, str(e).strip("'\""))
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
 
     # ---------------------------------------------------------------- web chat → Claude Code
     @app.get("/api/chat/status")
