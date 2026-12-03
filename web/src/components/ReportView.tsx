@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type Chart, type Report, type ReportMeta } from "../api";
 import { SERIES, sqlTime } from "../format";
 import { extLink, hostOf, safeUrl } from "../safe";
-import { CompareView } from "./CompareView";
-import { MapChat } from "./MapChat";
-import { ReportMap, type MapHandle } from "./ReportMap";
+import type { MapHandle } from "./ReportMap";
 import type { MapNode } from "./reportGraph";
+
+// The map, its chat and the side-by-side compare load when a map is first shown: the report list opens without them.
+const ReportMap = lazy(() => import("./ReportMap").then((m) => ({ default: m.ReportMap })));
+const MapChat = lazy(() => import("./MapChat").then((m) => ({ default: m.MapChat })));
+const CompareView = lazy(() => import("./CompareView").then((m) => ({ default: m.CompareView })));
 
 /** A side-by-side table in a section (`compare` gives it ready): the first column names the row. */
 type SecTable = { columns: string[]; rows: (string | number)[][]; flags?: string[] };
@@ -71,9 +74,10 @@ export function ReportView({ report: saved }: { report: Report }) {
         </div>
       </div>
       {cmpErr && <p className="err small">{cmpErr}</p>}
-      {other ? <CompareView left={report} right={other} onClose={() => setOther(null)} /> : view === "map" ? (
+      {other ? <Suspense fallback={<div className="skeleton map-sk" />}><CompareView left={report} right={other} onClose={() => setOther(null)} /></Suspense>
+        : view === "map" ? (
         <>
-          <MapWithChat report={report} onBody={setBody} />
+          <Suspense fallback={<div className="skeleton map-sk" />}><MapWithChat report={report} onBody={setBody} /></Suspense>
           <p className="muted small" style={{ marginTop: 12 }}>Not financial advice. Data can be delayed or wrong; verify with the sources.</p>
         </>
       ) : <>

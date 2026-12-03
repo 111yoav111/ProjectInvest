@@ -1,8 +1,10 @@
 // Quick questions from any page (PC): a side panel on wide screens, a floating
 // button + drawer on narrower ones. Same conversation as the Advisor tab.
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useChat } from "../chatStore";
-import { ChatBox } from "./ChatBox";
+
+// The chat (and the AI connect screen it may show) loads when the panel first opens, not with the app.
+const ChatBox = lazy(() => import("./ChatBox").then((m) => ({ default: m.ChatBox })));
 
 const KEY = "pi.quickAsk";
 const saved = (): boolean | null => { try { const v = localStorage.getItem(KEY); return v == null ? null : v === "1"; } catch { return null; } };
@@ -64,8 +66,10 @@ export function QuickAsk({ wide, open, onToggle, ticker, sector, onOpenAdvisor, 
         <button className="btn sm ghost" onClick={onOpenAdvisor} title="Full scans, reports and the same chat">Advisor ↗</button>
         <button className="btn sm ghost" onClick={() => toggle(false)} aria-label="Close quick ask">✕</button>
       </div>
-      <ChatBox mode="quick" compact context={context} chips={chips} onOpenReport={onOpenReport}
-               placeholder={ticker ? `Ask about ${ticker}…` : "Ask a quick question…"} />
+      <Suspense fallback={<div className="skeleton chat-sk" />}>
+        <ChatBox mode="quick" compact context={context} chips={chips} onOpenReport={onOpenReport}
+                 placeholder={ticker ? `Ask about ${ticker}…` : "Ask a quick question…"} />
+      </Suspense>
       <p className="dock-foot muted">Runs Claude Code on this PC. For a full 8-area scan with a report, ask “full scan” or use the Advisor tab. Not financial advice.</p>
     </aside>
   );

@@ -1476,6 +1476,10 @@ tr:focus-within .row-actions { opacity: 1; }
 .risk-pair > span { color: var(--muted); }
 .risk-sk { display: inline-block; width: 120px; height: 14px; }
 
+/* feature: lazy-loaded map and chat */
+.map-sk { height: 420px; border-radius: 12px; }
+.chat-sk { height: 240px; border-radius: 12px; margin: 12px 0; }
+
 /* feature: filings card */
 .filings { margin-top: 16px; padding: 16px 20px; }
 .fil-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
