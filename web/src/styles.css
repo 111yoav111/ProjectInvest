@@ -1233,3 +1233,11 @@ tr:focus-within .row-actions { opacity: 1; }
 .risk-pair { display: inline-flex; gap: 5px; align-items: baseline; }
 .risk-pair > span { color: var(--muted); }
 .risk-sk { display: inline-block; width: 120px; height: 14px; }
+
+/* feature: filings card */
+.filings { margin-top: 16px; padding: 16px 20px; }
+.fil-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.fil-list li { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.fil-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fil-list a { text-decoration: none; }
+.fil-none { margin: 0; }

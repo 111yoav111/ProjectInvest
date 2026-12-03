@@ -5,6 +5,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 import { api, type Attribution, type Snapshot } from "../api";
 import { CASH, money, pct, seriesColor, shortDay, signedMoney, signedShort, tone } from "../format";
 import { calmMotion } from "../viewNav";
+import { FilingsCard } from "../components/FilingsCard";
 import { RiskCard } from "../components/RiskCard";
 
 const RANGES = [["1D", "1D"], ["1W", "1W"], ["1M", "1M"], ["YTD", "YTD"], ["1Y", "1Y"], ["MAX", "All"]] as const;
@@ -173,6 +174,7 @@ export function PortfolioPage({ snap, onBack, onOpenStock }: { snap: Snapshot; o
       </div>
 
       <RiskCard snap={snap} onOpenStock={onOpenStock} />
+      <FilingsCard snap={snap} onOpenStock={onOpenStock} />
     </div>
   );
 }
