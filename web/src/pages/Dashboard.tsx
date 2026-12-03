@@ -6,10 +6,11 @@ import type { Slice } from "../components/Donut";
 // The chart library is the biggest part of the app: load it beside the numbers, not before them.
 const Donut = lazy(() => import("../components/Donut").then((m) => ({ default: m.Donut })));
 const HistoryChart = lazy(() => import("../components/HistoryChart").then((m) => ({ default: m.HistoryChart })));
+// import and export (with their file parsers) load when first opened
+const ExportModal = lazy(() => import("../components/ExportModal").then((m) => ({ default: m.ExportModal })));
+const ImportModal = lazy(() => import("../components/ImportModal").then((m) => ({ default: m.ImportModal })));
 const ChartSlot = ({ h }: { h: number }) => <div className="skeleton" style={{ height: h }} />;
 import { HoldingsTable } from "../components/HoldingsTable";
-import { ExportModal } from "../components/ExportModal";
-import { ImportModal } from "../components/ImportModal";
 import { CashModal, confirmDeleteHolding, HoldingModal, TradesModal } from "../components/Modals";
 import { Hint } from "../components/Hint";
 import { RatesStrip } from "../components/RatesStrip";
@@ -190,8 +191,8 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
       {adding && <HoldingModal base={cur} onClose={() => setAdding(false)} onSaved={onReload} />}
       {editing && <HoldingModal base={cur} edit={editing} onClose={() => setEditing(null)} onSaved={onReload} />}
       {trades && <TradesModal holding={trades} onClose={() => setTrades(null)} onChanged={onReload} />}
-      {exporting && <ExportModal onClose={() => setExporting(false)} />}
-      {importing && <ImportModal snap={snap} onClose={() => setImporting(false)} onSaved={onReload} />}
+      {exporting && <Suspense fallback={null}><ExportModal onClose={() => setExporting(false)} /></Suspense>}
+      {importing && <Suspense fallback={null}><ImportModal snap={snap} onClose={() => setImporting(false)} onSaved={onReload} /></Suspense>}
       {cash && <CashModal snap={snap} onClose={() => setCash(false)} onSaved={onReload} />}
     </>
   );
