@@ -48,7 +48,7 @@ FAKE_CLAUDE = textwrap.dedent("""
         {"type": "tool_use", "name": "Bash", "input": {"command": "python -m invest.tools portfolio"}}]}}), flush=True)
     db = sqlite3.connect(os.path.join(os.environ["INVEST_DATA_DIR"], "invest.db"))
     db.execute("INSERT INTO reports(title, body) VALUES('From fake claude', '{\\"summary\\": \\"ok\\"}')"); db.commit()
-    print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "Echo: " + sys.argv[2]}]}}), flush=True)
+    print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "Echo: " + sys.argv[2].split("] ", 1)[-1]}]}}), flush=True)
     print(json.dumps({"type": "result", "subtype": "success", "session_id": "s-42"}), flush=True)
 """)
 

@@ -630,6 +630,11 @@ async def loop(pid: str, settings: dict, brief: str, history: list[dict], messag
         yield {"type": "error", "message": f"No {p['name']} key: set {p.get('env')} or paste it in Settings > Advisor."}
         return
     edits = settings["agent"]["allow_portfolio_edits"] == "on_request" and not unattended
+    if pid == "anthropic_api":
+        async for ev in _anthropic_loop(base, key, model or model_of(pid, settings), brief, history, message, env, edits,
+                                        unattended, max_steps, transport):
+            yield ev
+        return
     msgs: list[dict] = [{"role": "system", "content": brief + LOOP_NOTE}, *history, {"role": "user", "content": message}]
     async with httpx.AsyncClient(timeout=300, transport=transport) as client:
         for _ in range(max_steps):
@@ -653,16 +658,100 @@ async def loop(pid: str, settings: dict, brief: str, history: list[dict], messag
                     args = json.loads(fn.get("arguments") or "{}") if isinstance(fn.get("arguments"), str) else (fn.get("arguments") or {})
                 except json.JSONDecodeError:
                     args = {}
-                yield {"type": "tool", "label": _label(fn.get("name", ""), args)}
-                res = await _run_tool(fn.get("name", ""), args, env, edits, unattended)
-                from .tools._util import injection_flags
-                # (read_file reads only the project's own files and the advisor's drafts: not a stranger's text)
-                for f in injection_flags(res if fn.get("name") in ("invest_tool", "web_fetch") else ""):
-                    yield {"type": "flag", "source": _label(fn.get("name", ""), args), "text": f}
-                if fn.get("name") == "invest_tool":
-                    from .chat import evidence_cmd
-                    cmd = evidence_cmd("Bash", {"command": "python -m invest.tools " + str(args.get("args") or "")})
-                    if cmd:
-                        yield {"type": "evidence", "text": res, "cmd": cmd}
+                evs, res = await _call(fn.get("name", ""), args, env, edits, unattended)
+                for ev in evs:
+                    yield ev
                 msgs.append({"role": "tool", "tool_call_id": c.get("id") or fn.get("name"), "content": res})
+    yield {"type": "error", "message": f"Stopped after {max_steps} steps."}
+
+
+async def _call(name: str, args: dict, env: dict, edits: bool, unattended: bool) -> tuple[list[dict], str]:
+    """Run one tool call of a loop: (the UI events it makes, its result for the model)."""
+    evs: list[dict] = [{"type": "tool", "label": _label(name, args)}]
+    res = await _run_tool(name, args, env, edits, unattended)
+    from .tools._util import injection_flags
+    # (read_file reads only the project's own files and the advisor's drafts: not a stranger's text)
+    for f in injection_flags(res if name in ("invest_tool", "web_fetch") else ""):
+        evs.append({"type": "flag", "source": _label(name, args), "text": f})
+    if name == "invest_tool":
+        from .chat import evidence_cmd
+        cmd = evidence_cmd("Bash", {"command": "python -m invest.tools " + str(args.get("args") or "")})
+        if cmd:
+            evs.append({"type": "evidence", "text": res, "cmd": cmd})
+    return evs, res
+
+
+# ------------------------------------------------------------------ Anthropic API: its own Messages API, cached
+# The OpenAI-compatible endpoint has no prompt caching, so the Anthropic key uses the Messages API. The tools and the
+# advisor's brief never change between requests (the time is in the user message, chat.stamp): one cache breakpoint
+# after the tools, one after the system prompt, and one on the newest message, so each step of the loop reads the
+# conversation so far from the cache (Anthropic: up to 4 breakpoints; a prefix too short to cache is simply not cached).
+ANTHROPIC_VERSION = "2023-06-01"
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+FALLBACK_MODELS = ("claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2")
+CACHE = {"type": "ephemeral"}
+
+
+def anthropic_tools() -> list[dict]:
+    tools = [{"name": t["function"]["name"], "description": t["function"]["description"],
+              "input_schema": t["function"]["parameters"]} for t in TOOLS]
+    tools[-1]["cache_control"] = CACHE
+    return tools
+
+
+def _cached_tail(msgs: list[dict]) -> list[dict]:
+    """The messages with a cache breakpoint on the newest one's last block (a copy: the history keeps no markers)."""
+    if not msgs:
+        return msgs
+    last = msgs[-1]
+    content = last["content"]
+    blocks = [{"type": "text", "text": content}] if isinstance(content, str) else [dict(b) for b in content]
+    if blocks:
+        blocks[-1]["cache_control"] = CACHE
+    return [*msgs[:-1], {**last, "content": blocks}]
+
+
+async def _anthropic_loop(base: str, key: str, model: str, brief: str, history: list[dict], message: str, env: dict,
+                          edits: bool, unattended: bool, max_steps: int, transport: Any) -> AsyncIterator[dict]:
+    import httpx
+    system = [{"type": "text", "text": brief + LOOP_NOTE, "cache_control": CACHE}]
+    tools = anthropic_tools()
+    msgs: list[dict] = [*({"role": m["role"], "content": m["content"]} for m in history if m.get("content")),
+                        {"role": "user", "content": message}]
+    headers = {"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"}
+    extra: dict[str, Any] = {}
+    if model in FALLBACK_MODELS:                 # a declined request is retried on the fallback model by the API
+        headers["anthropic-beta"] = FALLBACK_BETA
+        extra["fallbacks"] = "default"
+    async with httpx.AsyncClient(timeout=600, transport=transport) as client:
+        for _ in range(max_steps):
+            r = await client.post(f"{base}/messages", headers=headers,
+                                  json={"model": model, "max_tokens": 16000, "system": system, "tools": tools,
+                                        "messages": _cached_tail(msgs), **extra})
+            if r.status_code != 200:
+                yield {"type": "error", "message": f"Anthropic API: HTTP {r.status_code} {r.text[:240]}"}
+                return
+            data = r.json()
+            content = data.get("content") or []
+            for b in content:
+                if b.get("type") == "text" and str(b.get("text") or "").strip():
+                    yield {"type": "text", "text": b["text"].strip()}
+            stop = data.get("stop_reason")
+            if stop == "refusal":
+                yield {"type": "error", "message": "The model declined this request."}
+                return
+            calls = [b for b in content if b.get("type") == "tool_use"]
+            if not calls:
+                if stop == "max_tokens":
+                    yield {"type": "error", "message": "The answer was cut off (output limit)."}
+                return
+            msgs.append({"role": "assistant", "content": content})      # whole content (thinking blocks included)
+            results = []
+            for c in calls:
+                args = c.get("input") if isinstance(c.get("input"), dict) else {}
+                evs, res = await _call(str(c.get("name") or ""), args, env, edits, unattended)
+                for ev in evs:
+                    yield ev
+                results.append({"type": "tool_result", "tool_use_id": c.get("id"), "content": res})
+            msgs.append({"role": "user", "content": results})          # all results of a turn in one message
     yield {"type": "error", "message": f"Stopped after {max_steps} steps."}

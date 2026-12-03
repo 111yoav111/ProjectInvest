@@ -185,7 +185,8 @@ def test_big_stderr_does_not_deadlock(db, tmp_path, monkeypatch):
     async def go():
         return [e async for e in chat.ChatRunner(db).run("-5% drop, sell?")]
     evs = asyncio.run(asyncio.wait_for(go(), 30))
-    assert {"type": "text", "text": "Got:  -5% drop, sell?"} in evs          # reached the CLI as the prompt
+    # reached the CLI as the prompt, after the time line (chat.stamp)
+    assert any(e.get("text", "").startswith("Got: [") and e["text"].endswith("] -5% drop, sell?") for e in evs)
     err = next(e for e in evs if e["type"] == "error")
     assert "exited with 3" in err["message"] and "TAIL-OF-STDERR" in err["message"]
 

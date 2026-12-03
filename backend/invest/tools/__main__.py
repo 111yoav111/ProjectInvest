@@ -4,16 +4,10 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools now                        today's date, New York time, market open/closed
   python -m invest.tools quote NVDA AMD             LIVE prices with the time of the last trade (never cached)
   python -m invest.tools portfolio                  holdings, weights, P/L + profile + watchlist
-  python -m invest.tools brief NVDA [--fresh]       the whole scan's data in one call (compact keys, see the skill):
-                                                    live quote, must-check lines, 8 sections, signals and votes
-                                                    (blocks reused for 5 min; quote and insiders always live)
+  python -m invest.tools brief NVDA [--fresh]       the whole scan in one call: quote, checks, 8 sections, signals, votes
   python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov|lobbying NVDA
   python -m invest.tools fundamentals NVDA          10 years of yearly figures (SEC filings with a contact, else Yahoo)
-  python -m invest.tools health|redflags|street|tape NVDA   labelled research signals {l: bull|bear|none, k, asof}:
-                                                    health = dilution, Piotroski F, solvency (SEC company facts);
-                                                    redflags = 8-K red flags, offerings, IPO lock-up (SEC filings);
-                                                    street = estimate revisions, target dispersion (Yahoo);
-                                                    tape = trend, earnings reaction, short interest (bars, SEC, FINRA)
+  python -m invest.tools health|redflags|street|tape NVDA   one area's labelled signals {l, k, asof} (in `brief` too)
   python -m invest.tools fundamentals-check AAPL MSFT [--years 4] [--ref FILE]   SEC vs Yahoo: speed, coverage, differences
   python -m invest.tools bars NVDA [--interval 1d] [--range 1Y] [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--max 150]
                                                     compact OHLCV rows (exchange time), merged into at most --max rows
