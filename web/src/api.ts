@@ -238,6 +238,9 @@ export type InsidersPerson = {
   by_stock: { stock: string; buys: number; sells: number; min_total: number }[]; scanned_paper: { name: string; filed: string; source: string }[];
 };
 export type InsiderTrade = { date: string; name: string; role: string | null; kind: string; shares: number | null; value: number | null; text: string | null; direct: boolean; planned_10b5_1?: boolean; price?: number | null; source?: string };
+/** A company's recent SEC filings (8-K items as filed) and open-market insider buys, for the portfolio page's Filings card. */
+export type SecFiling = { form: string; date: string; items: string[]; url: string };
+export type SecFilings = { ticker: string; filings: SecFiling[]; buys: InsiderTrade[]; unmatched?: string | null; needs_contact?: string };
 export type Holder = { holder: string; pct: number | null; shares: number | null; value: number | null; change_pct: number | null; reported: string };
 export type UkHolding = { name: string; party: string; constituency: string; company: string; business: string | null; threshold: string;
   since: string | null; ended: string | null; held_for: string | null; registered: string; source: string };
@@ -410,6 +413,7 @@ export interface Backend {
   insidersFund?(cik: number): Promise<FundAnswer>;
   insidersFundHistory?(cik: number, cusip: string): Promise<FundHistory>;
   famousFunds?(ticker: string, ciks: number[]): Promise<FamousFunds>;
+  secFilings?(ticker: string): Promise<SecFilings>;
   /** Phone only: read 4 more months of reports. */
   insidersMore?(): Promise<{ months: number }>;
   // thesis tracker: the PC server only (a backend without it hides the panel)
@@ -488,6 +492,7 @@ export class ServerBackend implements Backend {
   insidersFundHistory = (cik: number, cusip: string) => this.req<FundHistory>("GET", `/api/insiders/fund/${cik}/history?cusip=${encodeURIComponent(cusip)}`);
   famousFunds = (t: string, ciks: number[]) => this.req<FamousFunds>("GET", `/api/insiders/famous-funds/${encodeURIComponent(t)}?ciks=${ciks.join(",")}`);
   insidersUk = (company?: string) => this.req<UkAnswer>("GET", `/api/insiders/uk${company ? `?company=${encodeURIComponent(company)}` : ""}`);
+  secFilings = (t: string) => this.req<SecFilings>("GET", `/api/sec/filings/${encodeURIComponent(t)}`);
   insidersSummary = (t: string) => this.req<StockInsiders>("GET", `/api/insiders/summary/${encodeURIComponent(t)}`);
   insidersAiRead = (url: string) => this.req<{ state: string }>("POST", "/api/insiders/ai-read", { url });
   earnings = (t: string) => this.req<{ ticker: string; dates: string[]; next: string | null; in_days: number | null }>("GET", `/api/stock/${encodeURIComponent(t)}/earnings`);
@@ -558,6 +563,7 @@ export const api: Omit<Backend, "kind"> = {
   insidersFund: (c) => active.insidersFund ? active.insidersFund(c) : Promise.reject(new Error("Not available here")),
   insidersFundHistory: (c, u) => active.insidersFundHistory ? active.insidersFundHistory(c, u) : Promise.reject(new Error("Not available here")),
   famousFunds: (t, c) => active.famousFunds ? active.famousFunds(t, c) : Promise.reject(new Error("Not available here")),
+  secFilings: (t) => active.secFilings ? active.secFilings(t) : Promise.reject(new Error("Not available here")),
 };
 
 /** FastAPI validation errors ([{loc: ["body", "amount"], msg: "..."}]) as one sentence. */

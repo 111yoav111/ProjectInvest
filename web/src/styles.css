@@ -1476,6 +1476,14 @@ tr:focus-within .row-actions { opacity: 1; }
 .risk-pair > span { color: var(--muted); }
 .risk-sk { display: inline-block; width: 120px; height: 14px; }
 
+/* feature: filings card */
+.filings { margin-top: 16px; padding: 16px 20px; }
+.fil-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.fil-list li { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.fil-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fil-list a { text-decoration: none; }
+.fil-none { margin: 0; }
+
 /* feature: compare two reports */
 .cmp-pick { width: auto; max-width: 220px; padding: 5px 9px; }
 .cmp-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0 12px; }
