@@ -17,6 +17,8 @@ step "privacy check"
 
 step "web tests + strict build"
 (cd web && npm test --silent && npm run build --silent)
+step "first-load size"
+"${PYTHON:-python3}" scripts/bundle_size.py
 for d in $DATES; do
   step "web tests as if today were $d"
   (cd web && INVEST_TEST_TODAY=$d npx vitest run --silent)
