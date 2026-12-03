@@ -251,8 +251,8 @@ company news for holdings that moved. Keep it under ~15 bullet points total.
   `compare`'s `table` as it is (its period-end rows and flags included); never fill an "n/a".
 - `chart` is optional: `bar` (labels/values) or `line` (`series: [{name, points: [[date, value], ...]}]`).
   Add one only where it explains faster than text (pattern outcomes, peer comparison, revenue trend).
-- Map (optional, cheap): a point may be `{"text": ..., "signal": "bull|bear|neutral", "weight": 1-3}` (default: the
-  section's signal, weight 1); a section may have `"weight": 1-3` (how much it moved the verdict). `links` (at most 40)
+- Map (optional, cheap): a point may be `{"text": ..., "label": "FCF $61B (10-K)", "signal": "bull|bear|neutral",
+  "weight": 1-3}` (label: at most 32 characters, its figures as in the text; default: the section's signal, weight 1); a section may have `"weight": 1-3` (how much it moved the verdict). `links` (at most 40)
   join two areas or points that bear on each other, with a short `why`. Ids are derived, never written: the section's
   `id`, and `"<section id>.<n>"` for its n-th point (from 1). A link to an unknown id is refused.
 - `sources[].url` must be http(s). Write the JSON with the Write tool to `.inbox/report.json` (repo root,

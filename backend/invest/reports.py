@@ -9,7 +9,7 @@ A report body is a JSON document (see docs/report-format.md):
                   "chart": {...optional...}}],
     "ai_opinion": {...optional, shown only when the user clicks the button...}
   }
-Optional, for the map view: a point may be {"text", "signal": "bull|bear|neutral", "weight": 1-3}; a section may have
+Optional, for the map view: a point may be {"text", "label": "short", "signal": "bull|bear|neutral", "weight": 1-3}; a section may have
 "weight": 1-3; top level "links": [{"from": id, "to": id, "why": "short"}] between sections or points. Ids are derived,
 never written by the AI: a section's "id" (else "sec<n>"), a point "<section id>.<n>" (n from 1, in order; see point_ids).
 """
@@ -78,6 +78,8 @@ def validate_body(body: dict) -> dict:
                     raise ValueError(f"point signal must be one of {sorted(POINT_SIGNALS)}, got {p.get('signal')!r}")
                 if not _weight_ok(p.get("weight")):
                     raise ValueError(f"point weight must be 1, 2 or 3, got {p.get('weight')!r}")
+                if p.get("label") is not None and (not isinstance(p["label"], str) or len(p["label"]) > 32):
+                    raise ValueError("a point's label is a short string for the map (32 characters at most)")
             elif not isinstance(p, str):
                 raise ValueError("a point is a string or an object with text")
         for src in s.get("sources", []) or []:

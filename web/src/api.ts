@@ -284,7 +284,7 @@ export type Chart =
   | { type: "bar"; title?: string; unit?: string; labels: string[]; values: number[] }
   | { type: "line"; title?: string; unit?: string; series: { name: string; points: [string, number][] }[] };
 /** A report point: text, or text with its own source and, for the map, a signal and weight (1-3). */
-export type Point = string | { text?: string; url?: string; date?: string; signal?: "bull" | "bear" | "neutral"; weight?: number };
+export type Point = string | { text?: string; label?: string; url?: string; date?: string; signal?: "bull" | "bear" | "neutral"; weight?: number };
 /** A cross-area relation for the map: ids are a section id or "<section id>.<n>" (derived, see reportGraph.ts). */
 export type ReportLink = { from: string; to: string; why?: string };
 export type Section = {

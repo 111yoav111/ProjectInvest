@@ -29,6 +29,7 @@ def test_old_reports_still_validate():
     {"sections": [{"title": "t", "points": [{"text": "a", "weight": 4}]}]},
     {"sections": [{"title": "t", "points": [{"text": "a", "weight": True}]}]},
     {"sections": [{"title": "t", "weight": 0}]},
+    {"sections": [{"title": "t", "points": [{"text": "a", "label": "x" * 33}]}]},
     {"sections": [{"title": "t", "points": [7]}]},
     {"links": "company->sec2"},
     {"links": [{"from": "company"}]},
@@ -64,3 +65,10 @@ def test_removed_points_keep_their_number():
     assert point_ids(b)[-2:] == ["sec2.1", "sec2.3"]                                          # later ids do not shift
     fresh.fact_check(b, fresh.Evidence())                                                    # a re-run keeps them
     assert point_ids(b)[-2:] == ["sec2.1", "sec2.3"] and len(b["fact_ids"]["removed"]) == 1
+
+
+def test_a_label_is_fact_checked_with_its_point():
+    b = {"summary": "x", "sections": [{"id": "fin", "title": "Fin", "signal": "bullish",
+                                       "points": [{"text": "Cash flow was strong", "label": "FCF $99B"}]}]}
+    fresh.fact_check(b, fresh.Evidence())
+    assert b["sections"][0]["points"] == [] and b["fact_ids"]["removed"][0]["id"] == "fin.1"

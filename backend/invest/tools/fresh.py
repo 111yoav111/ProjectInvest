@@ -329,7 +329,8 @@ def fact_check(body: dict, ev: Optional[Evidence]) -> dict:
         keep = []
         for p in s.get("points") or []:
             pid = next(ids)
-            text = _text_of(p)
+            lab = p.get("label") if isinstance(p, dict) and isinstance(p.get("label"), str) else ""
+            text = _text_of(p) + (f" ({lab})" if lab else "")      # the map's short label is checked like the text
             if not _figures(text, tickers):
                 keep.append(p)
                 continue
