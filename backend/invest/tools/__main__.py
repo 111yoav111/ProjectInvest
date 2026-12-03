@@ -228,7 +228,42 @@ def votes(res: dict) -> dict:
     out = {"sections": sec, "tally": {k: v for k, v in tally.items() if v}}
     if severe:
         out["severe"] = red["k"]
+    gaps = signal_gaps(res)
+    if gaps:
+        out["gaps"] = gaps
     return out
+
+
+SIGNAL_NAMES = {("street", "rev"): "revisions", ("street", "disp"): "target dispersion", ("tape", "trend"): "trend",
+                ("tape", "earn"): "earnings reaction", ("tape", "si"): "short interest", ("insiders", "sig"): "insider signal",
+                ("health", "dil"): "dilution", ("health", "qual"): "Piotroski F", ("health", "solv"): "solvency",
+                ("redflags", "red"): "red flags", ("redflags", "offer"): "offerings", ("redflags", "lockup"): "lock-up"}
+UNKNOWN = ("not available", "did not load", "not testable", "not judged", "no dated", "not enough")
+
+
+def signal_gaps(res: dict) -> list[str]:
+    """The signals `brief` could not compute, for the report's data_gaps (one line per reason)."""
+    contact, filer, other = [], [], []
+    for (blk, key), name in SIGNAL_NAMES.items():
+        b = res.get(blk)
+        if not isinstance(b, dict):
+            continue
+        if b.get("error") and key in ("rev", "trend", "dil", "red"):
+            other.append(f"{blk} signals not computed: {str(b['error'])[:80]}")
+            continue
+        k = str((b.get(key) or {}).get("k") or "") if isinstance(b.get(key), dict) else ""
+        if "needs SEC contact" in k:
+            contact.append(name)
+        elif "no SEC filer" in k:
+            filer.append(name)
+        elif any(u in k for u in UNKNOWN):
+            other.append(f"{name} not computed: {k}")
+    out = []
+    if contact:
+        out.append(f"No SEC contact in Settings > Data sources, so not computed: {', '.join(contact)}")
+    if filer:
+        out.append(f"No SEC filer (non-US listing), so not computed: {', '.join(filer)}")
+    return out + other
 
 
 def cmd_macro() -> dict:
@@ -360,6 +395,8 @@ def cmd_report(a) -> dict:
     from ..reports import Reports, validate_body
     from . import fresh
     validate_body(body)
+    from . import verdict
+    body = verdict.check(body, a.kind)                     # the stance follows the labelled signals (raises what to fix)
     body["checked"] = fresh.check_report(body, a.kind)     # raises with what to fix; the draft stays for a retry
     out = {"saved": Reports(_db()).add(title, body, a.kind, body.get("tickers"), a.source), "checked": body["checked"]}
     out["view"] = f"http://127.0.0.1:8765/#/advisor?report={out['saved']}"
