@@ -578,6 +578,13 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         from .disclosures import whales
         return await run(_sec, whales.famous_holders, _ticker(ticker), [int(c) for c in ciks.split(",")])
 
+    @app.get("/api/sec/filings/{ticker}")
+    async def sec_filings(ticker: str):
+        """New filings on a holding for the portfolio page: 8-Ks and open-market insider buys of the last 30 days."""
+        from .disclosures import sec
+        since = (dt.date.today() - dt.timedelta(days=30)).isoformat()
+        return await run(_sec, lambda s: sec.recent_filings(_ticker(ticker), s, since))
+
     @app.get("/api/insiders/overview")
     async def insiders_overview(year: int = Query(default_factory=lambda: dt.date.today().year, ge=2013, le=dt.date.today().year + 1)):
         from .disclosures import service

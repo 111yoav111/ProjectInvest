@@ -143,6 +143,28 @@ def parse_form4(xml: str, source: str = "") -> list[dict]:
     return rows
 
 
+def _form4_rows(c: int, acc: str, doc: str, ua: str) -> list[dict]:
+    """One filed Form 4's rows (read once per run: a filed Form 4 never changes); [] when it cannot be read."""
+    raw = doc.split("/")[-1]                    # "xslF345X06/form4.xml" is the styled copy; the raw XML has the same name
+    url = f"https://www.sec.gov/Archives/edgar/data/{c}/{acc.replace('-', '')}/{raw}"
+    with _lock:
+        hit = _f4.get(acc)
+    if hit is not None:
+        return hit
+    try:
+        rows = parse_form4(_get(url, ua, "text"), f"https://www.sec.gov/Archives/edgar/data/{c}/{acc.replace('-', '')}/{acc}-index.htm")
+    except NeedsContact:
+        raise
+    except Exception:
+        return []
+    with _lock:
+        _f4[acc] = rows
+        if len(_f4) > 20000:                    # bounded: drop the oldest-read half
+            for k in list(_f4)[:10000]:
+                _f4.pop(k, None)
+    return rows
+
+
 def insider_trades(ticker: str, settings: dict, limit: int = 80) -> dict:
     """The latest `limit` Form 4 filings for this company, read in parallel (politely)."""
     ua = user_agent(settings)
@@ -155,27 +177,36 @@ def insider_trades(ticker: str, settings: dict, limit: int = 80) -> dict:
             if r["form"][i] == "4"][:limit]
 
     def one(d):
-        acc, doc, _ = d
-        raw = doc.split("/")[-1]                # "xslF345X06/form4.xml" is the styled copy; the raw XML has the same name
-        url = f"https://www.sec.gov/Archives/edgar/data/{c}/{acc.replace('-', '')}/{raw}"
-        with _lock:                             # a filed Form 4 never changes: read each one once per run
-            hit = _f4.get(acc)
-        if hit is not None:
-            return hit
-        try:
-            rows = parse_form4(_get(url, ua, "text"), f"https://www.sec.gov/Archives/edgar/data/{c}/{acc.replace('-', '')}/{acc}-index.htm")
-            with _lock:
-                _f4[acc] = rows
-                if len(_f4) > 20000:              # bounded: drop the oldest-read half
-                    for k in list(_f4)[:10000]:
-                        _f4.pop(k, None)
-            return rows
-        except NeedsContact:
-            raise
-        except Exception:
-            return []
+        return _form4_rows(c, d[0], d[1], ua)
     with ThreadPoolExecutor(6) as ex:
         rows = [row for rs in ex.map(one, docs) for row in rs]
     rows.sort(key=lambda x: x["date"], reverse=True)
     return {"cik": c, "name": sub.get("name"), "filings": len(docs), "rows": rows,
             "source": f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={c}&type=4&owner=include&count=40"}
+
+
+def recent_filings(ticker: str, settings: dict, since: str, max_form4: int = 8) -> dict:
+    """The portfolio page's Filings card: this company's 8-Ks filed since `since` (items as filed) and the open-market
+    buys in its Form 4s filed since then (the newest `max_form4`, so one holding costs at most a few requests)."""
+    ua = user_agent(settings)
+    c = cik(ticker, ua)
+    if c is None:
+        return {"ticker": ticker, "filings": [], "buys": [], "unmatched": "not in the SEC's company list"}
+    sub = _cached(f"sub:{c}", lambda: _get(f"https://data.sec.gov/submissions/CIK{c:010d}.json", ua))
+    return recent_from(ticker, c, sub["filings"]["recent"], since, lambda acc, doc: _form4_rows(c, acc, doc, ua), max_form4)
+
+
+def recent_from(ticker: str, c: int, r: dict, since: str, read4, max_form4: int = 8) -> dict:
+    """recent_filings on an already-read submissions list (`read4(acc, doc)` reads one Form 4)."""
+    n = len(r.get("form") or [])
+    at = lambda k, i: (r.get(k) or [""] * n)[i] or ""                                         # noqa: E731
+    url = lambda i: f"https://www.sec.gov/Archives/edgar/data/{c}/{at('accessionNumber', i).replace('-', '')}/{at('primaryDocument', i)}"  # noqa: E731
+    filings = [{"form": at("form", i), "date": at("filingDate", i), "items": [x.strip() for x in at("items", i).split(",") if x.strip()],
+                "url": url(i)} for i in range(n) if at("form", i).startswith("8-K") and at("filingDate", i) >= since]
+    docs = [(at("accessionNumber", i), at("primaryDocument", i)) for i in range(n)
+            if at("form", i) == "4" and at("filingDate", i) >= since][:max_form4]
+    with ThreadPoolExecutor(4) as ex:
+        rows = [x for rs in ex.map(lambda d: read4(*d), docs) for x in rs]
+    buys = sorted((x for x in rows if x.get("code") == "P" and x.get("acquired") and x.get("date", "") >= since),
+                  key=lambda x: x["date"], reverse=True)
+    return {"ticker": ticker, "filings": filings, "buys": buys}
