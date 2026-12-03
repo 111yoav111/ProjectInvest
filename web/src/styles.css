@@ -1499,3 +1499,4 @@ tr:focus-within .row-actions { opacity: 1; }
 .cmp-maps { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px; }
 .cmp-maps .rmap-stage { height: clamp(380px, 58vh, 620px); }
 @media (max-width: 900px) { .cmp-maps { grid-template-columns: 1fr; } }
+.rv-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }

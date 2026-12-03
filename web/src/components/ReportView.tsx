@@ -53,6 +53,7 @@ export function ReportView({ report: saved }: { report: Report }) {
           <h2 style={{ fontSize: 18 }}>{report.title}</h2>
           <div className="muted small">{sqlTime(report.created_at)?.toLocaleString() ?? report.created_at} · {report.kind === "preopen" ? "pre-open" : report.kind === "portfolio-map" ? "built from your saved scans" : report.kind} · via {report.source}</div>
         </div>
+        <div className="rv-tools">
         {hasMap(report) && one(report) && !other && view === "map" && (others == null
           ? <button type="button" className="btn sm" onClick={listOthers}>Compare with…</button>
           : others.length ? <select className="cmp-pick" aria-label="Compare with another stock's scan" defaultValue=""
@@ -67,6 +68,7 @@ export function ReportView({ report: saved }: { report: Report }) {
             <button className={view === "text" ? "on" : ""} aria-pressed={view === "text"} onClick={() => setMode("text")}>Text</button>
           </div>
         )}
+        </div>
       </div>
       {cmpErr && <p className="err small">{cmpErr}</p>}
       {other ? <CompareView left={report} right={other} onClose={() => setOther(null)} /> : view === "map" ? (
