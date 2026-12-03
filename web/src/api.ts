@@ -380,6 +380,8 @@ export interface Backend {
   reports(): Promise<ReportMeta[]>;
   report(id: number): Promise<Report>;
   deleteReport(id: number): Promise<unknown>;
+  /** PC: build the Portfolio Constellation (the holdings and their saved scans as one map report); returns its id. */
+  portfolioMap?(): Promise<{ id: number }>;
   stock(ticker: string): Promise<StockDetail>;
   stockSeries(ticker: string, range: string): Promise<StockSeries>;
   stockCalendar(ticker: string): Promise<StockCalendar>;
@@ -445,6 +447,7 @@ export class ServerBackend implements Backend {
   }
 
   portfolio = (force = false) => this.req<Snapshot>("GET", `/api/portfolio${force ? "?force=true" : ""}`);
+  portfolioMap = () => this.req<{ id: number }>("POST", "/api/portfolio/map", {});
   history = (range: string, mode: string) => this.req<History>("GET", `/api/history?range=${range}&mode=${mode}`);
   attribution = (range: string) => this.req<Attribution>("GET", `/api/attribution?range=${encodeURIComponent(range)}`);
   setHolding = (h: Record<string, unknown>) => this.req("POST", "/api/holdings", h);
@@ -525,6 +528,7 @@ export const api: Omit<Backend, "kind"> = {
   reports: () => active.reports(),
   report: (id) => active.report(id),
   deleteReport: (id) => active.deleteReport(id),
+  portfolioMap: () => active.portfolioMap ? active.portfolioMap() : Promise.reject(new Error("Not available here")),
   stock: (t) => active.stock(t),
   stockSeries: (t, r) => active.stockSeries(t, r),
   stockCalendar: (t) => active.stockCalendar(t),

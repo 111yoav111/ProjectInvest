@@ -273,7 +273,7 @@ function offlineRuntime() {
       const u = safe(n.url);
       if (u) body.append(link(u, `↗ ${host(u)}${n.date ? ` · ${n.date}` : ""}`));
       const st = n.status ? D.status[n.status] : undefined;
-      if (st) body.append(el("div", `rmap-status ${st[0]}`, st[1]));
+      if (st && st[1]) body.append(el("div", `rmap-status ${st[0]}`, st[1]));
     }
     const area = n.section ? byId.get(n.section) : undefined;
     if (area && n.kind !== "area") { const b = el("button", "rmap-in", `In ${area.text} ›`); b.onclick = () => select(area.id, true); body.append(b); }

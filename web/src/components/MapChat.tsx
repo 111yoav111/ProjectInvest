@@ -156,7 +156,11 @@ export function MapChat({ report, map, selected, askNow, onBody }: {
 
   const off = status !== null && !status.available;
   const vw = verdictWord(report.body);
-  const chips = [
+  const chips = report.kind === "portfolio-map" ? [
+    "What do my holdings have in common?",
+    "Where is my portfolio most exposed?",
+    ...(selected && selected.kind === "area" ? [`What links ${selected.label.split(" ")[0]} to the rest?`] : []),
+  ] : [
     vw ? `Why is the verdict ${vw}?` : "Why this verdict?",
     "What's the biggest risk?",
     ...(selected && selected.kind !== "verdict" && selected.kind !== "source" ? [`Dig into ${selected.label}`] : []),

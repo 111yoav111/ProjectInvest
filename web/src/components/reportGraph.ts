@@ -7,7 +7,7 @@ import { hostOf, safeUrl } from "../safe";
 export type Sig = "bull" | "bear" | "neutral" | "none";
 export type NodeKind = "verdict" | "area" | "fact" | "source";
 /** A fact's fact-check result: passed with figures / kept (no figures to check) / removed / not checked yet. */
-export type FactStatus = "verified" | "kept" | "checked" | "removed" | "pending" | "unchecked" | "added";
+export type FactStatus = "verified" | "kept" | "checked" | "removed" | "pending" | "unchecked" | "added" | "copied" | "note";
 
 export type MapNode = {
   id: string; kind: NodeKind; label: string; text: string; signal: Sig; weight: number;
@@ -30,6 +30,8 @@ export const STATUS_TEXT: Record<string, [string, string]> = {
   pending: ["warn", "Figures not checked yet"],
   unchecked: ["", "Saved before fact checks existed"],
   added: ["warn", "Added in chat: not fact-checked"],
+  copied: ["", "From a saved scan: its report has the full check"],
+  note: ["", ""],
 };
 
 const ID_OK = /^[A-Za-z][\w-]{0,40}$/;
@@ -70,7 +72,7 @@ export function deriveGraph(body: ReportBody, extra: AddNode[] = [], extraLinks:
   const blank = { x: 0, y: 0, angle: 0, anchor: "middle" as const, labelDy: 0 };
   const op = body.ai_opinion;
   const tick = (body.tickers ?? [])[0];
-  nodes.push({ id: VERDICT_ID, kind: "verdict", label: tick ? String(tick) : "Report", sub: op?.stance ? shortLabel(op.stance, 24) : undefined,
+  nodes.push({ id: VERDICT_ID, kind: "verdict", label: tick === "PORTFOLIO" ? "Portfolio" : tick ? String(tick) : "Report", sub: op?.stance ? shortLabel(op.stance, 24) : undefined,
                text: body.summary ?? "", signal: "none", weight: 3, ...blank });
   const secs = (body.sections ?? []) as Section[];
   const sids = sectionIds(secs);
@@ -115,7 +117,8 @@ export function deriveGraph(body: ReportBody, extra: AddNode[] = [], extraLinks:
       const pw = weightOf((o as { weight?: unknown }).weight, 1);
       const own = (o as { label?: unknown }).label;
       nodes.push({ id, kind: "fact", label: shortLabel(typeof own === "string" && own.trim() ? own : text), text, signal: psig, weight: pw, parent: sid, section: sid, sectionTitle: title,
-                   url, date, status: rem ? "removed" : (o as { source?: unknown }).source === "chat" ? "added" : status(id), ...blank });
+                   url, date, status: rem ? "removed" : (o as { source?: unknown }).source === "chat" ? "added"
+                     : (o as { from_report?: unknown }).from_report != null ? "copied" : (o as { note?: unknown }).note === true ? "note" : status(id), ...blank });
       edges.push({ id: `${sid}>${id}`, from: sid, to: id, kind: "tree", signal: psig, weight: pw });
       if (url) {
         urls.add(url);

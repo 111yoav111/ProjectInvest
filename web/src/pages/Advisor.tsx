@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type Report, type ReportMeta, type Settings } from "../api";
+import { api, getBackend, type Report, type ReportMeta, type Settings } from "../api";
 import { deleteChat, loadChats, newChat, onChatReport, openChat, useChat } from "../chatStore";
 import { ChatBox } from "../components/ChatBox";
 import { ReportView } from "../components/ReportView";
@@ -23,11 +23,19 @@ export function Advisor({ settings, initialQuestion = "", openReport = null }: {
     if (!d) return t;
     return d.toDateString() === now.toDateString() ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   };
+  const [building, setBuilding] = useState(false);
+  const [mapErr, setMapErr] = useState<string | null>(null);
   const loadList = useCallback(() => api.reports().then(setList).catch(() => {}), []);
   const open = useCallback(async (id: number) => {
     try { setSel(await api.report(id)); setView("report"); } catch { /* deleted meanwhile */ }
   }, []);
   useEffect(() => { loadList(); }, [loadList]);
+  const portfolioMap = async () => {
+    setBuilding(true); setMapErr(null);
+    try { const { id } = await api.portfolioMap!(); await loadList(); await open(id); }
+    catch (e) { setMapErr(String((e as Error).message || e)); }
+    finally { setBuilding(false); }
+  };
   useEffect(() => { if (openReport != null) open(openReport); }, [openReport, open]);
   // A report saved by the chat (here or in the quick-ask panel) shows up at once.
   useEffect(() => onChatReport((id) => { loadList(); open(id); }), [loadList, open]);
@@ -56,13 +64,16 @@ export function Advisor({ settings, initialQuestion = "", openReport = null }: {
           )}
         </div>
         <div className="card">
-          <div className="card-head"><h2>Reports</h2></div>
+          <div className="card-head"><h2>Reports</h2>
+            {getBackend().portfolioMap && <button className="btn sm" onClick={portfolioMap} disabled={building}
+              title="Your holdings and their latest scans as one map (no AI run)">{building ? "Building…" : "Portfolio map"}</button>}</div>
+          {mapErr && <p className="err small">{mapErr}</p>}
           {list.length === 0 ? <p className="muted small">No reports yet. Ask for a full scan here, or run <code>/invest</code> in Claude Code.</p> : (
             <div className="report-list">
               {list.map((r) => (
                 <button key={r.id} className={`report-item ${sel?.id === r.id && view === "report" ? "on" : ""}`} onClick={() => open(r.id)}>
                   <div className="ttl">{r.title}</div>
-                  <div className="meta">{sqlTime(r.created_at)?.toLocaleDateString() ?? r.created_at} · {r.kind === "preopen" ? "pre-open" : r.kind}{r.tickers.length ? ` · ${r.tickers.slice(0, 4).join(", ")}` : ""}</div>
+                  <div className="meta">{sqlTime(r.created_at)?.toLocaleDateString() ?? r.created_at} · {r.kind === "preopen" ? "pre-open" : r.kind === "portfolio-map" ? "map" : r.kind}{r.tickers.length ? ` · ${r.tickers.slice(0, 4).join(", ")}` : ""}</div>
                 </button>
               ))}
             </div>

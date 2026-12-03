@@ -29,7 +29,7 @@ export function ReportView({ report: saved }: { report: Report }) {
   useEffect(() => setBody(saved.body), [saved]);
   const report = body === saved.body ? saved : { ...saved, body };
   const b = report.body;
-  const view = mode ?? (hasMap(report) && (report.kind === "scan" || report.kind === "analysis") ? "map" : "text");
+  const view = mode ?? (hasMap(report) && (report.kind === "scan" || report.kind === "analysis" || report.kind === "portfolio-map") ? "map" : "text");
   const facts = (b.checked as { facts?: Facts } | undefined)?.facts;
   // prompt-injection flags the server noted while the advisor read its sources (chat.py)
   const raw = (b as { injection_flags?: unknown }).injection_flags;
@@ -39,7 +39,7 @@ export function ReportView({ report: saved }: { report: Report }) {
       <div className="card-head">
         <div>
           <h2 style={{ fontSize: 18 }}>{report.title}</h2>
-          <div className="muted small">{sqlTime(report.created_at)?.toLocaleString() ?? report.created_at} · {report.kind === "preopen" ? "pre-open" : report.kind} · via {report.source}</div>
+          <div className="muted small">{sqlTime(report.created_at)?.toLocaleString() ?? report.created_at} · {report.kind === "preopen" ? "pre-open" : report.kind === "portfolio-map" ? "built from your saved scans" : report.kind} · via {report.source}</div>
         </div>
         {hasMap(report) && (
           <div className="seg" role="group" aria-label="Report view">

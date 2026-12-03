@@ -45,6 +45,7 @@ export function ReportMap({ report, onSelect, onAsk, ref }: {
   onAsk?: (n: MapNode) => void;
 }) {
   const b = report.body;
+  const whole = report.kind === "portfolio-map";     // the Portfolio Constellation: its lean is by value, shown once
   const [extra, setExtra] = useState<AddNode[]>([]);
   const [extraLinks, setExtraLinks] = useState<ReportLink[]>([]);
   const [gone, setGone] = useState<Set<string>>(() => new Set());
@@ -359,12 +360,14 @@ export function ReportMap({ report, onSelect, onAsk, ref }: {
     <div className={`rmap${full ? " is-full" : ""}${narrow ? " is-narrow" : ""}`} ref={root} data-zoom="near">
       <div className="rmap-head">
         <div className="rmap-title">
-          <span className="rmap-tk">{tick ?? "Report"}</span>
+          <span className="rmap-tk">{whole ? "Portfolio" : tick ?? "Report"}</span>
           {price && <span className="rmap-px">{!price.currency || price.currency === "USD" ? "$" : ""}{price.price}{price.currency && price.currency !== "USD" ? ` ${price.currency}` : ""}
             <span className="rmap-px-at"> · checked {b.checked?.at?.replace(/^\d{4}-/, "")}</span></span>}
         </div>
         <div className="rmap-pills">
-          {op?.stance && <span className="rmap-pill" title="The AI's stance: an opinion, it can be wrong"><span className="rmap-pill-k">AI stance </span><b>{op.stance}</b></span>}
+          {op?.stance && (whole
+            ? <span className="rmap-pill" title="Shares of the portfolio's value in holdings whose latest scan leans bullish or bearish"><span className="rmap-pill-k">By value </span><b>{op.stance}</b></span>
+            : <span className="rmap-pill" title="The AI's stance: an opinion, it can be wrong"><span className="rmap-pill-k">AI stance </span><b>{op.stance}</b></span>)}
           {op?.confidence && <span className="rmap-pill">Confidence <b>{op.confidence}</b></span>}
           {facts?.status === "checked" && (facts.total ?? 0) > 0 && (
             <span className={`rmap-pill ${facts.verified === facts.total ? "ok" : "part"}`} title={`Figures checked against ${facts.against ?? "the data"}`}>
@@ -373,7 +376,7 @@ export function ReportMap({ report, onSelect, onAsk, ref }: {
           )}
           {facts?.status === "pending" && <span className="rmap-pill part">Figures not checked yet</span>}
         </div>
-        {bal && (
+        {bal && !whole && (
           <div className="rmap-gauge" role="img" aria-label={`Weight of the facts: bull ${bal.bull}%, bear ${bal.bear}%`}
                title="Bull vs bear, from each fact's weight times its area's weight (neutral facts left out)">
             <span className="rmap-g-l">Bull {bal.bull}%</span>
