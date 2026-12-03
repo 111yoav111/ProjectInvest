@@ -7,7 +7,6 @@ import { asOf, explain, historyBuild, historySeries, liveFrame, openPositions, s
 import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as yahoo from "./yahoo";
 import { localDay, spanDays } from "../format";
-import { DAYS, daysBefore } from "./filings";
 import { stripUnsafeKeys } from "../safe";
 
 const KEY = "pi.data.v1";
@@ -390,8 +389,10 @@ export class LocalBackend implements Backend {
   insidersFund = async (cik: number) => (await this.whale()).fund(cik, await this.contact());
   insidersFundHistory = async (cik: number, cusip: string) => (await this.whale()).fundHistory(cik, cusip, await this.contact());
   famousFunds = async (t: string, ciks: number[]) => (await this.whale()).famousHolders(t, ciks, await this.contact());
-  secFilings = async (t: string) => (await import("./insiders/sec")).secRecent(validTicker(t), await this.contact(),
-    daysBefore(localDay(), DAYS));
+  secFilings = async (t: string) => {
+    const { DAYS, daysBefore } = await import("./filings");
+    return (await import("./insiders/sec")).secRecent(validTicker(t), await this.contact(), daysBefore(localDay(), DAYS));
+  };
   async insidersCompany(ticker: string, _year?: number, quick = false) {
     const t = validTicker(ticker);
     if (quick) return (await this.ins()).company(t, (await this.load()).assets[t]?.name ?? null, true);
