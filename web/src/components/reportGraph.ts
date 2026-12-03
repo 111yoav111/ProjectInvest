@@ -115,7 +115,7 @@ export function deriveGraph(body: ReportBody, extra: AddNode[] = [], extraLinks:
       const pw = weightOf((o as { weight?: unknown }).weight, 1);
       const own = (o as { label?: unknown }).label;
       nodes.push({ id, kind: "fact", label: shortLabel(typeof own === "string" && own.trim() ? own : text), text, signal: psig, weight: pw, parent: sid, section: sid, sectionTitle: title,
-                   url, date, status: rem ? "removed" : status(id), ...blank });
+                   url, date, status: rem ? "removed" : (o as { source?: unknown }).source === "chat" ? "added" : status(id), ...blank });
       edges.push({ id: `${sid}>${id}`, from: sid, to: id, kind: "tree", signal: psig, weight: pw });
       if (url) {
         urls.add(url);
