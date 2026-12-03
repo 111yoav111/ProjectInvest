@@ -39,7 +39,11 @@ const GLYPH: Record<Sig, string> = { bull: "▲", bear: "▼", neutral: "●", n
 const K_MIN = 0.18, K_MAX = 3.2, LABEL_K = 0.62;
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
-export function ReportMap({ report, onSelect, ref }: { report: Report; onSelect?: (n: MapNode | null) => void; ref?: Ref<MapHandle> }) {
+export function ReportMap({ report, onSelect, onAsk, ref }: {
+  report: Report; onSelect?: (n: MapNode | null) => void; ref?: Ref<MapHandle>;
+  /** "Ask about this" in a node's panel (the map chat). */
+  onAsk?: (n: MapNode) => void;
+}) {
   const b = report.body;
   const [extra, setExtra] = useState<AddNode[]>([]);
   const [extraLinks, setExtraLinks] = useState<ReportLink[]>([]);
@@ -474,7 +478,7 @@ export function ReportMap({ report, onSelect, ref }: { report: Report; onSelect?
                 const off = hidden(n);
                 const cls = `rmap-n k-${n.kind} s-${n.kind === "source" ? "src" : n.kind === "verdict" ? "verdict" : n.signal}` +
                   `${n.status === "removed" ? " removed" : ""}${n.status === "added" ? " added" : ""}${off ? " off" : ""}` +
-                  `${lit?.has(n.id) ? " lit" : ""}${hover === n.id ? " hot" : ""}${sel === n.id ? " sel" : ""}`;
+                  `${lit?.has(n.id) ? " lit" : ""}${hi.has(n.id) ? " ping" : ""}${hover === n.id ? " hot" : ""}${sel === n.id ? " sel" : ""}`;
                 const label = n.kind === "fact" ? `${SIG_WORD[n.signal]} fact in ${n.sectionTitle}: ${n.text}` :
                   n.kind === "area" ? `${n.text}: ${SIG_WORD[n.signal]}` : n.kind === "verdict" ? `Verdict: ${n.label}${n.sub ? `, ${n.sub}` : ""}` : `Source: ${n.text}`;
                 return (
@@ -518,6 +522,7 @@ export function ReportMap({ report, onSelect, ref }: { report: Report; onSelect?
             <button type="button" className="rmap-x" aria-label="Close" onClick={() => { select(null, false); nodeEls.current.get(node.id)?.focus({ preventScroll: true }); }}>✕</button>
             <Panel node={node} graph={graph} report={report} facts={facts} go={(id) => select(id)}
                    showOpinion={showOpinion} setShowOpinion={setShowOpinion} />
+            {onAsk && node.kind !== "source" && <button type="button" className="btn sm rmap-ask" onClick={() => onAsk(node)}>Ask about this</button>}
           </aside>
         )}
       </div>

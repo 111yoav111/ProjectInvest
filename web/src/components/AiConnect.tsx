@@ -128,7 +128,7 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
  *  the big one. Empty = the default shown in the box. Saved when a box loses focus. */
 function ModeModels({ p, onSaved }: { p: Prov; onSaved: () => Promise<unknown> }) {
   const id = useId();
-  const [v, setV] = useState<Record<Mode, string>>(() => ({ quick: "", chart: "", full: "", ...(saved(p)) }));
+  const [v, setV] = useState<Record<Mode, string>>(() => ({ quick: "", chart: "", map: "", full: "", ...(saved(p)) }));
   const save = async (m: Mode) => {
     await srv().req("PATCH", "/api/settings", { agent: { mode_models: { [p.id]: { [m]: v[m].trim() } } } });
     await onSaved();

@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Chart, Report } from "../api";
 import { SERIES, sqlTime } from "../format";
 import { extLink, hostOf, safeUrl } from "../safe";
-import { ReportMap } from "./ReportMap";
+import { MapChat } from "./MapChat";
+import { ReportMap, type MapHandle } from "./ReportMap";
+import type { MapNode } from "./reportGraph";
 
 /** A side-by-side table in a section (`compare` gives it ready): the first column names the row. */
 type SecTable = { columns: string[]; rows: (string | number)[][]; flags?: string[] };
@@ -19,9 +21,13 @@ const SIGNAL_LABEL: Record<string, string> = { bullish: "Bullish", bearish: "Bea
 /** Scans and analyses open on the map; the text view is one click away (and the only view for other reports). */
 const hasMap = (r: Report) => (r.body.sections ?? []).length >= 2;
 
-export function ReportView({ report }: { report: Report }) {
+export function ReportView({ report: saved }: { report: Report }) {
   const [showOpinion, setShowOpinion] = useState(false);
   const [mode, setMode] = useState<"map" | "text" | null>(null);
+  // facts the map chat adds or removes come back as the saved body
+  const [body, setBody] = useState(saved.body);
+  useEffect(() => setBody(saved.body), [saved]);
+  const report = body === saved.body ? saved : { ...saved, body };
   const b = report.body;
   const view = mode ?? (hasMap(report) && (report.kind === "scan" || report.kind === "analysis") ? "map" : "text");
   const facts = (b.checked as { facts?: Facts } | undefined)?.facts;
@@ -44,7 +50,7 @@ export function ReportView({ report }: { report: Report }) {
       </div>
       {view === "map" ? (
         <>
-          <ReportMap key={report.id} report={report} />
+          <MapWithChat report={report} onBody={setBody} />
           <p className="muted small" style={{ marginTop: 12 }}>Not financial advice. Data can be delayed or wrong; verify with the sources.</p>
         </>
       ) : <>
@@ -89,7 +95,7 @@ export function ReportView({ report }: { report: Report }) {
         <div className="section" id={`sec-${i}`} key={i}>
           <h3>{s.title} <span className={`signal ${s.signal ?? "n/a"}`}>{SIGNAL_LABEL[s.signal ?? "n/a"]}</span></h3>
           {s.points && s.points.length > 0 && <ul>{(s.points as Point[]).map((p, j) => (
-            <li key={j}>{pointText(p)}{typeof p === "object" && p && safeUrl(p.url) ? <> <a className="small" {...extLink(p.url!)}>{hostOf(p.url!)}{p.date ? `, ${p.date}` : ""} ↗</a></> : null}</li>
+            <li key={j}>{pointText(p)}{typeof p === "object" && p && (p as { source?: unknown }).source === "chat" ? <span className="muted small"> · added in chat, not fact-checked</span> : null}{typeof p === "object" && p && safeUrl(p.url) ? <> <a className="small" {...extLink(p.url!)}>{hostOf(p.url!)}{p.date ? `, ${p.date}` : ""} ↗</a></> : null}</li>
           ))}</ul>}
           {s.chart && <ReportChart chart={s.chart} />}
           {"table" in s && <ReportTable t={(s as { table?: unknown }).table} label={s.title} />}
@@ -133,6 +139,44 @@ export function ReportView({ report }: { report: Report }) {
       )}
       <p className="muted small" style={{ marginTop: 16 }}>Not financial advice. Data can be delayed or wrong; verify with the sources.</p>
       </>}
+    </div>
+  );
+}
+
+/** The map with its quick chat: a dock beside it on a wide card, a panel over the map's left side on a smaller one,
+ *  a bottom sheet on a phone (opened from a button). */
+function MapWithChat({ report, onBody }: { report: Report; onBody: (b: Report["body"]) => void }) {
+  const map = useRef<MapHandle>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const [sel, setSel] = useState<MapNode | null>(null);
+  const [ask, setAsk] = useState<{ q: string; id: number } | null>(null);
+  const [wide, setWide] = useState(true);
+  const [open, setOpen] = useState(() => !window.matchMedia("(max-width: 700px)").matches);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setWide(e.contentRect.width >= 1120));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const onAsk = (n: MapNode) => {
+    setAsk({ q: n.kind === "verdict" ? "Walk me through this verdict" : `Tell me more about ${n.id} (${n.label})`, id: Date.now() });
+    setOpen(true);
+  };
+  const chat = <MapChat report={report} map={map} selected={sel} askNow={ask} onBody={onBody} />;
+  return (
+    <div ref={wrap} className={`mapchat-wrap ${wide ? "wide" : "narrow"}`}>
+      <div className="mapchat-map">
+        <ReportMap key={report.id} ref={map} report={report} onSelect={setSel} onAsk={onAsk} />
+        {!wide && !open && <button type="button" className="btn primary mapchat-open" onClick={() => setOpen(true)}>Ask about this map</button>}
+        {!wide && open && (
+          <div className="mapchat-sheet" role="region" aria-label="Map chat">
+            <div className="mapchat-sheet-head"><b>Ask about this map</b><button type="button" className="rmap-x" aria-label="Close the chat" onClick={() => setOpen(false)}>✕</button></div>
+            {chat}
+          </div>
+        )}
+      </div>
+      {wide && <aside className="mapchat-dock" aria-label="Map chat">{chat}</aside>}
     </div>
   );
 }
