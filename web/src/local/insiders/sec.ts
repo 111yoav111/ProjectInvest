@@ -2,7 +2,7 @@
 // (backend/invest/disclosures/sec.py). Used only with the user's own contact from Settings > Data sources, which
 // the SEC asks every automated tool to name in its User-Agent; without one, the app reads Yahoo's shorter list.
 // Each filing is read once per app session (a filed Form 4 never changes) and kept in memory only.
-import type { InsiderTrade } from "../../api";
+import type { InsiderTrade, SecFilings } from "../../api";
 import { parseForm4 } from "../../notify/market";
 import { HttpError, getJson, pool } from "../http";
 import { getRaw } from "../http";
@@ -91,7 +91,20 @@ export function rowsOf(xml: string, source: string): InsiderTrade[] {
   return f.trades.map((t) => ({ date: t.day, name: f.name, role: f.role || null, kind: CODES[t.code] ?? "other", shares: t.shares || null,
     price: t.price || null, value: t.shares && t.price ? t.shares * t.price : null, text: null, direct: t.direct, planned_10b5_1: f.plan, source }));
 }
-type Recent = { form: string[]; accessionNumber: string[]; primaryDocument: string[]; filingDate: string[] };
+/** One filed Form 4's rows, read once per app session (a filed Form 4 never changes); [] when it cannot be read. */
+async function form4Rows(c: number, acc: string, doc: string, contact: string): Promise<InsiderTrade[]> {
+  const hit = filings.get(acc);
+  if (hit) return hit;
+  const dir = `https://www.sec.gov/Archives/edgar/data/${c}/${acc.replace(/-/g, "")}`;
+  try {
+    const x = await secText(`${dir}/${doc.split("/").pop()}`, contact);
+    if (x == null) return [];
+    const rows = rowsOf(x, `${dir}/${acc}-index.htm`);
+    filings.set(acc, rows);
+    return rows;
+  } catch (e) { if (e instanceof SecRefused) throw e; return []; }
+}
+type Recent = { form: string[]; accessionNumber: string[]; primaryDocument: string[]; filingDate: string[]; items?: string[] };
 /** The latest `limit` Form 4s of this company, read 3 at a time (the SEC allows 10 requests a second). */
 export async function secInsiderTrades(ticker: string, contact: string, limit = 40): Promise<{ rows: InsiderTrade[]; source: string }> {
   try {
@@ -99,19 +112,35 @@ export async function secInsiderTrades(ticker: string, contact: string, limit = 
     const sub = await secJson<{ filings?: { recent?: Recent } }>(`https://data.sec.gov/submissions/CIK${String(c).padStart(10, "0")}.json`, contact);
     const r = sub.filings?.recent;
     const docs = r ? r.form.map((f, i) => ({ f, acc: r.accessionNumber[i], doc: r.primaryDocument[i] })).filter((x) => x.f === "4").slice(0, limit) : [];
-    const per = await pool(docs, 3, async ({ acc, doc }) => {
-      const hit = filings.get(acc);
-      if (hit) return hit;
-      const dir = `https://www.sec.gov/Archives/edgar/data/${c}/${acc.replace(/-/g, "")}`;
-      try {
-        const x = await secText(`${dir}/${doc.split("/").pop()}`, contact);
-        if (x == null) return [];
-        const rows = rowsOf(x, `${dir}/${acc}-index.htm`);
-        filings.set(acc, rows);
-        return rows;
-      } catch (e) { if (e instanceof SecRefused) throw e; return []; }
-    });
+    const per = await pool(docs, 3, ({ acc, doc }) => form4Rows(c, acc, doc, contact));
     return { rows: per.flat().sort((a, b) => (a.date < b.date ? 1 : -1)),
              source: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c}&type=4&owner=include&count=40` };
   } catch (e) { throw refused(e); }
+}
+
+/** The portfolio page's Filings card, as on the PC (sec.py recent_filings): 8-Ks filed since `since` (items as filed) and the
+ * open-market buys in the newest `max4` Form 4s filed since then. */
+export async function secRecent(ticker: string, contact: string, since: string, max4 = 8): Promise<SecFilings> {
+  if (!contact) return { ticker, filings: [], buys: [], needs_contact: "Add a contact name and email in Settings > Data sources (the SEC requires it for automated requests)." };
+  try {
+    const c = (await table(contact)).get(norm(ticker));
+    if (!c) return { ticker, filings: [], buys: [], unmatched: "not in the SEC's company list" };
+    const sub = await secJson<{ filings?: { recent?: Recent } }>(`https://data.sec.gov/submissions/CIK${String(c).padStart(10, "0")}.json`, contact);
+    return await recentFrom(ticker, c, sub.filings?.recent, since, (acc, doc) => form4Rows(c, acc, doc, contact), max4);
+  } catch (e) {
+    if (e instanceof SecRefused) return { ticker, filings: [], buys: [], needs_contact: e.message };
+    throw e;
+  }
+}
+/** secRecent on an already-read submissions list (`read4` reads one Form 4). */
+export async function recentFrom(ticker: string, c: number, r: Recent | undefined, since: string,
+  read4: (acc: string, doc: string) => Promise<InsiderTrade[]>, max4 = 8): Promise<SecFilings> {
+  if (!r) return { ticker, filings: [], buys: [] };
+  const idx = r.form.map((_, i) => i).filter((i) => (r.filingDate[i] ?? "") >= since);
+  const filings = idx.filter((i) => r.form[i].startsWith("8-K")).map((i) => ({ form: r.form[i], date: r.filingDate[i],
+    items: (r.items?.[i] ?? "").split(",").map((x) => x.trim()).filter(Boolean),
+    url: `https://www.sec.gov/Archives/edgar/data/${c}/${r.accessionNumber[i].replace(/-/g, "")}/${r.primaryDocument[i]}` }));
+  const docs = idx.filter((i) => r.form[i] === "4").slice(0, max4).map((i) => ({ acc: r.accessionNumber[i], doc: r.primaryDocument[i] }));
+  const rows = (await pool(docs, 3, ({ acc, doc }) => read4(acc, doc))).flat();
+  return { ticker, filings, buys: rows.filter((x) => x.kind === "buy" && x.date >= since).sort((a, b) => (a.date < b.date ? 1 : -1)) };
 }
