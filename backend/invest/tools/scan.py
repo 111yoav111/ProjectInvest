@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from .. import config
+from ..prices import confirmed_upside
 from ._util import clean, pct, r
 from .universe import load
 
@@ -90,7 +91,7 @@ def _fund(t: str) -> dict:
         "mcap_b": (i.get("marketCap") or 0) / 1e9, "pe_fwd": i.get("forwardPE"), "peg": i.get("trailingPegRatio"),
         "rev_growth": i.get("revenueGrowth"), "op_margin": i.get("operatingMargins"), "roe": i.get("returnOnEquity"),
         "debt_eq": i.get("debtToEquity"), "fcf": i.get("freeCashflow"),
-        "upside": (i["targetMeanPrice"] / i["currentPrice"] - 1) if i.get("targetMeanPrice") and i.get("currentPrice") else None,
+        "upside": confirmed_upside(i),
         "rec": i.get("recommendationMean"),
     }
 

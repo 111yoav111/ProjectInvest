@@ -12,7 +12,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from .prices import normalize_currency, us_extended_eligible
+from .prices import confirm_pe, confirm_yield, normalize_currency, unit_fix, us_extended_eligible
 
 log = logging.getLogger("invest.stock")
 
@@ -91,8 +91,11 @@ def detail(ticker: str, quotes) -> dict:
         hist = pd.Series(dtype=float)
         gaps.append("Price history did not load: returns and trend are missing.")
     m = price_metrics(hist / div) if len(hist) > 30 else {}
-    lo, hi = _f(i.get("fiftyTwoWeekLow")), _f(i.get("fiftyTwoWeekHigh"))
-    target = _f(i.get("targetMeanPrice"))
+    # Double checks (prices.unit_fix): Yahoo's other price fields must be in the price's units; one about 100x off
+    # (pence vs pounds, agorot vs shekels) is brought back, so a range or a target never shows 100x off.
+    lo, hi = (unit_fix((_f(i.get(k)) or 0) / div or None, price) for k in ("fiftyTwoWeekLow", "fiftyTwoWeekHigh"))
+    target = unit_fix((_f(i.get("targetMeanPrice")) or 0) / div or None, price)
+    raw_price = _f(i.get("currentPrice") or i.get("regularMarketPrice"))
     about = i.get("longBusinessSummary") or ""
     pct = lambda v: None if v is None else v / 100                        # noqa: E731  (price_metrics gives percent numbers)
     # News comes in on weekends and holidays too: two routes, so a closed market or one slow server never hides it.
@@ -121,20 +124,22 @@ def detail(ticker: str, quotes) -> dict:
                   "market_time": i.get("regularMarketTime"),
                   # Yahoo's quote fields first; else the 5-minute-bar trade the price cache found.
                   "ext": ext_from_info(i, price, div) or (q.ext if q else None)},
-        "day": {"high": (_f(i.get("dayHigh")) or 0) / div or None, "low": (_f(i.get("dayLow")) or 0) / div or None,
+        "day": {"high": unit_fix((_f(i.get("dayHigh")) or 0) / div or None, price),
+                "low": unit_fix((_f(i.get("dayLow")) or 0) / div or None, price),
                 "volume": _f(i.get("volume"))},
-        "range_52w": [lo / div, hi / div] if lo and hi else None,
+        "range_52w": [lo, hi] if lo and hi else None,
         "stats": {"ret_1m": pct((m.get("ret_pct") or {}).get("1m")), "ret_3m": pct((m.get("ret_pct") or {}).get("3m")),
-                  "ret_1y": pct((m.get("ret_pct") or {}).get("1y")), "off_high": (price / (hi / div) - 1) if hi else None,
+                  "ret_1y": pct((m.get("ret_pct") or {}).get("1y")), "off_high": (price / hi - 1) if hi else None,
                   "volatility": pct(m.get("volatility_ann_pct"))},
-        "fundamentals": {"market_cap": _big(i.get("marketCap")), "pe_ttm": _f(i.get("trailingPE")), "pe_fwd": _f(i.get("forwardPE")),
-                         "dividend_yield_pct": _f(i.get("dividendYield")), "beta": _f(i.get("beta")),
+        "fundamentals": {"market_cap": _big(i.get("marketCap")), "pe_ttm": confirm_pe(i, "trailingPE", "trailingEps", price, cur),
+                         "pe_fwd": confirm_pe(i, "forwardPE", "forwardEps", price, cur),
+                         "dividend_yield_pct": confirm_yield(_f(i.get("dividendYield")), _f(i.get("dividendRate")), raw_price), "beta": _f(i.get("beta")),
                          "about": about[:500] + ("…" if len(about) > 500 else ""),
                          "rev_growth": _f(i.get("revenueGrowth")), "op_margin": _f(i.get("operatingMargins")),
                          "net_margin": _f(i.get("profitMargins")), "debt_to_equity": _f(i.get("debtToEquity")),
                          "free_cash_flow": _big(i.get("freeCashflow"))},
-        "analysts": {"n": i.get("numberOfAnalystOpinions"), "target_mean": target / div if target else None,
-                     "upside_pct": (target / div / price - 1) if target and price else None,
+        "analysts": {"n": i.get("numberOfAnalystOpinions"), "target_mean": target,
+                     "upside_pct": (target / price - 1) if target and price else None,
                      "rating": i.get("recommendationKey"), **mix},
         "about": {"summary": about, "url": f"https://finance.yahoo.com/quote/{ticker}/profile", "source": "Yahoo Finance"}
                  if about else None,
@@ -450,7 +455,8 @@ def calendar(ticker: str, today: Optional[dt.date] = None) -> dict:
     rate, yld, last_v = _f(i.get("dividendRate")), _f(i.get("dividendYield")), _f(i.get("lastDividendValue"))
     dividends = None
     if rate or yld or last_v:
-        dividends = {"yield_pct": yld, "rate": rate / div if rate else None, "ex_date": day("exDividendDate"),
+        raw_price = _f(i.get("currentPrice") or i.get("regularMarketPrice") or i.get("previousClose"))
+        dividends = {"yield_pct": confirm_yield(yld, rate, raw_price), "rate": rate / div if rate else None, "ex_date": day("exDividendDate"),
                      "pay_date": day("dividendDate"),
                      "last": {"date": day("lastDividendDate"), "amount": last_v / div} if last_v else None}
     out = {"ticker": ticker, "earnings": {"next": e["next"], "in_days": e["in_days"], "last": past[-1] if past else None},

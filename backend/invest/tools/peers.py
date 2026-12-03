@@ -11,6 +11,7 @@ import pandas as pd
 
 from .. import config
 from ..db import DB
+from ..prices import confirmed_upside
 from ._util import cached, clean, pct, r, yahoo_url
 from .yahoo import _info, price_metrics
 
@@ -81,8 +82,7 @@ def compare(ticker: str, n: int = 6) -> dict:
             "ret_3m_pct": (m.get("ret_pct") or {}).get("3m"), "ret_1y_pct": (m.get("ret_pct") or {}).get("1y"),
             "off_high_pct": m.get("off_52w_high_pct"),
             "rev_growth_pct": pct(i.get("revenueGrowth")), "op_margin_pct": pct(i.get("operatingMargins")),
-            "pe_fwd": r(i.get("forwardPE"), 1), "analyst_upside_pct": pct(i["targetMeanPrice"] / i["currentPrice"] - 1)
-            if i.get("targetMeanPrice") and i.get("currentPrice") else None,
+            "pe_fwd": r(i.get("forwardPE"), 1), "analyst_upside_pct": pct(confirmed_upside(i)),
         })
     me, others = rows[0], rows[1:]
 

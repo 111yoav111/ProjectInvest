@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 import pandas as pd
 
-from ..prices import MINOR_UNITS, normalize_currency
+from ..prices import MINOR_UNITS, confirm_pe, confirm_yield, normalize_currency, unit_fix
 from ._util import big, cached, clean, pct, r, yahoo_url
 
 DAY = 86400
@@ -41,18 +41,21 @@ def company(ticker: str) -> dict:
         raise ValueError(f"No data for {ticker}")
     desc = (i.get("longBusinessSummary") or "")
     div = _minor_div(i.get("currency"))
-    lo, hi = i.get("fiftyTwoWeekLow"), i.get("fiftyTwoWeekHigh")
+    raw = i.get("currentPrice") or i.get("regularMarketPrice")
+    lo, hi = (unit_fix(i.get(k), raw) for k in ("fiftyTwoWeekLow", "fiftyTwoWeekHigh"))   # double-checked units
+    cur = normalize_currency(i["currency"], None)[0] if i.get("currency") else None
     return clean({
         "ticker": ticker, "name": i.get("longName") or i.get("shortName"), "type": i.get("quoteType"),
         "sector": i.get("sector"), "industry": i.get("industry"), "country": i.get("country"),
-        "exchange": i.get("exchange"), "currency": normalize_currency(i["currency"], None)[0] if i.get("currency") else None, "employees": i.get("fullTimeEmployees"),
+        "exchange": i.get("exchange"), "currency": cur, "employees": i.get("fullTimeEmployees"),
         "website": i.get("website"),
         "about": desc[:420] + ("…" if len(desc) > 420 else ""),
         "market_cap": big(i.get("marketCap")),
         "range_52w": [r(lo / div) if lo else lo, r(hi / div) if hi else hi],
-        "off_52w_high_pct": pct((i.get("currentPrice") or 0) / i["fiftyTwoWeekHigh"] - 1) if i.get("fiftyTwoWeekHigh") and i.get("currentPrice") else None,
+        "off_52w_high_pct": pct(raw / hi - 1) if hi and raw else None,
         "valuation": {
-            "pe_ttm": r(i.get("trailingPE"), 1), "pe_fwd": r(i.get("forwardPE"), 1), "peg": r(i.get("trailingPegRatio"), 2),
+            "pe_ttm": r(confirm_pe(i, "trailingPE", "trailingEps", raw / div if raw else 0, cur), 1),
+            "pe_fwd": r(confirm_pe(i, "forwardPE", "forwardEps", raw / div if raw else 0, cur), 1), "peg": r(i.get("trailingPegRatio"), 2),
             "ps": r(i.get("priceToSalesTrailing12Months"), 1), "pb": r(i.get("priceToBook"), 1),
             "ev_ebitda": r(i.get("enterpriseToEbitda"), 1),
         },
@@ -63,7 +66,7 @@ def company(ticker: str) -> dict:
         "growth_yoy_pct": {"revenue": pct(i.get("revenueGrowth")), "earnings": pct(i.get("earningsGrowth"))},
         "balance": {"cash": big(i.get("totalCash")), "debt": big(i.get("totalDebt")),
                     "debt_to_equity": r(i.get("debtToEquity"), 0), "current_ratio": r(i.get("currentRatio"), 2)},
-        "dividend_yield_pct": r(i.get("dividendYield"), 2), "beta": r(i.get("beta"), 2),
+        "dividend_yield_pct": r(confirm_yield(i.get("dividendYield"), i.get("dividendRate"), raw), 2), "beta": r(i.get("beta"), 2),
         "short_pct_float": pct(i.get("shortPercentOfFloat")),
         "note": "Ratios are a snapshot (up to 15 min old) and no price is given here: take the price from `quote`.",
         "sources": [yahoo_url(ticker, "profile"), yahoo_url(ticker, "key-statistics")],

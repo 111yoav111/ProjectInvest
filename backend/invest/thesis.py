@@ -129,7 +129,11 @@ def facts(ticker: str) -> dict[str, dict]:
     except Exception:
         pass
     try:
-        pe = yahoo._info(ticker, 3600).get("trailingPE")
+        from .prices import confirm_pe, normalize_currency
+        i = yahoo._info(ticker, 3600)
+        raw = i.get("currentPrice") or i.get("regularMarketPrice")
+        cur, price = normalize_currency(i.get("currency"), raw)
+        pe = confirm_pe(i, "trailingPE", "trailingEps", price or 0, cur)        # double-checked against price / EPS
         if isinstance(pe, (int, float)) and pe > 0:
             out["pe"] = {"value": round(float(pe), 1), "as_of": "trailing 12 months", "source": f"https://finance.yahoo.com/quote/{ticker}/key-statistics"}
     except Exception:

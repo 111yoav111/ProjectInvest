@@ -125,6 +125,79 @@ def drop_bad_prints(s: pd.Series) -> pd.Series:
     return out.drop(bad) if bad else out
 
 
+
+# Double checks: two readings of the same thing from Yahoo must agree before either is used. Ported to the phone in
+# local/yahoo.ts (unitFix, confirmQuote, confirmYield); tests pin both to the same samples.
+def unit_fix(v: Optional[float], ref: Optional[float]) -> Optional[float]:
+    """v brought to ref's units when it is about 100x off it (agorot vs shekels, pence vs pounds); otherwise v as is."""
+    if not v or not ref or v <= 0 or ref <= 0:
+        return v
+    lo, hi = UNIT_JUMP
+    r = v / ref
+    return v / 100 if lo <= r <= hi else v * 100 if lo <= 1 / r <= hi else v
+
+
+def confirm_quote(price: Optional[float], prev: Optional[float], third: Optional[float]) -> tuple[Optional[float], Optional[float]]:
+    """A quote's price and previous close checked against each other. When one is about 100x off the other, a third
+    reading from the same answer (today's open, low or latest bar) says which one is right; without one that settles
+    it the previous close is dropped, so the app shows no day change rather than a made-up -99% or +9,900%."""
+    if not price or not prev or unit_fix(prev, price) == prev:
+        return price, prev
+    if third and unit_fix(third, price) == third:
+        return price, unit_fix(prev, price)
+    if third and unit_fix(third, prev) == third:
+        return unit_fix(price, prev), prev
+    return price, None
+
+
+def confirm_yield(yield_pct: Optional[float], rate: Optional[float], price: Optional[float]) -> Optional[float]:
+    """A dividend yield (percent) double-checked against the yearly dividend over the price (same units). Yahoo's own
+    yield is kept when the two agree within 1.5x; one 100x off is a fraction given as a percent, or a units mix-up;
+    two that disagree for no such reason give no yield at all (never a guess)."""
+    if not rate or not price or rate <= 0 or price <= 0:
+        return yield_pct
+    implied = rate / price * 100
+    if yield_pct is None or yield_pct <= 0:
+        return implied
+    near = lambda a, b: 1 / 1.5 <= a / b <= 1.5        # noqa: E731
+    if near(yield_pct, implied):
+        return yield_pct
+    if near(yield_pct * 100, implied):                  # a fraction given as a percent
+        return yield_pct * 100
+    if near(yield_pct, implied * 100):                  # 100x apart: a units mix-up on one side; no stock yields 25%+
+        return yield_pct if yield_pct < 25 else implied
+    return None
+
+
+def confirm_pe(i: dict, pe_key: str, eps_key: str, price: float, cur: str) -> Optional[float]:
+    """Yahoo's P/E double-checked against the price over its earnings per share, when both are in the same currency
+    (the EPS of a company that reports in dollars but trades in shekels cannot check it). Kept when they agree within
+    1.5x; otherwise the confirmed price over the EPS is used (Yahoo's P/E for stocks quoted in pence can be 100x off).
+    A loss (EPS at or below 0) has no P/E."""
+    pe, eps = _pos(i.get(pe_key), True), _pos(i.get(eps_key), True)
+    if eps is None or not price or (i.get("financialCurrency") or cur) != cur:
+        return pe
+    if eps <= 0:
+        return None
+    implied = price / eps
+    return pe if pe and 1 / 1.5 <= pe / implied <= 1.5 else implied
+
+
+def _pos(x, signed: bool = False) -> Optional[float]:
+    """A number from Yahoo's info, or None (missing, text, NaN; and, unless signed, zero or below)."""
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if v == v and (signed or v > 0) else None
+
+
+def confirmed_upside(i: dict) -> Optional[float]:
+    """Analysts' mean target over the price, as a fraction, from Yahoo's info (both in Yahoo's raw units), with the
+    target brought to the price's units first when it is about 100x off."""
+    price, target = _pos(i.get("currentPrice") or i.get("regularMarketPrice")), _pos(i.get("targetMeanPrice"))
+    return unit_fix(target, price) / price - 1 if price and target else None
+
 def _direct_closes(t: str, start: str) -> Optional[pd.Series]:
     """Daily closes since `start` for one ticker through the plain chart route (raw units: the caller
     converts minor units the same way as for the bulk download)."""
@@ -173,6 +246,15 @@ class _Breaker:
 YF = _Breaker()
 
 
+def _num(fi, key: str) -> Optional[float]:
+    """One optional field of yfinance's fast_info (it raises for a field Yahoo left out)."""
+    try:
+        v = fi[key]
+        return float(v) if v is not None and v == v and v > 0 else None
+    except Exception:
+        return None
+
+
 class YFinanceProvider:
     name = "yfinance"
 
@@ -207,6 +289,7 @@ class YFinanceProvider:
             _, prev = normalize_currency(cur_raw, prev_close(fi))
             if price is None or price != price:  # NaN
                 raise ValueError("no price in the answer")
+            price, prev = confirm_quote(price, prev, normalize_currency(cur_raw, _num(fi, "open"))[1])
             self.errors.pop(t, None)
             YF.worked()
             return Quote(t, float(price), float(prev) if prev else None, cur, time.time())
@@ -221,6 +304,7 @@ class YFinanceProvider:
             d = yahoo_direct.quote(t)
             cur, price = normalize_currency(d["currency"], d["price"])
             _, prev = normalize_currency(d["currency"], d["prev_close"])
+            price, prev = confirm_quote(price, prev, normalize_currency(d["currency"], d.get("day_low"))[1])
             self._cur_cache[t] = d["currency"]          # the currency that came with this answer
             self.errors.pop(t, None)
             log.debug("quote for %s via the direct route (yfinance: %s)", t, first)
