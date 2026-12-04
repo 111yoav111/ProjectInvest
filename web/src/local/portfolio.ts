@@ -76,11 +76,30 @@ function group(holdings: Holding[], key: "sector" | "kind", cash: number): Group
   return [...g].map(([name, value]) => ({ name, value, weight: total ? value / total : 0 })).sort((a, b) => b.value - a.value);
 }
 
+/** One holding since the last close, as day_change in backend/invest/portfolio.py: [change, the amount it is measured
+ *  against]. Shares held before today count from the last close; shares bought today from the price paid (fee included,
+ *  as in the average cost); shares sold today at their sale price. Rows in today's share units. */
+export function dayChange(txs: Tx[], today: string, price: number, prevClose: number | null): [number | null, number | null] {
+  let s0 = 0, s1 = 0, paid = 0, got = 0;
+  for (const t of txs) {
+    const n = t.side === "buy" ? t.shares : -t.shares;
+    if (t.date < today) s0 += n;
+    else if (t.side === "buy") paid += t.shares * t.price + t.fee;
+    else got += t.shares * t.price - t.fee;
+    s1 += n;
+  }
+  if (s0 > EPS && !prevClose) return [null, null];
+  const base = (s0 > EPS ? s0 * prevClose! : 0) + paid;
+  return [s1 * price - base + got, base || null];
+}
+const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
 export function snapshot(args: {
   txs: Tx[]; cash: Record<string, number>; assets: Record<string, Asset>; base: string;
-  quotes: Record<string, QuoteLike>; fx: (cur: string) => number | null; provider: string;
+  quotes: Record<string, QuoteLike>; fx: (cur: string) => number | null; provider: string; today?: string;
 }): Snapshot {
   const { txs, cash, assets, base, quotes, fx, provider } = args;
+  const today = args.today ?? localToday();
   const pos = openPositions(txs);
   const holdings: Holding[] = [];
   const missing: string[] = [];
@@ -91,12 +110,14 @@ export function snapshot(args: {
     if (!q || r == null) { missing.push(t); continue; }
     const value = p.shares * q.price * r;
     const cost = p.cost_known ? p.cost * r : null;
+    const [dc, dayBase] = dayChange(txs.filter((x) => x.ticker === t), today, q.price, q.prev_close);
+    const day = dc == null ? null : dc * r;
     holdings.push({
       ticker: t, name: a?.name || t, kind: a?.kind ?? null, sector: a?.sector ?? null, industry: a?.industry ?? null,
       country: a?.country ?? null, currency: q.currency, shares: p.shares, price: q.price, prev_close: q.prev_close,
       change_pct: q.change_pct, avg_cost: p.cost_known && p.shares > EPS ? p.cost / p.shares : null, value, cost,
       pl: cost == null ? null : value - cost, pl_pct: cost ? value / cost - 1 : null,
-      day_change: q.prev_close ? p.shares * (q.price - q.prev_close) * r : null, realized: p.realized * r,
+      day_change: day, day_change_pct: day != null && dayBase ? day / (dayBase * r) : null, realized: p.realized * r,
       weight: 0, first_date: p.first_date,
       market_state: q.market_state as Holding["market_state"], market_time: q.market_time ?? null, quote_time: q.fetched_at,
       ext_session: q.ext?.session ?? null, ext_price: q.ext?.price ?? null, ext_change_pct: q.ext?.change_pct ?? null,

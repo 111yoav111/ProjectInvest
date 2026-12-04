@@ -2,7 +2,9 @@ export type Holding = {
   ticker: string; name: string; kind: string | null; sector: string | null; industry: string | null;
   country: string | null; currency: string; shares: number; price: number; prev_close: number | null;
   change_pct: number | null; avg_cost: number | null; value: number; cost: number | null; pl: number | null;
-  pl_pct: number | null; day_change: number | null; realized: number; weight: number; first_date: string | null;
+  pl_pct: number | null; day_change: number | null;
+  /** Today on what you hold: from the last close, or from the buy price for shares bought today. */
+  day_change_pct?: number | null; realized: number; weight: number; first_date: string | null;
   // Phone app (Yahoo intraday data); absent from the PC server.
   market_state?: MarketState; market_time?: number | null;
   ext_session?: "pre" | "post" | null; ext_price?: number | null; ext_change_pct?: number | null; ext_change?: number | null;
