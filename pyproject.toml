@@ -9,6 +9,7 @@ description = "Local investor dashboard + data tools for a Claude Code advisor"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.165",  # max_body_size (the server's 4 MiB limit) is enforced from here
+    "opentelemetry-api<1.46",   # 1.46.0 breaks FastAPI 0.165's telemetry: every request fails (get_logger TypeError)
     "uvicorn>=0.30",      # on Windows: an event loop that can start the advisor (subprocesses)
     "pydantic>=2",
     "pandas>=2.0",
