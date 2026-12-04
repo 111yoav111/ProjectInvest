@@ -321,9 +321,7 @@ function Analysis({ d, cur }: { d: StockDetail; cur: string }) {
           )}
         </div>
       )}
-      {!mix && (getBackend().kind === "phone"
-        ? <span className="chip" style={{ marginTop: 10, display: "inline-block" }}>Ratings: PC mode</span>
-        : <p className="muted small" style={{ marginTop: 10 }}>Analyst ratings didn't load this time; reopen the page or ask the advisor.</p>)}
+      {!mix && d.kind === "stock" && <p className="muted small" style={{ marginTop: 10 }}>Analyst ratings didn't load this time; reopen the page to try again.</p>}
       {hasHealth && (
         <div className="an-block">
           <div className="an-head">Financial health</div>
