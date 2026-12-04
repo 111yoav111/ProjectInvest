@@ -2,7 +2,6 @@ name: ci
 on:
   push:
     branches: [ProjectInvest-Phone]
-  pull_request:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -13,7 +12,7 @@ permissions:
 
 jobs:
   test:
-    # The phone app only: privacy check, web tests (also as if today were other dates) and the strict build.
+    # The phone app only: privacy check, web tests and the strict build.
     # The PC app's checks (server, Python, Windows) run on the ProjectInvest-PC branch.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -30,3 +29,5 @@ jobs:
         working-directory: web
       - name: all checks (scripts/check.sh, the same script to run before a push)
         run: bash scripts/check.sh
+        env:
+          CHECK_DATES: "0"   # each suite once: the push hook already ran the "as if today were…" runs
