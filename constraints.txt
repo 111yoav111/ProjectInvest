@@ -1,0 +1,51 @@
+# Tested versions of every Python package the PC app installs (CI and start.py install with -c constraints.txt).
+# A new release upstream can no longer break CI or a fresh install: packages move only when this file changes.
+# To update: install into a new Python 3.12 venv without -c, run scripts/check.sh, then
+#   pip freeze --exclude-editable > constraints.txt   (and put this header back)
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+beautifulsoup4==4.15.0
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+click==8.5.1
+curl_cffi==0.17.0
+fastapi==0.165.1
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.29.0
+idna==3.21
+iniconfig==2.3.1
+llvmlite==0.50.0
+lxml==6.2.1
+numba==0.68.1
+numpy==2.5.5
+opentelemetry-api==1.45.3
+orjson==3.13.0
+packaging==26.4
+pandas==3.1.2
+peewee==4.5.3
+platformdirs==4.14.9
+pluggy==1.7.0
+protobuf==7.36.2
+pycparser==3.12
+pydantic==2.14.4
+pydantic_core==2.50.5
+Pygments==2.21.0
+pypdf==7.2.0
+pytest==9.2.0
+python-dateutil==4.0.0
+pytz==2026.6
+requests==2.34.2
+scipy==1.18.1
+soupsieve==4.1.4
+starlette==1.10.0
+time-machine==3.6.0
+typing-inspection==0.4.5
+typing_extensions==4.16.0
+tzdata==2026.6
+urllib3==2.8.0
+uvicorn==0.55.0
+websockets==17.4
+yfinance==1.8.0

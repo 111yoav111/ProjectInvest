@@ -30,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 VENV = ROOT / ".venv"
 WINDOWS = os.name == "nt"
-MANIFESTS = ("pyproject.toml", "packages/pattern_engine/pyproject.toml", "packages/intraday_timing/pyproject.toml")
+MANIFESTS = ("pyproject.toml", "packages/pattern_engine/pyproject.toml", "packages/intraday_timing/pyproject.toml", "constraints.txt")
 
 
 def say(msg: str) -> None:
@@ -102,10 +102,17 @@ def python_env() -> str:
     if any(newer(ROOT / m, stamp) for m in MANIFESTS):
         say("installing Python packages (the first time takes a few minutes)")
         run([str(py), "-m", "pip", "install", "-q", "--upgrade", "pip"])
-        run([str(py), "-m", "pip", "install", "-q", "-e", ".[dev]"])
-        run([str(py), "-m", "pip", "install", "-q", "-e", "packages/intraday_timing"])
+        # The tested versions (constraints.txt, the ones CI passes with): a new release upstream cannot break the app.
+        # Some need a newer Python; then the newest versions that fit this one (pyproject.toml's limits still apply).
+        pin = ["-c", "constraints.txt"] if (ROOT / "constraints.txt").exists() else []
+        app = ["-e", ".[dev]", "-e", "packages/intraday_timing"]
+        if pin and run([str(py), "-m", "pip", "install", "-q", *pin, *app], check=False) != 0:
+            say("the tested package versions need a newer Python: installing the newest ones that fit this Python")
+            pin = []
+        if not pin:
+            run([str(py), "-m", "pip", "install", "-q", *app])
         # The pattern engine (advisor scan #1) uses numba; without a wheel for this Python it runs in pure-numpy mode.
-        if run([str(py), "-m", "pip", "install", "-q", "-e", "packages/pattern_engine[api]"], check=False) != 0:
+        if run([str(py), "-m", "pip", "install", "-q", *pin, "-e", "packages/pattern_engine[api]"], check=False) != 0:
             say("numba is not available for this Python: installing the pattern engine without it (slower)")
             run([str(py), "-m", "pip", "install", "-q", "numpy", "scipy", "pandas"])
             run([str(py), "-m", "pip", "install", "-q", "--no-deps", "-e", "packages/pattern_engine"])
