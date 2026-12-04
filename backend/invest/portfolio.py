@@ -82,6 +82,27 @@ def build_positions(txs: list[dict]) -> dict[str, Position]:
     return pos
 
 
+def day_change(txs: list[dict], today: str, price: float, prev_close: Optional[float]) -> tuple[Optional[float], Optional[float]]:
+    """One holding since the last close: (change, the amount it is measured against). Shares held before today
+    count from the last close; shares bought today from the price paid (fee included, as in the average cost);
+    shares sold today at their sale price. Rows in today's share units (split-adjusted)."""
+    s0 = s1 = paid = got = 0.0
+    for t in txs:
+        n = t["shares"] if t["side"] == "buy" else -t["shares"]
+        if t["date"] < today:
+            s0 += n
+        elif t["side"] == "buy":
+            paid += t["shares"] * t["price"] + t["fee"]
+        else:
+            got += t["shares"] * t["price"] - t["fee"]
+        s1 += n
+    if s0 > EPS and not prev_close:
+        return None, None
+    base = (s0 * prev_close if s0 > EPS else 0.0) + paid
+    change = s1 * price - base + got
+    return change, base or None
+
+
 class Portfolio:
     def __init__(self, db: DB, quotes: QuoteCache):
         self.db = db
@@ -239,7 +260,8 @@ class Portfolio:
     def snapshot(self, force: bool = False) -> dict:
         """Everything the dashboard needs, valued now, in the base currency."""
         base = self.base_currency()
-        pos = self.positions()
+        txs = self._txs()
+        pos = {t: p for t, p in build_positions(txs).items() if p.shares > EPS}
         tickers = list(pos)
         quotes = self.quotes.get(tickers, force=force)
         assets = {a["ticker"]: a for a in self.db.all("SELECT * FROM assets")}
@@ -250,6 +272,10 @@ class Portfolio:
         fx = {c: self.quotes.fx(c, base) for c in currencies}
 
         holdings, missing = [], []
+        today = dt.date.today().isoformat()
+        rows: dict[str, list[dict]] = {}
+        for x in txs:
+            rows.setdefault(x["ticker"], []).append(x)
         for t, p in pos.items():
             q = quotes.get(t)
             a = assets.get(t, {})
@@ -259,7 +285,8 @@ class Portfolio:
             r = fx[q.currency]
             value = p.shares * q.price * r
             cost = p.cost * r if p.cost_known else None
-            day = p.shares * (q.price - q.prev_close) * r if q.prev_close else None
+            day, day_base = day_change(rows.get(t, []), today, q.price, q.prev_close)
+            day = None if day is None else day * r
             holdings.append({
                 "ticker": t, "name": a.get("name") or t, "kind": a.get("kind"), "sector": a.get("sector"),
                 "industry": a.get("industry"), "country": a.get("country"), "currency": q.currency,
@@ -267,7 +294,8 @@ class Portfolio:
                 "avg_cost": p.avg_cost if p.cost_known else None, "value": value, "cost": cost,
                 "pl": None if cost is None else value - cost,
                 "pl_pct": None if not cost else value / cost - 1.0,
-                "day_change": day, "realized": p.realized * r, "first_date": p.first_date,
+                "day_change": day, "day_change_pct": day / (day_base * r) if day is not None and day_base else None,
+                "realized": p.realized * r, "first_date": p.first_date,
                 "quote_time": q.fetched_at, "market_state": q.market_state,
                 "ext_session": q.ext["session"] if q.ext else None, "ext_price": q.ext["price"] if q.ext else None,
                 "ext_change_pct": q.ext["change_pct"] if q.ext else None, "ext_time": q.ext["time"] if q.ext else None,

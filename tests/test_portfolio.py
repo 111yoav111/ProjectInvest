@@ -1,6 +1,8 @@
 import pytest
 
-from invest.portfolio import Portfolio, build_positions
+import datetime as dt
+
+from invest.portfolio import Portfolio, build_positions, day_change
 from invest.prices import QuoteCache, normalize_currency
 
 
@@ -27,7 +29,7 @@ def test_cannot_oversell():
 
 def test_shares_mode_and_snapshot(db, provider):
     p = pf(db, provider)
-    p.set_shares("aapl", 10, avg_cost=150)
+    p.set_shares("aapl", 10, avg_cost=150, date="2025-01-02")
     s = p.snapshot()
     h = s["holdings"][0]
     assert h["ticker"] == "AAPL" and h["value"] == 2000 and h["pl"] == 500
@@ -186,3 +188,25 @@ def test_history_reuses_downloaded_prices_when_switching_range(db, provider):
     assert all(pt["date"] >= "2025-12-20" for pt in narrow["points"])
     p.history("2025-06-01", "actual")                  # an older start than what is kept: fetch again
     assert len(calls) == 2
+
+
+def test_today_counts_todays_buys_from_their_buy_price():
+    today = "2026-03-10"
+    old = [tx(1, "buy", 10, 50, "2026-01-01")]
+    assert day_change(old, today, 110, 100) == (100, 1000)                          # held before: from the last close
+    assert day_change([tx(1, "buy", 4, 105, today, fee=2)], today, 110, 100) == (18, 422)   # bought today: from the price paid
+    both = old + [tx(2, "buy", 5, 104, today)]
+    assert day_change(both, today, 110, 100) == (100 + 30, 1000 + 520)
+    sold = old + [tx(2, "sell", 3, 108, today, fee=1)]                               # sold today: at the sale price
+    assert day_change(sold, today, 110, 100) == pytest.approx((7 * 110 + 3 * 108 - 1 - 1000, 1000))
+    assert day_change([tx(1, "buy", 2, 30, today)], today, 33, None) == (6, 60)        # a new listing: no last close needed
+    assert day_change(old, today, 110, None) == (None, None)
+
+
+def test_dashboard_today_for_a_holding_bought_today(db, provider):
+    p = pf(db, provider)
+    p.add_trade("AAPL", "buy", 10, 150, date="2025-01-02")
+    p.add_trade("AAPL", "buy", 10, 195, date=dt.date.today().isoformat())
+    h = p.snapshot()["holdings"][0]
+    assert h["day_change"] == pytest.approx(10 * (200 - 196) + 10 * (200 - 195))
+    assert h["day_change_pct"] == pytest.approx(90 / (10 * 196 + 10 * 195))
