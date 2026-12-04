@@ -8,7 +8,7 @@ const spec: WidgetSpec = {
   holdings: [
     { t: "AAA", sh: 10, fx: 1, cost: 900, p: 100, pc: 98 },
     { t: "BBB.L", sh: 100, fx: 1.25, cost: null, p: 4.2, pc: 4.1 },
-    { t: "CCC", sh: 5, fx: 1, cost: 400, p: 90, pc: 92 },
+    { t: "CCC", sh: 5, fx: 1, cost: 400, p: 90, pc: 92, adj: -6 },     // 2 of the 5 bought today at 89
   ],
   extra: ["^GSPC", "^IXIC"],
   xq: { "^IXIC": { p: 18000, pc: 18180 } },          // no chart from Android: the app's own price
@@ -24,7 +24,7 @@ describe("widget numbers", () => {
   const d = compute(spec, charts, 42);
   it("values the holdings at the new prices, CCC at the app's", () => {
     expect(d.value).toBe(1000 + 10 * 103 + 100 * 4.0 * 1.25 + 5 * 90);
-    const prev = 1000 + 10 * 100 + 100 * 4.1 * 1.25 + 5 * 92;
+    const prev = 1000 + 10 * 100 + 100 * 4.1 * 1.25 + 3 * 92 + 2 * 89;
     expect(d.day).toBeCloseTo(d.value - prev, 2);
     expect(d.dayPct).toBeCloseTo(((d.value - prev) / prev) * 100, 2);
     expect(d.gain).toBe(10 * 103 - 900 + 5 * 90 - 400);               // BBB.L has no cost: left out
@@ -32,7 +32,7 @@ describe("widget numbers", () => {
   });
   it("draws the day in 15-minute steps from yesterday's close", () => {
     const at = (a: number, b: number) => 1000 + 10 * a + 100 * b * 1.25 + 5 * 92;
-    expect(d.line).toEqual([1000 + 10 * 100 + 100 * 4.1 * 1.25 + 5 * 92, at(101, 4.1), at(102, 4.05), at(103, 4.0), d.value]);
+    expect(d.line).toEqual([1000 + 10 * 100 + 100 * 4.1 * 1.25 + 3 * 92 + 2 * 89, at(101, 4.1), at(102, 4.05), at(103, 4.0), d.value]);
   });
   it("quotes holdings and the extra symbols; weights largest first", () => {
     expect(d.quotes["^GSPC"]).toEqual({ p: 5100, pct: 2, line: [5000, 5050, 5100] });

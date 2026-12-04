@@ -116,7 +116,7 @@ public final class WidgetModel {
             double hp = h.getDouble("p"); Double hpc = optD(h, "pc");
             double p = c != null ? c.p : hp, pc = c != null ? (c.pc != null ? c.pc : p) : (hpc != null ? hpc : hp);
             double sh = h.getDouble("sh"), fx = h.getDouble("fx"), v = sh * p * fx;
-            value += v; prev += sh * pc * fx; ts.add(t); vs.add(v);
+            value += v; prev += sh * pc * fx + h.optDouble("adj", 0); ts.add(t); vs.add(v);   // adj: today's buys from their buy price
             Double hc = optD(h, "cost");
             if (hc != null) { gain += v - hc; cost += hc; known++; }
             if (c != null) for (long x : c.t) buckets.add(Math.floorDiv(x, BUCKET) * BUCKET);

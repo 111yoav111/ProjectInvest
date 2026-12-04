@@ -43,9 +43,12 @@ export async function widgetState(): Promise<WidgetState | null> {
 export function specOf(snap: Snapshot, c: WidgetConfig): WidgetSpec {
   return {
     base: snap.base_currency, cash: snap.cash_value,
-    holdings: snap.holdings.filter((h) => h.shares > 0 && h.price > 0).map((h) => ({
-      t: h.ticker, sh: h.shares, fx: h.value / (h.shares * h.price), cost: h.cost, p: h.price, pc: h.prev_close,
-    })),
+    holdings: snap.holdings.filter((h) => h.shares > 0 && h.price > 0).map((h) => {
+      const fx = h.value / (h.shares * h.price);
+      // the app's day starts from the buy price for shares bought today: the widget adds that difference to its start
+      const adj = h.day_change == null ? 0 : h.value - h.day_change - h.shares * (h.prev_close ?? h.price) * fx;
+      return { t: h.ticker, sh: h.shares, fx, cost: h.cost, p: h.price, pc: h.prev_close, ...(Math.abs(adj) > 1e-6 ? { adj } : {}) };
+    }),
     extra: extraSymbols(c),
   };
 }

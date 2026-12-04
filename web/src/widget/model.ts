@@ -35,7 +35,8 @@ export type WidgetData = {
 /** What Android needs to redo the numbers on its own: each holding's shares and its rate to the base currency. */
 export type WidgetSpec = {
   base: string; cash: number;
-  holdings: { t: string; sh: number; fx: number; cost: number | null; p: number; pc: number | null }[];
+  // adj: what today's trades add to the day's starting value (base currency): shares bought today count from their buy price
+  holdings: { t: string; sh: number; fx: number; cost: number | null; p: number; pc: number | null; adj?: number }[];
   extra: string[];                // the symbols the "stock" and "markets" blocks show
   xq?: Record<string, { p: number; pc: number | null }>;   // the app's own prices for those (used when Android reads none)
 };
@@ -129,7 +130,7 @@ export function compute(spec: WidgetSpec, charts: Record<string, WChart>, now: n
   for (const h of spec.holdings) {
     const c = charts[h.t], p = c ? c.p : h.p, pc = c ? (c.pc ?? p) : (h.pc ?? h.p);
     const v = h.sh * p * h.fx;
-    value += v; prev += h.sh * pc * h.fx; vals.push({ t: h.t, v });
+    value += v; prev += h.sh * pc * h.fx + (h.adj ?? 0); vals.push({ t: h.t, v });
     if (h.cost != null) { gain += v - h.cost; cost += h.cost; known++; }
     if (c) for (const t of c.t) buckets.add(Math.floor(t / BUCKET) * BUCKET);
   }
