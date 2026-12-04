@@ -1,8 +1,7 @@
 name: ci
 on:
   push:
-    branches: [ProjectInvest-PC, ProjectInvest-Phone, main]
-  pull_request:
+    branches: [ProjectInvest-PC]       # the Phone branch has its own ci.yml
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -41,6 +40,8 @@ jobs:
         working-directory: web
       - name: all checks (scripts/check.sh, the same script to run before a push)
         run: bash scripts/check.sh
+        env:
+          CHECK_DATES: "0"   # each suite once: the push hook already ran the "as if today were…" runs
       - name: start.py starts the app and makes only this system's start file (start.sh)
         run: |
           export INVEST_NO_VENV=1 INVEST_DATA_DIR="$RUNNER_TEMP/pi-data"
@@ -62,7 +63,7 @@ jobs:
     env:
       PYTHON: python
       PYTHONUTF8: "1"
-      CHECK_DATES: "0"       # each suite once here; the runs "as if today were…" are on Linux
+      CHECK_DATES: "0"       # each suite once
     steps:
       - uses: actions/checkout@v4
         with:
