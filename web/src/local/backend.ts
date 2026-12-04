@@ -343,9 +343,10 @@ export class LocalBackend implements Backend {
   async stock(ticker: string): Promise<StockDetail> {
     const t = validTicker(ticker);
     const q = (await this.quotes([t]))[t] ?? null;
-    const d = await yahoo.stockDetail(t, q);
+    const [d, an] = await Promise.all([yahoo.stockDetail(t, q),
+      yahoo.stockAnalysts(t, q?.price ?? null).catch(() => null)]);      // ratings are a side note: a refusal shows the rest
     const a = (await this.load()).assets[t];          // keep the sector we stored when it was added
-    return { ...d, sector: d.sector ?? a?.sector ?? null, industry: d.industry ?? a?.industry ?? null };
+    return { ...d, ...(an && d.kind === "stock" ? an : {}), sector: d.sector ?? a?.sector ?? null, industry: d.industry ?? a?.industry ?? null };
   }
   stockSeries(ticker: string, range: string): Promise<StockSeries> { return yahoo.series(validTicker(ticker), range); }
   stockCalendar(ticker: string): Promise<StockCalendar> { return yahoo.stockCalendar(validTicker(ticker)); }

@@ -589,3 +589,50 @@ export async function stockCalendar(ticker: string): Promise<StockCalendar> {
   if (r.status !== 200 || !res) throw new Error(`Yahoo's calendar for ${ticker}: HTTP ${r.status}`);
   return parseCalendar(ticker, res);
 }
+
+// ---------------------------------------------------------------- analyst ratings + financial health
+type Rec = { strongBuy?: number; buy?: number; hold?: number; sell?: number; strongSell?: number; period?: string };
+type Grade = { epochGradeDate?: number; firm?: string; toGrade?: string; action?: string };
+export type AnalystSummary = {
+  recommendationTrend?: { trend?: Rec[] }; upgradeDowngradeHistory?: { history?: Grade[] };
+  financialData?: { targetMeanPrice?: Raw; numberOfAnalystOpinions?: Raw; recommendationKey?: string; revenueGrowth?: Raw;
+    operatingMargins?: Raw; profitMargins?: Raw; debtToEquity?: Raw; freeCashflow?: Raw; financialCurrency?: string };
+  price?: { currency?: string };
+};
+const big = (v?: number) => v == null ? null : Math.abs(v) >= 1e12 ? `${(v / 1e12).toFixed(2)}T` : Math.abs(v) >= 1e9 ? `${(v / 1e9).toFixed(2)}B`
+  : Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : String(Math.round(v));
+/** Yahoo's analyst modules -> the stock page's Analysts and Financial health blocks (the PC reads the same data via yfinance:
+ *  stock.py analyst_mix). `price` is the live price in major units; `today` sets the 120-day window of rating changes. */
+export function parseAnalysts(r: AnalystSummary, price: number | null, today = Date.now()): Pick<StockDetail, "analysts" | "fundamentals"> {
+  const fd = r.financialData ?? {};
+  const t = (r.recommendationTrend?.trend ?? []).find((x) => x.period === "0m") ?? r.recommendationTrend?.trend?.[0];
+  const mix = t ? { strong_buy: t.strongBuy ?? 0, buy: t.buy ?? 0, hold: t.hold ?? 0, sell: t.sell ?? 0, strong_sell: t.strongSell ?? 0 } : null;
+  const n = mix ? mix.strong_buy + mix.buy + mix.hold + mix.sell + mix.strong_sell : 0;
+  const since = today / 1000 - 120 * 86400;
+  const recent = (r.upgradeDowngradeHistory?.history ?? []).filter((g) => (g.epochGradeDate ?? 0) >= since && g.firm)
+    .sort((a, b) => (b.epochGradeDate ?? 0) - (a.epochGradeDate ?? 0)).slice(0, 5)
+    .map((g) => ({ date: new Date(g.epochGradeDate! * 1000).toISOString().slice(0, 10), firm: g.firm!, action: g.action ?? "", grade: g.toGrade || null }));
+  const target = unitFix(normCurrency(r.price?.currency, fd.targetMeanPrice?.raw ?? null)[1], price);
+  const fcfOwn = !fd.financialCurrency || fd.financialCurrency === normCurrency(r.price?.currency, null)[0];
+  return {
+    analysts: { n: fd.numberOfAnalystOpinions?.raw ?? (n || null), target_mean: target, upside_pct: target && price ? target / price - 1 : null,
+      rating: fd.recommendationKey && fd.recommendationKey !== "none" ? fd.recommendationKey : null,
+      mix: n ? mix : null, recent, buy_pct: n ? (mix!.strong_buy + mix!.buy) / n : null },
+    fundamentals: { rev_growth: fd.revenueGrowth?.raw ?? null, op_margin: fd.operatingMargins?.raw ?? null, net_margin: fd.profitMargins?.raw ?? null,
+      debt_to_equity: fd.debtToEquity?.raw ?? null, free_cash_flow: fcfOwn ? big(fd.freeCashflow?.raw) : null },
+  };
+}
+/** Analyst ratings and financial health from Yahoo (inside the visitor session the calendar uses too). */
+export async function stockAnalysts(ticker: string, price: number | null): Promise<Pick<StockDetail, "analysts" | "fundamentals">> {
+  const { open, dropSession } = await import("./insiders/company");
+  const ask = async () => {
+    const s = await open();
+    return getRaw(`${HOSTS[1]}/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=recommendationTrend,upgradeDowngradeHistory,financialData,price&crumb=${encodeURIComponent(s.crumb)}`,
+      s.cookie ? { Cookie: s.cookie } : undefined);
+  };
+  let r = await ask();
+  if (r.status === 401 || r.status === 403) { dropSession(); r = await ask(); }
+  const res = (r.data as { quoteSummary?: { result?: AnalystSummary[] } } | undefined)?.quoteSummary?.result?.[0];
+  if (r.status !== 200 || !res) throw new Error(`Yahoo's analyst data for ${ticker}: HTTP ${r.status}`);
+  return parseAnalysts(res, price);
+}
