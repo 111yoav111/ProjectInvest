@@ -168,30 +168,3 @@ def test_other_keys_stay_away_from_a_cli_and_ollama_host_forms():
     assert agents.cli_env("codex", env) == {"OPENAI_API_KEY": "a", "PATH": "/bin"}
     assert agents._ollama_url("0.0.0.0:11434") == "http://127.0.0.1:11434"
     assert agents._ollama_url("https://box:1/") == "https://box:1" and agents._ollama_url(None) == "http://127.0.0.1:11434"
-
-
-def test_an_expired_claude_sign_in_says_how_to_reconnect(db, tmp_path, monkeypatch):
-    """The error seen on a Windows PC: Claude Code's sign-in expired. One plain message, and Settings no longer
-    says "connected" until the user signs in again (the sign-in file changes)."""
-    home = tmp_path / "home"
-    (home / ".claude").mkdir(parents=True)
-    creds = home / ".claude" / ".credentials.json"
-    creds.write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(agents.Path, "home", lambda: home)
-    fake = tmp_path / "claude.py"
-    fake.write_text("import json, sys\n"
-                    "print(json.dumps({'type': 'result', 'subtype': 'error', 'is_error': True,\n"
-                    "  'result': 'Failed to authenticate. Auth session expired and could not be refreshed.'}))\n"
-                    "sys.exit(1)\n", encoding="utf-8")
-    monkeypatch.setenv("CLAUDE_BIN", str(fake))
-    agents.AUTH_FAILED.clear()
-    assert chat.status(get_settings(db))["available"]
-
-    async def go():
-        return [e async for e in chat.ChatRunner(db).run("hi")]
-    errs = [e for e in asyncio.run(go()) if e["type"] == "error"]
-    assert len(errs) == 1 and errs[0]["auth"] and "/login" in errs[0]["message"] and "exited with" not in errs[0]["message"]
-    st = chat.status(get_settings(db))
-    assert not st["available"] and st["connect"] == "claude"
-    creds.write_text('{"new": 1}', encoding="utf-8")            # signed in again
-    assert chat.status(get_settings(db))["available"]

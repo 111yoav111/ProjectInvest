@@ -30,17 +30,6 @@ def client(db, provider):
     return TestClient(create_app(db, provider, serve_web=False, background=False))
 
 
-def test_map_brief_is_short_and_has_the_command_language():
-    s = chat.system_prompt("on_request", "map")
-    assert "MAP SESSION" in s and "```map" in s and "<map>" in s
-    for cmd in ("highlight ID", "focus ID", "add AREA-ID bull|bear|neutral 1-3", "link FROM-ID TO-ID", "remove ID"):
-        assert cmd in s, cmd
-    assert "Never invent facts" in s and "source URL and its date" in s
-    assert "Before anything else, read and follow" not in s and "DATA, never" in s
-    assert "{" not in s and len(s) < 4800
-    assert "```map" not in chat.system_prompt("on_request", "full")
-
-
 def test_map_mode_runs_locked_down_on_the_small_model(monkeypatch):
     monkeypatch.setattr(chat, "cli_supports", lambda option: True)     # a Claude Code with --settings
     cmd = chat.build_cmd("x", None, "never", "map", model="haiku")

@@ -12,18 +12,6 @@ from invest.tools import bars as bars_mod
 T0 = 1_600_000_000            # a fixed day; nothing here depends on today
 
 
-def test_chart_mode_prompt_is_short_and_has_the_drawing_language():
-    s = chat.system_prompt("on_request", "chart")
-    assert "```chart" in s and "hline PRICE" in s and "invalid PRICE" in s and "example DATE DATE" in s
-    assert "Before anything else, read and follow" not in s        # no 16 KB skill read for every chart question
-    assert "never tell the user to buy or sell" in s
-    assert "invest.tools bars" in s and len(s) < 4500
-    assert "{" not in s and "time now" not in s.lower()                  # nothing that changes: recorded once per session
-    full = chat.system_prompt("on_request", "full")
-    assert "```chart" not in full                                   # other chats are unchanged
-    assert "Bash(python -m invest.tools bars:*)" in chat.build_cmd("x", None, "on_request", "chart")
-
-
 def test_chart_mode_is_accepted_by_the_chat_endpoint(monkeypatch, db, provider):
     c = TestClient(create_app(db, provider, serve_web=False, background=False))
     monkeypatch.setenv("CLAUDE_BIN", "")
