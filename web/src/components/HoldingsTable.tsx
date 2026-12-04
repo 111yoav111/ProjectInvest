@@ -5,6 +5,10 @@ import { Tick } from "./Tick";
 import { money, pct, price, shares, signedMoney, tone } from "../format";
 
 type Key = "ticker" | "value" | "weight" | "change_pct" | "day_change" | "pl" | "pl_pct";
+/** Today on what you hold (shares bought today count from their buy price); the stock's own move when that is unknown. */
+const todayPct = (h: Holding) => h.day_change_pct ?? h.change_pct;
+const todayTitle = (h: Holding) => h.day_change_pct != null && h.change_pct != null && Math.abs(h.day_change_pct - h.change_pct) > 5e-4
+  ? `From your buy price for shares bought today · the stock: ${pct(h.change_pct)} since the last close` : undefined;
 
 export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, onOpen, compact = false, extShown = false, notRefreshed }: {
   holdings: Holding[]; currency: string; compact?: boolean; onOpen?: (h: Holding) => void;
@@ -14,7 +18,7 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
 }) {
   const [sort, setSort] = useState<{ k: Key; dir: 1 | -1 }>({ k: "value", dir: -1 });
   const rows = useMemo(() => [...holdings].sort((a, b) => {
-    const av = a[sort.k], bv = b[sort.k];
+    const av = sort.k === "change_pct" ? todayPct(a) : a[sort.k], bv = sort.k === "change_pct" ? todayPct(b) : b[sort.k];
     if (typeof av === "string" || typeof bv === "string") return String(av).localeCompare(String(bv)) * sort.dir;
     return (((av as number) ?? -Infinity) - ((bv as number) ?? -Infinity)) * sort.dir;
   }), [holdings, sort]);
@@ -40,7 +44,7 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
             <div><span className="tk">{h.ticker}</span> <span className="muted small">{pct(h.weight, false, 1)}</span></div>
             <div className={`r${old(h) ? " old-px" : ""}`} title={oldTitle(h)}><Tick value={h.price}>{money(h.value, currency)}</Tick></div>
             <div className="sub">{shares(h.shares)} × {price(h.price, h.currency)} · {h.name}</div>
-            <div className="r small"><span className={tone(h.change_pct)}>{pct(h.change_pct)}</span> <span className="hold-lbl">today</span>{" · "}
+            <div className="r small"><span className={tone(todayPct(h))} title={todayTitle(h)}>{pct(todayPct(h))}</span> <span className="hold-lbl">today</span>{" · "}
               <span className={tone(h.pl_pct)}>{pct(h.pl_pct)}</span> <span className="hold-lbl">total</span></div>
             {h.ext_price != null && !extShown && <ExtBadge h={h} />}
           </button>
@@ -75,8 +79,8 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
               </td>
               <td>{shares(h.shares)}</td>
               <td className={old(h) ? "old-px" : undefined} title={oldTitle(h)}><Tick value={h.price}>{price(h.price, h.currency)}</Tick></td>
-              <td className={`${tone(h.change_pct)}${old(h) ? " old-px" : ""}`}>
-                {pct(h.change_pct)}
+              <td className={`${tone(todayPct(h))}${old(h) ? " old-px" : ""}`} title={todayTitle(h)}>
+                {pct(todayPct(h))}
                 {h.ext_price != null && (
                   <div className={`small ${tone(h.ext_change_pct)}`} title={`${h.ext_session === "pre" ? "Pre-market" : "After hours"}: ${price(h.ext_price, h.currency)}`}>
                     {h.ext_session === "pre" ? "pre " : "after "}{pct(h.ext_change_pct)}</div>
