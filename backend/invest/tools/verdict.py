@@ -30,6 +30,8 @@ def check(body: dict, kind: str) -> dict:
     sections = [s for s in body.get("sections") or [] if isinstance(s, dict)]
     by_id = {s.get("id"): s for s in sections if s.get("id")}
     tickers = [str(t).upper() for t in body.get("tickers") or []]
+    if kind == "analysis" and len(tickers) > 1:
+        return _check_each(body, sections, tickers)
     if kind != "analysis" or len(tickers) != 1 or not any(i in by_id for i in DATA):
         return body
     t = tickers[0]
@@ -78,4 +80,26 @@ def check(body: dict, kind: str) -> dict:
         missing = [g for g in gaps if g.split(":", 1)[0].lower() not in have]
         if missing:
             body["data_gaps"] = [*(body.get("data_gaps") or []), *missing]
+    return body
+
+
+def _check_each(body: dict, sections: list[dict], tickers: list[str]) -> dict:
+    """A report on several stocks: each stock's data sections (`"ticker": T`, id `<area>-<t>`) carry T's own votes."""
+    votes = body.get("votes") if isinstance(body.get("votes"), dict) else {}
+    problems = []
+    for t in tickers:
+        own = {str(s.get("id") or "").lower().rsplit("-", 1)[0]: s for s in sections if str(s.get("ticker") or "").upper() == t}
+        if not any(i in own for i in DATA):
+            continue
+        v = votes.get(t)
+        if not isinstance(v, dict) or not isinstance(v.get("sections"), dict):
+            raise ValueError(f'"votes" is missing {t}: copy the "votes" block from `brief {t}` as printed')
+        for i in DATA:
+            s = own.get(i)
+            want = TO_SIGNAL.get(v["sections"].get(i, "none"), {"neutral", "n/a"})
+            if s is not None and s.get("signal", "n/a") not in want:
+                problems.append(f"{t} section {s.get('id')!r} says {s.get('signal', 'n/a')!r}, but brief voted "
+                                f"{v['sections'].get(i, 'none')!r}: use {' or '.join(sorted(want))}")
+    if problems:
+        raise ValueError("; ".join(problems))
     return body

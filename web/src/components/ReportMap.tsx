@@ -250,7 +250,7 @@ export function ReportMap({ report, onSelect, onAsk, onKeep, ref }: {
       add(focusId);
       for (const e of linksOf(graph, focusId)) { out.add(e.id); add(e.from === focusId ? e.to : e.from); }
       const n = graph.byId.get(focusId);
-      if (n?.kind === "area" || n?.kind === "verdict") {
+      if (n?.kind === "area" || n?.kind === "verdict" || n?.kind === "stock") {
         for (const c of graph.nodes) if (c.parent === focusId) { out.add(c.id); out.add(`${focusId}>${c.id}`); }
       }
     }
@@ -314,8 +314,9 @@ export function ReportMap({ report, onSelect, onAsk, onKeep, ref }: {
   // the panel's node, and the header's numbers
   const node = sel ? graph.byId.get(sel) ?? null : null;
   const facts = (b.checked as { facts?: Facts } | undefined)?.facts;
-  const tick = (b.tickers ?? [])[0];
-  const price = tick ? b.checked?.prices?.[tick] : undefined;
+  const ticks = b.tickers ?? [];
+  const tick = ticks[0];
+  const price = tick && ticks.length === 1 ? b.checked?.prices?.[tick] : undefined;
   const op = b.ai_opinion;
   const counts = useMemo(() => {
     const c = { bull: 0, bear: 0, neutral: 0, sources: 0 };
@@ -330,6 +331,7 @@ export function ReportMap({ report, onSelect, onAsk, onKeep, ref }: {
   const delay = useMemo(() => {
     const d = new Map<string, number>();
     d.set(VERDICT_ID, 0);
+    for (const h of graph.nodes) if (h.kind === "stock") d.set(h.id, 120);
     let ai = 0;
     for (const a of graph.nodes) {
       if (a.kind !== "area") continue;
@@ -362,7 +364,7 @@ export function ReportMap({ report, onSelect, onAsk, onKeep, ref }: {
     <div className={`rmap${full ? " is-full" : ""}${narrow ? " is-narrow" : ""}`} ref={root} data-zoom="near">
       <div className="rmap-head">
         <div className="rmap-title">
-          <span className="rmap-tk">{whole ? "Portfolio" : tick ?? "Report"}</span>
+          <span className="rmap-tk">{whole ? "Portfolio" : ticks.length ? ticks.join(" · ") : "Report"}</span>
           {price && <span className="rmap-px">{!price.currency || price.currency === "USD" ? "$" : ""}{price.price}{price.currency && price.currency !== "USD" ? ` ${price.currency}` : ""}
             <span className="rmap-px-at"> · checked {b.checked?.at?.replace(/^\d{4}-/, "")}</span></span>}
         </div>
@@ -439,13 +441,14 @@ export function ReportMap({ report, onSelect, onAsk, onKeep, ref }: {
           </defs>
           <g ref={camG} className="rmap-cam">
             <g className="rmap-rings" aria-hidden="true">
-              <circle r={R[0]} /><circle r={R[1] + 22} />
+              {graph.rings && <><circle r={R[0]} /><circle r={R[1] + 22} /></>}
+              {graph.hubs?.map((h, i) => <g key={i} transform={`translate(${h.x.toFixed(1)},${h.y.toFixed(1)})`}><circle r={h.r[0]} /><circle r={h.r[1] + 22} /></g>)}
             </g>
             <g className="rmap-edges" aria-hidden="true">
               {graph.edges.filter((e) => e.kind === "tree").map((e) => {
                 const a = graph.byId.get(e.from)!, c = graph.byId.get(e.to)!;
                 const off = hidden(c);
-                const toArea = a.kind === "verdict";
+                const toArea = a.kind === "verdict" || a.kind === "stock";
                 const sw = c.kind === "source" ? 0.8 : toArea ? 1.2 + e.weight * 1.25 : 0.9 + e.weight * 0.45;
                 return (
                   <path key={e.id} data-e={e.id} data-a={e.from} data-b={e.to} d={curve(a, c, toArea ? 0.1 : 0.14)} pathLength={1}
@@ -474,7 +477,7 @@ export function ReportMap({ report, onSelect, onAsk, onKeep, ref }: {
             <g className="rmap-flow" aria-hidden="true">
               {sel && graph.edges.filter((e) => e.kind === "tree" && selPath.has(e.id)).map((e) => {
                 const a = graph.byId.get(e.from)!, c = graph.byId.get(e.to)!;
-                return <path key={e.id} d={curve(a, c, a.kind === "verdict" ? 0.1 : 0.14)} className={`s-${c.kind === "source" ? "src" : e.signal}`} />;
+                return <path key={e.id} d={curve(a, c, a.kind === "verdict" || a.kind === "stock" ? 0.1 : 0.14)} className={`s-${c.kind === "source" ? "src" : e.signal}`} />;
               })}
               {sel && linksOf(graph, sel).map((e) => <path key={e.id} d={linkCurve(graph.byId.get(e.from)!, graph.byId.get(e.to)!).d} className="s-link" />)}
             </g>
@@ -485,12 +488,12 @@ export function ReportMap({ report, onSelect, onAsk, onKeep, ref }: {
                   `${n.status === "removed" ? " removed" : ""}${n.status === "added" ? " added" : ""}${off ? " off" : ""}` +
                   `${lit?.has(n.id) ? " lit" : ""}${hi.has(n.id) ? " ping" : ""}${hover === n.id ? " hot" : ""}${sel === n.id ? " sel" : ""}`;
                 const label = n.kind === "fact" ? `${SIG_WORD[n.signal]} fact in ${n.sectionTitle}: ${n.text}` :
-                  n.kind === "area" ? `${n.text}: ${SIG_WORD[n.signal]}` : n.kind === "verdict" ? `Verdict: ${n.label}${n.sub ? `, ${n.sub}` : ""}` : `Source: ${n.text}`;
+                  n.kind === "area" ? `${n.stock ? `${n.stock} ` : ""}${n.text}: ${SIG_WORD[n.signal]}` : n.kind === "stock" ? `${n.label}: ${SIG_WORD[n.signal]}${n.sub ? `, ${n.sub}` : ""}` : n.kind === "verdict" ? `Verdict: ${n.label}${n.sub ? `, ${n.sub}` : ""}` : `Source: ${n.text}`;
                 return (
                   <g key={n.id} className={cls} transform={`translate(${n.x.toFixed(1)},${n.y.toFixed(1)})`} data-id={n.id}
                      ref={(el) => { if (el) nodeEls.current.set(n.id, el); else nodeEls.current.delete(n.id); }}
                      tabIndex={off || n.kind === "source" ? -1 : 0} role="button" aria-label={label} aria-pressed={sel === n.id}
-                     onPointerEnter={(e) => { if (e.pointerType === "mouse") { setHover(n.id); if (n.kind !== "verdict" && n.label !== n.text) tipAt(e, n.text); } }}
+                     onPointerEnter={(e) => { if (e.pointerType === "mouse") { setHover(n.id); if (n.kind !== "verdict" && n.kind !== "stock" && n.label !== n.text) tipAt(e, n.text); } }}
                      onPointerLeave={() => { setHover(null); setTip(null); }}
                      onFocus={(e) => { setHover(n.id); if (n.kind === "fact" && n.label !== n.text) tipAt(e, n.text); }}
                      onBlur={() => { setHover(null); setTip(null); }}
@@ -558,6 +561,17 @@ function NodeShape({ n }: { n: MapNode }) {
       </>
     );
   }
+  if (n.kind === "stock") {
+    return (
+      <>
+        <circle className="rmap-halo" r={SIZE.stock + 26} fill={`url(#rmap-halo-${n.signal})`} />
+        <circle className="rmap-ring" r={SIZE.stock + 5} />
+        <circle className="rmap-body" r={SIZE.stock} />
+        <text className="rmap-vt" y={n.sub ? -2 : 5}>{n.label}</text>
+        {n.sub && <text className="rmap-vs" y={13}>{n.sub}</text>}
+      </>
+    );
+  }
   if (n.kind === "area") {
     return (
       <>
@@ -595,7 +609,7 @@ function Minimap({ graph, rect, hidden, onJump }: { graph: MapGraph; rect: React
          onPointerDown={(e) => { (e.currentTarget as Element).setPointerCapture?.(e.pointerId); jump(e); }}
          onPointerMove={(e) => { if (e.buttons) jump(e); }}>
       {graph.nodes.filter((n) => n.kind !== "source" && !hidden(n)).map((n) => (
-        <circle key={n.id} cx={n.x} cy={n.y} r={n.kind === "verdict" ? 40 : n.kind === "area" ? 22 : 10}
+        <circle key={n.id} cx={n.x} cy={n.y} r={n.kind === "verdict" ? 40 : n.kind === "stock" ? 30 : n.kind === "area" ? 22 : 10}
                 className={`s-${n.kind === "verdict" ? "verdict" : n.signal}`} />
       ))}
       <rect ref={rect} className="rmap-mini-view" />
@@ -636,10 +650,24 @@ function Panel({ node, graph, report, facts, go, showOpinion, setShowOpinion, on
           {b.data_gaps?.length ? <div className="rmap-gaps">{b.data_gaps.length} data gap{b.data_gaps.length === 1 ? "" : "s"}: see the text view</div> : null}
         </>
       )}
+      {node.kind === "stock" && (
+        <>
+          <div className={`rmap-kicker ${sigCls}`}>{SIG_WORD[node.signal]} · {kids.length} area{kids.length === 1 ? "" : "s"}</div>
+          <h3>{node.label}</h3>
+          {b.ai_opinion?.stances?.[node.label] && <p><b>{b.ai_opinion.stances[node.label]}</b> <span className="muted small">AI stance</span></p>}
+          {b.votes?.[node.label]?.tally && <p className="muted small">Code votes: {b.votes[node.label].tally!.bull ?? 0} bullish, {b.votes[node.label].tally!.bear ?? 0} bearish</p>}
+          <ul className="rmap-kids">
+            {kids.map((k) => (
+              <li key={k.id}><button type="button" onClick={() => go(k.id)}><span className={`rmap-dot s-${k.signal}`} aria-hidden="true" />{k.text}</button></li>
+            ))}
+          </ul>
+          <a className="rmap-src" href={`#/stock/${encodeURIComponent(node.label)}`}>Open the stock page ›</a>
+        </>
+      )}
       {node.kind === "area" && (
         <>
           <div className={`rmap-kicker ${sigCls}`}>{node.raw === "mixed" ? "Mixed" : SIG_WORD[node.signal]} area · {kids.length} fact{kids.length === 1 ? "" : "s"}</div>
-          <h3>{node.text}</h3>
+          <h3>{node.stock ? `${node.stock} · ` : ""}{node.text}</h3>
           <Weight w={node.weight} />
           <ul className="rmap-kids">
             {kids.map((k) => (

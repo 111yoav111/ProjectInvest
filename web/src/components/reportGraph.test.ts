@@ -128,3 +128,56 @@ describe("layout", () => {
     expect(shortLabel("short")).toBe("short");
   });
 });
+
+describe("a report on several stocks", () => {
+  const two = (): ReportBody => ({
+    summary: "Both.", tickers: ["NVDA", "AMD"], ai_opinion: { text: "x", stances: { NVDA: "Hold", AMD: "Wait" } },
+    votes: { NVDA: { tally: { bull: 3, bear: 1 } }, AMD: { tally: { bull: 1, bear: 2 } } },
+    sections: [
+      ...["NVDA", "AMD"].flatMap((t) => ["company", "street", "insiders"].map((id, i) => ({
+        id: `${id}-${t.toLowerCase()}`, title: `${i + 1} · ${id === "street" ? "Analysts" : id}`, signal: (i ? "mixed" : "bullish") as "mixed" | "bullish",
+        points: LONG.slice(0, 3), sources: [{ title: "src", url: "https://example.org/a" }] }))),
+      { id: "versus", title: "Side by side", signal: "neutral", points: ["NVDA grows faster"], sources: [{ url: "https://example.org/b" }] },
+    ],
+  });
+
+  it("gives each stock its own cluster, with its lean and stance, and keeps shared areas in the middle", () => {
+    const g = deriveGraph(two());
+    const hubs = g.nodes.filter((n) => n.kind === "stock");
+    expect(hubs.map((h) => [h.label, h.signal, h.sub])).toEqual([["NVDA", "bull", "Hold"], ["AMD", "bear", "Wait"]]);
+    expect(g.byId.get("verdict")!.label).toBe("NVDA · AMD");
+    expect(g.byId.get("street-amd")!.parent).toBe(hubs[1].id);
+    expect(g.byId.get("street-amd.1")!.stock).toBe("AMD");
+    expect(g.byId.get("versus")!.parent).toBe("verdict");
+    expect(pathToVerdict(g, "street-amd.1")).toContain(hubs[1].id);
+  });
+
+  it("links the same area across stocks", () => {
+    const g = deriveGraph(two());
+    const l = linksOf(g, "street-nvda");
+    expect(l.map((e) => e.why)).toEqual(["Analysts: NVDA mixed · AMD mixed"]);
+  });
+
+  it("lays the clusters apart, with no overlaps", () => {
+    const g = deriveGraph(two());
+    layout(g);
+    const [a, b] = g.nodes.filter((n) => n.kind === "stock");
+    expect(a.x).toBeLessThan(0);
+    expect(b.x).toBeGreaterThan(0);
+    expect(g.hubs).toHaveLength(2);
+    expect(overlaps(g)).toEqual([]);
+  });
+
+  it("reads the stock from the section's own ticker field", () => {
+    const g = deriveGraph({ summary: "", tickers: ["AAPL", "MSFT"], sections: [{ title: "Company", ticker: "msft", points: ["x"] }] });
+    expect(g.byId.get("sec1")!.stock).toBe("MSFT");
+    expect(g.nodes.filter((n) => n.kind === "stock").map((n) => n.label)).toEqual(["MSFT"]);
+  });
+
+  it("an old report on several stocks keeps one centre, named for all of them", () => {
+    const g = deriveGraph({ summary: "", tickers: ["AAPL", "MSFT", "GOOG"], sections: [{ id: "company", title: "1 · Street view", points: ["x"] }] });
+    expect(g.nodes.some((n) => n.kind === "stock")).toBe(false);
+    expect(g.byId.get("verdict")!.label).toBe("3 stocks");
+    expect(g.byId.get("company")!.text).toBe("Analysts");
+  });
+});

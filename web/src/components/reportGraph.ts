@@ -3,9 +3,10 @@
 // reportGraph.test.ts. Ids follow backend/invest/reports.py (section_ids / point_ids): keep the two rules the same.
 import type { Point, ReportBody, ReportLink, Section } from "../api";
 import { hostOf, safeUrl } from "../safe";
+import { sectionTitle } from "./sectionTitle";
 
 export type Sig = "bull" | "bear" | "neutral" | "none";
-export type NodeKind = "verdict" | "area" | "fact" | "source";
+export type NodeKind = "verdict" | "stock" | "area" | "fact" | "source";
 /** A fact's fact-check result: passed with figures / kept (no figures to check) / removed / not checked yet. */
 export type FactStatus = "verified" | "kept" | "checked" | "removed" | "pending" | "unchecked" | "added" | "copied" | "note";
 
@@ -15,11 +16,15 @@ export type MapNode = {
   url?: string; date?: string; status?: FactStatus; sub?: string;
   /** A chat-added fact the user kept: the stock's next scan checks it against its source. */
   kept?: boolean;
+  /** In a report on several stocks: the stock whose cluster holds this node. */
+  stock?: string;
   /** Placed by layout(): world position, the angle from the centre, and where the label sits. */
   x: number; y: number; angle: number; anchor: "start" | "end" | "middle"; labelDy: number;
 };
 export type MapEdge = { id: string; from: string; to: string; kind: "tree" | "link"; why?: string; signal: Sig; weight: number };
-export type MapGraph = { nodes: MapNode[]; edges: MapEdge[]; byId: Map<string, MapNode>; rings?: [number, number] };
+export type MapGraph = { nodes: MapNode[]; edges: MapEdge[]; byId: Map<string, MapNode>; rings?: [number, number];
+  /** One per stock cluster (a report on several stocks): its centre and ring radii, for the faint guide rings. */
+  hubs?: { x: number; y: number; r: [number, number] }[] };
 /** What a chat (or any caller) may add: a fact under an area (or a fact), or a new area under the verdict. */
 export type AddNode = { id?: string; parent: string; text: string; label?: string; signal?: "bull" | "bear" | "neutral"; weight?: number; url?: string; date?: string };
 
@@ -53,7 +58,7 @@ export function sectionIds(sections: unknown[]): string[] {
 
 const textOf = (p: unknown) => (typeof p === "string" ? p : p && typeof p === "object" ? String((p as { text?: unknown }).text ?? "") : "");
 const weightOf = (w: unknown, dflt: number) => (typeof w === "number" && Number.isInteger(w) && w >= 1 && w <= 3 ? w : dflt);
-export const areaTitle = (t: string) => t.replace(/^\s*\d+\s*[·.:-]\s*/, "").trim() || t;
+export const areaTitle = (t: string) => sectionTitle(t).replace(/^\s*\d+\s*[·.:-]\s*/, "").trim() || sectionTitle(t);
 
 /** A label short enough for the map: the text cut at a word boundary (the full text is in the side panel). */
 export function shortLabel(s: string, max = 28): string {
@@ -66,6 +71,18 @@ export function shortLabel(s: string, max = 28): string {
 
 type Facts = { status?: string };
 
+const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "");
+/** The centre's label: the ticker, two tickers side by side, or "N stocks". */
+export const reportLabel = (ticks: string[]) => !ticks.length ? "Report" : ticks.length <= 2 ? ticks.join(" · ") : `${ticks.length} stocks`;
+/** Which of the report's stocks a section is about: its "ticker", else a ticker in its id ("street-nvda"). */
+export function stockOf(s: Section, sid: string, ticks: string[]): string | undefined {
+  const own = typeof s?.ticker === "string" ? s.ticker.toUpperCase() : "";
+  if (ticks.includes(own)) return own;
+  const parts = sid.toLowerCase().split(/[-_]/);
+  return parts.length > 1 ? ticks.find((t) => parts.includes(slug(t))) : undefined;
+}
+const sigWord = (n: MapNode) => n.raw === "mixed" ? "mixed" : n.signal === "bull" ? "bullish" : n.signal === "bear" ? "bearish" : n.signal === "neutral" ? "neutral" : "no data";
+
 /** The report as nodes and edges (positions are 0 until layout()). Old reports work: a point takes its section's
  *  signal, weights default to 1 (points) and 2 (sections), and links are optional. */
 export function deriveGraph(body: ReportBody, extra: AddNode[] = [], extraLinks: ReportLink[] = []): MapGraph {
@@ -73,11 +90,30 @@ export function deriveGraph(body: ReportBody, extra: AddNode[] = [], extraLinks:
   const edges: MapEdge[] = [];
   const blank = { x: 0, y: 0, angle: 0, anchor: "middle" as const, labelDy: 0 };
   const op = body.ai_opinion;
-  const tick = (body.tickers ?? [])[0];
-  nodes.push({ id: VERDICT_ID, kind: "verdict", label: tick === "PORTFOLIO" ? "Portfolio" : tick ? String(tick) : "Report", sub: op?.stance ? shortLabel(op.stance, 24) : undefined,
+  const ticks = [...new Set((body.tickers ?? []).map((t) => String(t).toUpperCase()).filter(Boolean))];
+  const tick = ticks[0];
+  nodes.push({ id: VERDICT_ID, kind: "verdict", label: tick === "PORTFOLIO" ? "Portfolio" : reportLabel(ticks), sub: op?.stance ? shortLabel(op.stance, 24) : undefined,
                text: body.summary ?? "", signal: "none", weight: 3, ...blank });
   const secs = (body.sections ?? []) as Section[];
   const sids = sectionIds(secs);
+  // a report on several stocks: one cluster per stock (its own lean and stance), areas about all of them in the middle
+  const owner = ticks.length > 1 ? secs.map((s, i) => stockOf(s, sids[i], ticks)) : [];
+  const hubId = new Map<string, string>();
+  if (owner.some(Boolean)) {
+    for (const t of ticks) {
+      if (!owner.includes(t)) continue;
+      let id = `stock-${slug(t)}`;
+      while (sids.includes(id) || [...hubId.values()].includes(id)) id += "_";
+      hubId.set(t, id);
+      const tally = body.votes?.[t]?.tally;
+      const bu = Number(tally?.bull ?? 0), be = Number(tally?.bear ?? 0);
+      const stance = op?.stances?.[t];
+      nodes.push({ id, kind: "stock", label: t, text: t, stock: t, weight: 3, parent: VERDICT_ID,
+                   signal: !tally ? "none" : bu > be ? "bull" : be > bu ? "bear" : "neutral",
+                   sub: typeof stance === "string" && stance.trim() ? shortLabel(stance, 20) : tally ? `${bu}▲ ${be}▼` : undefined, ...blank });
+      edges.push({ id: `${VERDICT_ID}>${id}`, from: VERDICT_ID, to: id, kind: "tree", signal: "none", weight: 3 });
+    }
+  }
   const facts = (body.checked as { facts?: Facts } | undefined)?.facts;
   const ids = body.fact_ids && typeof body.fact_ids === "object" ? body.fact_ids : undefined;
   const verified = new Set(Array.isArray(ids?.verified) ? ids!.verified.map(String) : []);
@@ -95,9 +131,11 @@ export function deriveGraph(body: ReportBody, extra: AddNode[] = [], extraLinks:
     const sig = SEC_SIG[raw] ?? "none";
     const title = areaTitle(String(s.title ?? sid));
     const w = weightOf(s.weight, 2);
-    nodes.push({ id: sid, kind: "area", label: shortLabel(title, 22), text: title, signal: sig, weight: w, parent: VERDICT_ID,
-                 section: sid, sectionTitle: title, raw, ...blank });
-    edges.push({ id: `${VERDICT_ID}>${sid}`, from: VERDICT_ID, to: sid, kind: "tree", signal: sig, weight: w });
+    const stock = owner[i];
+    const up = stock ? hubId.get(stock)! : VERDICT_ID;
+    nodes.push({ id: sid, kind: "area", label: shortLabel(title, 22), text: title, signal: sig, weight: w, parent: up,
+                 section: sid, sectionTitle: title, raw, stock, ...blank });
+    edges.push({ id: `${up}>${sid}`, from: up, to: sid, kind: "tree", signal: sig, weight: w });
     // kept points take the numbers the fact check did not remove, in order (reports.py point_ids)
     const gone = new Map(removed.filter((r) => r.id.startsWith(`${sid}.`)).map((r) => [r.id, r]));
     const pts: { id: string; p: Point | null; rem?: (typeof removed)[number] }[] = [];
@@ -121,12 +159,12 @@ export function deriveGraph(body: ReportBody, extra: AddNode[] = [], extraLinks:
       nodes.push({ id, kind: "fact", label: shortLabel(typeof own === "string" && own.trim() ? own : text), text, signal: psig, weight: pw, parent: sid, section: sid, sectionTitle: title,
                    url, date, status: rem ? "removed" : (o as { source?: unknown }).source === "chat" ? "added"
                      : (o as { from_report?: unknown }).from_report != null ? "copied" : (o as { note?: unknown }).note === true ? "note" : status(id),
-                   kept: (o as { source?: unknown; keep?: unknown }).source === "chat" && (o as { keep?: unknown }).keep === true, ...blank });
+                   kept: (o as { source?: unknown; keep?: unknown }).source === "chat" && (o as { keep?: unknown }).keep === true, stock, ...blank });
       edges.push({ id: `${sid}>${id}`, from: sid, to: id, kind: "tree", signal: psig, weight: pw });
       if (url) {
         urls.add(url);
         nodes.push({ id: `${id}~src`, kind: "source", label: hostOf(url), text: hostOf(url), signal: "none", weight: 1, parent: id,
-                     section: sid, sectionTitle: title, url, date, ...blank });
+                     section: sid, sectionTitle: title, url, date, stock, ...blank });
       }
     }
     let k = 0;
@@ -137,7 +175,7 @@ export function deriveGraph(body: ReportBody, extra: AddNode[] = [], extraLinks:
       k++;
       const t = String(src.title || hostOf(url));
       nodes.push({ id: `${sid}~s${k}`, kind: "source", label: shortLabel(t, 26), text: t, signal: "none", weight: 1, parent: sid,
-                   section: sid, sectionTitle: title, url, ...blank });
+                   section: sid, sectionTitle: title, url, stock, ...blank });
     }
   });
   const byId = new Map(nodes.map((x) => [x.id, x]));
@@ -145,20 +183,34 @@ export function deriveGraph(body: ReportBody, extra: AddNode[] = [], extraLinks:
   extra.forEach((a, i) => {
     const par = byId.get(a.parent);
     if (!par || par.kind === "source" || !String(a.text ?? "").trim()) return;
-    const kind: NodeKind = par.kind === "verdict" ? "area" : "fact";
+    const kind: NodeKind = par.kind === "verdict" || par.kind === "stock" ? "area" : "fact";
     let id = a.id && ID_OK.test(a.id.replace(/[.~]/g, "_")) ? a.id : `${par.id}.x${i + 1}`;
     while (byId.has(id)) id += "_";
     const sig: Sig = a.signal && PT_SIG.has(a.signal) ? a.signal : par.signal === "none" ? "neutral" : par.signal;
     const area = kind === "area" ? id : (par.section ?? par.id);
     const title = kind === "area" ? areaTitle(a.text) : par.sectionTitle;
     const node: MapNode = { id, kind, label: shortLabel(a.label || a.text, kind === "area" ? 22 : 28), text: a.text, signal: sig, weight: weightOf(a.weight, 1),
-                            parent: par.id, section: area, sectionTitle: title, url: safeUrl(a.url), date: a.date, status: "added", ...blank };
+                            parent: par.id, section: area, sectionTitle: title, url: safeUrl(a.url), date: a.date, status: "added", stock: par.stock, ...blank };
     nodes.push(node);
     byId.set(id, node);
     edges.push({ id: `${par.id}>${id}`, from: par.id, to: id, kind: "tree", signal: sig, weight: node.weight });
   });
   const links = [...(Array.isArray(body.links) ? body.links : []), ...extraLinks];
   const seen = new Set<string>();
+  // the same area in two stocks' clusters: linked, so the map reads across (e.g. Analysts: NVDA bullish, AMD mixed)
+  if (hubId.size > 1) {
+    const by = new Map<string, MapNode[]>();
+    for (const n of nodes) if (n.kind === "area" && n.stock) by.set(n.text.toLowerCase(), [...(by.get(n.text.toLowerCase()) ?? []), n]);
+    for (const grp of by.values()) {
+      const one = grp.filter((n, i) => grp.findIndex((m) => m.stock === n.stock) === i);
+      for (let i = 1; i < one.length; i++) {
+        const a = one[i - 1], b = one[i];
+        seen.add([a.id, b.id].sort().join("~"));
+        edges.push({ id: `${a.id}~${b.id}`, from: a.id, to: b.id, kind: "link", signal: "none", weight: 1,
+                     why: `${a.text}: ${a.stock} ${sigWord(a)} · ${b.stock} ${sigWord(b)}` });
+      }
+    }
+  }
   for (const l of links.slice(0, 60)) {
     if (!l || typeof l.from !== "string" || typeof l.to !== "string" || l.from === l.to) continue;
     const a = byId.get(l.from), b = byId.get(l.to);
@@ -212,7 +264,7 @@ export function pathToVerdict(g: MapGraph, id: string): Set<string> {
 export const linksOf = (g: MapGraph, id: string) => g.edges.filter((e) => e.kind === "link" && (e.from === id || e.to === id));
 
 // ---------------------------------------------------------------- layout
-export const SIZE = { verdict: 52, area: 18, fact: 7, source: 3.5, font: 12.5, areaFont: 13.5 };
+export const SIZE = { verdict: 52, stock: 36, area: 18, fact: 7, source: 3.5, font: 12.5, areaFont: 13.5 };
 export const factRadius = (w: number) => 5.5 + w * 1.5;
 /** Width of a label in world units (an estimate of the app's sans at that size: tests use the same measure). */
 export const textWidth = (s: string, font = SIZE.font) => s.length * font * 0.56 + 2;
@@ -221,7 +273,7 @@ type Box = { x0: number; y0: number; x1: number; y1: number };
 
 /** The label's box for a placed node (world units). */
 export function labelBox(n: MapNode): Box | null {
-  if (n.kind === "source" || n.kind === "verdict") return null;
+  if (n.kind === "source" || n.kind === "verdict" || n.kind === "stock") return null;
   const f = n.kind === "area" ? SIZE.areaFont : SIZE.font;
   const w = textWidth(n.label, f), h = f + 4;
   if (n.kind === "area") return { x0: n.x - w / 2, y0: n.y + SIZE.area + 6, x1: n.x + w / 2, y1: n.y + SIZE.area + 6 + h };
@@ -233,7 +285,7 @@ export function labelBox(n: MapNode): Box | null {
 }
 
 export function dotBox(n: MapNode): Box {
-  const r = n.kind === "verdict" ? SIZE.verdict : n.kind === "area" ? SIZE.area : n.kind === "fact" ? factRadius(n.weight) : SIZE.source;
+  const r = n.kind === "verdict" ? SIZE.verdict : n.kind === "stock" ? SIZE.stock : n.kind === "area" ? SIZE.area : n.kind === "fact" ? factRadius(n.weight) : SIZE.source;
   return { x0: n.x - r, y0: n.y - r, x1: n.x + r, y1: n.y + r };
 }
 
@@ -245,47 +297,77 @@ function placeLabel(n: MapNode) {
   else { n.anchor = "middle"; n.labelDy = s < 0 ? -(factRadius(n.weight) + 10) : factRadius(n.weight) + 12; }
 }
 
-/** Deterministic radial layout, then a light relaxation that pushes fact labels apart (no label overlaps another
- *  label or a dot). Positions are written into the nodes. Returns the world bounds. */
-export function layout(g: MapGraph): Box {
-  const areas = g.nodes.filter((n) => n.kind === "area");
+/** Ring radii for a cluster of areas: ring 1 (areas) and ring 2 (facts), far enough apart that a sector's facts sit
+ *  at least ~34 units apart along the arc. */
+function radii(g: MapGraph, areas: MapNode[]): [number, number] {
   const N = Math.max(1, areas.length);
   const R1 = Math.max(190, (N * 150) / (2 * Math.PI));
-  const factsOf = (a: MapNode) => g.nodes.filter((n) => n.kind === "fact" && n.section === a.id);
-  const maxM = Math.max(1, ...areas.map((a) => factsOf(a).length));
-  const S = (2 * Math.PI) / N;
-  // ring 2 far enough out that a sector's facts sit at least ~34 units apart along the arc
-  const R2 = Math.max(R1 + 150, (maxM * 34) / (S * 0.8));
-  const v = g.byId.get(VERDICT_ID)!;
-  Object.assign(v, { x: 0, y: 0, angle: 0 });
-  g.rings = [R1, R2];
+  const maxM = Math.max(1, ...areas.map((a) => g.nodes.filter((n) => n.kind === "fact" && n.section === a.id).length));
+  return [R1, Math.max(R1 + 150, (maxM * 34) / (((2 * Math.PI) / N) * 0.8))];
+}
+
+/** One radial cluster: `areas` on ring 1 around (cx, cy), from angle `start`, their facts on ring 2. */
+function ring(g: MapGraph, cx: number, cy: number, areas: MapNode[], [R1, R2]: [number, number], start: number) {
+  const S = (2 * Math.PI) / Math.max(1, areas.length);
   areas.forEach((a, i) => {
-    const th = -Math.PI / 2 + i * S;
-    Object.assign(a, { x: R1 * Math.cos(th), y: R1 * Math.sin(th), angle: th, anchor: "middle", labelDy: 0 });
-    const fs = factsOf(a);
+    const th = start + i * S;
+    Object.assign(a, { x: cx + R1 * Math.cos(th), y: cy + R1 * Math.sin(th), angle: th, anchor: "middle", labelDy: 0 });
+    const fs = g.nodes.filter((n) => n.kind === "fact" && n.section === a.id && g.byId.get(n.parent ?? "")?.kind !== "fact");
     const m = fs.length;
     const step = m > 1 ? Math.min(0.24, (S * 0.82) / (m - 1)) : 0;
     fs.forEach((f, j) => {
       const ang = th + (j - (m - 1) / 2) * step;
       const r = R2 + (m >= 3 && j % 2 ? 44 : 0);
-      Object.assign(f, { x: r * Math.cos(ang), y: r * Math.sin(ang), angle: ang });
+      Object.assign(f, { x: cx + r * Math.cos(ang), y: cy + r * Math.sin(ang), angle: ang });
       placeLabel(f);
     });
     // chat-added facts under a fact hang just outside it
     g.nodes.filter((n) => n.kind === "fact" && n.parent && g.byId.get(n.parent)?.kind === "fact" && n.section === a.id).forEach((f, j) => {
       const p = g.byId.get(f.parent!)!;
       const ang = p.angle + (j % 2 ? 1 : -1) * 0.06 * (1 + (j >> 1));
-      const r = Math.hypot(p.x, p.y) + 70;
-      Object.assign(f, { x: r * Math.cos(ang), y: r * Math.sin(ang), angle: ang });
+      const r = Math.hypot(p.x - cx, p.y - cy) + 70;
+      Object.assign(f, { x: cx + r * Math.cos(ang), y: cy + r * Math.sin(ang), angle: ang });
       placeLabel(f);
     });
     // the section's own sources: purple satellites on the sector edge, between ring 1 and ring 2
     g.nodes.filter((n) => n.kind === "source" && n.parent === a.id).forEach((s, k) => {
       const ang = th + S * 0.5 - 0.06 - 0.045 * k * (R1 / ((R1 + R2) / 2));
       const r = (R1 + R2) / 2;
-      Object.assign(s, { x: r * Math.cos(ang), y: r * Math.sin(ang), angle: ang });
+      Object.assign(s, { x: cx + r * Math.cos(ang), y: cy + r * Math.sin(ang), angle: ang });
     });
   });
+}
+
+/** Deterministic radial layout, then a light relaxation that pushes fact labels apart (no label overlaps another
+ *  label or a dot). A report on several stocks: one cluster per stock around the centre, areas about all of them on
+ *  the centre's own ring. Positions are written into the nodes. Returns the world bounds. */
+export function layout(g: MapGraph): Box {
+  const v = g.byId.get(VERDICT_ID)!;
+  Object.assign(v, { x: 0, y: 0, angle: 0 });
+  const mid = g.nodes.filter((n) => n.kind === "area" && n.parent === VERDICT_ID);
+  const hubs = g.nodes.filter((n) => n.kind === "stock");
+  g.rings = undefined; g.hubs = undefined;
+  if (mid.length || !hubs.length) {
+    g.rings = radii(g, mid);
+    ring(g, 0, 0, mid, g.rings, -Math.PI / 2);
+  }
+  if (hubs.length) {
+    const rs = hubs.map((h) => radii(g, g.nodes.filter((n) => n.kind === "area" && n.parent === h.id)));
+    const far = Math.max(...rs.map((r) => r[1])) + 90;              // a cluster's reach, labels included
+    const inner = g.rings ? g.rings[1] + 90 : SIZE.verdict + 40;
+    const N = hubs.length;
+    const D = Math.max(inner + far, N > 1 ? (far + 30) / Math.sin(Math.PI / N) : 0);
+    g.hubs = [];
+    hubs.forEach((h, i) => {
+      // two stocks side by side, more around the centre
+      const th = N === 2 ? Math.PI * (i === 0 ? 1 : 0) : -Math.PI / 2 + (i * 2 * Math.PI) / N;
+      Object.assign(h, { x: D * Math.cos(th), y: D * Math.sin(th), angle: th, anchor: "middle", labelDy: 0 });
+      const areas = g.nodes.filter((n) => n.kind === "area" && n.parent === h.id);
+      // the areas start just past the trunk to the centre, so none sits on it
+      ring(g, h.x, h.y, areas, rs[i], th + Math.PI + Math.PI / Math.max(1, areas.length));
+      g.hubs!.push({ x: h.x, y: h.y, r: rs[i] });
+    });
+  }
   relax(g);
   // a fact's own source: a small satellite just off the dot (placed after the relaxation, it rides along)
   for (const s of g.nodes) {
@@ -305,7 +387,7 @@ export function relax(g: MapGraph, iterations = 260) {
   const mov = g.nodes.filter((n) => n.kind === "fact");
   const fixed: Box[] = [];
   for (const n of g.nodes) {
-    if (n.kind === "verdict" || n.kind === "area") { fixed.push(dotBox(n)); const lb = labelBox(n); if (lb) fixed.push(lb); }
+    if (n.kind === "verdict" || n.kind === "stock" || n.kind === "area") { fixed.push(dotBox(n)); const lb = labelBox(n); if (lb) fixed.push(lb); }
   }
   const home = mov.map((n) => ({ x: n.x, y: n.y }));
   // one box per fact (its dot and label together): pushes on separate boxes can cancel out and jam

@@ -295,11 +295,15 @@ export type ReportLink = { from: string; to: string; why?: string };
 export type Section = {
   id?: string; title: string; signal?: "bullish" | "bearish" | "neutral" | "mixed" | "n/a";
   points?: Point[]; sources?: Source[]; chart?: Chart; weight?: number;
+  /** In a report on several stocks: the stock this area is about (none: an area about all of them). */
+  ticker?: string;
 };
 export type ReportBody = {
   summary: string; tickers?: string[]; sections?: Section[];
-  ai_opinion?: { stance?: string; text: string; risks?: string[]; confidence?: string };
+  ai_opinion?: { stance?: string; text: string; risks?: string[]; confidence?: string; stances?: Record<string, string> };
   data_gaps?: string[];
+  /** Each ticker's code votes, as `brief` printed them. */
+  votes?: Record<string, { tally?: { bull?: number; bear?: number } }>;
   prices?: Record<string, number>;
   links?: ReportLink[];
   /** Stamped by the fact check: which points passed, which were removed (their ids keep their number). */

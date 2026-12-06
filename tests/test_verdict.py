@@ -80,3 +80,16 @@ def test_signals_not_computed_reach_data_gaps():
     out = verdict.check(b, "analysis")
     assert out["data_gaps"] == v["gaps"]
     assert verdict.check(copy.deepcopy(out), "analysis")["data_gaps"] == v["gaps"]          # not added twice
+
+
+def test_several_stocks_each_follow_their_own_votes():
+    from invest.tools.verdict import check
+    body = {"tickers": ["NVDA", "AMD"], "summary": "x",
+            "votes": {"NVDA": {"sections": {"street": "bull"}}, "AMD": {"sections": {"street": "bear"}}},
+            "sections": [{"id": "street-nvda", "ticker": "NVDA", "title": "Analysts", "signal": "bullish"},
+                         {"id": "street-amd", "ticker": "AMD", "title": "Analysts", "signal": "bullish"}]}
+    import pytest
+    with pytest.raises(ValueError, match="AMD section 'street-amd'"):
+        check(body, "analysis")
+    body["sections"][1]["signal"] = "bearish"
+    assert check(body, "analysis") is body

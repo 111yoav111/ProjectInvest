@@ -1291,6 +1291,9 @@ tr:focus-within .row-actions { opacity: 1; }
 .rmap-n.k-verdict .rmap-ring { fill: none; stroke: var(--accent); stroke-opacity: .28; }
 .rmap-n.k-verdict .rmap-body, .rmap-n.hot .rmap-body, .rmap-n.sel .rmap-body { filter: url(#rmap-glow); }
 .rmap-n.k-area .rmap-body { fill: var(--rmap-ink); stroke-width: 2.5; }
+.rmap-n.k-stock .rmap-body { fill: color-mix(in srgb, var(--c) 14%, var(--page)); stroke-width: 3; filter: url(#rmap-glow); }
+.rmap-n.k-stock .rmap-ring { fill: none; stroke: var(--c); stroke-opacity: .3; }
+.rmap-n.k-stock .rmap-vt { font-size: 15px; }
 .rmap-n.k-source .rmap-body { fill: var(--rmap-src); stroke: none; opacity: .9; }
 .rmap-n.hot .rmap-body, .rmap-n:focus-visible .rmap-body { stroke-width: 3.2; }
 .rmap-n:focus-visible .rmap-body { stroke: var(--text); }

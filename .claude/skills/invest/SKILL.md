@@ -123,6 +123,10 @@ analysis|scan|daily|alert`. Tickers: `AAPL`, Tel Aviv `.TA`, London `.L`, crypto
   (bull|bear|neutral, default: the section's) and `"weight"` 1-3; a section may add `"weight"`. `links` (<= 40):
   `{"from": id, "to": id, "why": "short"}` for areas or points that bear on each other. Ids are derived: the section
   `id`, and `"<section id>.<n>"` for its n-th point (from 1).
+- **Several stocks** (2+ tickers): the map draws one cluster per stock. Write each stock's areas as their own
+  sections with `"ticker": "AMD"` and the id `<area>-<ticker>` (`street-amd`, `health-nvda`), the same area ids for
+  every stock (the map links them across); an area about all of them (e.g. `versus`) has no `ticker`. Add
+  `ai_opinion.stances`: `{"NVDA": "Hold", "AMD": "Wait for earnings"}` (short), and `votes` for every ticker.
 - `table` (optional): `{"columns": ["", "A", "B"], "rows": [["Revenue (Q)", "57.0B", "9.2B"]], "flags": [...]}`; paste
   `compare`'s `table` as it is. `chart` (optional): `bar` (labels/values) or `line` (`series: [{name, points:
   [[date, value], ...]}]`), only where it explains faster than text.

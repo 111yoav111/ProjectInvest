@@ -27,7 +27,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 export function exportData(graph: MapGraph, report: Report) {
   const b = report.body;
   const pick = (n: MapNode) => ({ id: n.id, kind: n.kind, label: n.label, text: n.text, signal: n.signal, weight: n.weight, parent: n.parent,
-                                  section: n.section, sectionTitle: n.sectionTitle, raw: n.raw, url: n.url, date: n.date, status: n.status });
+                                  section: n.section, sectionTitle: n.sectionTitle, raw: n.raw, url: n.url, date: n.date, status: n.status, stock: n.stock });
   return {
     title: report.title, created: report.created_at, summary: b.summary ?? "",
     opinion: b.ai_opinion ? { stance: b.ai_opinion.stance ?? "", confidence: b.ai_opinion.confidence ?? "", text: b.ai_opinion.text ?? "", risks: b.ai_opinion.risks ?? [] } : null,
@@ -257,9 +257,10 @@ function offlineRuntime() {
         if (D.opinion.risks.length) { const ul = el("ul"); D.opinion.risks.forEach((r) => ul.append(el("li", "", r))); d.append(ul); }
         body.append(d);
       }
-    } else if (n.kind === "area") {
+    } else if (n.kind === "area" || n.kind === "stock") {
       const kids = D.nodes.filter((c) => c.parent === n.id && c.kind !== "source");
-      body.append(el("div", `rmap-kicker s-${sc}`, `${n.raw === "mixed" ? "Mixed" : SIG[n.signal]} area · ${kids.length} facts`), el("h3", "", n.text));
+      body.append(el("div", `rmap-kicker s-${sc}`, `${n.raw === "mixed" ? "Mixed" : SIG[n.signal]} ${n.kind === "stock" ? "stock" : "area"} · ${kids.length} ${n.kind === "stock" ? "areas" : "facts"}`),
+        el("h3", "", n.kind === "area" && n.stock ? `${n.stock} · ${n.text}` : n.text));
       const ul = el("ul", "rmap-kids");
       for (const k of kids) {
         const b = el("button", k.status === "removed" ? "removed" : ""); b.append(el("span", `rmap-dot s-${k.signal}`), document.createTextNode(k.text));
