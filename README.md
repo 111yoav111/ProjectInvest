@@ -316,7 +316,7 @@ as the Advisor tab.
 | # | Section | Data |
 |---|---|---|
 | 1 | Company | Profile, valuation, margins, latest quarter, next earnings date (Yahoo) |
-| 2 | Street view | Analyst mix, price targets, up/downgrades; labelled: estimate revisions, target dispersion. Credit ratings come from web search |
+| 2 | Analysts | Analyst mix, price targets, up/downgrades; labelled: estimate revisions, target dispersion. Credit ratings come from web search |
 | 3 | Price & positioning | Returns and drawdown; labelled: trend vs the sector, the reaction to the last results (dated by the SEC filing), short interest (FINRA's public files) |
 | 4 | Insiders & funds | Open-market buys vs sales (grants excluded), 13F top holders; labelled: opportunistic insider buyers/sellers (SEC Form 4, routine and 10b5-1 trades left out) |
 | 5 | Government | Money from the governments that matter for the company: its home government first (stakes, grants, subsidies, contracts), then others where it builds or sells (e.g. US CHIPS Act grants to a foreign chip maker). US federal contracts from USAspending.gov; the rest, Congress trades and policy from the web |

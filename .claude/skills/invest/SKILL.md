@@ -53,7 +53,7 @@ with trend, earnings reaction and revisions (correlated) as ONE vote; `votes.sev
 | id | title | from `brief` | web |
 |---|---|---|---|
 | `company` | 1 · Company | `co`, `fin` (latest quarter, `next` earnings date) | - |
-| `street` | 2 · Street view | `street`: mix, targets, `acts_120d`, `rev`, `disp` | credit rating if `web` asks |
+| `street` | 2 · Analysts | `street`: mix, targets, `acts_120d`, `rev`, `disp` | credit rating if `web` asks |
 | `price` | 3 · Price & positioning | `tape`: `px`, `trend`, `earn`, `si` | - |
 | `insiders` | 4 · Insiders & funds | `ins`: 6-month buys/sells, funds, `sig` | - |
 | `government` | 5 · Government | `gov` (US federal contracts; `home` country) | home government's money first, then others where it builds or sells; Congress trades; policy (<= 2) |
@@ -136,7 +136,7 @@ NVDA · $186.64 (last close, Nov 10 16:00 ET) · you own 12.2% of portfolio
 <2-3 line summary>
 
 1 Company      bullish   rev +62.5% y/y, op margin 63.6%
-2 Street view  mixed     revisions up; targets widely spread
+2 Analysts     mixed     revisions up; targets widely spread
 ...
 8 Competitors  mixed     AMD/AVGO growing slower; MU outgrowing on memory
 Data gaps: credit rating

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { sectionTitle } from "./sectionTitle";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type Chart, type Report, type ReportMeta } from "../api";
 import { SERIES, sqlTime } from "../format";
@@ -108,7 +109,7 @@ export function ReportView({ report: saved }: { report: Report }) {
             <tbody>
               {b.sections!.map((s, i) => (
                 <tr key={i}>
-                  <td><a href={`#sec-${i}`} style={{ color: "inherit" }}>{s.title}</a></td>
+                  <td><a href={`#sec-${i}`} style={{ color: "inherit" }}>{sectionTitle(String(s.title))}</a></td>
                   <td style={{ textAlign: "left" }}><span className={`signal ${s.signal ?? "n/a"}`}>{SIGNAL_LABEL[s.signal ?? "n/a"]}</span></td>
                   <td style={{ textAlign: "left", whiteSpace: "normal" }} className="small">{pointText(s.points?.[0])}</td>
                 </tr>
@@ -120,7 +121,7 @@ export function ReportView({ report: saved }: { report: Report }) {
 
       {(b.sections ?? []).map((s, i) => (
         <div className="section" id={`sec-${i}`} key={i}>
-          <h3>{s.title} <span className={`signal ${s.signal ?? "n/a"}`}>{SIGNAL_LABEL[s.signal ?? "n/a"]}</span></h3>
+          <h3>{sectionTitle(String(s.title))} <span className={`signal ${s.signal ?? "n/a"}`}>{SIGNAL_LABEL[s.signal ?? "n/a"]}</span></h3>
           {s.points && s.points.length > 0 && <ul>{(s.points as Point[]).map((p, j) => (
             <li key={j}>{pointText(p)}{typeof p === "object" && p && (p as { source?: unknown }).source === "chat" ? <span className="muted small"> · added in chat, not fact-checked</span> : null}{typeof p === "object" && p && safeUrl(p.url) ? <> <a className="small" {...extLink(p.url!)}>{hostOf(p.url!)}{p.date ? `, ${p.date}` : ""} ↗</a></> : null}</li>
           ))}</ul>}

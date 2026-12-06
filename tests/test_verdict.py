@@ -15,7 +15,7 @@ VOTES = {"sections": {"street": "mixed", "price": "bull", "insiders": "none", "h
 def body(**over):
     b = {"summary": "Strong quarter.", "tickers": ["ZZZ"], "prices": {"ZZZ": 10.0}, "votes": {"ZZZ": copy.deepcopy(VOTES)},
          "sections": [{"id": "company", "title": "1 · Company", "signal": "bullish", "points": ["x"]},
-                      {"id": "street", "title": "2 · Street view", "signal": "mixed", "points": ["x"]},
+                      {"id": "street", "title": "2 · Analysts", "signal": "mixed", "points": ["x"]},
                       {"id": "price", "title": "3 · Price & positioning", "signal": "bullish", "points": ["x"]},
                       {"id": "insiders", "title": "4 · Insiders & funds", "signal": "neutral", "points": ["x"]},
                       {"id": "health", "title": "6 · Financial health", "signal": "bullish", "points": ["x"]}],
