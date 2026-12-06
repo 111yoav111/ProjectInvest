@@ -22,7 +22,8 @@ This branch, `ProjectInvest-PC`, is the **PC app only**. The Android app is on `
 - **PC only → `ProjectInvest-PC` only**: the server (`backend/`), the Python packages (`packages/`), the Python
   tests (`tests/`), `pyproject.toml`, `start.py`, the advisor (`.claude/`, and its screens: `pages/Advisor.tsx`,
   `components/ChatBox.tsx`, `components/QuickAsk.tsx`, `components/ReportView.tsx`, `chatStore.ts`), the full chart
-  page and chart sessions (`pages/ChartPage.tsx`, `web/src/chart/`), the PC's CI (Linux + Windows jobs).
+  page and chart sessions (`pages/ChartPage.tsx`, `web/src/chart/`), Planets (`pages/Planets.tsx`, `web/src/planets/`,
+  `backend/invest/planets.py`), the PC's CI (Linux + Windows jobs).
 - **Phone only → `ProjectInvest-Phone` only**: the Android project (`web/android`, `web/capacitor.config.ts`, the
   native-only Capacitor packages), the APK workflow (`android.yml`), `docs/PHONE.md`, the phone's own screens and
   code (`pages/PhoneSettings.tsx`, the fingerprint lock `lock.ts`, the update check `local/updates.ts`).
@@ -91,6 +92,10 @@ This branch, `ProjectInvest-PC`, is the **PC app only**. The Android app is on `
   The page sends a compact <chart> state (`chartContext` in `web/src/chart/session.ts`; price summary only when it
   changed) and draws the advisor's ```chart commands on its own layer (`parseCommand`: strict, unknown lines dropped).
   Change the drawing language in both places (CHART prompt + parser + tests). Data: `invest.tools bars` (compact CSV).
+- Planets (PC, `#/planets`): member lists from Wikipedia (live, memory only, honest User-Agent), quotes in batches and a
+  year of closes from Yahoo, built in the background (`planets.Jobs`, progress shown). The bull/bear place is code only
+  (`planets.score`: each check -1..+1 with its number in words; fewer than two checks, no place); AI only explains on
+  request. Links: correlation of residual returns (minus the planet's average), never guessed. Layout: `planets/layout.ts`.
 - Charts use the validated dark palette in `web/src/format.ts`. Color follows the entity. The owner wants
   every holding as its own pie slice (no "Other"): past 8, `seriesColor()` uses lighter/darker steps.
 - Keep tool outputs compact: the agent reads them, and tokens cost time.
