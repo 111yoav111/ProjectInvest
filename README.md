@@ -274,6 +274,27 @@ while the app runs.
 
 <br>
 
+## Planets (PC)
+
+A market as a planet: **sectors are clusters, stocks are dots** (size: market cap, colour: today's move). Your
+holdings glow, a dashed ring marks earnings in the next three weeks, and hovering a stock draws lines to the stocks
+whose daily moves go together with it beyond the market (a year of prices). S&P 500, NASDAQ-100 and your portfolio
+are ready; **＋ New planet** loads more markets (Dow 30, S&P 400, FTSE 100, DAX, CAC 40, TA-35), merges several into
+one, adds any stocks you search for, or keeps only some sectors.
+
+- **Drag a sector or a stock off the planet** to open it: a sector shows charts (against the S&P 500, its biggest
+  moves, where its stocks sit from bearish to bullish, the next earnings days, a few headlines); a stock opens its page.
+- **Circle an area** (◌, or Shift-drag) to list its stocks or make a new planet from them.
+- **Bearish · Bullish** splits the planet: each stock moves left or right by the app's own checks, never by AI:
+  analysts' mean rating, trend (200-day average, 52-week high), 12-month momentum against the planet's median, the EPS
+  forecast, and your saved advisor scan (counts double). Click a stock for each check's number; **Ask AI** is optional.
+- **▶** replays the last six months (colour: the move since the start, size: the price then).
+
+Member lists are read live from each index's Wikipedia list (facts only: ticker, name, sector), prices and ratings
+from Yahoo Finance; all of it stays in memory.
+
+<br>
+
 ## The advisor
 
 <img src="docs/readme/advisor.webp" alt="An advisor report: a summary, one signal per section; the AI opinion is behind a Show AI opinion button" width="100%">
