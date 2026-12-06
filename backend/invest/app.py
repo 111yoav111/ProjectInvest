@@ -71,6 +71,21 @@ class CashIn(BaseModel):
     amount: float
 
 
+class PlanetSpec(BaseModel):
+    model_config = _STRICT
+    markets: list[Annotated[str, Field(max_length=12)]] = Field(default_factory=list, max_length=8)
+    tickers: list[Ticker] = Field(default_factory=list, max_length=300)
+    portfolio: bool = False
+    sectors: list[Annotated[str, Field(max_length=60)]] = Field(default_factory=list, max_length=20)
+
+
+class SavedPlanet(BaseModel):
+    model_config = _STRICT
+    id: Annotated[str, Field(pattern=r"^[\w-]{1,40}$")]
+    name: Annotated[str, Field(min_length=1, max_length=60)]
+    spec: PlanetSpec
+
+
 class WatchIn(BaseModel):
     model_config = _STRICT
     ticker: Ticker
@@ -663,6 +678,36 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     async def insiders_defaults():
         from .disclosures import service
         return {"companies": service.DEFAULT_COMPANIES}
+
+    @app.get("/api/planets/markets")
+    async def planet_markets():
+        from . import planets
+        return {"markets": [{"id": k, "name": m["name"], "region": m["region"]} for k, m in planets.MARKETS.items()],
+                "presets": planets.PRESETS}
+
+    @app.get("/api/planets/saved")
+    async def planets_saved():
+        return db.get_json("planets", []) or []
+
+    @app.put("/api/planets/saved")
+    async def planets_save(items: Annotated[list[SavedPlanet], Field(max_length=40)]):
+        out = [p.model_dump() for p in items]
+        db.set_json("planets", out)
+        return out
+
+    @app.post("/api/planets/load")
+    async def planet_load(spec: PlanetSpec):
+        from . import planets
+        sp = spec.model_dump()
+        sp["tickers"] = [_ticker(t) for t in sp["tickers"]]
+        if not (sp["markets"] or sp["tickers"] or sp["portfolio"]):
+            bad(ValueError("an empty planet: add a market, a stock or the portfolio"))
+        bad_ids = [m for m in sp["markets"] if m not in planets.MARKETS]
+        if bad_ids:
+            bad(ValueError(f"unknown market {bad_ids[0]!r}"))
+        holdings = (await run(pf.snapshot))["holdings"] if sp["portfolio"] else []
+        res = planets.JOBS.get(sp, lambda s, prog: planets.build(s, holdings=holdings, db=db, progress=prog))
+        return Response(_dumps(res), media_type="application/json")
 
     @app.get("/api/sector/{name}")
     async def sector_detail(name: str):
