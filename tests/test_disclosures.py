@@ -104,6 +104,10 @@ def year(monkeypatch):
     monkeypatch.setattr(f, "loaded_at", time.time())
     monkeypatch.setattr(f, "info", {"filings": 3, "failed": [], "newest": "2026-07-14",
                                     "scanned_paper": [{"name": "Other Person", "filed": "2026-03-01", "source": "https://x.test/9.pdf"}]})
+    for other in (service.feed("house", 2025), service.feed("executive")):     # read nothing live: tests stay offline
+        monkeypatch.setattr(other, "rows", [])
+        monkeypatch.setattr(other, "state", "ready")
+        monkeypatch.setattr(other, "loaded_at", time.time())
     return rows
 
 
