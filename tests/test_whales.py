@@ -358,6 +358,8 @@ def test_a_stocks_cusip_comes_from_the_13f_tables_only_when_the_name_is_unambigu
     assert whales.cusip_for("GOOGL", "Alphabet Inc.", ["GOOGL", "GOOG"], [{**_pos(1, 1, cusip="02079K305"), "name": "Alphabet Inc"}])[1] == "several share classes"
     two = [_pos(1, 1), _pos(1, 1, cusip="037833999")]
     assert whales.cusip_for("AAPL", "Apple Inc.", ["AAPL"], two) == (None, "the filings disagree")
+    for r in (rows, two):                                                   # the index built once gives the same answers
+        assert whales.cusip_for("AAPL", "Apple Inc.", ["AAPL"], whales.by_issuer(r)) == whales.cusip_for("AAPL", "Apple Inc.", ["AAPL"], r)
 
 
 def test_famous_funds_holding_a_stock_are_matched_by_cusip(monkeypatch):

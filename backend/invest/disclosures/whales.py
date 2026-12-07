@@ -635,6 +635,7 @@ def fund_history(cik: int, cusip: str, settings: dict) -> dict:
 # ------------------------------------------------------------------ famous funds holding one stock (the stock page)
 _fam = Feed("famous funds")
 _fam_ciks: list[tuple] = [()]
+_fam_index: list[tuple] = [((), {})]          # (the feed's key, by_issuer of every fund's rows): built once per change
 _LEGAL = {"INC", "CORP", "CORPORATION", "CO", "COMPANY", "LTD", "LIMITED", "PLC", "THE", "NEW", "LLC", "LP", "NV", "SA", "AG", "SE"}
 _NOT_COMMON = re.compile(r"-(?:P[A-Z]?|WT?|WS|UN?|RT?)$")       # preferred, warrants, units, rights under the same filer
 
@@ -646,14 +647,24 @@ def issuer_key(name: str) -> str:
     return " ".join(w for w in re.sub(r"[^A-Z0-9&]+", " ", s).split() if w not in _LEGAL)
 
 
-def cusip_for(ticker: str, title: str, tickers: list[str], rows: list[dict]) -> tuple[Optional[str], str]:
+def by_issuer(rows: list[dict]) -> dict[str, set[str]]:
+    """The CUSIPs the rows use, per issuer_key of the name they file under."""
+    out: dict[str, set[str]] = {}
+    for r in rows:
+        if r["cusip"]:
+            out.setdefault(issuer_key(r["name"]), set()).add(r["cusip"])
+    return out
+
+
+def cusip_for(ticker: str, title: str, tickers: list[str], rows: "list[dict] | dict[str, set[str]]") -> tuple[Optional[str], str]:
     """The stock's CUSIP from the 13F tables themselves: the one CUSIP that the rows naming this issuer (exactly as the
     SEC's company list does) use for a long share position. None when the company lists another share class (GOOG and
-    GOOGL, BRK-A and BRK-B: the class cannot be told from the name), when no row names it, or when they disagree."""
+    GOOGL, BRK-A and BRK-B: the class cannot be told from the name), when no row names it, or when they disagree.
+    `rows` may be given as by_issuer(rows), built once for many stocks."""
     if any(t != ticker and not _NOT_COMMON.search(t) for t in tickers):
         return None, "several share classes"
     key = issuer_key(title)
-    found = {r["cusip"] for r in rows if key and issuer_key(r["name"]) == key and r["cusip"]}
+    found = set((rows if isinstance(rows, dict) else by_issuer(rows)).get(key, ())) if key else set()
     if len(found) != 1:
         return None, "no filing names it" if not found else "the filings disagree"
     return found.pop(), ""
@@ -706,11 +717,14 @@ def famous_holders(ticker: str, ciks: list[int], settings: dict) -> dict:
     if not _fam.busy() and (_fam.state in ("idle", "error") or stale or _fam_ciks[0] != key):
         _fam_ciks[0] = key
         _fam.start(lambda f: _fam_read(f, key, settings))
+    k = (id(_fam), _fam.key())                                  # taken before the rows: a later change only means a rebuild
     funds, info = _fam.snapshot()
     st = _fam.status()
     base = {"ticker": ticker, "partial": st["state"] == "loading",
             "progress": {"done": st["done"], "total": st["total"], "failed": info.get("failed", 0)}}
-    cusip, why = cusip_for(ticker.upper().replace(".", "-"), co[0], co[1], [r for f in funds for r in f["rows"]])
+    if _fam_index[0][0] != k:                                   # names are matched once per change, not once per stock page
+        _fam_index[0] = (k, by_issuer([r for f in funds for r in f["rows"]]))
+    cusip, why = cusip_for(ticker.upper().replace(".", "-"), co[0], co[1], _fam_index[0][1])
     holders = []
     for f in funds:
         r = next((r for r in f["rows"] if r["cusip"] == cusip), None) if cusip else None
