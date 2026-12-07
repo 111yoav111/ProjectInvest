@@ -10,14 +10,16 @@ project (`web/android`, Capacitor), the APK workflow (`.github/workflows/android
 - **PC only → `ProjectInvest-PC` only**: the server (`backend/`), the Python packages (`packages/`), the Python
   tests (`tests/`), `pyproject.toml`, `start.py`, the advisor (`.claude/`, and its screens: `pages/Advisor.tsx`,
   `components/ChatBox.tsx`, `components/QuickAsk.tsx`, `components/ReportView.tsx`, `chatStore.ts`), the full chart
-  page and chart sessions (`pages/ChartPage.tsx`, `web/src/chart/`), Planets (`pages/Planets.tsx`, `web/src/planets/`,
-  `backend/invest/planets.py`), the PC's CI (Linux + Windows jobs).
+  page and chart sessions (`pages/ChartPage.tsx`, `web/src/chart/`), Planets' server side
+  (`backend/invest/planets.py`), the PC's CI (Linux + Windows jobs).
 - **Phone only → `ProjectInvest-Phone` only**: the Android project (`web/android`, `web/capacitor.config.ts`, the
   Capacitor packages), the APK workflow (`android.yml`), `docs/PHONE.md`, the phone's own screens and code
   (`pages/PhoneSettings.tsx`, the fingerprint lock `lock.ts`, the in-app updater `local/updates.ts` + `components/UpdateBar.tsx` + `AppUpdatePlugin.java`: it downloads the newest
-  release's APK and opens Android's installer; CI tells the build its repository, `PI_UPDATE_REPO`).
+  release's APK and opens Android's installer; CI tells the build its repository, `PI_UPDATE_REPO`), and Planets' in-app
+  data (`local/planets.ts`, a line-by-line port of `planets.py`: change both together; `local/planets.test.ts` mirrors
+  `tests/test_planets.py`; no AI on the phone, so no advisor-scan check and no "Ask AI").
 - **Shared → both**: the screens both apps show (portfolio, stock, search, sector, watchlist, timing, insiders,
-  settings, import/export) and the code they use (`api.ts`, `format.ts`, `device.ts`, the shared parts of `App.tsx`,
+  settings, import/export, planets: `pages/Planets.tsx`, `web/src/planets/`) and the code they use (`api.ts`, `format.ts`, `device.ts`, the shared parts of `App.tsx`,
   and `web/src/local`: the PC uses its portfolio math and data model for import/export too). Commit on one branch
   and cherry-pick to the other; never fast-forward one branch to the other. A shared screen may hide a part at
   runtime (`phoneUi()`), but a whole file, folder or dependency that only one app uses lives only on that app's branch.

@@ -13,6 +13,7 @@ import { stripUnsafeKeys } from "../safe";
 
 const KEY = "pi.data.v1";
 const THESES = "pi.theses.v1";            // the thesis tracker: the user's own text, on the phone only
+const PLANETS = "pi.planets";          // the user's own planets: names and what they hold
 
 export type Data = {
   v: 1; next_id: number;
@@ -146,6 +147,16 @@ export class LocalBackend implements Backend {
       if (v) q.ext = { session: "night", price: v.price, change_pct: v.price / q.price - 1, time: v.time, source: "Alpaca", estimate: v.estimate };
     }
   }
+  /** Planets (local/planets.ts, loaded when the tab opens): the same answers the PC server gives (planets/data.ts). */
+  planets = {
+    markets: async () => (await import("./planets")).markets(),
+    saved: async () => (await import("./planets")).cleanSaved(await store.getJson<unknown>(PLANETS, [])),
+    save: async (list: unknown) => { const c = (await import("./planets")).cleanSaved(list); await store.setJson(PLANETS, c); return c; },
+    load: async (spec: import("../planets/data").Spec) => {
+      const P = await import("./planets");
+      return P.load(spec, async (s, prog) => P.build(s, s.portfolio ? (await this.portfolio()).holdings : [], prog));
+    },
+  };
   async alpacaCheck() { return alpaca.check(alpaca.keysOf((await this.settings()).sources)); }
   private async fxMap(currencies: string[], base: string, force = false): Promise<(c: string) => number | null> {
     const need = [...new Set(currencies)].filter((c) => c !== base);

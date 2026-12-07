@@ -42,6 +42,16 @@ nothing uploaded. To move to a new phone: **Settings → This phone → Copy bac
 The AI advisor is not in the phone app: it runs Claude Code on your PC (the **Advisor** tab and
 the quick-ask panel of the PC app, or `/invest` in a terminal).
 
+## Planets on the phone
+
+The Planets tab works on the phone without the PC, with no AI. A market (or your portfolio, or your own mix) is drawn
+as a planet: sectors are clusters, stocks are dots (size: market cap, colour: today's move). Tap a stock for its
+bull/bear checks (analysts' rating, trend, 12-month momentum, earnings forecast: plain math), pinch to zoom, drag a
+stock or a sector off the planet to open it, circle an area with ◌, and ▶ replays six months. The phone reads the
+same sources as the PC (Wikipedia's index lists, Yahoo's prices) and keeps them in memory; only your list of planets
+is saved. It opens on your portfolio: a big market (the S&P 500) is a year of prices for 500 stocks, so it takes a
+minute and uses more mobile data the first time. The PC's "Ask AI" and its advisor-scan check are PC only.
+
 ## Insiders on the phone
 
 The Insiders tab works on the phone without the PC. The phone reads the official reports itself:
