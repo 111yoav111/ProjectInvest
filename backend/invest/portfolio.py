@@ -263,12 +263,17 @@ class Portfolio:
         txs = self._txs()
         pos = {t: p for t, p in build_positions(txs).items() if p.shares > EPS}
         tickers = list(pos)
-        quotes = self.quotes.get(tickers, force=force)
         assets = {a["ticker"]: a for a in self.db.all("SELECT * FROM assets")}
         cash_rows = self.db.all("SELECT * FROM cash")
+        # The exchange rates for the currencies already known (saved with each asset, and the cash) come in the same
+        # fetch as the prices; only a currency the prices reveal for the first time needs a second one.
+        known = {(assets.get(t) or {}).get("currency") for t in tickers} | {c["currency"] for c in cash_rows}
+        early = [fx_ticker(c, base) for c in sorted(c for c in known if c and c != base)]
+        got = self.quotes.get(tickers + early, force=force)
+        quotes = {t: got[t] for t in tickers if t in got}
         currencies = {q.currency for q in quotes.values()} | {c["currency"] for c in cash_rows}
-        # All exchange rates in one parallel fetch (fx() below then reads the cache).
-        self.quotes.get([fx_ticker(c, base) for c in currencies if c != base], force=force)
+        # fx() below then reads the cache.
+        self.quotes.get([x for x in (fx_ticker(c, base) for c in currencies if c != base) if x not in early], force=force)
         fx = {c: self.quotes.fx(c, base) for c in currencies}
 
         holdings, missing = [], []

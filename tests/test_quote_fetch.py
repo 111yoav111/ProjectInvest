@@ -112,3 +112,32 @@ def test_extended_failure_keeps_the_quotes(monkeypatch):
     p.extended = extended
     q = QuoteCache(p).get(["AAPL"])
     assert q["AAPL"].price == 200.0 and q["AAPL"].ext is None and q["AAPL"].market_state == "pre"
+
+
+def test_snapshot_fetches_known_exchange_rates_with_the_prices(db, monkeypatch):
+    from invest.portfolio import Portfolio
+    monkeypatch.setattr(prices, "us_market_state", lambda now=None: "open")
+    p = FakeProvider()
+    pf = Portfolio(db, QuoteCache(p))
+    pf.set_shares("XYZ.TA", 10, 40.0)
+    pf.set_shares("AAPL", 1, 100.0)
+    pf.set_cash("EUR", 100.0)
+    p.calls.clear()
+    s = pf.snapshot(force=True)
+    assert [sorted(c) for c in p.calls] == [["AAPL", "EURUSD=X", "ILSUSD=X", "XYZ.TA"]]      # one round, not two
+    assert s["total_value"] == pytest.approx(10 * 50 * 0.25 + 200 + 100 * 1.1)
+    assert sorted(h["ticker"] for h in s["holdings"]) == ["AAPL", "XYZ.TA"]
+
+
+def test_snapshot_still_converts_a_currency_first_seen_in_the_prices(db, monkeypatch):
+    from invest.portfolio import Portfolio
+    monkeypatch.setattr(prices, "us_market_state", lambda now=None: "open")
+    p = FakeProvider()
+    pf = Portfolio(db, QuoteCache(p))
+    pf.set_shares("XYZ.TA", 10, 40.0)
+    with db.tx() as c:
+        c.execute("UPDATE assets SET currency=NULL")
+    pf.quotes = QuoteCache(p)
+    p.calls.clear()
+    s = pf.snapshot()
+    assert p.calls == [["XYZ.TA"], ["ILSUSD=X"]] and s["total_value"] == pytest.approx(10 * 50 * 0.25)
