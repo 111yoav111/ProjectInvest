@@ -147,6 +147,22 @@ def test_build_merges_markets_and_converts_caps():
     assert stages[0] == "members" and stages[-1] == "done"
 
 
+def test_closes_shared_between_planets_come_from_memory(monkeypatch):
+    monkeypatch.setattr(planets, "_closes_memo", {})
+    c = _closes()
+    asked = []
+
+    def fetch(syms):
+        asked.append(list(syms))
+        return c[[t for t in syms if t in c.columns]]
+    first = planets._yahoo_closes(["A", "B", "C"], fetch, now=1000.0)
+    again = planets._yahoo_closes(["B", "C", "D"], fetch, now=1000.0 + 60)
+    assert asked == [["A", "B", "C"], ["D"]]                  # the second planet downloads only the new stock
+    assert list(again.columns) == ["B", "C", "D"] and again["B"].equals(first["B"]) and again["D"].equals(c["D"])
+    planets._yahoo_closes(["A"], fetch, now=1000.0 + planets.CLOSES_TTL + 1)
+    assert asked[-1] == ["A"]                                 # after 15 minutes: read again
+
+
 def test_build_keeps_one_list_failing_as_an_error():
     def members_of(m):
         raise ValueError("no answer")

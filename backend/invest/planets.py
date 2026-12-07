@@ -250,21 +250,58 @@ def market_members(mid: str, fetch: Callable[[str], str] = _wiki_html) -> list[d
 
 # ------------------------------------------------------------------ quotes and closes (Yahoo)
 def _yahoo_quotes(symbols: list[str]) -> list[dict]:
+    """Yahoo's quotes, a request per 100 stocks, four side by side. Each quote's currency is handed to the price
+    provider, so the closes need not look it up again stock by stock (500 lookups: ~18 s of a 500-stock planet)."""
     from yfinance.data import YfData
-    out: list[dict] = []
-    for i in range(0, len(symbols), 100):
+    from .prices import YFinanceProvider
+
+    def batch(part: list[str]) -> list[dict]:
         d = YfData().get_raw_json("https://query2.finance.yahoo.com/v7/finance/quote",
-                                  params={"symbols": ",".join(symbols[i:i + 100]), "formatted": "false"})
-        out.extend((d.get("quoteResponse") or {}).get("result") or [])
+                                  params={"symbols": ",".join(part), "formatted": "false"})
+        return (d.get("quoteResponse") or {}).get("result") or []
+    parts = [symbols[i:i + 100] for i in range(0, len(symbols), 100)]
+    with ThreadPoolExecutor(min(4, max(1, len(parts)))) as ex:
+        out = [q for got in ex.map(batch, parts) for q in got]
+    YFinanceProvider._cur_cache.update({q["symbol"]: q["currency"] for q in out
+                                        if q.get("symbol") and isinstance(q.get("currency"), str) and q["currency"]})
     return out
 
 
-def _yahoo_closes(symbols: list[str]):
+# One year of closes per stock, kept in memory a short while: planets share most of their stocks (the NASDAQ-100 is
+# nearly all in the S&P 500), so the next planet downloads only what is new. Public prices, memory only, bounded.
+CLOSES_TTL = 15 * 60
+CLOSES_MAX = 3000
+_closes_memo: dict[str, tuple[float, Any]] = {}
+_closes_lock = threading.Lock()
+
+
+def _yahoo_closes(symbols: list[str], fetch=None, now: Optional[float] = None):
     """13 months of daily closes, through the app's price provider: when yfinance's bulk download fails, each
-    ticker is read on the direct route."""
-    from .prices import YFinanceProvider
-    start = (dt.date.today() - dt.timedelta(days=400)).isoformat()
-    return YFinanceProvider().history(symbols, start)
+    ticker is read on the direct route. Stocks read in the last 15 minutes come from memory."""
+    import pandas as pd
+    now = time.time() if now is None else now
+    if fetch is None:
+        from .prices import YFinanceProvider
+        start = (dt.date.today() - dt.timedelta(days=400)).isoformat()
+        fetch = lambda syms: YFinanceProvider().history(syms, start)       # noqa: E731
+    with _closes_lock:
+        have = {t: v[1] for t in symbols if (v := _closes_memo.get(t)) and now - v[0] < CLOSES_TTL}
+    todo = [t for t in symbols if t not in have]
+    got = fetch(todo) if todo else pd.DataFrame()
+    if got is not None and len(got.columns):
+        with _closes_lock:
+            for t in got.columns:
+                col = got[t].dropna()
+                if len(col):
+                    _closes_memo[t] = (now, col)
+            if len(_closes_memo) > CLOSES_MAX:                    # the oldest go
+                for k in sorted(_closes_memo, key=lambda k: _closes_memo[k][0])[:len(_closes_memo) - CLOSES_MAX]:
+                    _closes_memo.pop(k, None)
+    if not have:
+        return got
+    frames = [pd.DataFrame(have)] + ([got] if got is not None and len(got.columns) else [])
+    df = pd.concat(frames, axis=1).sort_index()
+    return df[[t for t in symbols if t in df.columns]]
 
 
 def fill_from_closes(q: dict, s) -> dict:
@@ -504,6 +541,12 @@ def build(spec: dict, *, holdings: list[dict], db=None, progress: Callable[[str,
         quotes = {q["symbol"]: q for q in quotes_of(syms) if q.get("symbol")}
     except Exception as e:
         errors.append(f"Ratings and market caps (Yahoo) did not load: {type(e).__name__} {str(e)[:100]}")
+    # The year of closes is the long part (a 500-stock download: ~25 s): it starts now, and the exchange rates and the
+    # sectors of added stocks are read while it runs.
+    progress("history", 0.35)
+    bg = ThreadPoolExecutor(1)
+    closes_job = bg.submit(closes_of, syms + ["SPY"])
+    bg.shutdown(wait=False)
     fx = fx_of({normalize_currency(q["currency"], None)[0] for q in quotes.values() if q.get("currency")})   # ILA (agorot) -> ILS
     unknown = [t for t in syms if members[t]["s"] == "Other"]
     if unknown:                                           # tickers the user added: Yahoo's sector
@@ -513,10 +556,9 @@ def build(spec: dict, *, holdings: list[dict], db=None, progress: Callable[[str,
                 members[t]["s"] = sector_name((i or {}).get("sector"))
                 if members[t]["n"] == t and (i or {}).get("shortName"):
                     members[t]["n"] = i["shortName"][:60]
-    progress("history", 0.35)
     closes = None
     try:
-        closes = closes_of(syms + ["SPY"])
+        closes = closes_job.result()
     except Exception as e:
         errors.append(f"Price history did not load: {type(e).__name__} {str(e)[:100]}")
     progress("scores", 0.85)
