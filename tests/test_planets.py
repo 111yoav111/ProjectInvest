@@ -97,6 +97,33 @@ def test_links_find_stocks_that_move_together_beyond_the_market():
     assert all({a, b} != {"C", "D"} or r < 0.45 for a, b, r in st)
 
 
+def test_a_return_spans_a_day_the_stock_did_not_trade():
+    # a holiday on its own exchange (a planet that mixes markets) or a bad print taken out: the move is kept, not lost
+    r = planets.log_returns(pd.DataFrame({"A": [100.0, np.nan, 110.0, 121.0], "B": [50.0, 50.0, 0.0, 55.0]}))
+    assert np.isnan(r[:2, 0]).all() and r[2, 0] == pytest.approx(np.log(1.1)) and r[3, 0] == pytest.approx(np.log(1.1))
+    assert r[1, 1] == 0 and np.isnan(r[2, 1]) and r[3, 1] == pytest.approx(np.log(1.1))     # a zero close is no price
+
+
+def test_pair_correlation_matches_pairwise_complete_pearson():
+    rng = np.random.default_rng(4)
+    x = rng.normal(0, 0.01, (200, 12))
+    x[rng.random(x.shape) < 0.1] = np.nan
+    x[:90, 3] = np.nan                               # too few shared days with everyone
+    x[:, 5] = 0.0                                    # a flat line correlates with nothing
+    want = pd.DataFrame(x).corr(min_periods=100).to_numpy()
+    got = planets.pair_corr(x, 100)
+    assert np.array_equal(np.isnan(got), np.isnan(want)) and np.nanmax(np.abs(got - want)) < 1e-12
+    full = rng.normal(0, 0.01, (200, 6))
+    assert np.allclose(planets.pair_corr(full, 100), np.corrcoef(full.T))
+
+
+def test_links_survive_holidays_on_one_exchange():
+    c = _closes()
+    c.iloc[::12, [0, 1]] = np.nan                    # A and B trade elsewhere: their exchange closes now and then
+    st, _ = planets.links(c, {"A": "Tech", "B": "Tech", "C": "Energy", "D": "Energy"})
+    assert st[0][:2] == ["A", "B"] and st[0][2] > 0.9
+
+
 def test_build_merges_markets_and_converts_caps():
     today = dt.date(2026, 3, 2)
     lists = {"sp500": [{"t": "A", "n": "A Co", "s": "Technology"}, {"t": "B", "n": "B Co", "s": "Technology"}],
