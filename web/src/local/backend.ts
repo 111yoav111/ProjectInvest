@@ -3,7 +3,7 @@
 import type { Attribution, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
-import { asOf, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
+import { asOf, closedToday, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
 import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as yahoo from "./yahoo";
 import { spanDays } from "../format";
@@ -170,7 +170,7 @@ export class LocalBackend implements Backend {
     const base = (await this.settings()).base_currency;
     const txs = await this.adjusted(d.txs);
     const tickers = [...openPositions(txs).keys()];
-    const qs = await this.quotes(tickers, force);
+    const qs = await this.quotes([...tickers, ...closedToday(txs)], force);
     const fx = await this.fxMap([...Object.values(qs).map((q) => q.currency), ...Object.keys(d.cash)], base, force);
     this.refreshPending(tickers).catch(() => undefined);
     const snap = snapshot({ txs, cash: d.cash, assets: d.assets, base, quotes: qs, fx, provider: "Yahoo (on phone)" });

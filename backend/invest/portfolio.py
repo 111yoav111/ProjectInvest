@@ -103,6 +103,13 @@ def day_change(txs: list[dict], today: str, price: float, prev_close: Optional[f
     return change, base or None
 
 
+def closed_today(txs: list[dict], today: str) -> list[str]:
+    """Tickers no longer held that traded today (a whole holding sold today): not a holding row any more, but the move
+    from the last close to the sale price is part of today's change, as in the "since the last close" attribution."""
+    open_ = {t for t, p in build_positions(txs).items() if p.shares > EPS}
+    return sorted({t["ticker"] for t in txs if t["date"] >= today} - open_)
+
+
 class Portfolio:
     def __init__(self, db: DB, quotes: QuoteCache):
         self.db = db
@@ -263,21 +270,23 @@ class Portfolio:
         txs = self._txs()
         pos = {t: p for t, p in build_positions(txs).items() if p.shares > EPS}
         tickers = list(pos)
+        today = dt.date.today().isoformat()
+        closed = closed_today(txs, today)
         assets = {a["ticker"]: a for a in self.db.all("SELECT * FROM assets")}
         cash_rows = self.db.all("SELECT * FROM cash")
         # The exchange rates for the currencies already known (saved with each asset, and the cash) come in the same
         # fetch as the prices; only a currency the prices reveal for the first time needs a second one.
-        known = {(assets.get(t) or {}).get("currency") for t in tickers} | {c["currency"] for c in cash_rows}
+        known = {(assets.get(t) or {}).get("currency") for t in tickers + closed} | {c["currency"] for c in cash_rows}
         early = [fx_ticker(c, base) for c in sorted(c for c in known if c and c != base)]
-        got = self.quotes.get(tickers + early, force=force)
+        got = self.quotes.get(tickers + closed + early, force=force)
         quotes = {t: got[t] for t in tickers if t in got}
-        currencies = {q.currency for q in quotes.values()} | {c["currency"] for c in cash_rows}
+        currencies = {got[t].currency for t in tickers + closed if t in got} | {c["currency"] for c in cash_rows}
         # fx() below then reads the cache.
         self.quotes.get([x for x in (fx_ticker(c, base) for c in currencies if c != base) if x not in early], force=force)
         fx = {c: self.quotes.fx(c, base) for c in currencies}
 
         holdings, missing = [], []
-        today = dt.date.today().isoformat()
+        day_bases = []          # what each day change is measured against, base currency (the total's denominator)
         rows: dict[str, list[dict]] = {}
         for x in txs:
             rows.setdefault(x["ticker"], []).append(x)
@@ -292,6 +301,8 @@ class Portfolio:
             cost = p.cost * r if p.cost_known else None
             day, day_base = day_change(rows.get(t, []), today, q.price, q.prev_close)
             day = None if day is None else day * r
+            if day is not None and day_base:
+                day_bases.append(day_base * r)
             holdings.append({
                 "ticker": t, "name": a.get("name") or t, "kind": a.get("kind"), "sector": a.get("sector"),
                 "industry": a.get("industry"), "country": a.get("country"), "currency": q.currency,
@@ -316,7 +327,18 @@ class Portfolio:
         holdings.sort(key=lambda h: -h["value"])
         known = [h for h in holdings if h["cost"] is not None]
         day = sum(h["day_change"] or 0 for h in holdings)
-        prev = invested - day
+        for t in closed:            # sold out today: its move to the sale price still counts today
+            q = got.get(t)
+            r = fx.get(q.currency) if q else None
+            if q is not None and r is not None:
+                c, b = day_change(rows.get(t, []), today, q.price, q.prev_close)
+                if c is not None:
+                    day += c * r
+                    if b:
+                        day_bases.append(b * r)
+        # Measured against what each holding was worth at the last close plus what was bought today (as each row's
+        # own %): not against today's value less today's change, which is off as soon as anything was sold today.
+        prev = sum(day_bases)
         # Market summary over exchange-traded holdings (same rules as the phone app).
         traded = [h for h in holdings if h.get("market_state") and h["market_state"] != "24h"]
         states = {h["market_state"] for h in traded}

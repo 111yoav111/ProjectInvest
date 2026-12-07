@@ -210,3 +210,35 @@ def test_dashboard_today_for_a_holding_bought_today(db, provider):
     h = p.snapshot()["holdings"][0]
     assert h["day_change"] == pytest.approx(10 * (200 - 196) + 10 * (200 - 195))
     assert h["day_change_pct"] == pytest.approx(90 / (10 * 196 + 10 * 195))
+
+
+def test_today_with_a_sale_today_is_measured_against_the_last_close(db, provider):
+    """The portfolio's Today %: each holding's change over what it was measured against (last close, plus today's buys),
+    not over today's value less the change (that is off by the money a sale today took out)."""
+    p = pf(db, provider)
+    today = dt.date.today().isoformat()
+    p.add_trade("AAPL", "buy", 20, 150, date="2025-01-02")
+    p.add_trade("AAPL", "sell", 10, 199, date=today)
+    s = p.snapshot()
+    day = 10 * 200 + 10 * 199 - 20 * 196
+    assert s["holdings"][0]["day_change"] == pytest.approx(day)
+    assert s["day_change"] == pytest.approx(day)
+    assert s["day_change_pct"] == pytest.approx(day / (20 * 196))
+
+
+def test_today_counts_a_holding_sold_out_today(db, provider):
+    """A whole holding sold today is no longer a row, but its move from the last close to the sale price is part of
+    today's change (as in the attribution since the last close)."""
+    p = pf(db, provider)
+    today = dt.date.today().isoformat()
+    p.add_trade("AAPL", "buy", 10, 150, date="2025-01-02")
+    p.add_trade("NVDA", "buy", 5, 90, date="2025-01-02")
+    p.add_trade("NVDA", "sell", 5, 101, date=today, fee=1)
+    s = p.snapshot()
+    assert [h["ticker"] for h in s["holdings"]] == ["AAPL"]
+    nvda = 5 * 101 - 1 - 5 * 102
+    assert s["day_change"] == pytest.approx(10 * (200 - 196) + nvda)
+    assert s["day_change_pct"] == pytest.approx((10 * (200 - 196) + nvda) / (10 * 196 + 5 * 102))
+    assert s["missing_quotes"] == []
+    live = p.attribution(None)
+    assert live["exact"] and live["end_value"] - live["start_value"] - live["flows"] == pytest.approx(s["day_change"])

@@ -92,7 +92,13 @@ export function dayChange(txs: Tx[], today: string, price: number, prevClose: nu
   const base = (s0 > EPS ? s0 * prevClose! : 0) + paid;
   return [s1 * price - base + got, base || null];
 }
-const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+/** Tickers no longer held that traded today (a whole holding sold today), as closed_today in backend/invest/portfolio.py:
+ *  not a holding row any more, but the move from the last close to the sale price is part of today's change. */
+export function closedToday(txs: Tx[], today: string = localToday()): string[] {
+  const open = openPositions(txs);
+  return [...new Set(txs.filter((t) => t.date >= today && !open.has(t.ticker)).map((t) => t.ticker))].sort();
+}
+function localToday() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 
 export function snapshot(args: {
   txs: Tx[]; cash: Record<string, number>; assets: Record<string, Asset>; base: string;
@@ -103,6 +109,7 @@ export function snapshot(args: {
   const pos = openPositions(txs);
   const holdings: Holding[] = [];
   const missing: string[] = [];
+  const dayBases: number[] = [];     // what each day change is measured against, base currency (the total's denominator)
   for (const [t, p] of pos) {
     const q = quotes[t];
     const a = assets[t];
@@ -112,6 +119,7 @@ export function snapshot(args: {
     const cost = p.cost_known ? p.cost * r : null;
     const [dc, dayBase] = dayChange(txs.filter((x) => x.ticker === t), today, q.price, q.prev_close);
     const day = dc == null ? null : dc * r;
+    if (day != null && dayBase) dayBases.push(dayBase * r);
     holdings.push({
       ticker: t, name: a?.name || t, kind: a?.kind ?? null, sector: a?.sector ?? null, industry: a?.industry ?? null,
       country: a?.country ?? null, currency: q.currency, shares: p.shares, price: q.price, prev_close: q.prev_close,
@@ -136,8 +144,19 @@ export function snapshot(args: {
   const known = holdings.filter((h) => h.cost != null);
   const kc = known.reduce((a, h) => a + (h.cost ?? 0), 0);
   const kpl = known.reduce((a, h) => a + (h.pl ?? 0), 0);
-  const day = holdings.reduce((a, h) => a + (h.day_change ?? 0), 0);
-  const prev = invested - day;
+  let day = holdings.reduce((a, h) => a + (h.day_change ?? 0), 0);
+  for (const t of closedToday(txs, today)) {      // sold out today: its move to the sale price still counts today
+    const q = quotes[t];
+    const r = q ? fx(q.currency) : null;
+    if (!q || r == null) continue;
+    const [c, b] = dayChange(txs.filter((x) => x.ticker === t), today, q.price, q.prev_close);
+    if (c == null) continue;
+    day += c * r;
+    if (b) dayBases.push(b * r);
+  }
+  // Against what each holding was worth at the last close plus today's buys (as each row's own %), not today's value
+  // less today's change: that is off as soon as anything was sold today.
+  const prev = dayBases.reduce((a, b) => a + b, 0);
   // Market summary over exchange-traded holdings (crypto trades 24/7 and is ignored here).
   const traded = holdings.filter((h) => h.market_state && h.market_state !== "24h");
   const has = (st: string) => traded.some((h) => h.market_state === st);
