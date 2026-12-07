@@ -141,17 +141,33 @@ export function inPoly(x: number, y: number, poly: [number, number][]): boolean 
 export function heat(pct: number | null | undefined, full = 3): string {
   if (pct == null || !Number.isFinite(pct)) return "#4a4a52";
   const t = Math.max(-1, Math.min(1, pct / full));
-  const from = [74, 74, 82], to = t >= 0 ? [12, 163, 12] : [230, 103, 103];
+  return HEAT[Math.round((t + 1) * 32)];
+}
+// 65 colours from red (-1) through grey (0) to green (+1): a time-lapse frame paints hundreds of dots, so no string building per dot.
+const HEAT = Array.from({ length: 65 }, (_, i) => {
+  const t = i / 32 - 1, from = [74, 74, 82], to = t >= 0 ? [12, 163, 12] : [230, 103, 103];
   const a = Math.abs(t) ** 0.8;
-  return `rgb(${from.map((c, i) => Math.round(c + (to[i] - c) * a)).join(",")})`;
+  return `rgb(${from.map((c, k) => Math.round(c + (to[k] - c) * a)).join(",")})`;
+});
+
+/** Each stock's first and last day with a close: worked out once per series, not per frame. */
+export type FrameIndex = Map<string, { first: number | null; last: number | null }>;
+export function frameIndex(series: { c: Record<string, (number | null)[]> }): FrameIndex {
+  const out: FrameIndex = new Map();
+  for (const [t, cs] of Object.entries(series.c)) {
+    let a = -1, b = -1;
+    for (let i = 0; i < cs.length; i++) if (cs[i] != null) { if (a < 0) a = i; b = i; }
+    out.set(t, { first: a >= 0 ? cs[a] : null, last: b >= 0 ? cs[b] : null });
+  }
+  return out;
 }
 
 /** The time-lapse frame: each stock's return (%) from the window's first close to day `i`, and its price ratio to the
  *  last close (to scale its dot). Missing closes: null. */
-export function frame(series: { dates: string[]; c: Record<string, (number | null)[]> }, i: number): Map<string, { pct: number | null; scale: number }> {
+export function frame(series: { dates: string[]; c: Record<string, (number | null)[]> }, i: number, idx: FrameIndex = frameIndex(series)): Map<string, { pct: number | null; scale: number }> {
   const out = new Map<string, { pct: number | null; scale: number }>();
   for (const [t, cs] of Object.entries(series.c)) {
-    const first = cs.find((v) => v != null) ?? null, now = cs[Math.min(i, cs.length - 1)], last = [...cs].reverse().find((v) => v != null) ?? null;
+    const { first, last } = idx.get(t) ?? { first: null, last: null }, now = cs[Math.min(i, cs.length - 1)];
     out.set(t, { pct: first && now != null ? (now / first - 1) * 100 : null, scale: now != null && last ? Math.sqrt(now / last) : 1 });
   }
   return out;

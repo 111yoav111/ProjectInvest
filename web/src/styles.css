@@ -1578,6 +1578,8 @@ tr:focus-within .row-actions { opacity: 1; }
 .pl-dot.dim { opacity: .22; }
 .pl-dot text { fill: #fff; text-anchor: middle; font-weight: 650; pointer-events: none; paint-order: stroke; stroke: rgba(0, 0, 0, .55); stroke-width: 2px; }
 .pl-glow { fill: none; stroke: #ffd36b; stroke-width: 3; opacity: .85; }
+.pl-glow.soft { stroke-width: 6; opacity: .35; }         /* the phone: a ring, no blur filter */
+.pl-stage.playing .pl-dot, .pl-stage.playing .pl-dot .pl-body { transition: none; }   /* time-lapse: each frame drawn at once */
 .pl-dot.mine .pl-body { stroke: #ffd36b; stroke-width: 1.6; }
 .pl-event { fill: none; stroke: #9fd0ff; stroke-width: 1.2; stroke-dasharray: 2 2.4; }
 .pl-splitbg line { stroke: #fff; stroke-opacity: .55; stroke-width: 2; stroke-dasharray: 10 8; }
