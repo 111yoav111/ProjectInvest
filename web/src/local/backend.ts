@@ -1,15 +1,17 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
-import type { Attribution, LobbyingAnswer, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, StockInsiders, Trade, WatchItem } from "../api";
+import type { Attribution, LobbyingAnswer, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, StockInsiders, ThesisCheck, ThesisCondition, ThesisInfo, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
 import { asOf, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
+import type { Thesis } from "./thesis";
 import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as yahoo from "./yahoo";
 import { localDay, spanDays } from "../format";
 import { stripUnsafeKeys } from "../safe";
 
 const KEY = "pi.data.v1";
+const THESES = "pi.theses.v1";            // the thesis tracker: the user's own text, on the phone only
 
 export type Data = {
   v: 1; next_id: number;
@@ -401,6 +403,43 @@ export class LocalBackend implements Backend {
     if (!name) { try { name = (await yahoo.quoteWithMeta(t)).meta.name ?? null; } catch { /* the name is optional */ } }
     const { contactOf } = await import("./insiders/sec");
     return (await this.ins()).company(t, name, false, contactOf((await this.settings()).sources));
+  }
+
+  // ---------------------------------------------------------------- thesis tracker (the PC's thesis.py, ported: ./thesis)
+  private theses = async () => store.getJson<Record<string, Thesis>>(THESES, {});
+  private thesisChain: Promise<unknown> = Promise.resolve();
+  private editTheses<T>(fn: (all: Record<string, Thesis>) => T): Promise<T> {
+    const run = this.thesisChain.then(async () => { const all = await this.theses(); const r = fn(all); await store.setJson(THESES, all); return r; });
+    this.thesisChain = run.catch(() => undefined);
+    return run;
+  }
+  async thesis(ticker: string): Promise<ThesisInfo> {
+    const t = validTicker(ticker), row = (await this.theses())[t] ?? null;
+    const notes = (await this.load()).txs.filter((x) => x.ticker === t && x.side === "buy" && x.note).map((x) => x.note as string);
+    const { METRICS, reviewDue } = await import("./thesis");
+    return { ticker: t, thesis: row, review_due: row ? reviewDue(row, today()) : null, buy_note: notes.length ? notes[notes.length - 1] : null,
+             metrics: Object.entries(METRICS).map(([id, m]) => ({ id, ...m })) };
+  }
+  async saveThesis(ticker: string, body: { why: string; conditions: ThesisCondition[] }) {
+    const t = validTicker(ticker), { saved } = await import("./thesis");
+    return this.editTheses((all) => (all[t] = saved(all[t], t, body.why, body.conditions, today())));
+  }
+  async thesisReviewed(ticker: string) {
+    const t = validTicker(ticker);
+    await this.editTheses((all) => { if (all[t]) all[t].reviewed_at = today(); });
+    return { ok: true };
+  }
+  async thesisCheck(ticker: string): Promise<ThesisCheck> {
+    const t = validTicker(ticker), row = (await this.theses())[t];
+    if (!row) return { ticker: t, conditions: [], failed: [], review_due: null };
+    const th = await import("./thesis");
+    let facts: Record<string, import("./thesis").Fact> = {};
+    if (row.conditions.length) {
+      const [q, s] = await Promise.all([yahoo.quoteWithMeta(t).then((x) => x.quote).catch(() => null), yahoo.thesisSummary(t).catch(() => ({}))]);
+      facts = th.factsFrom(t, s, q ? { value: q.price, currency: q.currency, as_of: q.market_time ? new Date(q.market_time * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "" } : null);
+    }
+    const rows = th.evaluate(row.conditions, facts);
+    return { ticker: t, conditions: rows, failed: rows.filter((r) => r.status === "failed").map((r) => r.text), review_due: th.reviewDue(row, today()) };
   }
 
   /** The stock page's insiders box: the same summary as the PC's, from what the phone reads itself (officials over the

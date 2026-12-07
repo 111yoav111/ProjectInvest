@@ -636,3 +636,19 @@ export async function stockAnalysts(ticker: string, price: number | null): Promi
   if (r.status !== 200 || !res) throw new Error(`Yahoo's analyst data for ${ticker}: HTTP ${r.status}`);
   return parseAnalysts(res, price);
 }
+
+/** The thesis tracker's numbers: growth, margins and the trailing P/E (inside the same visitor session). */
+export async function thesisSummary(ticker: string): Promise<import("./thesis").FactSummary> {
+  const { open, dropSession } = await import("./insiders/company");
+  const ask = async () => {
+    const s = await open();
+    return getRaw(`${HOSTS[1]}/v10/finance/quoteSummary/${encodeURIComponent(ticker)}?modules=financialData,summaryDetail,defaultKeyStatistics,price&crumb=${encodeURIComponent(s.crumb)}`,
+      s.cookie ? { Cookie: s.cookie } : undefined);
+  };
+  let r = await ask();
+  if (r.status === 401 || r.status === 403) { dropSession(); r = await ask(); }
+  const res = (r.data as { quoteSummary?: { result?: import("./thesis").FactSummary[] } } | undefined)?.quoteSummary?.result?.[0];
+  if (r.status !== 200 || !res) throw new Error(`Yahoo's figures for ${ticker}: HTTP ${r.status}`);
+  return res;
+}
+
