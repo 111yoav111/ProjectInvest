@@ -136,7 +136,9 @@ def test_result_cache(planted):
 
 def test_false_edge_rate_on_random_data():
     """Across all horizons together, random data should rarely be flagged
-    as having an edge (target <= 5% of queries; allow sampling noise)."""
+    as having an edge (target <= 5% of queries; allow sampling noise).
+    Measured on this exact sample: 7/60 flagged with the earlier percentile
+    bootstrap, 3/60 with the cluster-robust t interval."""
     st = make_store(n_tickers=300, n_days=4000, seed=21)
     eng = PatternEngine(st, result_cache=0)
     full = np.where(~np.isnan(st.log_close).any(axis=1))[0]
@@ -147,7 +149,7 @@ def test_false_edge_rate_on_random_data():
         r = eng.search(PatternQuery(ticker=st.tickers[row], start=str(st.dates[end - 62]), end=str(st.dates[end]),
                                     include_paths=False))
         flagged += any(s.verdict in ("above_baseline", "below_baseline") for s in r.stats)
-    assert flagged / N <= 0.12
+    assert flagged / N <= 0.08
 
 
 # ---------------------------------------------------------------- v1.1 honesty fixes
@@ -211,6 +213,23 @@ def test_verdict_is_market_adjusted():
     # Old tuple baselines still work (raw basis when no excess is given).
     s3 = horizon_stats(63, rets, events, (0.05, 0.04, 0.55))
     assert s3.verdict_basis == "raw" and s3.verdict == "above_baseline"
+
+
+def test_overlapping_outcomes_widen_the_interval():
+    """Matches years apart whose OUTCOMES fall in the same calendar block share
+    the market's move: they are not independent evidence, so the interval
+    must be wider than when each outcome comes from its own period."""
+    from pattern_engine.stats import _cluster_ci
+    rng = np.random.default_rng(1)
+    shock = np.repeat(rng.normal(0, 0.1, 5), 8)           # 5 periods, 8 matches each
+    vals = shock + rng.normal(0, 0.02, 40)
+    events = np.arange(40)                                 # windows never overlap
+    one = _cluster_ci(vals, events, 0.0, 0.05)
+    two = _cluster_ci(vals, events, 0.0, 0.05, periods=np.repeat(np.arange(5), 8))
+    assert (two[1] - two[0]) > 2 * (one[1] - one[0])
+    # Separate periods for every match: same interval as the one-way version.
+    same = _cluster_ci(vals, events, 0.0, 0.05, periods=np.arange(40))
+    assert np.allclose(same, one)
 
 
 def test_baseline_matches_query_volatility():

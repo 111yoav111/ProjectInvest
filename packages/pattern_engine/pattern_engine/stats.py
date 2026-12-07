@@ -157,32 +157,65 @@ def cluster_events(starts: np.ndarray, ends: np.ndarray) -> np.ndarray:
     return ids
 
 
-def _cluster_boot(vals: np.ndarray, events: np.ndarray, center: float, n_boot: int, alpha: float,
-                  rng: np.random.Generator) -> tuple[float, float]:
-    """CI for mean(vals) - center, resampling whole EVENTS (matches from the
-    same period are not independent evidence)."""
-    uniq, inv = np.unique(events, return_inverse=True)
-    sums = np.bincount(inv, weights=vals)
-    cnts = np.bincount(inv)
-    pick = rng.integers(0, len(uniq), (n_boot, len(uniq)))
-    boot = sums[pick].sum(axis=1) / cnts[pick].sum(axis=1) - center
-    return (float(np.percentile(boot, 100 * alpha / 2)), float(np.percentile(boot, 100 * (1 - alpha / 2))))
+def _cluster_ci(vals: np.ndarray, events: np.ndarray, center: float, alpha: float,
+                periods: np.ndarray | None = None) -> tuple[float, float]:
+    """CI for mean(vals) - center that treats correlated matches as correlated.
+
+    Two kinds of dependence: matches from the same period (`events`, windows
+    overlap) and matches whose OUTCOMES overlap in calendar time (`periods`:
+    forward windows in the same horizon-long calendar block share the market's
+    and sectors' moves even when the pattern windows themselves are years
+    apart). Cluster-robust variance (CR1), two-way when `periods` is given
+    (Cameron-Gelbach-Miller: V_event + V_period - V_both), with a Student-t
+    quantile on (clusters - 1) degrees of freedom.
+
+    Replaces a percentile cluster bootstrap that was too narrow: on random-walk
+    data (no edge exists) it flagged 7-10% of queries per horizon at a nominal
+    5%; this interval flags 5-7% (tests/test_engine.py pins it)."""
+    from scipy.stats import t as tdist
+    n = len(vals)
+    d = float(vals.mean() - center)
+    r = vals - vals.mean()
+
+    def var(ids):
+        _, inv = np.unique(ids, return_inverse=True)
+        g = int(inv.max()) + 1
+        if g < 2:
+            return np.inf, g
+        s = np.bincount(inv, weights=r)
+        return g / (g - 1) * float(np.sum(s * s)) / (n * n), g
+
+    v, g = var(events)
+    if periods is not None:
+        vp, gp = var(periods)
+        _, both = np.unique(np.stack([events, periods]), axis=1, return_inverse=True)
+        vb, _ = var(both.ravel())
+        v, g = max(v + vp - vb, v, vp), min(g, gp)      # never narrower than either one-way variance
+    if not np.isfinite(v) or g < 2:
+        return (-np.inf, np.inf)
+    w = float(tdist.ppf(1 - alpha / 2, g - 1) * np.sqrt(v))
+    return (d - w, d + w)
 
 
 def horizon_stats(h: int, rets: np.ndarray, events: np.ndarray, base, n_boot: int = 4000,
                   min_events: int = 8, seed: int = 0, alpha: float = 0.05,
-                  excess: np.ndarray | None = None) -> HorizonStats:
+                  excess: np.ndarray | None = None, ends: np.ndarray | None = None) -> HorizonStats:
     """alpha is the FAMILY error rate already divided by the number of horizons
     (Bonferroni), so a whole query has <= 5% chance of any false 'edge'.
 
     The verdict uses market-adjusted (excess) returns when available: matches
     cluster in time, and raw returns would credit the pattern for whatever the
-    whole market did in those years."""
+    whole market did in those years.
+
+    ends: each match's last day (daily index). With it, matches whose outcomes
+    fall in the same h-day calendar block count as dependent (see _cluster_ci).
+    n_boot and seed are kept for callers of the earlier bootstrap; unused."""
     if isinstance(base, tuple):                       # backward compatible (mean, median, hit)
         base = {"mean": base[0], "median": base[1], "hit": base[2]}
     base = base or {}
     ok = ~np.isnan(rets)
     rets, ev_ids = rets[ok], events[ok]
+    per = None if ends is None else np.asarray(ends, dtype=np.int64)[ok] // max(1, int(h))
     exc = None if excess is None else np.asarray(excess, dtype=float)[ok]
     n, ev = len(rets), len(np.unique(ev_ids))
     bmean, bmed, bhit = base.get("mean"), base.get("median"), base.get("hit")
@@ -193,17 +226,16 @@ def horizon_stats(h: int, rets: np.ndarray, events: np.ndarray, base, n_boot: in
         return HorizonStats(h, 0, 0, None, None, None, None, None, None, bmean, bmed, bhit, None, None,
                             "insufficient_data", verdict_basis="excess_vs_market" if exc is not None else "raw",
                             **common)
-    rng = np.random.default_rng(seed)
     edge = edge_ci = None
     if bmean is not None and ev >= 2:
         edge = float(rets.mean() - bmean)
-        edge_ci = _cluster_boot(rets, ev_ids, bmean, n_boot, alpha, rng)
+        edge_ci = _cluster_ci(rets, ev_ids, bmean, alpha, per)
     ex_mean = ex_edge = ex_ci = None
     if exc is not None and not np.isnan(exc).any():
         ex_mean = float(exc.mean())
         if bex is not None and ev >= 2:
             ex_edge = ex_mean - bex
-            ex_ci = _cluster_boot(exc, ev_ids, bex, n_boot, alpha, rng)
+            ex_ci = _cluster_ci(exc, ev_ids, bex, alpha, per)
     basis, ci = ("excess_vs_market", ex_ci) if exc is not None else ("raw", edge_ci)
     if ev < min_events or ci is None:
         verdict = "insufficient_data"

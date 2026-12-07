@@ -263,7 +263,7 @@ class PatternEngine:
         band = (sig / q.amplitude_tolerance, sig * q.amplitude_tolerance)
         bases = self._baseline_for(rows, horizons, cutoff, m_daily, band)
         stats = [horizon_stats(h, np.asarray(rets[h], dtype=float), events, bases.get(h), alpha=alpha,
-                               excess=np.asarray(excess[h], dtype=float)) for h in horizons]
+                               excess=np.asarray(excess[h], dtype=float), ends=e_daily) for h in horizons]
         lost = [h for h in horizons if len(picked) and np.isnan(rets[h]).mean() > 0.5]
         if lost and q.only_before_query and cutoff < T:
             warnings.append(f"Horizon(s) {lost}: most matches are too recent for their outcome to be "
