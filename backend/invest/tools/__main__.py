@@ -407,6 +407,8 @@ def cmd_report(a) -> dict:
 
 
 def main(argv=None) -> int:
+    from ..yfguard import install
+    install()
     ap = argparse.ArgumentParser(prog="invest.tools", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("portfolio")

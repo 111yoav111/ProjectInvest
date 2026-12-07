@@ -279,6 +279,8 @@ def _dumps(obj) -> bytes:
 def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None,
                serve_web: bool = True, background: bool = True, api_token: Optional[str] = None) -> FastAPI:
     config.load_dotenv()
+    from . import yfguard
+    yfguard.install()
     api_token = api_token or os.environ.get("INVEST_API_TOKEN") or None
     db = db or DB(config.db_path())
     provider = provider or YFinanceProvider()
