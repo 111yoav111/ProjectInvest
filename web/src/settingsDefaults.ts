@@ -17,7 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Deep merge (objects merge, everything else replaces) — like _merge in settings.py. */
+/** Deep merge (objects merge, everything else replaces), like _merge in settings.py. */
 export function mergeSettings<T>(base: T, over: Partial<T> | undefined): T {
   const out: Obj = JSON.parse(JSON.stringify(base ?? {}));   // not structuredClone: missing in older Android WebViews
   for (const [k, v] of Object.entries((over ?? {}) as Obj)) {

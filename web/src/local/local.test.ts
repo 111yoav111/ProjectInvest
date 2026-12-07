@@ -217,7 +217,7 @@ describe("prices when the market is closed / after hours", () => {
   });
 });
 
-describe("finding and adding stocks robustly", () => {
+describe("finding and adding stocks", () => {
   it("search by company name", async () => {
     expect((await search("apple")).map((h) => h.ticker)).toEqual(["AAPL"]);
   });

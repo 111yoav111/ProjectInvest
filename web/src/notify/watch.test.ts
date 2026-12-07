@@ -331,7 +331,7 @@ describe("a run", () => {
     expect(f.notes.map((n) => n.title)).toEqual(["NVDA: Nvidia reinstates Jensen Huang as CEO, stock rockets"]);
     expect(loadState(f.env).alerts.map((a) => [a.topic, a.note ?? ""])).toEqual([["leadership", ""], ["leadership", "More on this story"]]);
   });
-  it("the council's cases: a second check within 8 minutes does nothing; insiders read on opening the app are one notification; old leftovers never show", async () => {
+  it("a second check within 8 minutes does nothing; insiders read on opening the app are one notification; old leftovers never show", async () => {
     const f = fakeEnv((url) => url.includes("/v1/finance/search") ? { status: 200, text: JSON.stringify({ news: [] }) }
       : url.startsWith(YRSS) ? { status: 200, text: "<rss></rss>" } : undefined);
     saveConfig(f.env, cfg({ tickers: ["NVDA", "AAPL", "MSFT"], names: {}, officials: false, insiders: true, news: true }));

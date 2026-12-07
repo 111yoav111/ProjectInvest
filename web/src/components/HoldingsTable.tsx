@@ -89,7 +89,7 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
               <td>{money(h.value, currency)}</td>
               <td>{pct(h.weight, false, 1)}</td>
               <td className={tone(h.day_change)}>{signedMoney(h.day_change, currency)}</td>
-              <td className={tone(h.pl)} title={h.pl == null ? "No buy price given — edit the holding to add one" : undefined}>
+              <td className={tone(h.pl)} title={h.pl == null ? "No buy price given: edit the holding to add one" : undefined}>
                 {signedMoney(h.pl, currency)}
               </td>
               <td className={tone(h.pl_pct)}>{pct(h.pl_pct)}</td>
