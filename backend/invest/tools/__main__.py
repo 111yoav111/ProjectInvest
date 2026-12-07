@@ -417,9 +417,47 @@ def cmd_report(a) -> dict:
     return out
 
 
-def main(argv=None) -> int:
+def _guard_yfinance_on_import() -> None:
+    """yfguard's fix, applied the moment yfinance is first imported, not before every command: importing yfinance
+    (pandas, curl_cffi, bs4) is about half a second, and `now`, `report`, `macro`, `filing`, `officials`... never use it."""
     from ..yfguard import install
-    install()
+    if "yfinance" in sys.modules:
+        install()
+        return
+    if any(type(f).__name__ == "_YfGuardFinder" for f in sys.meta_path):
+        return
+
+    class _YfGuardFinder:
+        def find_spec(self, name, path=None, target=None):
+            if name != "yfinance":
+                return None
+            sys.meta_path.remove(self)
+            import importlib.util
+            spec = importlib.util.find_spec(name)
+            if spec is None or spec.loader is None:
+                return spec
+            run = spec.loader.exec_module
+
+            def exec_module(module):
+                run(module)
+                install()
+            spec.loader.exec_module = exec_module
+            return spec
+    sys.meta_path.insert(0, _YfGuardFinder())
+
+
+class _Lazy:
+    """A tools module imported on first use (each command needs one or two of them)."""
+    def __init__(self, name: str):
+        self._name = name
+
+    def __getattr__(self, attr):
+        import importlib
+        return getattr(importlib.import_module(f"{__package__}.{self._name}"), attr)
+
+
+def main(argv=None) -> int:
+    _guard_yfinance_on_import()
     ap = argparse.ArgumentParser(prog="invest.tools", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("portfolio")
@@ -466,7 +504,7 @@ def main(argv=None) -> int:
 
     # Libraries (yfinance) print errors to stdout; keep stdout pure JSON for the agent.
     sys.stdout = sys.stderr
-    from . import fresh, gov, patterns, peers, scan, universe, yahoo
+    fresh, gov, patterns, peers, scan, universe, yahoo = (_Lazy(n) for n in ("fresh", "gov", "patterns", "peers", "scan", "universe", "yahoo"))
     t = getattr(a, "ticker", None)
     try:
         # every symbol from the command line is checked once, here (they reach URLs, cache keys and the advisor's text)

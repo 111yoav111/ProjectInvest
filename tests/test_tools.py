@@ -324,3 +324,18 @@ def test_health_run_loads_company_facts_while_redflags_reads_8ks(monkeypatch):
     r = health.run("ZZZ", {"sources": {"sec_contact_name": "Test", "sec_contact_email": "test@example.org"}}, 1e9)
     sec._cache.clear()
     assert set(r) == {"health", "redflags"} and r["redflags"]["red"]["l"] in ("none", "bull", "bear")
+
+
+def test_tools_import_yfinance_only_when_a_command_needs_it_and_guard_it_then():
+    """`report list`, `now`, `thesis`... skip yfinance's half-second import; when a command does import it, the
+    cookie guard (yfguard) is in place before the first request."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    code = ("import sys; import invest.tools.__main__ as m; m._guard_yfinance_on_import(); m._guard_yfinance_on_import();"
+            "assert 'yfinance' not in sys.modules; import yfinance; from yfinance.data import YfData;"
+            "assert YfData._load_cookie_curlCffi.__name__ == 'load'; print('ok')")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(Path(__file__).resolve().parents[1] / "backend"), os.environ.get("PYTHONPATH", "")])}
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", env=env, timeout=120)
+    assert r.stdout.strip() == "ok", r.stderr[-500:]
