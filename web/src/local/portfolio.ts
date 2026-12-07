@@ -11,7 +11,7 @@ export type Tx = {
 export type Split = [date: string, ratio: number];
 export type Asset = { ticker: string; name: string; kind: string; currency: string; exchange: string | null; sector: string | null; industry: string | null; country: string | null; pending?: boolean };
 export type QuoteLike = { price: number; prev_close: number | null; currency: string; change_pct: number | null; fetched_at: number;
-                          market_state?: string; market_time?: number | null; ext?: { session: "pre" | "post"; price: number; change_pct: number; time: number } | null };
+                          market_state?: string; market_time?: number | null; ext?: { session: "pre" | "post" | "night"; price: number; change_pct: number; time: number } | null };
 
 const EPS = 1e-9;
 
@@ -167,13 +167,13 @@ export function snapshot(args: {
   const traded = holdings.filter((h) => h.market_state && h.market_state !== "24h");
   const has = (st: string) => traded.some((h) => h.market_state === st);
   const market = traded.length ? {
-    state: (has("open") ? "open" : has("post") ? "post" : has("pre") ? "pre" : "closed") as "open" | "pre" | "post" | "closed",
+    state: (has("open") ? "open" : has("post") ? "post" : has("pre") ? "pre" : has("night") ? "night" : "closed") as "open" | "pre" | "post" | "night" | "closed",
     last_trade: Math.max(...traded.map((h) => h.market_time ?? 0)) || null,
   } : undefined;
   const extH = holdings.filter((h) => h.ext_change != null);
-  // Session label: the market's own state when it's in pre/post, else what the trades were.
-  const extSession = market?.state === "pre" || market?.state === "post" ? market.state
-    : extH.some((h) => h.ext_session === "post") ? "post" : extH.length ? "pre" : null;
+  // Session label: the market's own state when it is an extended session, else the newest trades' session (as the PC).
+  const newest = extH.length ? extH.reduce((a, h) => ((h.ext_time ?? 0) > (a.ext_time ?? 0) ? h : a)).ext_session ?? null : null;
+  const extSession = market?.state === "pre" || market?.state === "post" || market?.state === "night" ? market.state : newest;
   return {
     market, ext_change: extH.length ? extH.reduce((a, h) => a + (h.ext_change ?? 0), 0) : null, ext_session: extSession,
     base_currency: base, total_value: total, invested_value: invested, cash_value: cashTotal,

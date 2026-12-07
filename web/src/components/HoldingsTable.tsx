@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { Holding } from "../api";
 import { Hint } from "./Hint";
 import { Tick } from "./Tick";
-import { money, pct, price, shares, signedMoney, tone } from "../format";
+import { money, pct, price, SESSION_NAME, SESSION_SHORT, shares, signedMoney, tone } from "../format";
 
 type Key = "ticker" | "value" | "weight" | "change_pct" | "day_change" | "pl" | "pl_pct";
 /** Today on what you hold (shares bought today count from their buy price); the stock's own move when that is unknown. */
@@ -82,8 +82,8 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
               <td className={`${tone(todayPct(h))}${old(h) ? " old-px" : ""}`} title={todayTitle(h)}>
                 {pct(todayPct(h))}
                 {h.ext_price != null && (
-                  <div className={`small ${tone(h.ext_change_pct)}`} title={`${h.ext_session === "pre" ? "Pre-market" : "After hours"}: ${price(h.ext_price, h.currency)}`}>
-                    {h.ext_session === "pre" ? "pre " : "after "}{pct(h.ext_change_pct)}</div>
+                  <div className={`small ${tone(h.ext_change_pct)}`} title={`${SESSION_NAME[h.ext_session ?? "post"]}: ${price(h.ext_price, h.currency)}`}>
+                    {SESSION_SHORT[h.ext_session ?? "post"]} {pct(h.ext_change_pct)}</div>
                 )}
               </td>
               <td>{money(h.value, currency)}</td>
@@ -112,7 +112,7 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
 export function ExtBadge({ h }: { h: Holding }) {
   return (
     <div className={`ext-badge ${tone(h.ext_change_pct)}`}>
-      <span className="ext-tag">{h.ext_session === "pre" ? "PRE-MARKET" : "AFTER HOURS"}</span>
+      <span className="ext-tag">{SESSION_NAME[h.ext_session ?? "post"].toUpperCase()}</span>
       <span>{price(h.ext_price, h.currency)}</span>
       <b>{pct(h.ext_change_pct)}</b>
       {h.ext_time ? <span className="muted">{new Date(h.ext_time * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}</span> : null}

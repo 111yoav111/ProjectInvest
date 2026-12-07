@@ -7,9 +7,26 @@ import SECTORS from "../sectors.json";
 import { getRaw, getJson, HttpError, pool } from "./http";
 import { spanDays } from "../format";
 
-export type MarketState = "open" | "pre" | "post" | "closed" | "24h";
-/** Extended-hours trade (pre-market or after-hours), compared with the regular close. */
-export type Ext = { session: "pre" | "post"; price: number; change_pct: number; time: number };
+export type MarketState = "open" | "pre" | "post" | "night" | "closed" | "24h";
+/** Extended-hours trade (pre-market, after hours or the night session), compared with the regular close. */
+export type Ext = { session: "pre" | "post" | "night"; price: number; change_pct: number; time: number };
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+/** The US session at `t` (epoch seconds), New York time; the PC's prices.session_at (exchange holidays read as normal
+ *  days): night 21:00-04:00 (Sunday to Thursday evenings: Nasdaq and NYSE Arca since 2026-12-06; thin trading),
+ *  pre 04:00-09:30, open 09:30-16:00, post 16:00-20:00 (Monday to Friday), closed otherwise. */
+export function usSession(t: number): "night" | "pre" | "open" | "post" | "closed" {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit",
+    hourCycle: "h23" }).formatToParts(new Date(t * 1000));
+  const get = (k: string) => parts.find((p) => p.type === k)?.value ?? "";
+  const d = WEEKDAYS.indexOf(get("weekday")), m = Number(get("hour")) * 60 + Number(get("minute"));
+  if (m >= 1260) return [6, 0, 1, 2, 3].includes(d) ? "night" : "closed";
+  if (d >= 5) return "closed";
+  return m < 240 ? "night" : m < 570 ? "pre" : m < 960 ? "open" : m < 1200 ? "post" : "closed";
+}
+/** A US listing: New York exchange clock, no exchange suffix (the PC's us_extended_eligible). */
+const usListed = (ticker: string, m: ChartResult["meta"]) =>
+  m.exchangeTimezoneName === "America/New_York" && !/[.=^]/.test(ticker) && !/-(USD|EUR|GBP)$/.test(ticker);
 export type Quote = {
   ticker: string; price: number; prev_close: number | null; currency: string; change_pct: number | null; fetched_at: number;
   market_state?: MarketState; market_time?: number | null; ext?: Ext | null;
@@ -124,15 +141,16 @@ export function previousClose(timestamps: number[], closes: (number | null)[], m
   return null;
 }
 
-/** Is the market open right now? Uses the exchange's own session times from Yahoo. */
-export function marketState(m: ChartResult["meta"], kind: string, now: number): MarketState {
+/** Is the market open right now? Uses the exchange's own session times from Yahoo; a US listing outside them during
+ *  21:00-04:00 New York is in the night session. */
+export function marketState(m: ChartResult["meta"], kind: string, now: number, ticker = ""): MarketState {
   if (kind === "crypto") return "24h";
   const p = m.currentTradingPeriod;
   const inside = (x?: Period) => !!x && now >= x.start && now < x.end;
   if (inside(p?.regular)) return "open";
   if (inside(p?.pre)) return "pre";
   if (inside(p?.post)) return "post";
-  return "closed";
+  return ticker && usListed(ticker, m) && usSession(now) === "night" ? "night" : "closed";
 }
 
 /** Regular session (start, end) of the last day in the response. */
@@ -168,7 +186,9 @@ export function parseQuote(ticker: string, res: ChartResult, now = Date.now() / 
     for (let i = ts.length - 1; i >= 0; i--) {
       const c = closes[i];
       if (c == null) continue;
-      const session = ts[i] >= reg.end ? "post" : ts[i] < reg.start ? "pre" : null;
+      const outside = ts[i] >= reg.end ? "post" : ts[i] < reg.start ? "pre" : null;
+      const us = outside && usListed(ticker, m) ? usSession(ts[i]) : null;
+      const session = !outside ? null : us === "night" || us === "pre" || us === "post" ? us : outside;
       if (session) {
         const [, v] = normCurrency(m.currency, c);
         // A real trade outside regular hours: show it even when it equals the close (0.00%).
@@ -179,7 +199,7 @@ export function parseQuote(ticker: string, res: ChartResult, now = Date.now() / 
   }
   return {
     quote: { ticker, price: price!, prev_close: prev, currency: cur, fetched_at: Date.now() / 1000,
-             change_pct: prev ? price! / prev - 1 : null, market_state: marketState(m, kind, now),
+             change_pct: prev ? price! / prev - 1 : null, market_state: marketState(m, kind, now, ticker),
              market_time: m.regularMarketTime ?? null, ext },
     meta: { ticker, name: m.longName || m.shortName || ticker, kind, currency: cur, exchange: m.fullExchangeName || m.exchangeName || null,
             sector: kind === "crypto" ? "Crypto" : kind === "etf" ? "ETF" : null, industry: null, country: null },
