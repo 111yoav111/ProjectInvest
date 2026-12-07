@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 import pandas as pd
 
-from ..prices import MINOR_UNITS, confirm_pe, confirm_yield, normalize_currency, unit_fix
+from ..prices import MINOR_UNITS, confirm_pe, confirm_yield, drop_bad_prints, normalize_currency, unit_fix
 from ._util import big, cached, clean, pct, r, yahoo_url
 
 DAY = 86400
@@ -302,16 +302,40 @@ def news(ticker: str, limit: int = 8) -> dict:
 # --------------------------------------------------------------------------- prices
 def price_stats(ticker: str, bench: str = "SPY") -> dict:
     """Trend + drawdown context from 2y of daily closes (for dips/momentum)."""
-    import yfinance as yf
-    df = yf.download([ticker, bench], period="2y", auto_adjust=True, progress=False)["Close"]
+    df = _closes_2y([ticker, bench])
     try:                 # agorot/pence -> ILS/GBP, like `quote` (returns are ratios and do not change)
         cur_raw = _info(ticker).get("currency")
     except Exception:
         cur_raw = None
-    px = df[ticker].dropna() / _minor_div(cur_raw)
-    return clean({**price_metrics(px, df[bench].dropna()),
+    # Yahoo's units mistakes (a day or a run priced 100x off) out first: one bad print is a fake 52-week high,
+    # drawdown and RSI.
+    px = drop_bad_prints(df[ticker].dropna()).dropna() / _minor_div(cur_raw) if ticker in df else pd.Series(dtype=float)
+    ref = drop_bad_prints(df[bench].dropna()).dropna() if bench in df else None
+    return clean({**price_metrics(px, ref),
                   "currency": normalize_currency(cur_raw, None)[0] if cur_raw else None, "last_bar": str(px.index[-1])[:10] if len(px) else None,
                   "note": "`last` is the newest DAILY close in this series, for trend math. The current price comes from `quote`."})
+
+
+def _closes_2y(tickers: list[str]) -> pd.DataFrame:
+    """Two years of daily closes (raw units), one bulk download; a symbol it leaves empty (it fails as a whole when
+    yfinance gets no answer from Yahoo) comes from the plain chart route instead, like the app's price history."""
+    from ..prices import _direct_closes
+    import yfinance as yf
+    try:
+        df = yf.download(tickers, period="2y", auto_adjust=True, progress=False)["Close"]
+        if isinstance(df, pd.Series):
+            df = df.to_frame(tickers[0])
+        df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
+    except Exception:
+        df = pd.DataFrame()
+    empty = [t for t in tickers if t not in df.columns or not df[t].notna().any()]
+    if empty:
+        start = (pd.Timestamp.now().normalize() - pd.DateOffset(years=2)).strftime("%Y-%m-%d")
+        got = {t: s for t in empty if (s := _direct_closes(t, start)) is not None and len(s)}
+        if got:
+            extra = pd.DataFrame(got)
+            df = extra if df.empty else df.drop(columns=[c for c in got if c in df.columns]).join(extra, how="outer")
+    return df
 
 
 def price_metrics(px: pd.Series, bench: Optional[pd.Series] = None) -> dict:

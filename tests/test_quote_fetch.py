@@ -187,3 +187,43 @@ def test_epoch_reads_both_kinds_of_trade_time():
     assert prices._epoch(pd.Timestamp(1_700_000_000, unit="s", tz="UTC")) == 1_700_000_000.0
     assert prices._epoch(1_700_000_000) == 1_700_000_000.0
     assert prices._epoch(None) is None and prices._epoch("x") is None and prices._epoch(float("nan")) is None
+
+
+def _bdays(n):
+    return pd.bdate_range("2024-01-01", periods=n)
+
+
+def test_price_stats_drops_a_bad_print(monkeypatch):
+    """One close 100x off was the 52-week high: the stock read as 99% below its high, with a huge drawdown."""
+    import sys
+    import types
+
+    import numpy as np
+    from invest.tools import yahoo
+    idx = _bdays(300)
+    x = pd.Series(np.linspace(40, 50, 300), index=idx)
+    x.iloc[250] *= 100
+    df = pd.DataFrame({"XYZ": x, "SPY": np.linspace(500, 600, 300)}, index=idx)
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(download=lambda *a, **k: pd.concat({"Close": df}, axis=1)))
+    monkeypatch.setattr(yahoo, "_info", lambda t, ttl_s=0: {"currency": "USD"})
+    s = yahoo.price_stats("XYZ")
+    assert s["last"] == 50.0 and s["off_52w_high_pct"] == 0.0 and s["max_drawdown_1y_pct"] > -1
+
+
+def test_price_stats_falls_back_to_the_direct_route(monkeypatch):
+    import sys
+    import types
+
+    import numpy as np
+    from invest import prices as pr
+    from invest.tools import yahoo
+    idx = _bdays(300)
+
+    def down(*a, **k):
+        raise ConnectionError("no answer")
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(download=down))
+    monkeypatch.setattr(yahoo, "_info", lambda t, ttl_s=0: {"currency": "ILA"})
+    series = {"XYZ.TA": pd.Series(np.linspace(4000, 5000, 300), index=idx), "SPY": pd.Series(np.linspace(500, 600, 300), index=idx)}
+    monkeypatch.setattr(pr, "_direct_closes", lambda t, start: series[t])
+    s = yahoo.price_stats("XYZ.TA")
+    assert s["last"] == 50.0 and s["currency"] == "ILS" and s["vs_market_1y_pct"] is not None
