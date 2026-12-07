@@ -418,35 +418,42 @@ class Portfolio:
             if px.empty:
                 return {"base_currency": base, "mode": mode, "points": []}, None
         idx = px.index
-        total = pd.Series(0.0, index=idx)
+        n = len(idx)
+        total = np.zeros(n)
         # Start on the first day where every ticker HELD that day (shares > 0) has a price and, if
         # needed, an exchange rate (a range starting on a weekend: stocks are NaN, crypto is not; NaN
         # must not count as 0). A ticker sold before a newer one was listed no longer cuts the chart,
         # and a series with no closes at all is left out of the choice.
-        ok = pd.Series(True, index=idx)
-        gaps: dict[str, pd.Series] = {}       # per ticker: days it is held but has no price (they push the start)
+        # Plain arrays per column, one conversion each: the loop below runs once per holding over every day.
+        arr = {c: px[c].to_numpy(dtype=float) for c in px.columns}
+        ones = np.ones(n)
+        ok = np.ones(n, dtype=bool)
+        gaps: dict[str, np.ndarray] = {}      # per ticker: days it is held but has no price (they push the start)
         vals: dict[str, pd.Series] = {}       # per ticker: its value each day, NaN where it has no price
         cols: dict[str, tuple] = {}           # per ticker: (closes, rate, shares, currency) for the attribution
         by_ticker: dict[str, list[dict]] = {}
         for r in txs:
             by_ticker.setdefault(r["ticker"], []).append(r)
         for t in tickers:
-            if t not in px or not px[t].notna().any():
+            p = arr.get(t)
+            if p is None or np.isnan(p).all():
                 continue
             cur = assets.get(t, {}).get("currency") or "USD"
-            rate = 1.0 if cur == base else px.get(fx_ticker(cur, base))
+            rate = ones if cur == base else arr.get(fx_ticker(cur, base))
             if rate is None:
                 continue
             if mode == "current":
-                shares = pd.Series(pos[t].shares, index=idx)
+                shares = np.full(n, pos[t].shares)
             else:
-                shares = _held(idx, by_ticker.get(t, []))
-            priced = px[t].notna() if cur == base else px[t].notna() & rate.notna()
-            gaps[t] = (shares > EPS) & ~priced
+                shares = _held(idx, by_ticker.get(t, [])).to_numpy()
+            v = shares * p * rate
+            gaps[t] = (shares > EPS) & np.isnan(v)
             ok &= ~gaps[t]
-            total = total.add((shares * px[t] * rate).fillna(0.0), fill_value=0.0)
-            vals[t] = shares * px[t] * rate
-            cols[t] = (px[t], pd.Series(rate, index=idx) if cur == base else rate, shares, cur)
+            total += np.nan_to_num(v, nan=0.0, posinf=0.0, neginf=0.0)
+            if mode == "current":
+                vals[t] = pd.Series(v, index=idx)
+            cols[t] = (pd.Series(p, index=idx), pd.Series(rate, index=idx), pd.Series(shares, index=idx), cur)
+        total = pd.Series(total, index=idx)
         if mode == "current":
             ch = _chained(vals)
             line, scale = ch.pop("_line", None), ch.pop("_scale", None)
@@ -456,14 +463,15 @@ class Portfolio:
             return out, _frame(line, cols, scale=scale)
         started_by: list[str] = []
         if ok.any():
-            first = ok.idxmax()
-            total = total.loc[first:]
+            k = int(ok.argmax())
+            first = idx[k]
+            total = total.iloc[k:]
             # Which holdings made the chart start late: held, with no price the day before the start. A start a
             # few days in (a weekend, a holiday) is not worth a note.
-            k = idx.get_loc(first)
             if k > 0 and (first - idx[0]).days > 7:
-                started_by = sorted(t for t, g in gaps.items() if bool(g.iloc[k - 1]))
-        pts = [{"date": d.strftime("%Y-%m-%d"), "value": float(v)} for d, v in total.items() if np.isfinite(v)]
+                started_by = sorted(t for t, g in gaps.items() if bool(g[k - 1]))
+        pts = [{"date": d, "value": v} for d, v in zip(total.index.strftime("%Y-%m-%d").tolist(), total.tolist())
+               if np.isfinite(v)]
         out = {"base_currency": base, "mode": mode, "points": thin(pts), "started_by": started_by}
         return out, _frame(total, cols, trades=by_ticker, start=start)
 
@@ -525,28 +533,30 @@ def _frame(line: pd.Series, cols: dict[str, tuple], scale: Optional[pd.Series] =
     for t, (p, x, sh, cur) in cols.items():
         p, x, sh = p.reindex(idx), x.reindex(idx), sh.reindex(idx)
         tr = []
-        for r in (trades or {}).get(t, []):
-            d = pd.Timestamp(r["date"])
-            q = r["shares"] if r["side"] == "buy" else -r["shares"]
-            if start is not None and r["date"] < start:
+        rows = (trades or {}).get(t, [])
+        if rows:
+            if start is not None and any(r["date"] < start for r in rows):
                 held_before = True
-            if d <= idx[0]:
-                tr.append((0, q, r["price"], r["fee"]))
-            else:
-                i = int(idx.searchsorted(d, side="left"))
-                if i < n:
-                    tr.append((i, q, r["price"], r["fee"]))
-        out[t] = {"px": _plain(p), "fx": _plain(x), "sh": [float(v) for v in sh.tolist()], "tr": tr, "cur": cur, "fx_known": True}
+            # Each trade's day: the first shown day on or after its date (one on or before the first day: day 0).
+            at = idx.searchsorted(pd.DatetimeIndex([r["date"] for r in rows]), side="left").tolist()
+            tr = [(i, r["shares"] if r["side"] == "buy" else -r["shares"], r["price"], r["fee"])
+                  for i, r in zip(at, rows) if i < n]
+        out[t] = {"px": _plain(p), "fx": _plain(x), "sh": sh.to_numpy(dtype=float).tolist(), "tr": tr, "cur": cur,
+                  "fx_known": True}
     from_empty = trades is not None and not held_before
     for c in out.values():          # trades up to the first day: part of the starting value, unless the line starts from nothing
         c["tr"] = [r for r in c["tr"] if r[0] > 0 or from_empty]
-    return {"dates": [d.strftime("%Y-%m-%d") for d in idx], "cols": out, "line": [float(v) for v in line.tolist()],
+    return {"dates": idx.strftime("%Y-%m-%d").tolist(), "cols": out, "line": line.to_numpy(dtype=float).tolist(),
             "scale": None if scale is None else [float(v) for v in scale.reindex(idx).fillna(1.0).tolist()],
             "from_empty": from_empty, "missing": []}
 
 
 def _plain(s: pd.Series) -> list[Optional[float]]:
-    return [None if v != v else float(v) for v in s.tolist()]
+    a = s.to_numpy(dtype=float)
+    out: list[Optional[float]] = a.tolist()
+    for i in np.flatnonzero(np.isnan(a)).tolist():
+        out[i] = None
+    return out
 
 
 def attribute(cols: dict[str, dict], n: int, scale: Optional[list[float]] = None, from_empty: bool = False) -> dict[str, dict]:
@@ -560,31 +570,27 @@ def attribute(cols: dict[str, dict], n: int, scale: Optional[list[float]] = None
     `scale`: the chained line's factor per day (today's holdings valued back; 1 once every holding has a price).
     `from_empty`: nothing was held before the first day, so its trades are flows too (the line starts from 0).
     Returns per holding the running totals "price", "fx" and "flow", one per day.
-    Same loop as `attribute` in web/src/local/portfolio.ts."""
+    The same sums as the day-by-day loop of `attribute` in web/src/local/portfolio.ts, as whole-array steps: each day's
+    moves at once, the trades added on their days, then running totals (years of days x dozens of holdings)."""
     out = {}
+    k = np.asarray(scale, dtype=float)[1:n] if scale else 1.0
     for t, c in cols.items():
-        px, fx, sh = c["px"], c["fx"], c["sh"]
-        by_day: dict[int, list[tuple]] = {}
+        px = np.asarray(c["px"], dtype=float)          # None (no price) becomes NaN
+        fx = np.asarray(c["fx"], dtype=float)
+        sh = np.asarray(c["sh"], dtype=float)
+        dp, df, dw = np.zeros(n), np.zeros(n), np.zeros(n)
+        if n > 1:
+            s0 = sh[:-1]
+            ok = (s0 > EPS) & np.isfinite(px[:-1]) & np.isfinite(fx[:-1]) & np.isfinite(px[1:]) & np.isfinite(fx[1:])
+            with np.errstate(invalid="ignore"):
+                dp[1:] = np.where(ok, k * s0 * (px[1:] - px[:-1]) * fx[:-1], 0.0)
+                df[1:] = np.where(ok, k * s0 * px[1:] * (fx[1:] - fx[:-1]), 0.0)
         for d, q, p, f in c["tr"]:
-            by_day.setdefault(d, []).append((q, p, f))
-        cp = cf = cw = 0.0
-        rp, rf, rw = [], [], []
-        for i in range(n):
-            if i > 0:
-                s0 = sh[i - 1]
-                if s0 > EPS and None not in (px[i - 1], fx[i - 1], px[i], fx[i]):
-                    k = scale[i] if scale else 1.0
-                    cp += k * s0 * (px[i] - px[i - 1]) * fx[i - 1]
-                    cf += k * s0 * px[i] * (fx[i] - fx[i - 1])
-            if (i > 0 or from_empty) and px[i] is not None and fx[i] is not None:
-                for q, p, f in by_day.get(i, ()):
-                    flow = (q * p + f) * fx[i]
-                    cw += flow
-                    cp += q * px[i] * fx[i] - flow
-            rp.append(cp)
-            rf.append(cf)
-            rw.append(cw)
-        out[t] = {"price": rp, "fx": rf, "flow": rw}
+            if (d > 0 or from_empty) and np.isfinite(px[d]) and np.isfinite(fx[d]):
+                flow = (q * p + f) * fx[d]
+                dw[d] += flow
+                dp[d] += q * px[d] * fx[d] - flow
+        out[t] = {"price": np.cumsum(dp).tolist(), "fx": np.cumsum(df).tolist(), "flow": np.cumsum(dw).tolist()}
     return out
 
 
@@ -603,12 +609,13 @@ def line_parts(frame: dict) -> Optional[dict]:
     parts = attribute(frame["cols"], n, frame["scale"], frame["from_empty"])
     if not n or not _adds_up(parts, frame["line"], frame["from_empty"], n - 1):
         return None
-    keep = [i for i in range(n) if np.isfinite(frame["line"][i])]
-    keep = [keep[i] for i in _thin_idx(len(keep))]
+    keep = np.flatnonzero(np.isfinite(np.asarray(frame["line"], dtype=float)))
+    keep = keep[_thin_idx(len(keep))]
     tickers = sorted(parts)
+    flow = sum((np.asarray(parts[t]["flow"]) for t in tickers), np.zeros(n))
     return {"tickers": tickers,
-            "gain": [[round(parts[t]["price"][i] + parts[t]["fx"][i], 2) for i in keep] for t in tickers],
-            "flow": [round(sum(parts[t]["flow"][i] for t in tickers), 2) for i in keep]}
+            "gain": [np.round((np.asarray(parts[t]["price"]) + np.asarray(parts[t]["fx"]))[keep], 2).tolist() for t in tickers],
+            "flow": np.round(flow[keep], 2).tolist()}
 
 
 def explain(frame: Optional[dict], base: str) -> dict:
@@ -630,11 +637,12 @@ def explain(frame: Optional[dict], base: str) -> dict:
         start_v = 0.0 if frame["from_empty"] else c["sh"][0] * (c["px"][0] or 0.0) * (c["fx"][0] or 0.0)
         put_in = sum(max(0.0, (q * pr + f) * c["fx"][d]) for d, q, pr, f in c["tr"] if c["fx"][d] is not None)
         at_work += start_v + put_in
-        gain = p["price"][-1] + p["fx"][-1]
-        if abs(gain) < 0.005 and abs(p["flow"][-1]) < 0.005:
+        price, fx, flow = p["price"][-1], p["fx"][-1], p["flow"][-1]
+        gain = price + fx
+        if abs(gain) < 0.005 and abs(flow) < 0.005:
             continue
-        rows.append({"ticker": t, "currency": c["cur"], "gain": gain, "price": p["price"][-1],
-                     "fx": p["fx"][-1] if c["cur"] != base and c["fx_known"] else None, "flow": p["flow"][-1],
+        rows.append({"ticker": t, "currency": c["cur"], "gain": gain, "price": price,
+                     "fx": fx if c["cur"] != base and c["fx_known"] else None, "flow": flow,
                      "pct": gain / (start_v + put_in) if start_v + put_in > EPS else None})
     rows.sort(key=lambda r: (-abs(r["gain"]), r["ticker"]))
     start_value = 0.0 if frame["from_empty"] else frame["line"][0]
