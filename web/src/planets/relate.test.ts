@@ -18,6 +18,15 @@ describe("what a link means", () => {
     expect(relation(S, one("A"), one("C"), ["A", "B", "C", "D"]).same).toBe(0);
   });
 
+  it("keeps a move made over a day one exchange was shut", () => {
+    // B's exchange is shut on d3: its move from d2 to d4 counts on d4 instead of being lost
+    const G: Series = { dates: ["d1", "d2", "d3", "d4"], c: {
+      A: [100, 100, 100, 110], B: [50, 50, null, 55], C: [100, 100, 100, 90], D: [20, 20, 20, 18] } };
+    const r = relation(G, one("A"), one("B"), ["A", "B", "C", "D"]);
+    expect(r.same).toBe(1);
+    expect(r.top[0].d).toBe("d4");
+  });
+
   it("weights a sector by market cap", () => {
     const ms = [mk("A", "A Co", "Tech", 3e9), mk("B", "B Co", "Tech", 1e9), mk("C", "C Co", "Energy")];
     expect(sectorGroup("Tech", ms).members).toEqual([{ t: "A", w: 3e9 }, { t: "B", w: 1e9 }]);

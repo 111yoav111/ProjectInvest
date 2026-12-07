@@ -13,7 +13,17 @@ export type Relation = {
   top: SharedDay[];                                         // the strongest days they moved the same way beyond the planet
 };
 
-const logRet = (cs: (number | null)[]) => cs.map((v, i) => (i && v != null && cs[i - 1] != null && cs[i - 1]! > 0 && v > 0 ? Math.log(v / cs[i - 1]!) : null));
+/** Each day's log return from the stock's own last close, so a move over a day its exchange was shut is kept
+ *  (as the server's planets.log_returns). */
+function logRet(cs: (number | null)[]): (number | null)[] {
+  let prev: number | null = null;
+  return cs.map((v) => {
+    if (v == null || !(v > 0)) return null;
+    const r = prev != null ? Math.log(v / prev) : null;
+    prev = v;
+    return r;
+  });
+}
 
 /** The planet's average daily move (each stock alike), the yardstick for "beyond the market". */
 export function planetMove(series: Series, tickers: string[]): (number | null)[] {
