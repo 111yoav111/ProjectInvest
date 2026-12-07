@@ -106,15 +106,23 @@ def _adhoc_store(ticker: str) -> Path:
     return path
 
 
-def _prune_adhoc(days: float = 3.0) -> None:
-    """Ad-hoc stores are a day's cache of public prices (~1.5 MB per ticker): drop the ones nobody used for days."""
+def _prune_adhoc(days: float = 3.0, keep: int = 30) -> None:
+    """Ad-hoc stores are a day's cache of public prices (~1.5 MB per ticker): drop the ones nobody used for days, and
+    beyond the newest `keep` (a day of browsing many tickers stays under ~50 MB)."""
     cutoff = time.time() - days * 86400
+    files = []
     for f in _stores().glob("adhoc_*"):
         try:
-            if f.stat().st_mtime < cutoff:
-                f.unlink()
+            files.append((f.stat().st_mtime, f))
         except OSError:
             pass
+    files.sort(reverse=True)
+    for i, (mt, f) in enumerate(files):
+        if mt < cutoff or i >= keep:
+            try:
+                f.unlink()
+            except OSError:
+                pass
 
 
 def search(ticker: str, window: str = "3m", end: Optional[str] = None, universe: str = "auto",

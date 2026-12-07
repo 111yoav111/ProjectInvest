@@ -504,6 +504,11 @@ def main(argv=None) -> int:
 
     # Libraries (yfinance) print errors to stdout; keep stdout pure JSON for the agent.
     sys.stdout = sys.stderr
+    try:                                          # the caches stay small without the server too (twice a day at most)
+        from ..cleanup import run as cleanup
+        cleanup()
+    except Exception:
+        pass
     fresh, gov, patterns, peers, scan, universe, yahoo = (_Lazy(n) for n in ("fresh", "gov", "patterns", "peers", "scan", "universe", "yahoo"))
     t = getattr(a, "ticker", None)
     try:

@@ -30,6 +30,7 @@ _slot = [0.0]                            # monotonic time of the last request sl
 GAP = 0.125                              # 8 requests a second at most (the SEC allows 10)
 _client: list = []                       # one kept-alive connection pool: no new TLS handshake per filing
 TTL = 3600
+CACHE_MAX = 300                  # answers kept in memory (filing texts can be MBs each)
 
 
 class NeedsContact(RuntimeError):
@@ -69,7 +70,13 @@ def _cached(key: str, fn):
         return hit[1]
     v = fn()
     with _lock:
-        _cache[key] = (time.time(), v)
+        now = time.time()
+        _cache[key] = (now, v)
+        if len(_cache) > CACHE_MAX:              # a long-running server: expired answers out, then the oldest
+            for k in [k for k, (at, _) in _cache.items() if now - at >= TTL]:
+                del _cache[k]
+            for k in sorted(_cache, key=lambda k: _cache[k][0])[:max(0, len(_cache) - CACHE_MAX)]:
+                del _cache[k]
     return v
 
 

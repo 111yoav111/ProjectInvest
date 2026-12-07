@@ -296,8 +296,9 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         from .tools.__main__ import UNATTENDED_KEY
         db.set_json(UNATTENDED_KEY, None)      # a scheduled run's edit lock left by a crash ends when the server starts again
         if background:
-            from . import scheduler
+            from . import cleanup, scheduler
             task = asyncio.create_task(scheduler.loop(db, pf, runner))
+            asyncio.get_running_loop().run_in_executor(None, lambda: cleanup.run(inbox=True))   # caches stay small
         try:
             yield
         finally:
