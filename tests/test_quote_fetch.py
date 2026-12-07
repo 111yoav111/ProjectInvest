@@ -141,3 +141,49 @@ def test_snapshot_still_converts_a_currency_first_seen_in_the_prices(db, monkeyp
     p.calls.clear()
     s = pf.snapshot()
     assert p.calls == [["XYZ.TA"], ["ILSUSD=X"]] and s["total_value"] == pytest.approx(10 * 50 * 0.25)
+
+
+def test_trade_time_comes_with_the_quote_and_is_not_asked_again(monkeypatch):
+    """`quote` used to ask for every symbol's last trade time in a second request; the quote's own answer has it."""
+    import yfinance as yf
+    from invest import yahoo_direct
+    from invest.tools import fresh
+
+    class Yf:
+        fast_info = {"currency": "USD", "lastPrice": 200.0, "regularMarketPreviousClose": 196.0, "open": 197.0}
+
+        def get_history_metadata(self):
+            return {"regularMarketTime": pd.Timestamp(1_700_000_000, unit="s", tz="UTC")}
+
+    class Broken:
+        @property
+        def fast_info(self):
+            raise KeyError("currency")
+    monkeypatch.setattr(prices.YF, "until", 0.0)
+    monkeypatch.setattr(prices.YFinanceProvider, "_cur_cache", {})
+    monkeypatch.setattr(yf, "Ticker", lambda t: Yf() if t == "AAPL" else Broken())
+    monkeypatch.setattr(yahoo_direct, "quote", lambda t: {"price": 14060.0, "prev_close": 13970.0, "currency": "ILA",
+                                                          "time": 1_700_000_300})
+    monkeypatch.setattr(prices, "us_market_state", lambda now=None: "open")
+    monkeypatch.setattr(fresh, "_provider", lambda: prices.YFinanceProvider())
+    asked = []
+    out = fresh.quote(["AAPL", "XYZ.TA"], trade_time=lambda t: asked.append(t))
+    assert asked == []
+    assert out["quotes"]["AAPL"]["last_trade"] == fresh._ny(1_700_000_000).strftime("%Y-%m-%d %H:%M ET")
+    assert out["quotes"]["XYZ.TA"]["last_trade"] == fresh._ny(1_700_000_300).strftime("%Y-%m-%d %H:%M ET")
+    assert out["quotes"]["XYZ.TA"]["price"] == 140.6
+
+
+def test_a_quote_without_its_trade_time_still_gets_one(monkeypatch):
+    from invest.tools import fresh
+    monkeypatch.setattr(prices, "us_market_state", lambda now=None: "open")
+    monkeypatch.setattr(fresh, "_provider", FakeProvider)
+    asked = []
+    out = fresh.quote(["AAPL"], trade_time=lambda t: asked.append(t) or 1_700_000_000.0)
+    assert asked == ["AAPL"] and out["quotes"]["AAPL"]["last_trade"]
+
+
+def test_epoch_reads_both_kinds_of_trade_time():
+    assert prices._epoch(pd.Timestamp(1_700_000_000, unit="s", tz="UTC")) == 1_700_000_000.0
+    assert prices._epoch(1_700_000_000) == 1_700_000_000.0
+    assert prices._epoch(None) is None and prices._epoch("x") is None and prices._epoch(float("nan")) is None

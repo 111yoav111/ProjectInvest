@@ -33,6 +33,7 @@ class Quote:
     fetched_at: float
     market_state: Optional[str] = None      # open | pre | post | closed | 24h (US-listed and crypto only)
     ext: Optional[dict] = None              # {"session": "pre"|"post", "price", "change_pct", "time"}
+    trade_time: Optional[float] = None      # epoch seconds of the last regular-session trade, from the same answer
 
     @property
     def change_pct(self) -> Optional[float]:
@@ -246,6 +247,15 @@ class _Breaker:
 YF = _Breaker()
 
 
+def _epoch(v) -> Optional[float]:
+    """A trade time as epoch seconds (yfinance gives a Timestamp, the chart answer a number), or None."""
+    try:
+        x = float(v.timestamp()) if hasattr(v, "timestamp") else float(v) if v else None
+    except (TypeError, ValueError):
+        return None
+    return x if x and x == x and x > 0 else None
+
+
 def _num(fi, key: str) -> Optional[float]:
     """One optional field of yfinance's fast_info (it raises for a field Yahoo left out)."""
     try:
@@ -275,7 +285,8 @@ class YFinanceProvider:
         """The quote through yfinance, or why it failed."""
         import yfinance as yf
         try:
-            fi = yf.Ticker(t).fast_info
+            tk = yf.Ticker(t)
+            fi = tk.fast_info
             # A symbol's currency never changes: asking yfinance for it costs a whole extra chart
             # request per symbol per refresh, so it is looked up once and remembered. Only currencies
             # that came with a real answer are remembered (a failed lookup is never cached).
@@ -290,9 +301,13 @@ class YFinanceProvider:
             if price is None or price != price:  # NaN
                 raise ValueError("no price in the answer")
             price, prev = confirm_quote(price, prev, normalize_currency(cur_raw, _num(fi, "open"))[1])
+            try:                    # read from the chart answer the price came in (no extra request)
+                when = _epoch(tk.get_history_metadata().get("regularMarketTime"))
+            except Exception:
+                when = None
             self.errors.pop(t, None)
             YF.worked()
-            return Quote(t, float(price), float(prev) if prev else None, cur, time.time())
+            return Quote(t, float(price), float(prev) if prev else None, cur, time.time(), trade_time=when)
         except Exception as e:  # network, rate limit, or yfinance's "possibly delisted" for a failed download
             YF.failed()
             return f"{type(e).__name__}: {str(e)[:100]}"
@@ -308,7 +323,7 @@ class YFinanceProvider:
             self._cur_cache[t] = d["currency"]          # the currency that came with this answer
             self.errors.pop(t, None)
             log.debug("quote for %s via the direct route (yfinance: %s)", t, first)
-            return Quote(t, float(price), float(prev) if prev else None, cur, time.time())
+            return Quote(t, float(price), float(prev) if prev else None, cur, time.time(), trade_time=_epoch(d.get("time")))
         except KeyError:
             self.errors[t] = "Yahoo has no such symbol (check it: Tel Aviv .TA, London .L, crypto -USD)"
         except Exception as e:

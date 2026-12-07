@@ -68,8 +68,12 @@ def quote(tickers: list[str], trade_time: Callable[[str], Optional[float]] = _tr
     from ..prices import QuoteCache
     tickers = list(dict.fromkeys(t.strip().upper() for t in tickers if t.strip()))[:25]
     qs = QuoteCache(_provider(), ttl=0).get(tickers, force=True)
-    with ThreadPoolExecutor(min(8, max(1, len(qs)))) as ex:
-        times = dict(zip(qs, ex.map(trade_time, qs)))
+    # The trade time came with each quote's own answer; only a quote without one is asked again (one request each).
+    times = {t: q.trade_time for t, q in qs.items() if q.trade_time}
+    ask = [t for t in qs if t not in times]
+    if ask:
+        with ThreadPoolExecutor(min(8, len(ask))) as ex:
+            times.update(zip(ask, ex.map(trade_time, ask)))
     n = _ny()
     out: dict[str, Any] = {}
     for t, q in qs.items():
