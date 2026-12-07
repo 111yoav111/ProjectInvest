@@ -192,9 +192,8 @@ def _panel() -> Optional[pd.DataFrame]:
 
 
 def _bars(tickers: list[str]) -> pd.DataFrame:
-    import yfinance as yf
-    df = yf.download(tickers, period="2y", auto_adjust=True, progress=False)["Close"]
-    return df.to_frame(tickers[0]) if isinstance(df, pd.Series) else df
+    from .yahoo_cache import closes
+    return closes(tickers)                # two years of daily closes, shared with the brief's other blocks
 
 
 def _release(ticker: str, settings: Optional[dict]) -> tuple[Optional[str], Optional[str], Optional[str]]:

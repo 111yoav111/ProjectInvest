@@ -70,14 +70,12 @@ def find_peers(ticker: str, n: int = 6) -> dict:
 
 def compare(ticker: str, n: int = 6) -> dict:
     """Peer table: price momentum + growth/margins/valuation, computed here."""
-    import yfinance as yf
     p = find_peers(ticker, n)
     tickers = [ticker] + p["peers"]
     with ThreadPoolExecutor(8) as ex:
         infos = dict(zip(tickers, ex.map(lambda t: _safe_info(t), tickers)))
-    px = yf.download(tickers, period="14mo", auto_adjust=True, progress=False)["Close"]
-    if isinstance(px, pd.Series):
-        px = px.to_frame(tickers[0])
+    from .yahoo_cache import closes
+    px = closes(tickers)                  # 2 years, shared with the brief's other blocks (the metrics use the last year)
     rows = []
     for t in tickers:
         i = infos.get(t) or {}

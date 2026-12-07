@@ -108,3 +108,12 @@ def _yfinance_route_open():
     prices.YF.n, prices.YF.until = 0, 0.0
     yield
     prices.YF.n, prices.YF.until = 0, 0.0
+
+
+@pytest.fixture(autouse=True)
+def _shared_yahoo_reads_cleared():
+    """The tools' shared Yahoo reads (tools/yahoo_cache.py) are per process: each test starts and ends with none."""
+    from invest.tools import yahoo_cache
+    yahoo_cache.reset()
+    yield
+    yahoo_cache.reset()

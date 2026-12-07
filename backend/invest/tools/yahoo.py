@@ -15,8 +15,9 @@ DAY = 86400
 
 
 def _t(ticker: str):
-    import yfinance as yf
-    return yf.Ticker(ticker)
+    """The process's shared yfinance Ticker for `ticker` (yahoo_cache): blocks asking for the same Yahoo data share one read."""
+    from .yahoo_cache import ticker as shared
+    return shared(ticker)
 
 
 def _info(ticker: str, ttl_s: float = 6 * 3600) -> dict:
@@ -320,14 +321,8 @@ def _closes_2y(tickers: list[str]) -> pd.DataFrame:
     """Two years of daily closes (raw units), one bulk download; a symbol it leaves empty (it fails as a whole when
     yfinance gets no answer from Yahoo) comes from the plain chart route instead, like the app's price history."""
     from ..prices import _direct_closes
-    import yfinance as yf
-    try:
-        df = yf.download(tickers, period="2y", auto_adjust=True, progress=False)["Close"]
-        if isinstance(df, pd.Series):
-            df = df.to_frame(tickers[0])
-        df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
-    except Exception:
-        df = pd.DataFrame()
+    from .yahoo_cache import closes
+    df = closes(tickers)                  # shared with tape and peers: one download per symbol per run
     empty = [t for t in tickers if t not in df.columns or not df[t].notna().any()]
     if empty:
         start = (pd.Timestamp.now().normalize() - pd.DateOffset(years=2)).strftime("%Y-%m-%d")
