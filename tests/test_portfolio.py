@@ -242,3 +242,17 @@ def test_today_counts_a_holding_sold_out_today(db, provider):
     assert s["missing_quotes"] == []
     live = p.attribution(None)
     assert live["exact"] and live["end_value"] - live["start_value"] - live["flows"] == pytest.approx(s["day_change"])
+
+
+def test_a_holding_typed_today_counts_from_the_last_close(db, provider):
+    """"I own 10 AAPL at an average of $100", typed today: not a purchase made today at $100. Today's change is the move
+    since the last close (not the whole gain since the purchase), on the dashboard and in the 1D attribution."""
+    p = pf(db, provider)
+    p.set_shares("AAPL", 10, 100)
+    s = p.snapshot()
+    assert s["holdings"][0]["day_change"] == pytest.approx(10 * (200 - 196))
+    assert s["day_change_pct"] == pytest.approx(4 / 196)
+    assert s["total_pl"] == pytest.approx(1000)                     # the whole gain is the P/L, not today's change
+    live = p.attribution(None)
+    assert live["exact"] and live["gain"] == pytest.approx(40) and live["flows"] == pytest.approx(0)
+    assert day_change([dict(tx(1, "buy", 10, 100, "2026-03-10"), source="amount")], "2026-03-10", 200, 196) == (40, 1960)

@@ -79,11 +79,17 @@ function group(holdings: Holding[], key: "sector" | "kind", cash: number): Group
 /** One holding since the last close, as day_change in backend/invest/portfolio.py: [change, the amount it is measured
  *  against]. Shares held before today count from the last close; shares bought today from the price paid (fee included,
  *  as in the average cost); shares sold today at their sale price. Rows in today's share units. */
+/** Does this row count from the last close? As held_before in backend/invest/portfolio.py: a trade made before today,
+ *  or a typed holding ("I own N shares at an average of X"), whatever day it was typed: not a purchase made today at X. */
+export function heldBefore(t: Tx, today: string): boolean {
+  return t.date < today || (t.source || "trade") !== "trade";
+}
+
 export function dayChange(txs: Tx[], today: string, price: number, prevClose: number | null): [number | null, number | null] {
   let s0 = 0, s1 = 0, paid = 0, got = 0;
   for (const t of txs) {
     const n = t.side === "buy" ? t.shares : -t.shares;
-    if (t.date < today) s0 += n;
+    if (heldBefore(t, today)) s0 += n;
     else if (t.side === "buy") paid += t.shares * t.price + t.fee;
     else got += t.shares * t.price - t.fee;
     s1 += n;
@@ -96,7 +102,7 @@ export function dayChange(txs: Tx[], today: string, price: number, prevClose: nu
  *  not a holding row any more, but the move from the last close to the sale price is part of today's change. */
 export function closedToday(txs: Tx[], today: string = localToday()): string[] {
   const open = openPositions(txs);
-  return [...new Set(txs.filter((t) => t.date >= today && !open.has(t.ticker)).map((t) => t.ticker))].sort();
+  return [...new Set(txs.filter((t) => !heldBefore(t, today) && !open.has(t.ticker)).map((t) => t.ticker))].sort();
 }
 function localToday() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 
@@ -433,9 +439,9 @@ export function explain(frame: Frame | null, base: string): Attribution {
 export function liveFrame(args: { txs: Tx[]; today: string; base: string; quotes: Record<string, QuoteLike>;
                                   fxQuote: (cur: string) => { price: number; prev_close: number | null } | null }): Frame | null {
   const { txs, today, base, quotes, fxQuote } = args;
-  const before = buildPositions(txs.filter((t) => t.date < today));
+  const before = buildPositions(txs.filter((t) => heldBefore(t, today)));
   const trades = new Map<string, Tx[]>();
-  for (const r of txs) if (r.date >= today) { if (!trades.has(r.ticker)) trades.set(r.ticker, []); trades.get(r.ticker)!.push(r); }
+  for (const r of txs) if (!heldBefore(r, today)) { if (!trades.has(r.ticker)) trades.set(r.ticker, []); trades.get(r.ticker)!.push(r); }
   const tickers = [...new Set([...[...before].filter(([, p]) => p.shares > EPS).map(([t]) => t), ...trades.keys()])].sort();
   if (!tickers.length) return null;
   const cols: Record<string, FrameCol> = {};

@@ -50,4 +50,12 @@ describe("today's change", () => {
     expect(s.day_change).toBeCloseTo(40 + nvda);
     expect(s.day_change_pct).toBeCloseTo((40 + nvda) / (10 * 196 + 5 * 102));
   });
+
+  it("a holding typed today counts from the last close", () => {   // as test_a_holding_typed_today_counts_from_the_last_close
+    const typed: Tx = { ...tx(1, "buy", 10, 100, today), source: "shares" };
+    expect(dayChange([typed], today, 200, 196)).toEqual([40, 1960]);
+    const s = snapshot({ txs: [typed], cash: {}, base: "USD", provider: "test", today, assets: {}, quotes: { AAPL: q(200, 196) }, fx: () => 1 });
+    expect(s.day_change).toBeCloseTo(40);
+    expect(s.total_pl).toBeCloseTo(1000);
+  });
 });

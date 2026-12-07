@@ -82,14 +82,21 @@ def build_positions(txs: list[dict]) -> dict[str, Position]:
     return pos
 
 
+def held_before(t: dict, today: str) -> bool:
+    """Does this row count from the last close? A trade made before today does; so does a typed holding ("I own N shares
+    at an average of X"), whatever day it was typed: it is not a purchase made today at X, and counting it from X would
+    show its whole gain as today's change."""
+    return t["date"] < today or (t.get("source") or "trade") != "trade"
+
+
 def day_change(txs: list[dict], today: str, price: float, prev_close: Optional[float]) -> tuple[Optional[float], Optional[float]]:
     """One holding since the last close: (change, the amount it is measured against). Shares held before today
-    count from the last close; shares bought today from the price paid (fee included, as in the average cost);
-    shares sold today at their sale price. Rows in today's share units (split-adjusted)."""
+    count from the last close (and typed holdings: `held_before`); shares bought today from the price paid (fee
+    included, as in the average cost); shares sold today at their sale price. Rows in today's share units (split-adjusted)."""
     s0 = s1 = paid = got = 0.0
     for t in txs:
         n = t["shares"] if t["side"] == "buy" else -t["shares"]
-        if t["date"] < today:
+        if held_before(t, today):
             s0 += n
         elif t["side"] == "buy":
             paid += t["shares"] * t["price"] + t["fee"]
@@ -107,7 +114,7 @@ def closed_today(txs: list[dict], today: str) -> list[str]:
     """Tickers no longer held that traded today (a whole holding sold today): not a holding row any more, but the move
     from the last close to the sale price is part of today's change, as in the "since the last close" attribution."""
     open_ = {t for t, p in build_positions(txs).items() if p.shares > EPS}
-    return sorted({t["ticker"] for t in txs if t["date"] >= today} - open_)
+    return sorted({t["ticker"] for t in txs if not held_before(t, today)} - open_)
 
 
 class Portfolio:
@@ -492,10 +499,10 @@ class Portfolio:
         with today's trades as flows."""
         txs = self._txs()
         today = dt.date.today().isoformat()
-        before = build_positions([t for t in txs if t["date"] < today])
+        before = build_positions([t for t in txs if held_before(t, today)])
         trades: dict[str, list[dict]] = {}
         for r in txs:
-            if r["date"] >= today:
+            if not held_before(r, today):
                 trades.setdefault(r["ticker"], []).append(r)
         tickers = sorted({t for t, p in before.items() if p.shares > EPS} | set(trades))
         if not tickers:
