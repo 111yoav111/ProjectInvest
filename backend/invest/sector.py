@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import math
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import Optional
 
@@ -54,38 +55,54 @@ def detail(name: str, quotes, extra: Optional[list[str]] = None) -> dict:
     bench = t["benchmark"]
     tickers = list(dict.fromkeys([*(cfg["leaders"] if cfg else []), *(extra or [])]))
     want = tickers + ([bench] if cfg and cfg["etf"] != bench else [])
-    closes = pd.DataFrame()
-    if want:
-        closes = yf.download(want, period="13mo", auto_adjust=True, progress=False, threads=True)["Close"]
-        if isinstance(closes, pd.Series):
-            closes = closes.to_frame(want[0])
+    # Every part is its own Yahoo request: the year of closes, each company's name (one request per stock), the
+    # sector fund's page and its news. All start at once; the page waits for the slowest, not for all in a row.
+
+    def download() -> pd.DataFrame:
+        if not want:
+            return pd.DataFrame()
+        got = yf.download(want, period="13mo", auto_adjust=True, progress=False, threads=True)["Close"]
+        return got.to_frame(want[0]) if isinstance(got, pd.Series) else got
+
+    def info_or_empty(tk: str) -> dict:
+        try:
+            return _info(tk)
+        except Exception:
+            return {}
+
+    def etf_page() -> Optional[dict]:
+        try:
+            return stock.detail(cfg["etf"], quotes) if cfg else None
+        except Exception:
+            return None
+
+    def more_news() -> list[dict]:
+        try:
+            return [{"title": h["title"], "publisher": h.get("publisher"), "url": h["url"], "time": None}
+                    for h in news(cfg["etf"] if cfg else name, 6).get("headlines", [])
+                    if h.get("title") and str(h.get("url", "")).startswith("http")]
+        except Exception:
+            return []
+    ex = ThreadPoolExecutor(8)
+    f_closes, f_etf, f_news = ex.submit(download), ex.submit(etf_page), ex.submit(more_news)
+    f_info = {tk: ex.submit(info_or_empty, tk) for tk in tickers}
+    ex.shutdown(wait=False)
+    closes = f_closes.result()
     members = []
     for tk in tickers:
         if tk not in closes:
             continue
         s = member_stats(closes[tk])
-        try:
-            info = _info(tk)
-        except Exception:
-            info = {}
+        info = f_info[tk].result()
         members.append({"ticker": tk, "name": (info.get("shortName") or tk), "currency": info.get("currency") or "USD",
                         **{k: s[k] for k in ("price", "change_pct", "ret_3m", "ret_1y", "volatility")}})
     b = member_stats(closes[bench]) if cfg and bench in closes else None
-    etf_detail = None
+    etf_detail = f_etf.result()
     headlines: list[dict] = []
-    if cfg:
-        try:
-            etf_detail = stock.detail(cfg["etf"], quotes)
-            headlines = etf_detail.pop("news", [])
-            etf_detail["news"] = []
-        except Exception:
-            etf_detail = None
-    try:
-        for h in news(cfg["etf"] if cfg else name, 6).get("headlines", []):
-            if h.get("title") and str(h.get("url", "")).startswith("http"):
-                headlines.append({"title": h["title"], "publisher": h.get("publisher"), "url": h["url"], "time": None})
-    except Exception:
-        pass
+    if etf_detail is not None:
+        headlines = etf_detail.pop("news", [])
+        etf_detail["news"] = []
+    headlines += f_news.result()
     seen, uniq = set(), []
     for h in headlines:
         if h["title"] not in seen:

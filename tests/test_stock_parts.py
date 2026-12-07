@@ -35,3 +35,38 @@ def test_analyst_mix_reads_only_the_counts_and_the_recent_actions(monkeypatch):
     assert FakeTicker.asked == ["summary", "actions"]
     assert m["mix"] == {"strong_buy": 3, "buy": 4, "hold": 2, "sell": 1, "strong_sell": 0} and m["buy_pct"] == 0.7
     assert [(x["firm"], x["action"], x["grade"]) for x in m["recent"]] == [("A", "up", "Buy"), ("B", "main", "Hold")]   # 120 days
+
+
+def test_sector_page_reads_its_parts_side_by_side(monkeypatch):
+    import threading
+    import time
+
+    import numpy as np
+    import yfinance as yf
+
+    from invest import sector
+    cfg = sector.table()["sectors"]["Energy"]
+    names = cfg["leaders"] + [sector.table()["benchmark"]]
+    idx = pd.bdate_range("2025-01-01", periods=300)
+    closes = pd.DataFrame({t: 50 + np.arange(300) * (k + 1) / 100 for k, t in enumerate(names)}, index=idx)
+    running, most = [0], [0]
+    lock = threading.Lock()
+
+    def slow(v):                                   # each Yahoo part takes 50 ms; count how many run at once
+        with lock:
+            running[0] += 1
+            most[0] = max(most[0], running[0])
+        time.sleep(0.05)
+        with lock:
+            running[0] -= 1
+        return v
+    monkeypatch.setattr(yf, "download", lambda *a, **k: slow(pd.concat({"Close": closes}, axis=1)))
+    monkeypatch.setattr("invest.tools.yahoo._info", lambda t: slow({"shortName": f"{t} Corp", "currency": "USD"}))
+    monkeypatch.setattr("invest.tools.yahoo.news", lambda t, n=6: slow({"headlines": [{"title": "Oil", "url": "https://x.test/o"}]}))
+    monkeypatch.setattr("invest.stock.detail", lambda t, q: slow({"ticker": t, "news": [{"title": "Fund", "url": "https://x.test/f"}]}))
+    t0 = time.perf_counter()
+    d = sector.detail("Energy", None)
+    assert time.perf_counter() - t0 < 0.05 * 4 and most[0] >= 4        # was one after another: 50 ms x (3 + 8)
+    assert [m["ticker"] for m in d["members"]] == cfg["leaders"] and d["members"][0]["name"] == f"{cfg['leaders'][0]} Corp"
+    assert [h["title"] for h in d["news"]] == ["Fund", "Oil"] and d["etf_detail"]["news"] == []
+    assert d["benchmark"]["ret_1y"] is not None
