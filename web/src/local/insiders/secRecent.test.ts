@@ -22,6 +22,10 @@ describe("recent filings", () => {
     expect(d.buys.map((b) => b.name)).toEqual(["Jane Roe"]);
     expect(asked.sort()).toEqual(["0001-25-000004", "0001-25-000005"]);
   });
+  it("a Form 4 that cannot be read gives no rows, not an error", async () => {
+    const d = await recentFrom("ABC", 42, RECENT, "2025-03-01", async (a) => (a === "0001-25-000005" ? null : ROWS[a] ?? []));
+    expect(d.buys).toEqual([]);
+  });
   it("reads at most a few Form 4s", async () => {
     const asked: string[] = [];
     await recentFrom("ABC", 42, RECENT, "2025-01-01", async (a) => { asked.push(a); return []; }, 1);

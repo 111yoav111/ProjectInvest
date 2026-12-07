@@ -116,13 +116,15 @@ export async function companyInsiders(ticker: string, contact = ""): Promise<Com
     if (!yp) gaps.push(`Biggest holders did not load (${(y as PromiseRejectedResult).reason?.message ?? "Yahoo"}).`);
     if (sec.status === "fulfilled") {
       const rows = sec.value.rows;
+      if (sec.value.failed) gaps.push(`${sec.value.failed} of the latest ${sec.value.filings} SEC Form 4 filings could not be read (asked again soon).`);
       data = { ...(yp ?? { institutions: [], funds: [], ownership: null, sources: {} }), insider_trades: rows, insider_summary: summaryOf(rows),
                insider_source: "SEC Form 4 (official)", gaps, sources: { ...(yp?.sources ?? {}), sec: sec.value.source } };
     } else if (yp) {
       data = { ...yp, insider_source: "Yahoo Finance", gaps: [...yp.gaps, `SEC Form 4 did not load (${sec.reason?.message ?? "error"}); showing Yahoo's list.`] };
     } else throw sec.reason;
   }
-  cache.set(key, { at: Date.now(), data });
+  // An answer with a gap is asked again after a minute instead of ten (the PC's shorter cache for a partial answer).
+  cache.set(key, { at: data.gaps?.length ? Date.now() - 540000 : Date.now(), data });
   return data;
 }
 export function resetCompanySession() { session = null; cache.clear(); }

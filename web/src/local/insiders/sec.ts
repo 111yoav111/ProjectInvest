@@ -91,29 +91,30 @@ export function rowsOf(xml: string, source: string): InsiderTrade[] {
   return f.trades.map((t) => ({ date: t.day, name: f.name, role: f.role || null, kind: CODES[t.code] ?? "other", shares: t.shares || null,
     price: t.price || null, value: t.shares && t.price ? t.shares * t.price : null, text: null, direct: t.direct, planned_10b5_1: f.plan, source }));
 }
-/** One filed Form 4's rows, read once per app session (a filed Form 4 never changes); [] when it cannot be read. */
-async function form4Rows(c: number, acc: string, doc: string, contact: string): Promise<InsiderTrade[]> {
+/** One filed Form 4's rows, read once per app session (a filed Form 4 never changes); null when it cannot be read (then it
+ *  is asked again next time, and the caller counts it: never shown as "no trades"; the PC's _form4_rows). */
+async function form4Rows(c: number, acc: string, doc: string, contact: string): Promise<InsiderTrade[] | null> {
   const hit = filings.get(acc);
   if (hit) return hit;
   const dir = `https://www.sec.gov/Archives/edgar/data/${c}/${acc.replace(/-/g, "")}`;
   try {
     const x = await secText(`${dir}/${doc.split("/").pop()}`, contact);
-    if (x == null) return [];
+    if (x == null) return null;
     const rows = rowsOf(x, `${dir}/${acc}-index.htm`);
     filings.set(acc, rows);
     return rows;
-  } catch (e) { if (e instanceof SecRefused) throw e; return []; }
+  } catch (e) { if (e instanceof SecRefused) throw e; return null; }
 }
 type Recent = { form: string[]; accessionNumber: string[]; primaryDocument: string[]; filingDate: string[]; items?: string[] };
 /** The latest `limit` Form 4s of this company, read 3 at a time (the SEC allows 10 requests a second). */
-export async function secInsiderTrades(ticker: string, contact: string, limit = 40): Promise<{ rows: InsiderTrade[]; source: string }> {
+export async function secInsiderTrades(ticker: string, contact: string, limit = 40): Promise<{ rows: InsiderTrade[]; source: string; filings: number; failed: number }> {
   try {
     const c = await cik(ticker, contact);
     const sub = await secJson<{ filings?: { recent?: Recent } }>(`https://data.sec.gov/submissions/CIK${String(c).padStart(10, "0")}.json`, contact);
     const r = sub.filings?.recent;
     const docs = r ? r.form.map((f, i) => ({ f, acc: r.accessionNumber[i], doc: r.primaryDocument[i] })).filter((x) => x.f === "4").slice(0, limit) : [];
     const per = await pool(docs, 3, ({ acc, doc }) => form4Rows(c, acc, doc, contact));
-    return { rows: per.flat().sort((a, b) => (a.date < b.date ? 1 : -1)),
+    return { rows: per.flatMap((x) => x ?? []).sort((a, b) => (a.date < b.date ? 1 : -1)), filings: docs.length, failed: per.filter((x) => x == null).length,
              source: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c}&type=4&owner=include&count=40` };
   } catch (e) { throw refused(e); }
 }
@@ -134,13 +135,13 @@ export async function secRecent(ticker: string, contact: string, since: string, 
 }
 /** secRecent on an already-read submissions list (`read4` reads one Form 4). */
 export async function recentFrom(ticker: string, c: number, r: Recent | undefined, since: string,
-  read4: (acc: string, doc: string) => Promise<InsiderTrade[]>, max4 = 8): Promise<SecFilings> {
+  read4: (acc: string, doc: string) => Promise<InsiderTrade[] | null>, max4 = 8): Promise<SecFilings> {
   if (!r) return { ticker, filings: [], buys: [] };
   const idx = r.form.map((_, i) => i).filter((i) => (r.filingDate[i] ?? "") >= since);
   const filings = idx.filter((i) => r.form[i].startsWith("8-K")).map((i) => ({ form: r.form[i], date: r.filingDate[i],
     items: (r.items?.[i] ?? "").split(",").map((x) => x.trim()).filter(Boolean),
     url: `https://www.sec.gov/Archives/edgar/data/${c}/${r.accessionNumber[i].replace(/-/g, "")}/${r.primaryDocument[i]}` }));
   const docs = idx.filter((i) => r.form[i] === "4").slice(0, max4).map((i) => ({ acc: r.accessionNumber[i], doc: r.primaryDocument[i] }));
-  const rows = (await pool(docs, 3, ({ acc, doc }) => read4(acc, doc))).flat();
+  const rows = (await pool(docs, 3, ({ acc, doc }) => read4(acc, doc))).flatMap((x) => x ?? []);
   return { ticker, filings, buys: rows.filter((x) => x.kind === "buy" && x.date >= since).sort((a, b) => (a.date < b.date ? 1 : -1)) };
 }
