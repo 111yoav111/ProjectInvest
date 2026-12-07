@@ -25,7 +25,9 @@ EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 _lock = threading.Lock()
 _cache: dict[str, tuple[float, Any]] = {}
 _f4: dict[str, list[dict]] = {}          # parsed Form 4s by accession number (filings never change), this run only
-_last = [0.0]
+_gate = threading.Lock()                 # the request clock only: never held while waiting or while a cache is read
+_slot = [0.0]                            # monotonic time of the last request slot taken
+GAP = 0.125                              # 8 requests a second at most (the SEC allows 10)
 _client: list = []                       # one kept-alive connection pool: no new TLS handshake per filing
 TTL = 3600
 
@@ -44,11 +46,11 @@ def user_agent(settings: dict) -> str:
 
 def _get(url: str, ua: str, kind: str = "json") -> Any:
     import httpx
-    with _lock:                                    # stay under the SEC's 10 requests per second
-        wait = 0.125 - (time.time() - _last[0])
-        if wait > 0:
-            time.sleep(wait)
-        _last[0] = time.time()
+    with _gate:                                    # take the next slot, 1/8 s after the one before
+        now = time.monotonic()
+        slot = _slot[0] = max(now, _slot[0] + GAP)
+    if slot > now:
+        time.sleep(slot - now)                     # wait outside every lock: cached filings stay instant meanwhile
     with _lock:
         if not _client:
             _client.append(httpx.Client(timeout=30, follow_redirects=True, limits=httpx.Limits(max_connections=8)))

@@ -38,3 +38,36 @@ def test_the_endpoint_asks_nothing_without_the_users_contact(db, provider):
     from invest.app import create_app
     c = TestClient(create_app(db, provider, serve_web=False, background=False))
     assert "needs_contact" in c.get("/api/sec/filings/AAPL").json()
+
+
+def test_the_sec_gate_spaces_requests_and_never_blocks_a_filing_read_before(monkeypatch):
+    import threading
+    import time
+
+    at: list[float] = []
+
+    class Client:
+        def get(self, url, headers=None):
+            at.append(time.monotonic())
+            time.sleep(0.05)
+
+            class R:
+                status_code, text = 200, "x"
+
+                def raise_for_status(self):
+                    pass
+            return R()
+    monkeypatch.setattr(sec, "_client", [Client()])
+    monkeypatch.setattr(sec, "_slot", [0.0])
+    monkeypatch.setitem(sec._f4, "0001-25-999999", [{"from": "memory"}])
+    ths = [threading.Thread(target=sec._get, args=("u", "ua", "text")) for _ in range(6)]
+    for t in ths:
+        t.start()
+    time.sleep(0.02)
+    t0 = time.monotonic()
+    assert sec._form4_rows(1, "0001-25-999999", "f.xml", "ua") == [{"from": "memory"}]
+    assert time.monotonic() - t0 < 0.1                   # a filing read before does not wait behind the queue
+    for t in ths:
+        t.join()
+    at.sort()
+    assert len(at) == 6 and at[-1] - at[0] >= 5 * sec.GAP - 0.02          # one slot each, 1/8 s apart: at most 8 a second
