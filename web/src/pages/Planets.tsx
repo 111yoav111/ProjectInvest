@@ -12,6 +12,7 @@ import {
   type Saved, spec as mkSpec, STAGE,
 } from "../planets/data";
 import { frame, heat, inPoly, type Placed, R, sectorLayout, splitLayout } from "../planets/layout";
+import { type Rel, RelationView } from "../planets/RelationView";
 
 const StockPage = lazy(() => import("./StockPage").then((m) => ({ default: m.StockPage })));
 const SectorView = lazy(() => import("../planets/SectorView").then((m) => ({ default: m.SectorView })));
@@ -40,6 +41,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   const [building, setBuilding] = useState(false);
   const [lapse, setLapse] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [rel, setRel] = useState<Rel | null>(null);         // a link opened in the side panel
   const [showLinks, setShowLinks] = useState(() => { try { return localStorage.getItem("planet.links") === "1"; } catch { return false; } });
   const toggleLinks = () => setShowLinks((v) => { try { localStorage.setItem("planet.links", v ? "0" : "1"); } catch { /* remembered only when it can be */ } return !v; });
   const [tool, setTool] = useState<"move" | "lasso">("move");
@@ -59,7 +61,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   const specKey = JSON.stringify(planet.spec);
   useEffect(() => {
     let alive = true, timer = 0;
-    setLoad(null); setSel(null); setPicked(null); setLapse(null); setPlaying(false); setOpen(null);
+    setLoad(null); setSel(null); setPicked(null); setLapse(null); setPlaying(false); setOpen(null); setRel(null);
     const tick = () => planetApi.load(planet.spec).then((r) => {
       if (!alive) return;
       setLoad(r);
@@ -138,11 +140,11 @@ export function Planets({ holdings, base, onReload, onAsk }: {
       setSel(null);
       return;
     }
-    if (d.kind === "pan") { if (d.moved < 3) { setSel(null); setPicked(null); } return; }
+    if (d.kind === "pan") { if (d.moved < 3) { setSel(null); setPicked(null); setRel(null); } return; }
     const out = Math.hypot(d.x, d.y) > R + 12;
     if (d.moved > 6 && out) { setOpen({ kind: d.kind, id: d.id }); return; }
     if (d.moved <= 6) {
-      if (d.kind === "stock") { setSel(d.id === sel ? null : d.id); setPicked(null); }
+      if (d.kind === "stock") { setSel(d.id === sel ? null : d.id); setPicked(null); setRel(null); }
       else setOpen({ kind: "sector", id: d.id });
     }
   };
@@ -231,12 +233,23 @@ export function Planets({ holdings, base, onReload, onAsk }: {
                 {mode === "sectors" && showLinks && data.sector_links.map(([a, b, r]) => {
                   const A = placed.clusters.find((c) => c.s === a), B = placed.clusters.find((c) => c.s === b);
                   if (!A || !B) return null;
-                  return <path key={`${a}~${b}`} className="pl-slink" d={`M${A.x},${A.y} Q${(A.x + B.x) * 0.3},${(A.y + B.y) * 0.3} ${B.x},${B.y}`} style={{ strokeWidth: 1 + r * 4 }}>
-                    <title>{`${a} and ${b} move together beyond the market (r ${r})`}</title></path>;
+                  const path = `M${A.x},${A.y} Q${(A.x + B.x) * 0.3},${(A.y + B.y) * 0.3} ${B.x},${B.y}`;
+                  const on = rel?.kind === "sectors" && ((rel.a === a && rel.b === b) || (rel.a === b && rel.b === a));
+                  return <g key={`${a}~${b}`}>
+                    <path className={`pl-slink${on ? " on" : ""}`} d={path} style={{ strokeWidth: 1 + r * 4 }} />
+                    <path className="pl-hit" d={path} role="button" tabIndex={0} aria-label={`${a} and ${b}: what this link means`}
+                          onPointerDown={(e) => e.stopPropagation()} onClick={() => { setRel({ kind: "sectors", a, b, r }); setSel(null); setPicked(null); }}
+                          onKeyDown={(e) => { if (e.key === "Enter") setRel({ kind: "sectors", a, b, r }); }}>
+                      <title>{`${a} and ${b} move together beyond the market: click for what it means`}</title></path>
+                  </g>;
                 })}
                 {partners.map(([a, b, r]) => {
                   const A = pos.get(a), B = pos.get(b);
-                  return A && B ? <line key={`${a}~${b}`} className="pl-link" x1={A.x} y1={A.y} x2={B.x} y2={B.y} style={{ strokeOpacity: 0.3 + r * 0.6 }} /> : null;
+                  return A && B ? <g key={`${a}~${b}`}>
+                    <line className="pl-link" x1={A.x} y1={A.y} x2={B.x} y2={B.y} style={{ strokeOpacity: 0.3 + r * 0.6 }} />
+                    <line className="pl-hit" x1={A.x} y1={A.y} x2={B.x} y2={B.y} onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => setRel({ kind: "stocks", a, b, r })}><title>{`${a} and ${b}: click for what this link means`}</title></line>
+                  </g> : null;
                 })}
                 {placed.dots.map((d) => {
                   const m = byT.get(d.t)!;
@@ -278,9 +291,11 @@ export function Planets({ holdings, base, onReload, onAsk }: {
         </div>
 
         <aside className="pl-side" aria-label="Details">
-          {picked ? <Picked list={picked.map((t) => byT.get(t)!).filter(Boolean)} split={mode === "split"} onPick={(t) => { setSel(t); setPicked(null); }}
+          {rel && data ? <RelationView rel={rel} data={data} by={byT} mine={mine} onBack={() => setRel(null)} onRel={setRel}
+                                       onOpenStock={(t) => setOpen({ kind: "stock", id: t })} onOpenSector={(s) => setOpen({ kind: "sector", id: s })} onAsk={onAsk} />
+            : picked ? <Picked list={picked.map((t) => byT.get(t)!).filter(Boolean)} split={mode === "split"} onPick={(t) => { setSel(t); setPicked(null); }}
                             onMake={(name) => addPlanet({ id: `p${Date.now().toString(36)}`, name, spec: mkSpec({ tickers: picked.slice(0, 300) }) })} onClose={() => setPicked(null)} />
-            : sel && byT.get(sel) ? <StockCard m={byT.get(sel)!} own={mine.has(sel)} links={selLinks} names={byT} onPick={setSel} onOpen={() => setOpen({ kind: "stock", id: sel })} onAsk={onAsk} />
+            : sel && byT.get(sel) ? <StockCard m={byT.get(sel)!} own={mine.has(sel)} links={selLinks} names={byT} onRel={setRel} onOpen={() => setOpen({ kind: "stock", id: sel })} onAsk={onAsk} />
             : data ? <Summary data={data} name={planet.name} onSector={(s) => setOpen({ kind: "sector", id: s })} /> : null}
         </aside>
       </div>
@@ -356,8 +371,9 @@ function ScoreBar({ s }: { s: number | null }) {
   );
 }
 
-function StockCard({ m, own, links, names, onPick, onOpen, onAsk }: { m: Member; own: boolean; links: [string, string, number][];
-  names: Map<string, Member>; onPick: (t: string) => void; onOpen: () => void; onAsk?: (q: string) => void }) {
+function StockCard({ m, own, links, names, onRel, onOpen, onAsk }: { m: Member; own: boolean; links: [string, string, number][];
+  names: Map<string, Member>; onRel: (r: Rel) => void; onOpen: () => void; onAsk?: (q: string) => void }) {
+  const [more, setMore] = useState(false);
   const q = `Planets put ${m.t} at "${lean(m.score)}" (score ${m.score?.toFixed(2) ?? "none"}) from these checks: ${m.parts.map((p) => `${PART_NAME[p.k]}: ${p.text}`).join("; ")}. In 3 short lines: is that fair, and what do the checks miss?`;
   return (
     <div className="pl-card">
@@ -383,14 +399,16 @@ function StockCard({ m, own, links, names, onPick, onOpen, onAsk }: { m: Member;
             <Hint label="What moving together means">Over the last year, on days this stock did better or worse than the planet as a
               whole, these stocks often did the same (r: correlation of those extra daily moves, 1 = always in step). Usual reasons: two
               share classes of one company, the same business or customers, the same supply chain. It is not a reason to buy or sell;
-              owning both adds less spread than it looks.</Hint></div>
+              owning both adds less spread than it looks. Click one for why.</Hint></div>
           <ul>
-            {links.map(([a, b, r]) => {
+            {(more ? links : links.slice(0, 5)).map(([a, b, r]) => {
               const o = a === m.t ? b : a, om = names.get(o);
-              return <li key={o}><button type="button" className="risk-tk" onClick={() => onPick(o)}>{o}</button>
-                <span className="muted small"> {together(r)} · r {r.toFixed(2)}{om && om.s !== m.s ? ` · ${om.s}` : ""}</span></li>;
+              return <li key={o}><button type="button" className="pl-moverow" onClick={() => onRel({ kind: "stocks", a: m.t, b: o, r })}
+                                         title={`Why ${m.t} and ${o} move together`}>
+                <b>{o}</b><span className="muted small"> {together(r)} · r {r.toFixed(2)}{om && om.s !== m.s ? ` · ${om.s}` : ""}</span><span className="why">why ›</span></button></li>;
             })}
           </ul>
+          {links.length > 5 && <button type="button" className="btn sm ghost" onClick={() => setMore(!more)}>{more ? "Fewer" : `+${links.length - 5} more`}</button>}
         </div>
       )}
       <div className="pl-actions">

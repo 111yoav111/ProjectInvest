@@ -1553,6 +1553,24 @@ tr:focus-within .row-actions { opacity: 1; }
 .pl-slabel:hover { fill: #fff; }
 .pl-slink { fill: none; stroke: #b3a8ff; stroke-opacity: .16; pointer-events: stroke; }
 .pl-link { stroke: #fff; stroke-width: 1.1; pointer-events: none; }
+.pl-slink.on { stroke-opacity: .55; }
+.pl-hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: pointer; }
+.pl-slink:has(+ .pl-hit:hover) { stroke-opacity: .45; }
+.pl-moverow { display: flex; align-items: baseline; gap: 4px; width: 100%; background: none; border: 0; padding: 3px 4px; border-radius: 6px; color: var(--text); cursor: pointer; text-align: left; font: inherit; }
+.pl-moverow:hover { background: rgba(255, 255, 255, .05); }
+.pl-moverow .why { margin-left: auto; color: var(--accent, #9085e9); font-size: 12px; }
+.pl-rel .pl-pill { white-space: nowrap; }
+.pl-rel .pl-card-h { flex-wrap: wrap; }
+.pl-rel-drivers { list-style: none; margin: 0 0 4px; padding: 0; display: grid; gap: 3px; }
+.pl-rel h4 { margin: 12px 0 4px; font-size: 13px; }
+.pl-rel p { margin: 4px 0; }
+.pl-rel .pl-back { margin-bottom: 4px; justify-self: start; display: block; }
+.pl-rel-stat { display: grid; gap: 4px; margin-top: 6px; }
+.pl-meter { position: relative; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .08); }
+.pl-meter i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: #9085e9; }
+.pl-meter b { position: absolute; top: -3px; width: 1px; height: 12px; background: var(--muted); }
+.pl-rel-days { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 13px; }
+.pl-rel-days li { display: grid; grid-template-columns: 110px 70px 70px; gap: 6px; }
 .pl-dot { cursor: pointer; transition: transform .9s cubic-bezier(.2, .8, .2, 1), opacity .2s; outline: none; }
 .pl-dot .pl-body { stroke: rgba(0, 0, 0, .45); stroke-width: .8; transition: fill .15s; }
 .pl-dot:hover .pl-body, .pl-dot:focus-visible .pl-body, .pl-dot.sel .pl-body { stroke: #fff; stroke-width: 1.8; }
