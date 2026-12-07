@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lean, type Member, reasons, together } from "./data";
-import { frame, heat, inPoly, R, sectorIndex, sectorLayout, splitLayout } from "./layout";
+import { frame, heat, inPoly, R, relax, sectorIndex, sectorLayout, splitLayout } from "./layout";
 
 const SECS = ["Technology", "Healthcare", "Energy", "Financial Services", "Industrials"];
 function market(n: number): Member[] {
@@ -99,5 +99,37 @@ describe("helpers", () => {
     const m = { score: 0.4, parts: [{ k: "analysts", w: 1, s: 0.2, text: "a" }, { k: "trend", w: 1, s: -0.5, text: "t" },
       { k: "scan", w: 2, s: 0.6, text: "s" }] } as Member;
     expect(reasons(m).map((p) => p.k)).toEqual(["scan", "analysts"]);
+  });
+});
+
+describe("relax with x locked", () => {
+  // the plain loop over every pair, as relax ran before it listed each dot's neighbours: the picture must not change
+  function plain(cs: { x: number; y: number; r: number }[], bound: number, gap: number, rounds: number, pull: number) {
+    for (let it = 0; it < rounds; it++) {
+      const pl = it < rounds * 0.65 ? pull : 0;
+      for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
+        const a = cs[i], b = cs[j];
+        const dx = b.x - a.x, min = a.r + b.r + gap;
+        let dy = b.y - a.y;
+        if (Math.abs(dx) > min || Math.abs(dy) > min) continue;
+        let d = Math.hypot(dx, dy);
+        if (d >= min) continue;
+        if (d < 1e-6) { dy = Math.sin(i + j); d = 1; }
+        const s = Math.sign(dy) || (i % 2 ? 1 : -1);
+        a.y -= s * (min - d) / 2; b.y += s * (min - d) / 2;
+      }
+      for (const c of cs) {
+        if (pl) c.y += (0 - c.y) * pl;            // (the centre is 0, 0)
+        const cx = 0, cy = 0, dx = c.x - cx, dy = c.y - cy, d = Math.hypot(dx, dy), lim = bound - c.r;
+        if (d > lim) { c.y = cy + Math.sign(dy || 1) * Math.sqrt(Math.max(0, lim * lim - dx * dx)); if (Math.abs(dx) > lim) c.x = cx + Math.sign(dx) * lim; }
+      }
+    }
+    return cs;
+  }
+  it("gives exactly the picture of the loop over every pair, x clamped at the edge included", () => {
+    const dots = Array.from({ length: 400 }, (_, i) => ({ x: (((i * 37) % 200) / 100 - 1) * 520, y: ((i * 13) % 11 - 5) * 3, r: 2.5 + ((i * 7) % 9) }));
+    const fast = dots.map((d) => ({ ...d }));
+    relax(fast, R - 4, { gap: 1, rounds: 60, pull: 0.012, lockX: true });
+    expect(fast).toEqual(plain(dots.map((d) => ({ ...d })), R - 4, 1, 60, 0.012));
   });
 });
