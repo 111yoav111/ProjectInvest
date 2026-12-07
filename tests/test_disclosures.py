@@ -434,3 +434,22 @@ def test_ai_rows_are_checked_and_never_guessed():
     import pytest
     with pytest.raises(ValueError):                 # only official report PDFs
         ai_read.start("https://example.org/x.pdf", {"name": "x", "filed": "2026-01-01", "chamber": "house"})
+
+
+def test_house_and_oge_reports_share_one_kept_alive_connection_pool(monkeypatch):
+    import httpx
+    from invest.disclosures import house, oge
+    made = []
+
+    class Client:
+        def __init__(self, **kw):
+            made.append(kw)
+
+        def get(self, url, timeout=None):
+            return httpx.Response(200, content=b"%PDF", request=httpx.Request("GET", url))
+    monkeypatch.setattr(httpx, "Client", Client)
+    monkeypatch.setattr(house, "_client", [])
+    monkeypatch.setattr(oge, "_reader", [])
+    assert [house._http(f"https://x.test/{i}.pdf") for i in range(3)] == [b"%PDF"] * 3
+    assert oge._reports_client() is oge._reports_client()
+    assert len(made) == 2 and all(k["headers"]["User-Agent"] == house.UA for k in made)    # says what it is, no browser disguise

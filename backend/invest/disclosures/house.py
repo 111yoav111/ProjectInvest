@@ -128,11 +128,17 @@ _index: dict[int, tuple[float, list[dict]]] = {}
 _ptrs: dict[str, dict] = {}                    # DocID -> parsed filing (this run only)
 _unreadable: set[str] = set()                   # reports whose PDF hung the reader in this run
 _year_lock = threading.Lock()                   # one year is read at a time
+_client: list = []                              # one kept-alive connection pool: no new TLS handshake per report
 
 
 def _http(url: str, timeout: float = 30.0) -> bytes:
     import httpx
-    r = httpx.get(url, headers={"User-Agent": UA}, timeout=timeout, follow_redirects=True)
+    with _lock:
+        if not _client:
+            _client.append(httpx.Client(headers={"User-Agent": UA}, follow_redirects=True,
+                                        limits=httpx.Limits(max_connections=8, max_keepalive_connections=8)))
+        c = _client[0]
+    r = c.get(url, timeout=timeout)
     r.raise_for_status()
     return r.content
 

@@ -29,6 +29,7 @@ _TICK = re.compile(r"\(([A-Z][A-Z.\-]{0,5})\)(?=[^()]*$)")     # the last "(TICK
 _lock = threading.Lock()
 _index: dict[str, tuple[float, list[dict]]] = {}
 _reports: dict[str, dict] = {}
+_reader: list = []                       # one kept-alive pool for the reports: no new TLS handshake per PDF
 
 
 def _iso(d: str) -> str:
@@ -36,9 +37,17 @@ def _iso(d: str) -> str:
     return f"{m[3]}-{int(m[1]):02d}-{int(m[2]):02d}" if m else d
 
 
-def _http():
+def _http(**kw):
     import httpx
-    return httpx.Client(headers={"User-Agent": UA}, timeout=60, follow_redirects=True)
+    return httpx.Client(headers={"User-Agent": UA}, timeout=60, follow_redirects=True, **kw)
+
+
+def _reports_client():
+    import httpx
+    with _lock:
+        if not _reader:                    # as many connections as stream() reads at once (OGE resets above ~4)
+            _reader.append(_http(limits=httpx.Limits(max_connections=3, max_keepalive_connections=3)))
+        return _reader[0]
 
 
 def parse_rows(data: list[dict]) -> list[dict]:
@@ -135,17 +144,17 @@ def read(url: str) -> dict:
         return hit
     from . import pdftext
     b = b""
-    with _http() as c:
-        for i in range(4):                     # OGE resets connections when asked too fast: back off and retry
-            try:
-                r = c.get(url)
-                r.raise_for_status()
-                b = r.content
-                break
-            except Exception:
-                if i == 3:
-                    raise
-                time.sleep(2 * (i + 1))
+    c = _reports_client()
+    for i in range(4):                         # OGE resets connections when asked too fast: back off and retry
+        try:
+            r = c.get(url)
+            r.raise_for_status()
+            b = r.content
+            break
+        except Exception:
+            if i == 3:
+                raise
+            time.sleep(2 * (i + 1))
     r = parse_278t(pdftext.extract(b))
     with _lock:
         _reports[url] = r
