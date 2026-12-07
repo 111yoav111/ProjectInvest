@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { setHttp, setHttpRaw } from "../http";
-import { businessDays, changes, cusipFor, famous, famousHolders, fund, fundHistory, hits, issuerKey, merged, niceName, parse13f, positionHistory, resetWhales, stakeRow, subjectCik, whaleRows, whales } from "./whales";
+import { businessDays, changes, cusipFor, famous, famousHolders, fund, fundHistory, hits, issuerKey, merged, niceName, parse13f, positionHistory, tableRows, resetWhales, stakeRow, subjectCik, whaleRows, whales } from "./whales";
 
 // The same samples as the PC's tests/test_whales.py: both apps must give the same rows.
 const FORM4 = `<?xml version="1.0"?>
@@ -117,6 +117,18 @@ describe("big investors (13F)", () => {
 
   it("reads values before 2023 as thousands", () => {
     expect(parse13f(TABLE(1, 1, 2, 1), false).find((r) => r.cusip === "060505104")!.value).toBe(2000);
+  });
+
+  it("counts a 13F entry it cannot read instead of dropping it quietly, and reads thousands separators", () => {
+    const bad = '<infoTable><nameOfIssuer>ODD CO</nameOfIssuer><titleOfClass>COM</titleOfClass><cusip>333333333</cusip><value>n/a</value>'
+      + '<shrsOrPrnAmt><sshPrnamt>5</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt></infoTable>'
+      + '<infoTable><nameOfIssuer>COMMA CO</nameOfIssuer><titleOfClass>COM</titleOfClass><cusip>444444444</cusip><value>1,250</value>'
+      + '<shrsOrPrnAmt><sshPrnamt>2,000</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt></infoTable>';
+    const { rows, bad: unread } = tableRows(TABLE(1, 1, 2, 1, bad));
+    expect(unread).toBe(1);
+    expect(rows.some((r) => r.cusip === "333333333")).toBe(false);
+    const c = rows.find((r) => r.cusip === "444444444")!;
+    expect([c.value, c.shares]).toEqual([1250, 2000]);
   });
 
   it("reads a namespaced (prefixed) table too", () => {

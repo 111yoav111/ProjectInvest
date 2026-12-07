@@ -269,12 +269,20 @@ const title = (x: string) => x.charAt(0).toUpperCase() + x.slice(1).toLowerCase(
 /** A 13F information table -> one row per security (summed when listed several times), options apart.
  *  `dollars`: filings from 2023-01-03 report values in dollars, older ones in thousands. */
 export function parse13f(xml: string, dollars = true): Raw[] {
+  return tableRows(xml, dollars).rows;
+}
+
+/** parse13f plus the count of entries whose value or shares cannot be read (the PC's table_rows): an unreadable entry
+ *  is counted and the report warns, never quietly left out of the totals. Values with thousands separators are read. */
+export function tableRows(xml: string, dollars = true): { rows: Raw[]; bad: number } {
   const agg = new Map<string, Raw>();
+  let bad = 0;
   for (const b of blocks(xml, "infoTable")) {
     const cusip = field(b, "cusip").toUpperCase(), pcRaw = field(b, "putCall"), pc = pcRaw ? title(pcRaw) : "";
     const sh = blocks(b, "shrsOrPrnAmt")[0] ?? "";
-    const value = Number(field(b, "value") || 0) * (dollars ? 1 : 1000), shares = Number(field(sh, "sshPrnamt") || 0);
-    if (!Number.isFinite(value) || !Number.isFinite(shares)) continue;
+    const num = (v: string) => Number(v.replace(/,/g, "") || 0);
+    const value = num(field(b, "value")) * (dollars ? 1 : 1000), shares = num(field(sh, "sshPrnamt"));
+    if (!Number.isFinite(value) || !Number.isFinite(shares)) { bad++; continue; }
     const k = `${cusip}|${pc}`;
     let r = agg.get(k);
     if (!r) agg.set(k, r = { name: niceName(field(b, "nameOfIssuer")), class: field(b, "titleOfClass"), cusip, value: 0, shares: 0,
@@ -282,7 +290,7 @@ export function parse13f(xml: string, dollars = true): Raw[] {
     r.value += value;
     r.shares += shares;
   }
-  return [...agg.values()];
+  return { rows: [...agg.values()], bad };
 }
 
 /** "4:1" (or "1:4") when the share count moved by a whole split ratio while the value stayed about the same. */
@@ -353,7 +361,8 @@ async function report(cik: number, adsh: string, filed: string, contact: string)
     else if (tag === "informationTable") { table = x; break; }
   }
   if (!table) throw new Error("this 13F has no information table");
-  const dollars = filed >= "2023-01-03", rows = parse13f(table, dollars), entries = blocks(table, "infoTable").length, warnings: string[] = [];
+  const dollars = filed >= "2023-01-03", { rows, bad } = tableRows(table, dollars), entries = blocks(table, "infoTable").length, warnings: string[] = [];
+  if (bad) warnings.push(`the ${filed} filing has ${bad} row${bad > 1 ? "s" : ""} whose value or shares could not be read (left out of the totals)`);
   const declared = field(cover, "tableEntryTotal").split(".")[0];
   if (declared && declared !== String(entries)) warnings.push(`the ${filed} filing says ${declared} rows but its table has ${entries}`);
   const total = Number(field(cover, "tableValueTotal") || 0), sum = rows.reduce((a, r) => a + r.value, 0) / (dollars ? 1 : 1000);
