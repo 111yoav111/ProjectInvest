@@ -212,6 +212,9 @@ export function Planets({ holdings, base, onReload, onAsk }: {
                     <text x={R * 0.52} y={-R - 22} textAnchor="middle">→ bullish</text>
                   </g>
                 )}
+                {mode === "split" && placed.dots.length === 0 && (
+                  <text className="pl-empty" y={0} textAnchor="middle">No stock has two checks with data yet · try Refresh in a few minutes</text>
+                )}
                 {mode === "sectors" && placed.clusters.map((c) => (
                   <g key={c.s} className={`pl-cluster${hover === `s:${c.s}` ? " hot" : ""}`}>
                     <circle cx={c.x} cy={c.y} r={c.r} />

@@ -1563,6 +1563,7 @@ tr:focus-within .row-actions { opacity: 1; }
 .pl-event { fill: none; stroke: #9fd0ff; stroke-width: 1.2; stroke-dasharray: 2 2.4; }
 .pl-splitbg line { stroke: #fff; stroke-opacity: .55; stroke-width: 2; stroke-dasharray: 10 8; }
 .pl-arrows text { fill: var(--text); font-size: 30px; font-style: italic; font-family: "Segoe Print", "Comic Sans MS", "Bradley Hand", cursive; }
+.pl-empty { fill: var(--muted); font-size: 22px; }
 .pl-lasso { fill: rgba(125, 108, 240, .12); stroke: #b3a8ff; stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
 .pl-ghost circle { fill: rgba(125, 108, 240, .35); stroke: #fff; stroke-width: 1.5; }
 .pl-ghost text { fill: #fff; text-anchor: middle; font-weight: 700; font-size: 12px; }

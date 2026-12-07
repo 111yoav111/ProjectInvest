@@ -25,23 +25,26 @@ from typing import Any, Callable, Optional
 
 log = logging.getLogger(__name__)
 
-# Ready-made markets: a Wikipedia list each (title of the page) and the Yahoo suffix of its exchange.
+# Ready-made markets: Wikipedia pages with the member table (tried in order: Wikipedia moves lists to their own
+# pages now and then) and the Yahoo suffix of its exchange.
 MARKETS: dict[str, dict] = {
-    "sp500": {"name": "S&P 500", "page": "List of S&P 500 companies", "suffix": "", "region": "US"},
-    "ndx": {"name": "NASDAQ-100", "page": "Nasdaq-100", "suffix": "", "region": "US"},
-    "dow": {"name": "Dow Jones 30", "page": "Dow Jones Industrial Average", "suffix": "", "region": "US"},
-    "sp400": {"name": "S&P MidCap 400", "page": "List of S&P 400 companies", "suffix": "", "region": "US"},
-    "ftse100": {"name": "FTSE 100", "page": "FTSE 100 Index", "suffix": ".L", "region": "UK"},
-    "dax": {"name": "DAX 40", "page": "DAX", "suffix": ".DE", "region": "Germany"},
-    "cac40": {"name": "CAC 40", "page": "CAC 40", "suffix": ".PA", "region": "France"},
-    "ta35": {"name": "TA-35", "page": "TA-35 Index", "suffix": ".TA", "region": "Israel"},
+    "sp500": {"name": "S&P 500", "pages": ["List of S&P 500 companies"], "suffix": "", "region": "US"},
+    "ndx": {"name": "NASDAQ-100", "pages": ["List of NASDAQ-100 companies", "Nasdaq-100"], "suffix": "", "region": "US"},
+    "dow": {"name": "Dow Jones 30", "pages": ["List of Dow Jones Industrial Average companies", "Dow Jones Industrial Average"], "suffix": "", "region": "US"},
+    "sp400": {"name": "S&P MidCap 400", "pages": ["List of S&P 400 companies"], "suffix": "", "region": "US"},
+    "ftse100": {"name": "FTSE 100", "pages": ["FTSE 100 Index"], "suffix": ".L", "region": "UK"},
+    "dax": {"name": "DAX 40", "pages": ["DAX"], "suffix": ".DE", "region": "Germany"},
+    "cac40": {"name": "CAC 40", "pages": ["CAC 40"], "suffix": ".PA", "region": "France"},
+    "ta35": {"name": "TA-35", "pages": ["TA-35 Index"], "suffix": ".TA", "region": "Israel"},
 }
 PRESETS = ["sp500", "ndx"]
 WIKI = "https://en.wikipedia.org/w/api.php"
+WIKI_REST = "https://en.wikipedia.org/api/rest_v1/page/html/"
 UA = "ProjectInvest/1.0 (self-hosted personal portfolio app; reads index member lists)"
 MAX_MEMBERS = 900
 TTL = 20 * 60                 # quotes and scores: 20 minutes; the member lists: a day
 LIST_TTL = 24 * 3600
+RETRY = 120                   # a planet with a part missing: tried again after 2 minutes
 
 # GICS / ICB / Yahoo sector names -> the app's names (web/src/sectors.json), so planets from different lists merge.
 SECTORS = {
@@ -70,8 +73,28 @@ def sector_name(raw: Optional[str]) -> str:
     for word, name in SECTORS.items():         # "Industrial Goods & Services", "Banking" ...
         if len(word) > 5 and word in k:
             return name
+    for word, name in SECTOR_WORDS:             # ICB sectors on the European lists: "Investment Banking and Brokerage Services" ...
+        if word in k:
+            return name
     return s[:40]
 
+# Words in finer sector names (ICB sectors, local lists), checked in this order.
+SECTOR_WORDS = [
+    ("real estate", "Real Estate"), ("reit", "Real Estate"), ("bank", "Financial Services"), ("brokerage", "Financial Services"),
+    ("insur", "Financial Services"), ("investment", "Financial Services"), ("credit", "Financial Services"),
+    ("asset management", "Financial Services"), ("pharma", "Healthcare"), ("biotech", "Healthcare"), ("medical", "Healthcare"),
+    ("health", "Healthcare"), ("software", "Technology"), ("computer", "Technology"), ("semiconductor", "Technology"),
+    ("electronic", "Technology"), ("tech", "Technology"), ("telecom", "Communication Services"), ("media", "Communication Services"),
+    ("oil", "Energy"), ("gas producers", "Energy"), ("energy", "Energy"), ("electricity", "Utilities"), ("water", "Utilities"),
+    ("utilit", "Utilities"), ("gas", "Utilities"), ("mining", "Basic Materials"), ("metal", "Basic Materials"),
+    ("chemical", "Basic Materials"), ("paper", "Basic Materials"), ("beverage", "Consumer Defensive"), ("food", "Consumer Defensive"),
+    ("tobacco", "Consumer Defensive"), ("personal care", "Consumer Defensive"), ("household", "Consumer Defensive"),
+    ("retail", "Consumer Cyclical"), ("travel", "Consumer Cyclical"), ("leisure", "Consumer Cyclical"), ("automo", "Consumer Cyclical"), ("commerce", "Consumer Cyclical"), ("hotel", "Consumer Cyclical"),
+    ("touris", "Consumer Cyclical"), ("consumer goods", "Consumer Defensive"), ("logistic", "Industrials"), ("distribution", "Industrials"),
+    ("consumer services", "Consumer Cyclical"), ("personal goods", "Consumer Cyclical"), ("apparel", "Consumer Cyclical"),
+    ("aerospace", "Industrials"), ("defen", "Industrials"), ("construction", "Industrials"), ("transport", "Industrials"),
+    ("support services", "Industrials"), ("engineering", "Industrials"), ("industrial", "Industrials"), ("waste", "Industrials"),
+]
 
 # ------------------------------------------------------------------ member lists (Wikipedia)
 class _Tables(HTMLParser):
@@ -139,6 +162,8 @@ def yahoo_symbol(raw: str, suffix: str) -> Optional[str]:
         return None
     if suffix and t.endswith(suffix.upper()):
         return t
+    if re.search(r"\.(L|DE|PA|AS|BR|MI|MC|SW|TA|LS|VI|HE|CO|ST|OL|IR)$", t):   # listed with its own exchange (Airbus "AIR.PA" on the DAX)
+        return t
     return t.replace(".", "-") + suffix
 
 
@@ -148,12 +173,14 @@ def parse_members(page_html: str, suffix: str) -> list[dict]:
     p.feed(page_html)
     best: list[dict] = []
     for tb in (t for t in p.tables if t):
-        head = tb[0]
-        ti = _col(head, r"^(ticker|symbol)", r"ticker|symbol|epic")
-        if ti is None:
+        # the header is the first row with a ticker column (a title row such as "TA-35 Components" can come first)
+        at = next((k for k, row in enumerate(tb[:3]) if _col(row, r"^(ticker|symbol)", r"ticker|symbol|epic") is not None), None)
+        if at is None:
             continue
-        ni = _col(head, r"^(security|company|name|constituent)", r"company|name", avoid=r"ticker|symbol")
-        si = _col(head, r"gics sector", r"sector", r"^industry$", r"industry", avoid=r"sub-?industry")
+        head, tb = tb[at], tb[at:]
+        ti = _col(head, r"^(ticker|symbol)", r"ticker|symbol|epic")
+        ni = _col(head, r"^(security|company|name|constituent|corporation)", r"company|name|corporation", avoid=r"ticker|symbol")
+        si = _col(head, r"gics sector", r"icb industry", r"sector", r"^industry$", r"industry", avoid=r"sub-?(industry|sector)")
         rows, seen = [], set()
         for r in tb[1:]:
             if len(r) <= ti:
@@ -162,7 +189,7 @@ def parse_members(page_html: str, suffix: str) -> list[dict]:
             if not t or t in seen:
                 continue
             seen.add(t)
-            rows.append({"t": t, "n": (r[ni] if ni is not None and len(r) > ni else t)[:60],
+            rows.append({"t": t, "n": re.sub(r"\s*\[[a-z]{2,3}\]$", "", r[ni] if ni is not None and len(r) > ni else t)[:60],   # "[he]": a link to another language
                          "s": sector_name(r[si] if si is not None and len(r) > si else None)})
         if len(rows) > len(best):
             best = rows
@@ -170,9 +197,30 @@ def parse_members(page_html: str, suffix: str) -> list[dict]:
 
 
 def _wiki_html(page: str) -> str:
+    """The page's HTML from Wikipedia's page API; its action API when that one is busy (both are Wikipedia's own,
+    for programs, with this app's own User-Agent)."""
     import httpx
-    r = httpx.get(WIKI, params={"action": "parse", "page": page, "prop": "text", "format": "json", "formatversion": 2,
-                                "redirects": 1}, headers={"User-Agent": UA}, timeout=30, follow_redirects=True)
+    from urllib.parse import quote
+
+    def get(url: str, params: Optional[dict] = None):
+        r = httpx.get(url, params=params, headers={"User-Agent": UA}, timeout=30, follow_redirects=True)
+        if r.status_code == 429:                       # busy: wait as Wikipedia asks (a few seconds at most), once
+            try:
+                wait = min(5.0, float(r.headers.get("retry-after") or 2))
+            except ValueError:
+                wait = 2.0
+            time.sleep(wait)
+            r = httpx.get(url, params=params, headers={"User-Agent": UA}, timeout=30, follow_redirects=True)
+        return r
+
+    r = get(WIKI_REST + quote(page.replace(" ", "_"), safe=""))
+    if r.status_code == 404:
+        raise LookupError(f"no Wikipedia page {page!r}")
+    if r.status_code < 400:
+        return r.text
+    r = get(WIKI, {"action": "parse", "page": page, "prop": "text", "format": "json", "formatversion": 2, "redirects": 1})
+    if r.status_code == 429:
+        raise ConnectionError("Wikipedia is busy (too many requests); the planet tries again in 2 minutes")
     r.raise_for_status()
     return r.json()["parse"]["text"]
 
@@ -185,9 +233,16 @@ def market_members(mid: str, fetch: Callable[[str], str] = _wiki_html) -> list[d
     hit = _lists.get(mid)
     if hit and time.time() - hit[0] < LIST_TTL:
         return hit[1]
-    rows = parse_members(fetch(m["page"]), m["suffix"])
+    rows: list[dict] = []
+    for page in m["pages"]:
+        try:
+            rows = parse_members(fetch(page), m["suffix"])
+        except LookupError:                              # the page is gone: try the next one
+            continue
+        if len(rows) >= 10:
+            break
     if len(rows) < 10:
-        raise ValueError(f"The {m['name']} list on Wikipedia could not be read")
+        raise ValueError(f"The {m['name']} member table was not found on Wikipedia")
     _lists[mid] = (time.time(), rows)
     return rows
 
@@ -204,12 +259,24 @@ def _yahoo_quotes(symbols: list[str]) -> list[dict]:
 
 
 def _yahoo_closes(symbols: list[str]):
-    import pandas as pd
-    import yfinance as yf
-    if not symbols:
-        return pd.DataFrame()
-    df = yf.download(symbols, period="13mo", auto_adjust=True, progress=False, threads=True)["Close"]
-    return df.to_frame(symbols[0]) if isinstance(df, pd.Series) else df
+    """13 months of daily closes, through the app's price provider: when yfinance's bulk download fails, each
+    ticker is read on the direct route."""
+    from .prices import YFinanceProvider
+    start = (dt.date.today() - dt.timedelta(days=400)).isoformat()
+    return YFinanceProvider().history(symbols, start)
+
+
+def fill_from_closes(q: dict, s) -> dict:
+    """The price, 200-day average, 52-week high and day's change from the closes, for a stock whose Yahoo quote did
+    not come (or came without them): its trend can still be scored. All four from the closes, so they share units."""
+    s = s.dropna() if s is not None else None
+    if s is None or len(s) < 200 or all(q.get(k) is not None for k in ("regularMarketPrice", "twoHundredDayAverage", "fiftyTwoWeekHigh")):
+        return q
+    px = float(s.iloc[-1])
+    chg = (px / float(s.iloc[-2]) - 1) * 100 if float(s.iloc[-2]) else None
+    return {**q, "regularMarketPrice": px, "twoHundredDayAverage": float(s.iloc[-200:].mean()),
+            "fiftyTwoWeekHigh": float(s.iloc[-252:].max()),
+            "regularMarketChangePercent": q.get("regularMarketChangePercent", chg)}
 
 
 def _fx_rates(currencies: set[str]) -> dict[str, float]:
@@ -377,8 +444,8 @@ def build(spec: dict, *, holdings: list[dict], db=None, progress: Callable[[str,
     try:
         quotes = {q["symbol"]: q for q in quotes_of(syms) if q.get("symbol")}
     except Exception as e:
-        errors.append(f"Quotes: {str(e)[:120]}")
-    fx = fx_of({str(q.get("currency") or "") for q in quotes.values()} - {""})
+        errors.append(f"Ratings and market caps (Yahoo) did not load: {type(e).__name__} {str(e)[:100]}")
+    fx = fx_of({normalize_currency(q["currency"], None)[0] for q in quotes.values() if q.get("currency")})   # ILA (agorot) -> ILS
     unknown = [t for t in syms if members[t]["s"] == "Other"]
     if unknown:                                           # tickers the user added: Yahoo's sector
         from .tools.yahoo import _info
@@ -392,7 +459,7 @@ def build(spec: dict, *, holdings: list[dict], db=None, progress: Callable[[str,
     try:
         closes = closes_of(syms + ["SPY"])
     except Exception as e:
-        errors.append(f"Price history: {str(e)[:120]}")
+        errors.append(f"Price history did not load: {type(e).__name__} {str(e)[:100]}")
     progress("scores", 0.85)
     moms: dict[str, float] = {}
     if closes is not None and len(closes) > 253:
@@ -407,8 +474,11 @@ def build(spec: dict, *, holdings: list[dict], db=None, progress: Callable[[str,
     out = []
     for t in syms:
         m, q = members[t], quotes.get(t, {})
+        if closes is not None and t in closes:
+            q = fill_from_closes(q, closes[t])
         cur_raw = q.get("currency")
-        cur, cap = normalize_currency(cur_raw, _num(q.get("marketCap"))) if cur_raw else (None, None)
+        # the quote's currency can be a minor unit (GBp, ILA), but Yahoo gives marketCap in the major one (pounds, shekels)
+        cur, cap = (normalize_currency(cur_raw, None)[0], _num(q.get("marketCap"))) if cur_raw else (None, None)
         rate = fx.get(cur or "", None)
         sc = score(q, moms.get(t), med, scans.get(t))
         earn = _ts_day(q.get("earningsTimestamp")) or _ts_day(q.get("earningsTimestampStart"))
@@ -456,7 +526,9 @@ class Jobs:
         key = spec_key(spec)
         with self.lock:
             j = self.jobs.get(key)
-            stale = not j or (j.get("data") and time.time() - j["data"]["as_of"] > TTL) or (j.get("error") and time.time() - j["at"] > 60)
+            # a planet missing a part (a list or the quotes did not load) is built again after 2 minutes, not 20
+            age = time.time() - j["data"]["as_of"] if j and j.get("data") else 0
+            stale = not j or (j.get("data") and age > (RETRY if j["data"].get("errors") else TTL)) or (j.get("error") and time.time() - j["at"] > 60)
             if stale and not (j and j.get("running")):
                 j = {**(j or {}), "running": True, "stage": "members", "p": 0.0, "at": time.time(), "error": None}
                 self.jobs[key] = j

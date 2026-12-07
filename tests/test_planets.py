@@ -23,6 +23,16 @@ FTSE = """<table class="wikitable"><tr><th>Company</th><th>EPIC</th><th>FTSE ind
 <tr><td>Shell</td><td>SHEL</td><td>Oil &amp; Gas Producers</td></tr>
 <tr><td>Barclays</td><td>BARC</td><td>Banks</td></tr></table>"""
 
+# a title row above the header, "Corporation" for the name, a link to another language, a stock listed elsewhere
+TA = """<table class="wikitable"><tr><th colspan="3">TA-35 Components</th></tr>
+<tr><th>Corporation</th><th>Ticker</th><th>Industry</th></tr>
+<tr><td>OPC Energy Ltd [he]</td><td>OPCE</td><td>Energy</td></tr>
+<tr><td>Airbus</td><td>AIR.PA</td><td>Aerospace &amp; Defence</td></tr>
+<tr><td>Bank Leumi</td><td>LUMI</td><td>Banking</td></tr></table>"""
+NDX = """<table class="wikitable"><tr><th>Ticker</th><th>Company</th><th>ICB Industry</th><th>ICB Subsector</th></tr>
+<tr><td>AMD</td><td>Advanced Micro Devices</td><td>Technology</td><td>Semiconductors</td></tr>
+<tr><td>ABNB</td><td>Airbnb</td><td>Consumer Discretionary</td><td>Diversified Commercial Services</td></tr></table>"""
+
 
 def test_reads_a_member_table_with_its_sectors():
     rows = planets.parse_members(SP, "")
@@ -30,6 +40,25 @@ def test_reads_a_member_table_with_its_sectors():
                     {"t": "AAPL", "n": "Apple Inc.", "s": "Technology"}]
     ftse = planets.parse_members(FTSE, ".L")
     assert [(r["t"], r["s"]) for r in ftse] == [("BT-A.L", "Communication Services"), ("SHEL.L", "Energy"), ("BARC.L", "Financial Services")]
+    assert planets.parse_members(TA, ".TA") == [{"t": "OPCE.TA", "n": "OPC Energy Ltd", "s": "Energy"},
+                                                {"t": "AIR.PA", "n": "Airbus", "s": "Industrials"},
+                                                {"t": "LUMI.TA", "n": "Bank Leumi", "s": "Financial Services"}]
+    assert [(r["t"], r["s"]) for r in planets.parse_members(NDX, "")] == [("AMD", "Technology"), ("ABNB", "Consumer Cyclical")]
+
+
+def test_member_list_moves_to_its_own_page(monkeypatch):
+    monkeypatch.setattr(planets, "_lists", {})
+    asked = []
+
+    def fetch(page):
+        asked.append(page)
+        if page == "List of NASDAQ-100 companies":
+            raise LookupError("gone")
+        return SP.replace("</tbody>", "".join(f"<tr><td>T{i}</td><td>Co {i}</td><td>Energy</td></tr>" for i in range(10)) + "</tbody>")
+    rows = planets.market_members("ndx", fetch)
+    assert asked == ["List of NASDAQ-100 companies", "Nasdaq-100"] and len(rows) == 13
+    with pytest.raises(ValueError, match="member table was not found"):
+        planets.market_members("dow", lambda page: "<p>no table</p>")
 
 
 def test_yahoo_symbols():
@@ -82,8 +111,11 @@ def test_build_merges_markets_and_converts_caps():
                       fx_of=lambda c: {"USD": 1.0, "GBP": 1.25}, today=today)
     by = {m["t"]: m for m in d["members"]}
     assert by["A"]["mk"] == ["sp500", "ftse100"]
-    assert by["C"]["cap"] == 1_250_000_000 and by["A"]["earn"] == "2026-03-05"
-    assert by["B"]["cap"] is None and by["B"]["chg"] is None
+    assert by["C"]["cur"] == "GBP" and by["C"]["cap"] == 125_000_000_000 and by["A"]["earn"] == "2026-03-05"   # Yahoo's cap: pounds
+    # no quote for B: its trend and day's move come from the closes (4 stocks: too few for a momentum median)
+    b = _closes()["B"]
+    assert by["B"]["cap"] is None and by["B"]["chg"] == pytest.approx((b.iloc[-1] / b.iloc[-2] - 1) * 100)
+    assert [p["k"] for p in by["B"]["parts"]] == ["trend"]
     assert d["series"]["dates"] and len(d["series"]["c"]["A"]) == 130
     assert stages[0] == "members" and stages[-1] == "done"
 
@@ -112,6 +144,9 @@ def test_jobs_report_progress_then_the_data():
             break
         time.sleep(0.02)
     assert r["state"] == "ready" and r["members"] == []
+    key = planets.spec_key({"markets": ["sp500"]})
+    jobs.jobs[key]["data"].update(errors=["S&P 500: busy"], as_of=time.time() - planets.RETRY - 1)
+    assert jobs.get({"markets": ["sp500"]}, run)["refreshing"] is True       # a part missing: built again soon, not in 20 min
 
 
 @pytest.fixture
