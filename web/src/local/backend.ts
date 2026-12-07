@@ -1,6 +1,6 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
-import type { Attribution, LobbyingAnswer, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, Trade, WatchItem } from "../api";
+import type { Attribution, LobbyingAnswer, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, StockInsiders, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
 import { asOf, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
@@ -401,6 +401,16 @@ export class LocalBackend implements Backend {
     if (!name) { try { name = (await yahoo.quoteWithMeta(t)).meta.name ?? null; } catch { /* the name is optional */ } }
     const { contactOf } = await import("./insiders/sec");
     return (await this.ins()).company(t, name, false, contactOf((await this.settings()).sources));
+  }
+
+  /** The stock page's insiders box: the same summary as the PC's, from what the phone reads itself (officials over the
+   *  Insiders tab's window of months, company insiders from SEC Form 4 or Yahoo). */
+  async insidersSummary(ticker: string): Promise<StockInsiders> {
+    const c = await this.insidersCompany(ticker);
+    const { stockSummary } = await import("./insiders/summary");
+    const months = (await this.ins()).windowMonths();
+    return stockSummary({ ticker: c.ticker, partial: !!(c as { partial?: boolean }).partial, insiders: c.insider_trades, officials: c.officials.trades,
+      insiderSource: c.insider_source ?? null, gaps: [...c.gaps, `Officials: the last ${months} months of reports (the Insiders tab can load more).`] });
   }
 
   async timing(ticker: string, view: TimingView): Promise<Timing> {

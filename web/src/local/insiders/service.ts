@@ -177,6 +177,8 @@ export function loadMore(): number {
   return state.months;
 }
 const progress = (feeds: Feed[]) => { const st = feeds.map((f) => f.status()); return { st, partial: st.some((x) => x.state === "loading") }; };
+/** How many months of officials' reports are read now. */
+export const windowMonths = () => state.months;
 const windowInfo = () => ({ months: state.months, since: sinceFor(state.months), step: WINDOW_STEP, max: MAX_MONTHS });
 
 // ---------------------------------------------------------------- the same rules as service.py
