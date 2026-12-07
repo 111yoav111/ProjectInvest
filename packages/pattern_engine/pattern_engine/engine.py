@@ -84,10 +84,6 @@ class PatternEngine:
                     self._results.popitem(last=False)
         return res
 
-    def clear_cache(self) -> None:
-        with self._lock:
-            self._results.clear(); self._baselines.clear()
-
     def _search(self, q: PatternQuery) -> SearchResult:
         tm, t0 = {}, time.perf_counter()
         warnings: list[str] = []

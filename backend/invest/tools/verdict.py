@@ -11,7 +11,6 @@ Refusals say exactly what to fix; the draft stays for a retry.
 from __future__ import annotations
 
 import re
-from typing import Any
 
 DATA = ("street", "price", "insiders", "health")
 JUDGED = ("company", "government", "news", "competitors")

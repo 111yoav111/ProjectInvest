@@ -663,7 +663,6 @@ class ChatRunner:
                   unattended: bool = False) -> AsyncIterator[dict]:
         """The advisor's events. Data-tool output seen on the way is kept in `evidence` (memory only); reports saved in
         this run get their figures checked against it before they are announced."""
-        from . import agents
         from .tools.fresh import Evidence
         ev_store = evidence if evidence is not None else Evidence()
         async for ev in self._run(message, session_id, mode, context, history, ev_store, unattended):

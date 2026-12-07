@@ -132,7 +132,7 @@ mixed 3-month to 1-year queries. Throughput scales with cores.
 | float32 temporary buffer in the kernel | **Rejected:** 0.8× (slower) |
 | Direct dot product instead of FFT for short windows | **Rejected:** ≤1.3× on the dot step only, not worth a second code path |
 | Smaller chunks for CPU-cache reuse | No gain on this machine; still configurable (`chunk_rows`) |
-| Rewrite in Rust (same kernel / fully fused FFT + scan) | **Rejected:** 0.95–1.2×. See `rust_kernel/` |
+| Rewrite in Rust (same kernel / fully fused FFT + scan) | **Rejected:** 0.95–1.2× (measured, then removed) |
 
 **Accuracy of the fast path:** compared against the exact full-resolution scan on
 random queries, it found the same top-10 matches in almost all cases. The rare swap

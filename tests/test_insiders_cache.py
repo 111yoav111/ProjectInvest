@@ -1,4 +1,4 @@
-"""Insiders and officials are read smartly: one read per stock however many pages ask, reused from memory, and
+"""Insiders and officials: one read per stock however many pages ask, reused from memory, and
 officials' trades merged once per change and looked up per stock. Offline; nothing touches the disk."""
 from __future__ import annotations
 

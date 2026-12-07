@@ -155,7 +155,7 @@ export function ReportView({ report: saved }: { report: Report }) {
             <button className="btn" onClick={() => setShowOpinion(true)}>Show AI opinion</button>
           ) : (
             <div className="opinion">
-              <div className="muted small" style={{ marginBottom: 6 }}>AI opinion — it can be wrong. You are the judge: check the data above.</div>
+              <div className="muted small" style={{ marginBottom: 6 }}>AI opinion: it can be wrong. You are the judge: check the data above.</div>
               {b.ai_opinion.stance && <div style={{ fontWeight: 600, marginBottom: 6 }}>{b.ai_opinion.stance}{b.ai_opinion.confidence ? ` · confidence: ${b.ai_opinion.confidence}` : ""}</div>}
               <p className="summary" style={{ fontSize: 14, margin: 0 }}>{b.ai_opinion.text}</p>
               {b.ai_opinion.risks && b.ai_opinion.risks.length > 0 && (

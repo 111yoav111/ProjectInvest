@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
-from pathlib import Path
 
 import httpx
 
-from invest import agents, chat, config
+from invest import agents, chat
 from invest.settings import get_settings, update_settings
 
 # OpenAI's documented sample of `codex exec --json` (developers.openai.com/codex/noninteractive)

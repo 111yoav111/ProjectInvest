@@ -2,7 +2,7 @@
 
 Question: "at what time of day is this stock usually at its lowest price?"
 
-What makes the answer trustworthy:
+How the answer avoids false patterns:
 
 1. **Chance baseline that keeps the volatility clock.** Prices swing most right
    after the open, so both the day's low AND the day's high land there far more

@@ -43,17 +43,17 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
       {pc && <>
       <div className="card">
         <h2>Investor profile</h2>
-        <p className="sub">You decide this — the advisor never fills it in for you. It uses it to filter and frame results, not to decide for you.</p>
+        <p className="sub">You decide this; the advisor never fills it in for you. It uses it to filter and frame results, not to decide for you.</p>
         {!settings.profile.configured && <div className="note" style={{ marginBottom: 14 }}>Not set yet. Until you set risk and horizon, the advisor gives neutral, profile-free answers.</div>}
         <div className="row">
           <div className="field"><label htmlFor={`${f}-risk`}>Risk tolerance</label>
             <select id={`${f}-risk`} value={P.risk_tolerance ?? ""} onChange={(e) => setP({ risk_tolerance: e.target.value || null })}>
-              <option value="">— choose —</option><option value="low">Low: protect capital</option>
+              <option value="">Choose…</option><option value="low">Low: protect capital</option>
               <option value="medium">Medium: balanced</option><option value="high">High: accept big swings</option>
             </select></div>
           <div className="field"><label htmlFor={`${f}-hor`}>Time horizon</label>
             <select id={`${f}-hor`} value={P.horizon ?? ""} onChange={(e) => setP({ horizon: e.target.value || null })}>
-              <option value="">— choose —</option><option value="short">Short (&lt; 1 year)</option>
+              <option value="">Choose…</option><option value="short">Short (&lt; 1 year)</option>
               <option value="medium">Medium (1–5 years)</option><option value="long">Long (5+ years)</option>
             </select></div>
         </div>
@@ -105,7 +105,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
         <h2>Advisor</h2>
         <div className="field"><label htmlFor={`${f}-edits`}>Portfolio edits by the AI</label>
           <select id={`${f}-edits`} value={s.agent.allow_portfolio_edits} onChange={(e) => setS({ ...s, agent: { ...s.agent, allow_portfolio_edits: e.target.value as "never" | "on_request" } })}>
-            <option value="on_request">Only when I explicitly ask (“add 10 NVDA”)</option><option value="never">Never — read-only</option>
+            <option value="on_request">Only when I explicitly ask (“add 10 NVDA”)</option><option value="never">Never (read-only)</option>
           </select></div>
         <label className="check"><input type="checkbox" checked={s.agent.web_chat} onChange={(e) => setS({ ...s, agent: { ...s.agent, web_chat: e.target.checked } })} /> Enable chat box in the web app (runs the AI below on this machine)</label>
         {!phoneUi() && <div style={{ marginTop: 12 }}><div className="small muted" style={{ marginBottom: 6 }}>The advisor's AI</div><AiConnect /></div>}

@@ -1,4 +1,4 @@
-"""The research signals' labelling rules (council decision, with its amendments). Pure functions, no network: the
+"""The research signals' labelling rules. Pure functions, no network: the
 tools (health, redflags, street, tape, insiders) feed them numbers they read, and tests feed them samples.
 
 Every signal is `{"l": "bull"|"bear"|"none", "k": "<= 12 words", "asof": "YYYY-MM-DD"}`. A label says the published

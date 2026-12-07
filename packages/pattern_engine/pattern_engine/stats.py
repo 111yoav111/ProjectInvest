@@ -1,4 +1,4 @@
-"""The trust layer: what happened after the matches, compared to what
+"""What happened after the matches, compared to what
 happened after ANY window (the baseline), with honest sample sizes."""
 from __future__ import annotations
 
@@ -48,32 +48,9 @@ def forward_batch(store: PriceStore, rows: np.ndarray, ends: np.ndarray, horizon
     return outs, rets, excess, np.expm1(P)
 
 
-def forward_outcomes(store: PriceStore, row: int, end_idx: int, horizons: list[int]) -> list[ForwardOutcome]:
-    x, mk = store.log_close[row], store.market
-    T = len(x)
-    res = []
-    for h in horizons:
-        e2 = end_idx + h
-        if e2 >= T or np.isnan(x[end_idx]) or np.isnan(x[e2]):
-            res.append(ForwardOutcome(h, None, None, None, None))
-            continue
-        path = x[end_idx:e2 + 1] - x[end_idx]
-        path = path[~np.isnan(path)]
-        ret = float(np.expm1(path[-1]))
-        mret = float(np.expm1(mk[e2] - mk[end_idx]))
-        res.append(ForwardOutcome(h, ret, ret - mret, float(np.expm1(path.min())), float(np.expm1(path.max()))))
-    return res
-
-
 def forward_path(store: PriceStore, row: int, end_idx: int, h: int) -> list[float]:
     x = store.log_close[row, end_idx:end_idx + h + 1]
     return [None if np.isnan(v) else float(v) for v in np.expm1(x - x[0])]
-
-
-def baseline(store: PriceStore, rows: np.ndarray, h: int, cutoff: int, m: int | None = None,
-             band: tuple[float, float] | None = None, **kw) -> dict | None:
-    """Single-horizon convenience wrapper around `baselines`."""
-    return baselines(store, rows, [h], cutoff, m=m, band=band, **kw).get(h)
 
 
 def baselines(store: PriceStore, rows: np.ndarray, horizons: list[int], cutoff: int, m: int | None = None,

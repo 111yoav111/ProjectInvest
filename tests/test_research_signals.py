@@ -1,9 +1,8 @@
-"""The research signals (council decision with its amendments): every labelling rule fires bull, bear and none on
+"""The research signals: every labelling rule fires bull, bear and none on
 sample data, and the tools read their sources' shapes. Offline; every date comes from the samples, never today."""
 from __future__ import annotations
 
 import datetime as dt
-import json
 
 import numpy as np
 import pandas as pd

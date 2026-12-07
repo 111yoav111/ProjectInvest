@@ -78,11 +78,6 @@ class PatternService:
             if data_path:
                 self.data_path = data_path
 
-    def use_store(self, store: PriceStore) -> "PatternService":
-        """Use an in-memory PriceStore (e.g. built from your own data vendor)."""
-        self.reload(store=store)
-        return self
-
     # ------------------------------------------------------------------
     @staticmethod
     def _query(kwargs: dict) -> PatternQuery:

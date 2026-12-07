@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from . import signals as S
-from ._util import cache_dir, clean, r, yahoo_url
+from ._util import cache_dir, clean, yahoo_url
 
 PANEL_MAX_AGE = 7 * 86400            # the S&P 500 panel used for the residual-volatility decile
 FINRA = "https://cdn.finra.org/equity/otcmarket/biweekly/shrt{d}.csv"
