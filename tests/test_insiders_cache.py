@@ -95,3 +95,29 @@ def test_a_filed_form4_is_read_once(monkeypatch):
     sec._cache.clear()                                            # an hour later: the list of filings is read again ...
     b = sec.insider_trades("NVDA", SETTINGS)
     assert len(fetched) == 2 and a["rows"] == b["rows"]           # ... but each filing only once
+
+
+def test_an_unreadable_form4_is_counted_and_asked_again(monkeypatch):
+    sec._cache.clear()
+    sec._f4.clear()
+    fetched, broken = [], ["/000126000002/"]
+
+    def get(url, ua, kind="json"):
+        if url.endswith("company_tickers.json"):
+            return {"0": {"ticker": "NVDA", "cik_str": 1045810}}
+        if "submissions" in url:
+            return {"name": "NVIDIA", "filings": {"recent": {"form": ["4", "4"], "accessionNumber": ["0001-26-000001", "0001-26-000002"],
+                                                             "primaryDocument": ["x/form4.xml", "x/form4.xml"], "filingDate": ["2026-03-02", "2026-03-01"]}}}
+        fetched.append(url)
+        if any(b in url for b in broken):
+            raise RuntimeError("timeout")
+        return FORM4
+    monkeypatch.setattr(sec, "_get", get)
+    a = sec.insider_trades("NVDA", SETTINGS)
+    assert (a["filings"], a["failed"]) == (2, 1) and a["rows"]           # counted, never shown as "no trades"
+    broken.clear()
+    b = sec.insider_trades("NVDA", SETTINGS)
+    assert b["failed"] == 0 and len(fetched) == 3 and len(b["rows"]) == 2 * len(a["rows"])    # only the failed one again
+    d = sec.recent_from("ABC", 42, {"form": ["4"], "accessionNumber": ["1"], "primaryDocument": ["f.xml"], "filingDate": ["2026-03-02"]},
+                        "2026-03-01", lambda acc, doc: None)
+    assert d["failed"] == 1 and d["buys"] == []

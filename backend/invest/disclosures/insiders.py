@@ -92,6 +92,8 @@ def _company(ticker: str, settings: Optional[dict] = None) -> dict:
         out["insider_summary"] = _summary(rows)
         out["insider_source"] = "SEC Form 4 (official)"
         out["sources"]["sec"] = s["source"]
+        if s.get("failed"):
+            out["gaps"].append(f"{s['failed']} of the latest {s['filings']} SEC Form 4 filings could not be read (asked again soon).")
     except sec.NeedsContact:
         out["insider_source"] = "Yahoo Finance (add an SEC contact in Settings for the official, complete list)"
     except Exception as e:

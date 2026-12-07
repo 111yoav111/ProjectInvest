@@ -145,8 +145,9 @@ def parse_form4(xml: str, source: str = "") -> list[dict]:
     return rows
 
 
-def _form4_rows(c: int, acc: str, doc: str, ua: str) -> list[dict]:
-    """One filed Form 4's rows (read once per run: a filed Form 4 never changes); [] when it cannot be read."""
+def _form4_rows(c: int, acc: str, doc: str, ua: str) -> Optional[list[dict]]:
+    """One filed Form 4's rows (read once per run: a filed Form 4 never changes); None when it cannot be read (then it
+    is asked again next time, and the caller counts it: never shown as "no trades")."""
     raw = doc.split("/")[-1]                    # "xslF345X06/form4.xml" is the styled copy; the raw XML has the same name
     url = f"https://www.sec.gov/Archives/edgar/data/{c}/{acc.replace('-', '')}/{raw}"
     with _lock:
@@ -158,7 +159,7 @@ def _form4_rows(c: int, acc: str, doc: str, ua: str) -> list[dict]:
     except NeedsContact:
         raise
     except Exception:
-        return []
+        return None
     with _lock:
         _f4[acc] = rows
         if len(_f4) > 20000:                    # bounded: drop the oldest-read half
@@ -181,9 +182,10 @@ def insider_trades(ticker: str, settings: dict, limit: int = 80) -> dict:
     def one(d):
         return _form4_rows(c, d[0], d[1], ua)
     with ThreadPoolExecutor(6) as ex:
-        rows = [row for rs in ex.map(one, docs) for row in rs]
+        got = list(ex.map(one, docs))
+    rows = [row for rs in got if rs for row in rs]
     rows.sort(key=lambda x: x["date"], reverse=True)
-    return {"cik": c, "name": sub.get("name"), "filings": len(docs), "rows": rows,
+    return {"cik": c, "name": sub.get("name"), "filings": len(docs), "failed": sum(rs is None for rs in got), "rows": rows,
             "source": f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={c}&type=4&owner=include&count=40"}
 
 
@@ -199,7 +201,8 @@ def recent_filings(ticker: str, settings: dict, since: str, max_form4: int = 8) 
 
 
 def recent_from(ticker: str, c: int, r: dict, since: str, read4, max_form4: int = 8) -> dict:
-    """recent_filings on an already-read submissions list (`read4(acc, doc)` reads one Form 4)."""
+    """recent_filings on an already-read submissions list (`read4(acc, doc)` reads one Form 4; None: it could not be
+    read, counted in `failed`)."""
     n = len(r.get("form") or [])
     at = lambda k, i: (r.get(k) or [""] * n)[i] or ""                                         # noqa: E731
     url = lambda i: f"https://www.sec.gov/Archives/edgar/data/{c}/{at('accessionNumber', i).replace('-', '')}/{at('primaryDocument', i)}"  # noqa: E731
@@ -208,7 +211,8 @@ def recent_from(ticker: str, c: int, r: dict, since: str, read4, max_form4: int 
     docs = [(at("accessionNumber", i), at("primaryDocument", i)) for i in range(n)
             if at("form", i) == "4" and at("filingDate", i) >= since][:max_form4]
     with ThreadPoolExecutor(4) as ex:
-        rows = [x for rs in ex.map(lambda d: read4(*d), docs) for x in rs]
+        got = list(ex.map(lambda d: read4(*d), docs))
+    rows = [x for rs in got if rs for x in rs]
     buys = sorted((x for x in rows if x.get("code") == "P" and x.get("acquired") and x.get("date", "") >= since),
                   key=lambda x: x["date"], reverse=True)
-    return {"ticker": ticker, "filings": filings, "buys": buys}
+    return {"ticker": ticker, "filings": filings, "buys": buys, "failed": sum(rs is None for rs in got)}
