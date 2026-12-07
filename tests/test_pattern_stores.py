@@ -1,4 +1,6 @@
 """Ad-hoc pattern stores: the 65-company core is downloaded once and shared (offline: a fake downloader)."""
+import types
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -25,6 +27,14 @@ def fake(tmp_path, monkeypatch):
     monkeypatch.setattr(pattern_engine, "load_from_yfinance", download)
     monkeypatch.setattr(peers, "find_peers", lambda t, n=10: {"peers": ["PEER1"]})
     monkeypatch.setattr(patterns, "_services", {})
+    # Store freshness compares file times with the clock. The suite may run with a travelled clock
+    # (INVEST_TEST_TODAY) while the files get real times, so "now" here is the filesystem's own clock.
+    probe = tmp_path / "clock"
+
+    def fs_now():
+        probe.write_bytes(b"")
+        return probe.stat().st_mtime
+    monkeypatch.setattr(patterns, "time", types.SimpleNamespace(time=fs_now))
     return patterns, calls
 
 
@@ -49,10 +59,9 @@ def test_dotted_tickers_do_not_share_a_file(fake):
 
 def test_old_adhoc_stores_are_pruned(fake):
     import os
-    import time
     patterns, _ = fake
     old = patterns._stores() / "adhoc_OLD.npz"
     old.write_bytes(b"x")
-    os.utime(old, (time.time() - 5 * 86400,) * 2)
+    os.utime(old, (patterns.time.time() - 5 * 86400,) * 2)
     patterns._adhoc_store("ZZZ")
     assert not old.exists() and (patterns._stores() / "adhoc_ZZZ.npz").exists()
