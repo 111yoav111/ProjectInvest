@@ -39,13 +39,15 @@ from fixed published rules (docs/advisor/signals.md explains them): quote `k`, n
 with trend, earnings reaction and revisions (correlated) as ONE vote; `votes.severe` is a severe red flag.
 
 ## Full scan of one stock ("analyze NVDA", "should I buy AMD?")
-1. `portfolio` (owned? weight? profile) and `brief TICKER`. **`brief` is the whole data set**: do not call `company`,
+1. `portfolio` (owned? weight? profile) and `brief TICKER`, both in one message (they run side by side).
+   **`brief` is the whole data set**: do not call `company`,
    `ratings`, `insiders`, `financials`, `news`, `peers`, `health`, `redflags`, `street` or `tape` after it.
 2. Work through `chk`: each line is a task (usually one search) or a `data_gaps` line.
    `keep` (facts the user kept from a map chat: `a` area, `t` text, `u` url, `d` date): check each against its URL or
    the brief. Confirmed → a normal point in its area (`a`, or the one it fits) with that url and date; otherwise leave
    it out and add one `data_gaps` line ("Kept fact not confirmed: ...").
-3. Web: **at most 6 searches per stock** (plus 1 per `chk` line), only for what `web` lists. Fetch a page only when
+3. Web: **at most 6 searches per stock** (plus 1 per `chk` line), only for what `web` lists; send independent
+   searches together in one message. Fetch a page only when
    the snippet is not enough. `earnings TICKER` for guidance if results are new.
 4. Write the report (below) with `prices` and `votes` → `report save` (fix and retry if it refuses).
 5. Reply in chat: the summary, the 8 section lines, "full report saved in the Advisor tab".
@@ -77,7 +79,7 @@ another. The other four you judge from their facts, never from vibes.
   source. Smallest tool set (`quote`, `portfolio`, `alerts`, `news`, or `brief`); at most 3 searches. Offer the full
   scan when the real answer needs it.
 - **What to buy / dips / long-term ideas:** `portfolio` → `scan --style dip|long_term|momentum|value` on the user's
-  universe → `brief` the top 3-5 that fit the profile (at most 3 searches each) → one report: a comparison table
+  universe → `brief` the top 3-5 that fit the profile, all in one message (at most 3 searches each) → one report: a comparison table
   section first, then one short section per candidate with its votes; say why the others were dropped.
 - **Insider & official deep check** (message starts with it): read docs/advisor/deep-check.md first.
 - **Earnings digest, why it moved, time of day, filings, portfolio review, overnight changes, daily report,
