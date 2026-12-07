@@ -512,8 +512,9 @@ def ext_from_bars(closes: pd.Series, regular_close: Optional[float]) -> Optional
 
 
 class QuoteCache:
-    """TTL cache in front of a provider. Thread-safe; concurrent callers for the
-    same stale tickers share one fetch."""
+    """TTL cache in front of a provider. Thread-safe. Each ticker has at most one fetch in flight: a caller that
+    needs a ticker someone is already fetching waits for that fetch, while callers that need DIFFERENT tickers
+    fetch side by side (the stock page no longer waits behind a whole portfolio refresh)."""
 
     def __init__(self, provider: PriceProvider, ttl: float = 60.0):
         """Prices live only in memory for `ttl` seconds (so one refresh is not many requests).
@@ -522,7 +523,7 @@ class QuoteCache:
         self.ttl = ttl
         self._q: dict[str, Quote] = {}
         self._lock = threading.Lock()
-        self._fetch_lock = threading.Lock()
+        self._inflight: dict[str, threading.Event] = {}               # ticker -> set when its fetch has ended
         self._ext: dict[str, tuple[float, Optional[dict]]] = {}     # last pre/after-hours trade per ticker
         self._splits: dict[str, tuple[float, str, list[tuple[str, float]]]] = {}   # (until, day asked, splits): asked once a day
 
@@ -530,19 +531,56 @@ class QuoteCache:
         tickers = list(dict.fromkeys(tickers))
         now = time.time()
         with self._lock:
-            stale = [t for t in tickers if force or t not in self._q or now - self._q[t].fetched_at > self.ttl]
-        if stale:
-            with self._fetch_lock:
-                with self._lock:  # someone else may have refreshed while we waited
-                    stale = [t for t in stale if force or t not in self._q
-                             or time.time() - self._q[t].fetched_at > self.ttl]
-                if stale:
-                    fresh = self.provider.quotes(stale)
-                    self._add_extended(fresh)
-                    with self._lock:
-                        self._q.update(fresh)
+            need = [t for t in tickers if force or t not in self._q or now - self._q[t].fetched_at > self.ttl]
+            waits = {id(e): e for e in (self._inflight.get(t) for t in need) if e is not None}
+            mine = [t for t in need if t not in self._inflight]
+            done = threading.Event()
+            for t in mine:
+                self._inflight[t] = done
+        if mine:
+            try:
+                fresh = self._fetch(mine)
+                with self._lock:
+                    self._q.update(fresh)
+            finally:
+                with self._lock:
+                    for t in mine:
+                        if self._inflight.get(t) is done:
+                            del self._inflight[t]
+                done.set()
+        for e in waits.values():          # someone else's fetch of some of these: its answer is as fresh as ours
+            e.wait()
         with self._lock:
             return {t: self._q[t] for t in tickers if t in self._q}
+
+    def _fetch(self, tickers: list[str]) -> dict[str, Quote]:
+        """Quotes, and for US stocks outside the regular session their pre/after-hours trade. The two downloads
+        run side by side (the extended one is started for the symbols that look US-listed before the quotes
+        say which are in dollars)."""
+        fn = getattr(self.provider, "extended", None)
+        state = us_market_state()
+        now = time.time()
+        guess = [t for t in tickers if us_extended_eligible(t)] if fn is not None else []
+        # Overnight (20:00-04:00 New York) nothing trades, so the last after-hours price is reused for 30 minutes.
+        reuse = {t: self._ext[t] for t in guess if state == "closed" and t in self._ext and now - self._ext[t][0] < 1800}
+        need = [t for t in guess if t not in reuse] if state != "open" else []
+        if not need:
+            fresh = self.provider.quotes(tickers)
+            bars: dict = {}
+        else:
+            ex = ThreadPoolExecutor(1)
+            fut = ex.submit(fn, need)
+            try:
+                fresh = self.provider.quotes(tickers)
+            finally:
+                ex.shutdown(wait=False)
+            try:
+                bars = fut.result()
+            except Exception as e:   # extended hours are a bonus; never break prices for it
+                log.warning("extended-hours fetch failed: %s", e)
+                bars = {}
+        self._add_extended(fresh, state, reuse, bars or {}, now)
+        return fresh
 
     def splits(self, tickers: list[str]) -> dict[str, list[tuple[str, float]]]:
         """Split dates and ratios per ticker (kept in memory for a day; a failed lookup is retried after
@@ -579,34 +617,22 @@ class QuoteCache:
         e = getattr(self.provider, "errors", {}) or {}
         return {t: e[t] for t in tickers if t in e}
 
-    def _add_extended(self, quotes: dict[str, "Quote"]) -> None:
-        """Market state + pre/after-hours trade for US stocks (one batch request)."""
+    def _add_extended(self, quotes: dict[str, "Quote"], state: str, reuse: dict, bars: dict, now: float) -> None:
+        """Market state + pre/after-hours trade for US stocks (from the download `_fetch` ran beside the quotes)."""
         for q in quotes.values():
             if q.ticker.endswith("-USD"):
                 q.market_state = "24h"
         us = [t for t, q in quotes.items() if us_extended_eligible(t) and q.currency == "USD"]
-        fn = getattr(self.provider, "extended", None)
-        if not us or fn is None:
+        if not us or getattr(self.provider, "extended", None) is None:
             return
-        state = us_market_state()
         for t in us:
             quotes[t].market_state = state
         if state == "open":
-            return          # during the regular session there is no pre/after-hours trade to show: skip the download
-        # Overnight (20:00-04:00 New York) nothing trades, so the last after-hours price is reused for 30 minutes.
-        now = time.time()
-        fresh = {t: self._ext[t] for t in us if state == "closed" and t in self._ext and now - self._ext[t][0] < 1800}
-        need = [t for t in us if t not in fresh]
-        bars = {}
-        if need:
-            try:
-                bars = fn(need)
-            except Exception as e:   # extended hours are a bonus; never break prices for it
-                log.warning("extended-hours fetch failed: %s", e)
+            return          # during the regular session there is no pre/after-hours trade to show: no download
         for t in us:
             q = quotes[t]
-            if t in fresh:
-                q.ext = fresh[t][1]
+            if t in reuse:
+                q.ext = reuse[t][1]
             elif t in bars:
                 q.ext = ext_from_bars(bars[t], q.price)
                 self._ext[t] = (now, q.ext)

@@ -1,0 +1,114 @@
+"""The quote cache's fetching: one fetch per ticker in flight, disjoint fetches side by side, the extended-hours
+download beside the quotes. Timing-free: threads meet at barriers, so a serial implementation would deadlock
+(and time out) instead of passing by luck."""
+from __future__ import annotations
+
+import threading
+
+import pandas as pd
+import pytest
+
+from conftest import FakeProvider
+from invest import prices
+from invest.prices import QuoteCache
+
+WAIT = 5.0
+
+
+class Gate(FakeProvider):
+    """quotes() for the tickers in `meet` blocks until `n` such calls are inside it at once."""
+
+    def __init__(self, n: int, meet: set[str]):
+        super().__init__()
+        self.barrier = threading.Barrier(n, timeout=WAIT)
+        self.meet = meet
+
+    def quotes(self, tickers):
+        if self.meet & set(tickers):
+            self.barrier.wait()
+        return super().quotes(tickers)
+
+
+def _run(fns):
+    out, errs = [None] * len(fns), []
+
+    def go(i, f):
+        try:
+            out[i] = f()
+        except Exception as e:       # surfaced below
+            errs.append(e)
+    th = [threading.Thread(target=go, args=(i, f)) for i, f in enumerate(fns)]
+    [t.start() for t in th]
+    [t.join(WAIT * 2) for t in th]
+    assert not errs, errs
+    return out
+
+
+def test_disjoint_tickers_are_fetched_side_by_side(monkeypatch):
+    monkeypatch.setattr(prices, "us_market_state", lambda now=None: "open")
+    p = Gate(2, {"AAPL", "XYZ.TA"})
+    c = QuoteCache(p)
+    a, b = _run([lambda: c.get(["AAPL"]), lambda: c.get(["XYZ.TA"])])   # one waits for the other: a global lock deadlocks
+    assert a["AAPL"].price == 200.0 and b["XYZ.TA"].price == 50.0
+
+
+def test_one_fetch_per_ticker_in_flight(monkeypatch):
+    monkeypatch.setattr(prices, "us_market_state", lambda now=None: "open")
+    entered, release = threading.Event(), threading.Event()
+
+    class Slow(FakeProvider):
+        def quotes(self, tickers):
+            entered.set()
+            release.wait(WAIT)
+            return super().quotes(tickers)
+    p = Slow()
+    c = QuoteCache(p)
+    first = threading.Thread(target=c.get, args=(["AAPL", "NVDA"],))
+    first.start()
+    assert entered.wait(WAIT)
+    got = {}
+    second = threading.Thread(target=lambda: got.update(c.get(["AAPL", "BTC-USD"])))
+    second.start()
+    release.set()
+    first.join(WAIT)
+    second.join(WAIT)
+    assert sorted(map(sorted, p.calls)) == [["AAPL", "NVDA"], ["BTC-USD"]]   # AAPL asked once, BTC-USD on its own
+    assert got["AAPL"].price == 200.0 and got["BTC-USD"].price == 60000.0
+
+
+def test_a_failed_fetch_releases_its_tickers(monkeypatch):
+    monkeypatch.setattr(prices, "us_market_state", lambda now=None: "open")
+
+    class Down(FakeProvider):
+        def quotes(self, tickers):
+            raise ConnectionError("down")
+    c = QuoteCache(Down())
+    with pytest.raises(ConnectionError):
+        c.get(["AAPL"])
+    c.provider = FakeProvider()
+    assert c.get(["AAPL"])["AAPL"].price == 200.0
+
+
+def test_extended_hours_download_runs_beside_the_quotes(monkeypatch):
+    monkeypatch.setattr(prices, "us_market_state", lambda now=None: "post")
+    idx = pd.DatetimeIndex(["2026-11-10 17:55"], tz="America/New_York")
+    p = Gate(2, {"AAPL"})
+
+    def extended(ts):
+        p.barrier.wait()                 # meets quotes() inside its call: serial downloads would deadlock here
+        return {"AAPL": pd.Series([210.0], index=idx), "NVDA": pd.Series([90.0], index=idx)}
+    p.extended = extended
+    q = QuoteCache(p).get(["AAPL", "XYZ.TA"])
+    assert q["AAPL"].ext["session"] == "post" and q["AAPL"].ext["price"] == 210.0
+    assert q["AAPL"].market_state == "post" and q["XYZ.TA"].ext is None and q["XYZ.TA"].market_state is None
+
+
+def test_extended_failure_keeps_the_quotes(monkeypatch):
+    monkeypatch.setattr(prices, "us_market_state", lambda now=None: "pre")
+    p = FakeProvider()
+
+    def extended(ts):
+        raise ConnectionError("down")
+    p.extended = extended
+    q = QuoteCache(p).get(["AAPL"])
+    assert q["AAPL"].price == 200.0 and q["AAPL"].ext is None and q["AAPL"].market_state == "pre"
