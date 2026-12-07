@@ -4,15 +4,15 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries, type ThesisCheck, type ThesisCondition, type ThesisInfo } from "../api";
 import { confirmDeleteHolding, HoldingModal, Modal, TradesModal } from "../components/Modals";
-import { axisDate, money, pct, price, seriesChange, shares, signedMoney, signedPrice, tipDate, tone } from "../format";
+import { axisDate, money, pct, price, seriesChange, SESSION_NAME, shares, signedMoney, signedPrice, tipDate, tone } from "../format";
 import { RangePicker } from "../components/RangePicker";
 import { FamousFunds } from "../components/FamousFunds";
 import { YearlyFigures } from "../components/YearlyFigures";
 import { extLink } from "../safe";
 import { GovContractsCard, LobbyingCard } from "../components/Influence";
 
-const SESSION = { pre: "Pre-market", post: "After hours" } as const;
-const STATE = { open: "Market open", pre: "Pre-market", post: "After hours", closed: "Market closed", "24h": "Trades 24/7" } as const;
+const SESSION = SESSION_NAME;
+const STATE = { open: "Market open", pre: "Pre-market", post: "After hours", night: "Night session", closed: "Market closed", "24h": "Trades 24/7" } as const;
 
 export const timeOf = (t: number | null | undefined) =>
   t ? new Date(t * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";

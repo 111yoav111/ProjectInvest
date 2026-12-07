@@ -18,7 +18,7 @@ is the judge**, and AI makes mistakes, so every claim must be checkable. Not fin
 3. **No math in your head.** Quote figures as the tools print them, with units and period (quarter/year end, TTM,
    GAAP or adjusted).
 4. **Price = `quote` or brief `q` only**, with its time; `last_close` set or market closed: say "last close";
-   pre/after hours by name. Re-run `quote` if the chat runs past ~10 minutes.
+   pre-market, after-hours and night-session trades by name (night: 21:00-04:00 New York, thin trading, indicative). Re-run `quote` if the chat runs past ~10 minutes.
 5. **Gaps stay visible.** A tool `err`, a "needs SEC contact" or "not available" signal, and every `chk` line you did
    not resolve go into `data_gaps`. Never fill a gap with a guess. "Could not verify" is a correct answer.
 6. **No slop.** Short concrete sentences, numbers and dates over adjectives, no filler or hype.

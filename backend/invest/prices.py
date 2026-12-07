@@ -31,7 +31,7 @@ class Quote:
     prev_close: Optional[float]
     currency: str
     fetched_at: float
-    market_state: Optional[str] = None      # open | pre | post | closed | 24h (US-listed and crypto only)
+    market_state: Optional[str] = None      # open | pre | post | night | closed | 24h (US-listed and crypto only)
     ext: Optional[dict] = None              # {"session": "pre"|"post", "price", "change_pct", "time"}
     trade_time: Optional[float] = None      # epoch seconds of the last regular-session trade, from the same answer
 
@@ -504,27 +504,34 @@ def us_extended_eligible(t: str) -> bool:
     return "." not in t and "=" not in t and "^" not in t and not t.endswith(("-USD", "-EUR", "-GBP"))
 
 
-def us_market_state(now: Optional[pd.Timestamp] = None) -> str:
-    """Regular 9:30-16:00, pre 4:00-9:30, after hours 16:00-20:00 New York time, Mon-Fri.
-    (Exchange holidays read as their normal session times.)"""
-    now = (now or pd.Timestamp.now(tz=NY)).tz_convert(NY)
-    if now.weekday() >= 5:
+def session_at(t: pd.Timestamp) -> str:
+    """The US session at New York time `t` (exchange holidays read as normal days):
+    night 21:00-04:00 (Sunday to Thursday evenings: Nasdaq and NYSE Arca since 2026-12-06; thin trading),
+    pre 04:00-09:30, open 09:30-16:00, post 16:00-20:00 (Monday to Friday), closed otherwise (20:00-21:00, weekends)."""
+    m, d = t.hour * 60 + t.minute, t.weekday()           # Monday = 0
+    if m >= 1260:                                        # from 21:00: the next weekday's night session
+        return "night" if d in (6, 0, 1, 2, 3) else "closed"
+    if d >= 5:
         return "closed"
-    m = now.hour * 60 + now.minute
-    return "pre" if 240 <= m < 570 else "open" if 570 <= m < 960 else "post" if 960 <= m < 1200 else "closed"
+    return "night" if m < 240 else "pre" if m < 570 else "open" if m < 960 else "post" if m < 1200 else "closed"
+
+
+def us_market_state(now: Optional[pd.Timestamp] = None) -> str:
+    return session_at((now or pd.Timestamp.now(tz=NY)).tz_convert(NY))
 
 
 def ext_from_bars(closes: pd.Series, regular_close: Optional[float]) -> Optional[dict]:
-    """Newest 5-minute bar outside 9:30-16:00 New York = the pre-market / after-hours trade."""
+    """Newest 5-minute bar outside 9:30-16:00 New York = the pre-market, after-hours or night-session trade."""
     closes = closes.dropna()
     if closes.empty or not regular_close:
         return None
     idx = closes.index.tz_convert(NY) if closes.index.tz is not None else closes.index.tz_localize("UTC").tz_convert(NY)
     t, c = idx[-1], float(closes.iloc[-1])
-    m = t.hour * 60 + t.minute
-    session = "pre" if m < 570 else "post" if m >= 960 else None
-    if session is None:
+    session = session_at(t)
+    if session == "open":
         return None
+    if session == "closed":                              # a late print in the 20:00-21:00 pause, or a holiday's bars
+        session = "post" if t.hour * 60 + t.minute >= 960 else "pre"
     return {"session": session, "price": c, "change_pct": c / regular_close - 1, "time": int(t.timestamp())}
 
 
@@ -578,7 +585,7 @@ class QuoteCache:
         state = us_market_state()
         now = time.time()
         guess = [t for t in tickers if us_extended_eligible(t)] if fn is not None else []
-        # Overnight (20:00-04:00 New York) nothing trades, so the last after-hours price is reused for 30 minutes.
+        # While nothing trades (20:00-21:00 and weekends) the last extended-hours price is reused for 30 minutes.
         reuse = {t: self._ext[t] for t in guess if state == "closed" and t in self._ext and now - self._ext[t][0] < 1800}
         need = [t for t in guess if t not in reuse] if state != "open" else []
         if not need:

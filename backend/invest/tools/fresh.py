@@ -17,8 +17,10 @@ from ._util import clean, pct, yahoo_url
 NY = "America/New_York"
 PRICE_TOLERANCE = 0.015          # a report price may differ 1.5% from the live one (it moved while writing)
 STALE_QUARTER_DAYS = 135         # a quarter ends, ~45 days later it is reported, ~90 days later the next one ends
-STATE_TEXT = {"open": "US market open", "pre": "US pre-market", "post": "US after hours", "closed": "US market closed",
+STATE_TEXT = {"open": "US market open", "pre": "US pre-market", "post": "US after hours",
+              "night": "US night session (Nasdaq/NYSE Arca, thin trading)", "closed": "US market closed",
               "24h": "trades 24h"}
+SESSION_TEXT = {"pre": "pre-market", "post": "after hours", "night": "night session"}
 
 
 def _sig(x, n: int = 6):
@@ -84,10 +86,10 @@ def quote(tickers: list[str], trade_time: Callable[[str], Optional[float]] = _tr
             "last_trade": _ny(tt).strftime("%Y-%m-%d %H:%M ET") if tt else None,
             "age_min": round((n.timestamp() - tt) / 60) if tt else None,
         }
-        if q.market_state in ("closed", "pre", "post"):
+        if q.market_state in ("closed", "pre", "post", "night"):
             row["read_as"] = "last close (regular session is over): say 'last close', not 'now'"
         if q.ext:
-            row["extended"] = {"session": "pre-market" if q.ext["session"] == "pre" else "after hours", "price": _sig(q.ext["price"]),
+            row["extended"] = {"session": SESSION_TEXT.get(q.ext["session"], q.ext["session"]), "price": _sig(q.ext["price"]),
                                "change_vs_close_pct": pct(q.ext["change_pct"], 2),
                                "time": _ny(q.ext["time"]).strftime("%Y-%m-%d %H:%M ET"),
                                "note": "thin trading: indicative only"}

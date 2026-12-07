@@ -1,7 +1,8 @@
 """The pre-open brief: what changed overnight for each holding, before the US market opens (about 8:45 New York time,
 weekdays, only when the user turns it on in Settings). Built by code from primary data, no AI:
 
-  pre-market move   the live quote's pre-market trade, labelled "pre-market" (thin trading)
+  pre-market move   the live quote's newest pre-market (or, before any, night-session) trade, labelled by its session
+                    (thin trading)
   new filings       the company's SEC filings accepted since the last brief (needs the user's SEC contact)
   earnings today    the company's next earnings date in Yahoo's calendar is today
   analyst changes   up/downgrades and target changes dated since the last brief (Yahoo)
@@ -130,9 +131,9 @@ def changes(db: DB, settings: dict, since: Optional[dt.datetime] = None, now: Op
         row: dict[str, Any] = {"t": t}
         q = quotes.get(t) or {}
         ext = q.get("extended") if isinstance(q, dict) else None
-        if ext and ext.get("session") == "pre-market" and ext.get("change_vs_close_pct") is not None:
+        if ext and ext.get("session") in ("pre-market", "night session") and ext.get("change_vs_close_pct") is not None:
             row["premarket"] = {"pct": ext["change_vs_close_pct"], "price": ext.get("price"), "currency": q.get("currency"),
-                                "time": ext.get("time")}
+                                "time": ext.get("time"), "session": ext["session"]}
         if t in stocks:
             for k, fn, args in (("filings", CHECKS["filings"], (t, settings, since)),
                                 ("earnings_today", CHECKS["earnings_today"], (t, now.date())),
@@ -195,7 +196,8 @@ def report_body(ch: dict) -> tuple[str, dict]:
         pm = r.get("premarket")
         if pm:
             price = f" at {pm['price']:g} {pm.get('currency') or ''}".rstrip() if pm.get("price") else ""
-            pts.append(f"Pre-market {_pct(pm['pct'])}{price} ({pm.get('time') or 'time unknown'}; thin trading)")
+            name = "Night session" if pm.get("session") == "night session" else "Pre-market"
+            pts.append(f"{name} {_pct(pm['pct'])}{price} ({pm.get('time') or 'time unknown'}; thin trading)")
             src.append({"title": "Quote (Yahoo Finance)", "url": f"https://finance.yahoo.com/quote/{r['t']}"})
         for f in r.get("filings") or []:
             pts.append(f"New SEC filing: {f['form']} (accepted {f['accepted']})")

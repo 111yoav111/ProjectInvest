@@ -7,11 +7,13 @@ export type Holding = {
   day_change_pct?: number | null; realized: number; weight: number; first_date: string | null;
   // Phone app (Yahoo intraday data); absent from the PC server.
   market_state?: MarketState; market_time?: number | null;
-  ext_session?: "pre" | "post" | null; ext_price?: number | null; ext_change_pct?: number | null; ext_change?: number | null;
+  ext_session?: ExtSession | null; ext_price?: number | null; ext_change_pct?: number | null; ext_change?: number | null;
   ext_time?: number | null;
   quote_time?: number | null;           // when this price was fetched
 };
-export type MarketState = "open" | "pre" | "post" | "closed" | "24h";
+export type MarketState = "open" | "pre" | "post" | "night" | "closed" | "24h";
+/** A US trade outside the regular session: pre-market, after hours, or the night session (21:00-04:00 New York). */
+export type ExtSession = "pre" | "post" | "night";
 export type Group = { name: string; value: number; weight: number };
 export type Snapshot = {
   base_currency: string; total_value: number; invested_value: number; cash_value: number;
@@ -20,9 +22,9 @@ export type Snapshot = {
   cash: { currency: string; amount: number; value: number | null }[]; missing_quotes: string[];
   by_sector: Group[]; by_kind: Group[]; provider: string; as_of: number;
   // Phone app extras:
-  market?: { state: "open" | "pre" | "post" | "closed"; last_trade: number | null };
-  ext_change?: number | null;          // value change in pre-market / after-hours vs the regular close
-  ext_session?: "pre" | "post" | null;
+  market?: { state: "open" | "pre" | "post" | "night" | "closed"; last_trade: number | null };
+  ext_change?: number | null;          // value change outside the regular session vs the regular close
+  ext_session?: ExtSession | null;
   price_errors?: Record<string, string>;
 };
 export type History = { base_currency: string; mode: string; points: { date: string; value: number }[];
@@ -46,7 +48,7 @@ export type StockDetail = {
   ticker: string; name: string; exchange: string | null; currency: string; kind: string | null;
   sector: string | null; industry: string | null;
   quote: { price: number; prev_close: number | null; change_pct: number | null; market_state?: MarketState | null;
-           market_time?: number | null; ext?: { session: "pre" | "post"; price: number; change_pct: number; time: number } | null } | null;
+           market_time?: number | null; ext?: { session: ExtSession; price: number; change_pct: number; time: number } | null } | null;
   day?: { high: number | null; low: number | null; volume: number | null } | null;
   range_52w?: [number, number] | null;
   stats?: { ret_1m: number | null; ret_3m: number | null; ret_1y: number | null; off_high: number | null; volatility: number | null } | null;

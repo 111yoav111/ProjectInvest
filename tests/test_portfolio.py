@@ -111,7 +111,8 @@ def test_us_market_state_by_new_york_time():
     import pandas as pd
     from invest.prices import us_market_state
     at = lambda s: pd.Timestamp(s, tz="America/New_York")      # noqa: E731
-    assert us_market_state(at("2026-11-10 03:25")) == "closed"
+    assert us_market_state(at("2026-11-10 03:25")) == "night"     # the 23/5 night session (21:00-04:00)
+    assert us_market_state(at("2026-11-10 20:30")) == "closed"    # the hour between the two sessions
     assert us_market_state(at("2026-11-10 04:00")) == "pre"
     assert us_market_state(at("2026-11-10 09:30")) == "open"
     assert us_market_state(at("2026-11-10 16:30")) == "post"

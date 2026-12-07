@@ -14,7 +14,7 @@ import { CashModal, confirmDeleteHolding, HoldingModal, TradesModal } from "../c
 import { Hint } from "../components/Hint";
 import { RatesStrip } from "../components/RatesStrip";
 import { phoneUi } from "../device";
-import { localDay, money, pct, price, signedMoney, tone } from "../format";
+import { localDay, money, pct, price, SESSION_NAME, signedMoney, tone } from "../format";
 
 export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenStock, onOpenSector, onOpenCalendar, onOpenPortfolio }: {
   snap: Snapshot; settings: Settings; tick: number;
@@ -72,7 +72,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
         <Tile label={!snap.market || snap.market.state === "open" ? "Today" : "Last session"}
               value={signedMoney(snap.day_change, cur)} delta={pct(snap.day_change_pct)} t={tone(snap.day_change)} />
         {snap.ext_change != null && (
-          <Tile label={snap.ext_session === "pre" ? "Pre-market" : "After hours"} value={signedMoney(snap.ext_change, cur)}
+          <Tile label={SESSION_NAME[snap.ext_session ?? "post"]} value={signedMoney(snap.ext_change, cur)}
                 delta={pct(snap.invested_value ? snap.ext_change / snap.invested_value : null)} t={tone(snap.ext_change)}
                 hint="Change of your holdings since the last regular close." />
         )}
@@ -201,7 +201,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
  *  or "no trades yet" (thinly traded stocks often have none early in the session). */
 function ExtMovers({ snap, onOpen }: { snap: Snapshot; onOpen?: (t: string) => void }) {
   const session = snap.ext_session ?? "pre";
-  const label = session === "pre" ? "Pre-market" : "After hours";
+  const label = SESSION_NAME[session];
   const cur = snap.base_currency;
   const eligible = snap.holdings.filter((h) => h.market_state && h.market_state !== "24h" && h.kind !== "crypto");
   const traded = eligible.filter((h) => h.ext_price != null).sort((a, b) => Math.abs(b.ext_change ?? 0) - Math.abs(a.ext_change ?? 0));
@@ -218,7 +218,7 @@ function ExtMovers({ snap, onOpen }: { snap: Snapshot; onOpen?: (t: string) => v
           <button key={h.ticker} className="mover" onClick={() => onOpen?.(h.ticker)}>
             <span className="tk">{h.ticker}</span>
             <span className="muted small">{price(h.ext_price, h.currency)}
-              {h.ext_session !== session || !snap.market || snap.market.state === "closed" ? <><br />{h.ext_session === "pre" ? "pre-market" : "after hours"} {when(h.ext_time)}</> : null}</span>
+              {h.ext_session !== session || !snap.market || snap.market.state === "closed" ? <><br />{SESSION_NAME[h.ext_session ?? "post"].toLowerCase()} {when(h.ext_time)}</> : null}</span>
             <span className={`r ${tone(h.ext_change_pct)}`}><b>{pct(h.ext_change_pct)}</b></span>
             <span className={`r small ${tone(h.ext_change)}`}>{signedMoney(h.ext_change, cur)}</span>
           </button>
@@ -243,7 +243,7 @@ function PriceErrors({ errs }: { errs: Record<string, string> }) {
 
 function MarketLine({ m }: { m: NonNullable<Snapshot["market"]> }) {
   const when = m.last_trade ? new Date(m.last_trade * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
-  const text = { open: "Market open", pre: "Pre-market", post: "After hours", closed: "Market closed" }[m.state];
+  const text = { open: "Market open", pre: "Pre-market", post: "After hours", night: "Night session (thin trading)", closed: "Market closed" }[m.state];
   return (
     <div className="market-line">
       <span className={`dot-live ${m.state === "open" ? "" : "stale"}`} />

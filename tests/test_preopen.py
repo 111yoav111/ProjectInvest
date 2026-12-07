@@ -76,6 +76,15 @@ def test_a_busy_morning_lists_what_changed(db, monkeypatch):
     Reports(db).add(title, body, "preopen", body["tickers"], "schedule")          # a valid report
 
 
+def test_a_night_session_move_counts_and_says_so(db, monkeypatch):
+    # Nasdaq / NYSE Arca trade 21:00-04:00 New York: before 04:00 the newest trade is a night-session one
+    _checks(monkeypatch, quotes={"NVDA": {"currency": "USD", "extended": {"session": "night session", "price": 98.0,
+                                                                         "change_vs_close_pct": -3.0, "time": "2026-11-30 03:10 ET"}}})
+    ch = preopen.changes(db, get_settings(db), now=MON, holdings=HELD)
+    nv = next(x for x in preopen.report_body(ch)[1]["sections"] if x["id"] == "NVDA")
+    assert nv["points"][0] == "Night session -3.0% at 98 USD (2026-11-30 03:10 ET; thin trading)"
+
+
 def test_without_an_sec_contact_filings_are_not_checked_and_it_says_so(db, monkeypatch):
     _checks(monkeypatch, no_contact=True)
     ch = preopen.changes(db, get_settings(db), now=MON, holdings=HELD)

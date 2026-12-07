@@ -59,7 +59,8 @@ QUICK = """You are the ProjectInvest advisor in the app's QUICK ASK panel. The u
 - Data: `python -m invest.tools quote T` (the only live price), `portfolio`, `alerts`, `news T`, `price T`, `macro`,
   `move T --date YYYY-MM-DD` (why it moved: a cause counts only inside the tool's `window`), or `brief T --skip
   gov_contracts,peers` (everything else in one call). At most 3 web searches, only for news or "why". No report.
-- Prices: say "last close" when the market is closed; pre-market and after-hours by name. No math in your head:
+- Prices: say "last close" when the market is closed; pre-market, after-hours and night-session (21:00-04:00 New York,
+  thin trading) trades by name. No math in your head:
   quote figures as the tools print them.
 - If the question needs the full scan ("should I buy", "analyze"), give the short answer you can stand behind now,
   say what is NOT checked yet, and offer: "Say 'full scan' for the complete report." When the user says "full scan"
@@ -295,7 +296,8 @@ def now_text() -> str:
     try:
         from zoneinfo import ZoneInfo
         ny = local.astimezone(ZoneInfo("America/New_York"))
-        state = {"open": "US market open", "pre": "US pre-market", "post": "US after hours", "closed": "US market closed"}[us_market_state()]
+        state = {"open": "US market open", "pre": "US pre-market", "post": "US after hours",
+                 "night": "US night session (thin trading)", "closed": "US market closed"}[us_market_state()]
         return f"{local:%a %Y-%m-%d %H:%M %Z} ({ny:%H:%M} ET, {state})"
     except Exception:
         return f"{local:%a %Y-%m-%d %H:%M %Z}"

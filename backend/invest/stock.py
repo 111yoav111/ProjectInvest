@@ -12,7 +12,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from .prices import confirm_pe, confirm_yield, normalize_currency, unit_fix, us_extended_eligible
+from .prices import confirm_pe, confirm_yield, normalize_currency, unit_fix, us_extended_eligible, us_market_state
 
 log = logging.getLogger("invest.stock")
 
@@ -21,6 +21,14 @@ SERIES = {  # range -> (period, interval, prepost)
     "6M": ("6mo", "1d", False), "1Y": ("1y", "1d", False), "5Y": ("5y", "1wk", False),
 }
 STATE = {"REGULAR": "open", "PRE": "pre", "PREPRE": "closed", "POST": "post", "POSTPOST": "closed", "CLOSED": "closed"}
+
+
+def market_state(i: dict, ticker: str) -> str:
+    """Yahoo's market state; a US listing it calls closed during 21:00-04:00 New York is in the night session."""
+    if i.get("quoteType") == "CRYPTOCURRENCY":
+        return "24h"
+    st = STATE.get(i.get("marketState", ""), "closed")
+    return "night" if st == "closed" and us_extended_eligible(ticker) and us_market_state() == "night" else st
 
 
 def _f(x) -> Optional[float]:
@@ -136,7 +144,7 @@ def detail(ticker: str, quotes) -> dict:
         "kind": {"EQUITY": "stock", "ETF": "etf", "CRYPTOCURRENCY": "crypto"}.get(i.get("quoteType", ""), "other"),
         "sector": i.get("sector") or i.get("category"), "industry": i.get("industry"),
         "quote": {"price": price, "prev_close": prev, "change_pct": (price / prev - 1) if prev else None,
-                  "market_state": STATE.get(i.get("marketState", ""), "closed") if i.get("quoteType") != "CRYPTOCURRENCY" else "24h",
+                  "market_state": market_state(i, ticker),
                   "market_time": i.get("regularMarketTime"),
                   # Yahoo's quote fields first; else the 5-minute-bar trade the price cache found.
                   "ext": ext_from_info(i, price, div) or (q.ext if q else None)},

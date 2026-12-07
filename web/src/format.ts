@@ -211,3 +211,7 @@ export function seriesChange(s: { range: string; prev_close: number | null; poin
   const base = s.range === "1D" && s.prev_close ? s.prev_close : reg[0].p, end = reg[reg.length - 1].p;
   return base > 0 && reg.length + (s.range === "1D" && s.prev_close ? 1 : 0) > 1 ? end / base - 1 : null;
 }
+
+/** Names of the US sessions outside regular hours (the night session: 21:00-04:00 New York, Nasdaq and NYSE Arca). */
+export const SESSION_NAME = { pre: "Pre-market", post: "After hours", night: "Night session" } as const;
+export const SESSION_SHORT = { pre: "pre", post: "after", night: "night" } as const;
