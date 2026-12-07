@@ -265,3 +265,43 @@ def test_agent_summary_shows_market_adjusted_edge(planted):
                                 include_paths=False))
     o = summarize(r)["outcomes_by_horizon"][0]
     assert o["verdict_basis"] == "excess_vs_market" and "edge_vs_market" in o
+
+
+def test_mixed_exchange_calendars():
+    """A foreign stock next to US ones: the benchmark's calendar is kept,
+    the foreign holiday carries the last price, and market-adjusted numbers
+    stay finite (they were all NaN when the benchmark had gaps)."""
+    import pandas as pd
+    from pattern_engine import PriceStore
+    from pattern_engine.stats import baselines
+    idx = pd.bdate_range("2020-01-01", periods=400)
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame({t: 100 * np.exp(np.cumsum(rng.normal(0, 0.01, 400))) for t in ("SPY", "AAA", "SAP.DE")}, index=idx)
+    df.iloc[100, df.columns.get_loc("SPY")] = np.nan       # US holiday, Germany open
+    df.iloc[101, df.columns.get_loc("AAA")] = np.nan
+    df.iloc[200, df.columns.get_loc("SAP.DE")] = np.nan    # German holiday, US open
+    df.iloc[-1, df.columns.get_loc("SAP.DE")] = np.nan     # today's close not in yet
+    s = PriceStore.from_close_frame(df, benchmark="SPY")
+    assert len(s.dates) == 399 and np.datetime64(idx[100].date()) not in s.dates
+    assert not np.isnan(s.market).any()
+    sap = s.log_close[s.index_of("SAP.DE")]
+    assert not np.isnan(sap).any() and sap[199] == sap[198]          # row 200 is row 199 after the drop
+    assert np.isnan(s.log_close).sum() == 0
+    b = baselines(s, np.arange(s.n), [21], 399)[21]
+    assert np.isfinite(b["excess_mean"])
+
+
+def test_listing_gaps_stay_empty():
+    from pattern_engine.store import _fill_closed_days
+    x = np.array([[np.nan, 1, np.nan, 2] + [np.nan] * 10, [1.0, 2, np.nan, 3, 4, 5, 6, 7, 8, 9, 10, np.nan, np.nan, np.nan]])
+    f = _fill_closed_days(x)
+    assert np.isnan(f[0, 0]) and f[0, 2] == 1 and np.isnan(f[0, 4:]).all()     # delisted: tail stays empty
+    assert f[1, 2] == 2 and (f[1, -3:] == 10).all()                          # short tail: carried
+    assert _fill_closed_days(np.empty((0, 5))).shape == (0, 5) and _fill_closed_days(np.empty((3, 0))).shape == (3, 0)
+
+
+def test_nan_baseline_gives_no_market_verdict():
+    from pattern_engine.stats import horizon_stats
+    base = {"mean": 0.01, "median": 0.01, "hit": 0.5, "excess_mean": float("nan"), "n": 1000, "matched": True}
+    s = horizon_stats(21, np.full(20, 0.02), np.arange(20), base, excess=np.full(20, 0.01))
+    assert s.verdict == "insufficient_data" and s.edge_excess is None

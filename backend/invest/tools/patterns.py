@@ -58,7 +58,8 @@ def _service_for(path: Path):
 def _adhoc_store(ticker: str) -> Path:
     from pattern_engine import load_from_yfinance
     from .peers import find_peers
-    path = _stores() / f"adhoc_{ticker.replace('=', '_').replace('^', '_')}"
+    # No "." in the name: with_suffix(".npz") would cut "SAP.DE" to "SAP" and share one file with the US "SAP".
+    path = _stores() / f"adhoc_{ticker.replace('=', '_').replace('^', '_').replace('.', '_')}"
     npz = path.with_suffix(".npz")
     if npz.exists() and time.time() - npz.stat().st_mtime < 20 * 3600:
         return path

@@ -41,11 +41,22 @@ class PriceStore:
     @classmethod
     def from_close_frame(cls, close: pd.DataFrame, meta: Optional[dict] = None,
                          benchmark: Optional[str] = None, min_history: int = 60) -> "PriceStore":
-        """close: index = dates, columns = tickers, values = ADJUSTED close."""
+        """close: index = dates, columns = tickers, values = ADJUSTED close.
+
+        Mixed exchanges (a German or Japanese stock next to US ones) have
+        different holidays. The calendar is the benchmark's: days it did not
+        trade are dropped (their move lands on the next shared day), and a day
+        a ticker's own market was closed carries its last price (no move).
+        Without this the market proxy had gaps, so every market-adjusted
+        number came out NaN and windows spanning a holiday could not be searched."""
         close = close.sort_index()
         close = close.loc[:, close.notna().sum() >= min_history]
         close = close.where(close > 0)
-        logc = np.log(close.to_numpy(dtype=np.float64).T)
+        if benchmark and benchmark in close.columns:
+            b = close[benchmark].notna().to_numpy()
+            if b.any():
+                close = close.loc[~((np.arange(len(b)) >= b.argmax()) & ~b)]
+        logc = _fill_closed_days(np.log(close.to_numpy(dtype=np.float64).T))
         market = None
         if benchmark and benchmark in close.columns:
             market = logc[list(close.columns).index(benchmark)].copy()
@@ -144,6 +155,24 @@ class PriceStore:
         return PriceStore(tickers=self.tickers, dates=last_day.values.astype("datetime64[D]"),
                           log_close=w.to_numpy().T.copy(), meta=self.meta, market=mk.to_numpy(),
                           benchmark=self.benchmark)
+
+
+def _fill_closed_days(x: np.ndarray, tail: int = 5) -> np.ndarray:
+    """Carry each row's last price over gaps between its first and last price
+    (holidays, halts), and over at most `tail` missing days at the very end
+    (a market that has not closed yet today). Pre-listing and post-delisting
+    stay NaN."""
+    T = x.shape[1]
+    if x.size == 0:
+        return x
+    ok = ~np.isnan(x)
+    idx = np.where(ok, np.arange(T), -1)
+    np.maximum.accumulate(idx, axis=1, out=idx)
+    filled = np.where(idx >= 0, x[np.arange(x.shape[0])[:, None], np.maximum(idx, 0)], np.nan)
+    last = np.where(ok.any(axis=1), T - 1 - ok[:, ::-1].argmax(axis=1), -1)
+    t = np.arange(T)[None, :]
+    keep = (t <= last[:, None]) | ((T - 1 - last[:, None]) <= tail)
+    return np.where(keep, filled, np.nan)
 
 
 def load_from_yfinance(tickers: list[str], start: str = "1995-01-01", benchmark: str = "SPY",

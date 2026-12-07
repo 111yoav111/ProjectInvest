@@ -121,13 +121,14 @@ def baselines(store: PriceStore, rows: np.ndarray, horizons: list[int], cutoff: 
         sel = ti + h < cutoff
         r_h, t_h = ri[sel], ti[sel]
         f = X[r_h, t_h + h] - X[r_h, t_h]
-        ok = ~np.isnan(f)
-        f, t_h = f[ok], t_h[ok]
+        fm = mk[t_h + h] - mk[t_h]
+        ok = ~np.isnan(f) & ~np.isnan(fm)          # a gap in the market proxy must not turn every mean into NaN
+        f, fm = f[ok], fm[ok]
         if len(f) < 100:
             out[h] = None
             continue
         ret = np.expm1(f)
-        exc = ret - np.expm1(mk[t_h + h] - mk[t_h])
+        exc = ret - np.expm1(fm)
         out[h] = {"mean": float(ret.mean()), "median": float(np.median(ret)), "hit": float((ret > 0).mean()),
                   "excess_mean": float(exc.mean()), "n": int(len(ret)), "matched": bool(matched)}
     return out
@@ -220,6 +221,10 @@ def horizon_stats(h: int, rets: np.ndarray, events: np.ndarray, base, n_boot: in
     n, ev = len(rets), len(np.unique(ev_ids))
     bmean, bmed, bhit = base.get("mean"), base.get("median"), base.get("hit")
     bex = base.get("excess_mean")
+    if bmean is not None and not np.isfinite(bmean):
+        bmean = None
+    if bex is not None and not np.isfinite(bex):     # no usable market numbers: no market-adjusted verdict
+        bex = None
     common = dict(baseline_excess_mean=bex, baseline_matched=bool(base.get("matched", False)),
                   baseline_n=base.get("n"))
     if n == 0:
