@@ -50,8 +50,13 @@ def find_peers(ticker: str, n: int = 6) -> dict:
     if key:
         def top():
             tc = yf.Industry(key).top_companies
-            return [] if tc is None else list(tc.index)
-        auto = cached(f"industry:{key}", 7 * 86400, top)
+            if tc is None or not len(tc.index):         # a refused or empty answer is never kept for the week
+                raise LookupError(f"Yahoo gave no top companies for the industry {key}")
+            return list(tc.index)
+        try:
+            auto = cached(f"industry-v2:{key}", 7 * 86400, top)     # v2: older caches may hold a kept []
+        except Exception:
+            auto = []
     base = ticker.split(".")[0].upper()
     auto = [t for t in auto if t.upper() != ticker.upper() and t.split(".")[0].upper() != base]
     ov = overrides().get(ticker, {"add": [], "remove": []})
@@ -99,6 +104,7 @@ def compare(ticker: str, n: int = 6) -> dict:
     }
     return clean({"ticker": ticker, "industry": p["industry"], "peers_source": "Yahoo industry leaders + your overrides",
                   "user_added": p["user_added"], "user_removed": p["user_removed"],
+                  "no_peers": None if others else "Yahoo listed no industry peers this time; none compared",
                   "table": rows, "self_vs_peer_median": vs, "leaders": leaders,
                   "note": "Numbers only. Use web search for competitors' launches, wins, and losses.",
                   "sources": [yahoo_url(t) for t in tickers[:4]]})

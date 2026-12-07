@@ -161,7 +161,7 @@ def peers(p: Any) -> dict:
         return _err(p)
     rows = [[x.get("ticker"), x.get("mcap_b"), x.get("ret_3m_pct"), x.get("ret_1y_pct"), x.get("off_high_pct"), x.get("rev_growth_pct"),
              x.get("op_margin_pct"), x.get("pe_fwd"), x.get("analyst_upside_pct")] for x in p.get("table") or []]
-    return {"cols": PEER_COLS, "rows": rows, "lead": p.get("leaders"), "ind": p.get("industry"),
+    return {"cols": PEER_COLS, "rows": rows, "lead": p.get("leaders"), "ind": p.get("industry"), "none": p.get("no_peers"),
             "yours": {k: v for k, v in (("added", p.get("user_added")), ("removed", p.get("user_removed"))) if v} or None}
 
 

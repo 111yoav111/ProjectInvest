@@ -251,3 +251,22 @@ def test_brief_starts_blocks_that_need_no_profile_at_once(monkeypatch, tmp_path)
     out = m.cmd_brief("ACME", set(), True)
     assert info_reads == ["ACME"] and seen == {"tape": (5e9, 2.0), "sec": 5e9, "gov": "Acme Corp"}
     assert out["q"]["p"] == 10.0 and out["co"]["name"] == "Acme Corp" and "votes" in out
+
+
+def test_peers_never_keep_an_empty_industry_answer(monkeypatch, tmp_path):
+    """A refused Yahoo industry answer (top_companies None) used to be cached as [] for a week: no peers for 7 days."""
+    import pandas as pd
+    import yfinance as yf
+    from invest.tools import peers
+    monkeypatch.setenv("INVEST_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(peers, "_info", lambda t: {"industryKey": "semis", "industry": "Semiconductors"})
+    monkeypatch.setattr(peers, "overrides", lambda: {})
+    answers = [None, pd.DataFrame(index=pd.Index([]))]
+
+    class Industry:
+        def __init__(self, key):
+            self.top_companies = answers.pop(0) if answers else pd.DataFrame(index=pd.Index(["AAA", "BBB"]))
+    monkeypatch.setattr(yf, "Industry", Industry)
+    assert peers.find_peers("ZZZ")["peers"] == []          # refused
+    assert peers.find_peers("ZZZ")["peers"] == []          # empty
+    assert peers.find_peers("ZZZ")["peers"] == ["AAA", "BBB"]   # asked again, not a cached []
