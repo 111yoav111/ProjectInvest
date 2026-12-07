@@ -41,7 +41,18 @@ describe("the Alerts page's feed", () => {
     const s = summaryOf(feedOf(mine, market), T + 120000);
     expect(s.n).toBe(6);
     expect(s.urgent).toBe(2);
-    expect(s.top.map((x) => x.id)).toEqual(["mv:NVDA", "k:1", "n:1"]);
+    expect(s.top.map((x) => x.id)).toEqual(["mv:NVDA", "k:1", "n:2"]);          // one per stock: NVDA's second alert leaves room for AAPL
+  });
+  it("a busy stock's headlines of one kind on one day are one row, led by the one told; filings keep their rows", () => {
+    const h = (id: string, min: number, title: string, silent = false): MAlert => ({ id, at: T + min * 60000, pub: T + min * 60000, ticker: "NVDA", src: "news",
+      topic: "investigation", tier: "notable", title: `NVDA: ${title}`, body: "x", silent });
+    const xs: MAlert[] = [h("y:1", 0, "China opens probe into Nvidia"), ...Array.from({ length: 12 }, (_, i) => h(`y:${i + 2}`, i + 1, `Nvidia probe story ${i}`, true)),
+      { id: "k:9", at: T + 5 * 60000, ticker: "NVDA", src: "event", topic: "investigation", tier: "notable", title: "NVDA: subpoena (8-K)", body: "8-K" }];
+    const f = feedOf([], xs);
+    expect(f.map((x) => [x.id, x.more?.length ?? 0])).toEqual([["y:1", 12], ["k:9", 0]]);
+    expect(f[0].at).toBe(T + 12 * 60000);                                           // at the newest headline's time
+    expect(search(f, "story 7").map((x) => x.id)).toEqual(["y:1"]);                  // a folded headline is still found
+    expect(summaryOf(f, T + 13 * 60000).n).toBe(2);
   });
   it("detail lines say where it comes from, not the category again", () => {
     const f = feedOf(mine, market);

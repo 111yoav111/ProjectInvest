@@ -115,13 +115,21 @@ const minMerge = (a: Record<string, number>, b: Record<string, number>) => {
   for (const [k, v] of Object.entries(b)) out[k] = out[k] == null ? v : Math.min(out[k], v);
   return out;
 };
+/** The list, at most MAX_ALERTS: when full, repeated headlines go first, then headlines, then the oldest filings
+ *  (an officials' report or a Form 4 is what a busy news day must not push out). */
+function keepList(xs: Alert[]): Alert[] {
+  if (xs.length <= MAX_ALERTS) return xs;
+  const cost = (a: Alert) => (a.kind !== "news" ? 2 : a.silent ? 0 : 1);
+  const drop = new Set(xs.map((a, i) => [a, i] as const).sort((x, y) => cost(x[0]) - cost(y[0]) || y[1] - x[1]).slice(0, xs.length - MAX_ALERTS).map(([a]) => a));
+  return xs.filter((a) => !drop.has(a));
+}
 const OWNS: Record<"check" | "ingest", Source[]> = { check: ["officials", "news", "market"], ingest: ["insiders"] };
 /** The memory as saved now (`fresh`) with this writer's work merged in: see the top of this file. */
 export function merge(fresh: State, mine: State, who: "check" | "ingest"): State {
   const byId = new Map<string, Alert>();
   for (const a of [...mine.alerts, ...fresh.alerts]) if (!byId.has(a.id)) byId.set(a.id, a);
   const out: State = { ...fresh, seen: minMerge(fresh.seen, mine.seen), joined: minMerge(fresh.joined, mine.joined), base: minMerge(fresh.base, mine.base),
-    alerts: [...byId.values()].sort((a, b) => b.at - a.at).slice(0, MAX_ALERTS),
+    alerts: keepList([...byId.values()].sort((a, b) => b.at - a.at)),
     status: { at: fresh.status.at, ok: { ...fresh.status.ok }, err: { ...fresh.status.err } } };
   for (const src of OWNS[who]) {
     if (mine.status.ok[src] != null) out.status.ok[src] = mine.status.ok[src]; else delete out.status.ok[src];
@@ -165,19 +173,28 @@ export function sameStory(a: string, b: string, ticker: string, name = ""): bool
   for (const w of x) if (y.has(w)) both++;
   return both / (x.size + y.size - both) >= 0.25 || both >= 3;
 }
+// One event reaches the news under several words: a China antitrust case is a "probe", a "regulator" action and a
+// "fine". Repeats are judged by these groups, not by the exact topic.
+const GROUP: Record<string, string> = { investigation: "legal", regulator: "legal", legal: "legal", lawsuit: "legal",
+  solvency: "trouble", delisting: "trouble", accounting: "trouble", incident: "trouble", outlook: "trouble", management: "leadership" };
+export const topicGroup = (topic: string | undefined) => GROUP[topic ?? ""] ?? topic ?? "other";
+export const NEWS_PUSH_PER_DAY = 2;                // headline notifications per stock in 24 hours (filings are not counted)
 /**
  * New headlines that are not breaking news any more are listed but not pushed: one published more than 2 hours ago
- * ("Found late": the app learned of it late), or one more headline on a story already told in the last 24 hours
- * (same stock, same kind, mostly the same words: "More on this story"). A new development still alerts.
+ * ("Found late": the app learned of it late); one more headline on a story already told about this stock in the
+ * last 24 hours (the same kind of news, mostly the same words: "More on this story"); and past 2 headline notifications for one
+ * stock in 24 hours ("Many headlines today"). They are all in the list, folded under the first.
  */
 export function quietNews(found: Alert[], earlier: Alert[], names: Record<string, string>, now: number): void {
   const told: Alert[] = [];
+  const pushed = (x: Alert) => x.kind === "news" && !x.silent && now - (x.pub ?? x.at) < STORY_MS;
   for (const a of found) {
     if (a.kind !== "news") continue;
     if (a.pub && now - a.pub > FRESH_MS) { a.silent = true; a.note = "Found late"; continue; }
-    const before = [...told, ...earlier].find((b) => b.kind === "news" && b.ticker === a.ticker && b.topic === a.topic && now - (b.pub ?? b.at) < STORY_MS
-      && sameStory(a.title, b.title, a.ticker, names[a.ticker]));
-    if (before) { a.silent = true; a.note = "More on this story"; } else told.push(a);
+    const recent = [...told, ...earlier].filter((b) => b.ticker === a.ticker && pushed(b));
+    if (recent.some((b) => topicGroup(b.topic) === topicGroup(a.topic) && sameStory(a.title, b.title, a.ticker, names[a.ticker]))) { a.silent = true; a.note = "More on this story"; }
+    else if (recent.length >= NEWS_PUSH_PER_DAY) { a.silent = true; a.note = "Many headlines today"; }
+    else told.push(a);
   }
 }
 
@@ -199,7 +216,8 @@ export function flushNotes(env: Env): Note | null {
   const now = env.now(), q = loadOutbox(env).filter((x) => !x.at || now - x.at < STALE_MS).map(({ at: _at, ...n }) => n as Note);
   if (!q.length) { if (env.kv.get("outbox") && env.kv.get("outbox") !== "[]") clearOutbox(env); return null; }
   const more = q.length - 1;
-  const note: Note = !more ? q[0] : { id: noteId(`batch:${q.map((x) => x.id).join("|")}`), title: `${q[0].title} · +${more} more`,
+  // a batch replaces the day's earlier batch in the notification shade instead of piling up under it
+  const note: Note = !more ? q[0] : { id: noteId(`batch:${new Date(now).toDateString()}`), title: `${q[0].title} · +${more} more`,
     body: `${q.slice(1, 4).map((x) => x.title).join(" · ")}${more > 3 ? ` · and ${more - 3} more` : ""}. Open ProjectInvest to see them all.` };
   clearOutbox(env);                                // emptied first: shown at most once
   env.notify([note]);
@@ -364,22 +382,46 @@ const MAJOR: [RegExp, string][] = [
   [/\b(fined|fines|faces? (a )?(record |big |huge )?fines?|antitrust (case|suit|lawsuit|trial)|loses? (\w+ ){0,3}(case|lawsuit|suit|appeal|trial)|verdict)\b/i, "legal"],
   [/\b(class[- ]action|sued by (the )?(sec|doj|ftc|justice department|department of justice|states?|\w+ attorneys? general)|(states?|attorneys? general)\b.{0,20}\bsue[sd]?)\b|\$\s?\d[\d.,]*\s?(million|billion|bn|[mb])\b.{0,30}\bsettle\w*|\bsettle\w*\b.{0,30}\$\s?\d[\d.,]*\s?(million|billion|bn|[mb])\b/i, "lawsuit"],
   [/\b(bankrupt\w*|chapter 11|insolven\w*|delist\w*|going concern|default(s|ed)? on)\b/i, "solvency"],
-  [/\b(trading halt\w*|halts? trading|recall\w*|data breach|cyber ?attack|hack(ed|ers)?|outage)\b/i, "incident"],
+  [/\b(trading halt\w*|halts? trading|recalls?|recalled|data breach|cyber ?attack|hacked|outage)\b/i, "incident"],
   [/\b(restat\w*|accounting (irregular\w*|probe|issue\w*)|auditor (resign\w*|quits?)|short[- ]seller|short report)\b/i, "accounting"],
   // a change at the top, either way: leaving (resigns, ousted, dies) or coming (named, appointed, reinstated, back as)
-  [/\b(ceo|cfo|chief executive|chief financial officer|chair(man|woman|person)?|founder)\b.{0,40}\b(resign\w*|steps? down|stepping down|ousted|fired|depart\w*|to leave|leaves|leaving|exits?|quits?|retir\w*|dies|died|arrested|placed on leave|suspended|reinstated|replaced|succession)\b|\b(names?|named|appoints?|appointed|picks?|picked|taps?|tapped|hires?|hired|reinstates?|reinstated|brings? back|brought back|promotes?|promoted|elects?|elected|ousts?|replaces?|fires?)\b.{0,40}\b(ceo|chief executive|cfo|chief financial officer|chair(man|woman|person)?)\b|\b(is back|comes? back|came back|returns?|returning) as\b.{0,30}\b(ceo|chief executive|cfo|chair(man|woman|person)?)\b|\bnew (ceo|chief executive|cfo)\b|\b(ceo|chief executive)\b.{0,12}\b(search|exit|departure|shake-?up|ouster|return)\b/i, "leadership"],
-  [/\b(to acquire|acquisition of|agrees? to buy|merger (with|agreement)|merge with|to merge|takeover|buyout|tender offer|hostile bid|to be acquired|bid for)\b/i, "deal"],
+  [/\b(ceo|cfo|chief executive|chief financial officer|chair(man|woman|person)?|founder)\b.{0,40}\b(resign\w*|steps? down|stepping down|ousted|fired|depart\w*|to leave|leaves|leaving|exits?|quits?|retir\w*|dies|died|arrested|placed on leave|suspended|reinstated|replaced|succession)\b|\b(names?|named|appoints?|appointed|picks?|picked|taps?|tapped|hires?|hired|reinstates?|reinstated|brings? back|brought back|promotes?|promoted|elects?|elected|ousts?|replaces?|fires?)\b.{0,40}\b(ceo|chief executive|cfo|chief financial officer|chair(man|woman|person)?)\b|\b(is back|comes? back|came back|returns?|returning) as\b.{0,30}\b(ceo|chief executive|cfo|chair(man|woman|person)?)\b|\bnew (ceo|chief executive|cfo)\b|\b(ceo|chief executive)\b.{0,12}\b(search|exit|departure|shake-?up|ouster)\b/i, "leadership"],
+  [/\b(to acquire(?! (a |an )?(\w+ )?(stake|interest|shares))|acquisition of|agrees? to buy|merger (with|agreement)|merge with|to merge|takeover|buyout|tender offer|hostile bid|to be acquired|bid for)\b/i, "deal"],
   [/\b(cuts?|lowers?|slash\w*|withdraws?|suspends?)\b.{0,20}\b(guidance|forecast|outlook|dividend)\b|\bprofit warning\b|\bwarns?\b.{0,30}\b(sales|revenue|profits?|earnings)\b.{0,20}\b(declin\w*|drop\w*|fall\w*|slump\w*|plunge\w*)|\bwarns?\b.{0,30}\b(declin\w*|falling|lower|weak\w*)\b.{0,15}\b(sales|revenue|profits?|earnings)\b/i, "outlook"],
-  [/\b(export (ban|curb|restriction|control)s?|sanction\w*|tariff\w*)\b/i, "trade rules"],
+  // trade rules: something done (banned, blocked, tightened, imposed), not the daily talk about tariffs and China
+  [/\b(bans?|banned|blocks?|blocked|restricts?|restricted|curbs?|curbed|tightens?|tightened|imposes?|imposed|slaps?|halts?|halted|revokes?|revoked|adds?|added)\b.{0,50}\b(exports?|chips? sales|sales to|sanctions?|tariffs?|entity list|licen[cs]es?)\b|\b(sanctions?|tariffs?|export (bans?|curbs?|restrictions?|controls?))\b.{0,15}\b(imposed|announced|tightened|expanded|hit|on)\b|\bentity list\b/i, "trade rules"],
 ];
-const CHATTER = /\b(should you|is it time|top \d+|\d+ (stocks|reasons)|buy now|better buy|price targets?|analysts?|ratings?|upgrades?|downgrades?|stocks? to (buy|watch)|motley|zacks|earnings preview|what to expect|here'?s why|watch list)\b/i;
+const CHATTER = /\b(should you|is it time|top \d+|\d+ (\w+ ){0,2}(stocks|reasons)|buy now|better buy|price targets?|analysts?|ratings?|upgrades?|downgrades?|stocks? to (buy|watch)|motley|zacks|earnings preview|what to expect|here'?s why|watch list)\b/i;
+// Law firms' "investor alert" press releases: ads looking for clients, dozens a day for any stock that fell
+const LAW_ADS = /\b(shareholders?|investors?|stockholders?) (alert|notice|reminder)\b|\blaw (firm|offices?)\b|\b(llp|p\.?c\.?) (announces|reminds|investigates|files)\b|\breminds\b.{0,40}\b(investors|shareholders)\b|\blead plaintiff\b|\b(filing|class action) deadline\b|\bdeadline (alert|reminder|approaching)\b|\b(investors?|shareholders?)\b.{0,30}\b(who lost|lost money|with losses|encouraged|urged|opportunity to lead)\b|\blost money\b|\b(contact|secure) (the )?(firm|counsel)\b|\b(llp|p\.?c\.?|law|& associates)\b.{0,30}\b(encourages|urges|notifies|alerts)\b|\b(kuehn|robbins llp|rigrodsky|lowey dannenberg|scott\+scott|bernstein litowitz|zhang investor law)\b|\bon behalf of (investors|shareholders)\b|\b(rosen|pomerantz|levi & korsinsky|bronstein|glancy|faruqi|bragar|kessler topaz|robbins geller|schall|gross law|portnoy|frank r\. cruz|howard g\. smith|kirby mcinerney|bernstein liebhard|holzer|kahn swick|johnson fistel|block & leviton|hagens berman|edelson lechtzin|kaskela|halper sadeh|brodsky & smith|monteverde|ademi|wohl & fruchter|labaton|bleichmar)\b/i;
+export const lawAd = (title: string) => LAW_ADS.test(title);
+// Talk about the news, not news: questions, opinion, explainers, previews, the market's day, comparisons, retellings.
+const NOISE = /\?\s*$|^\s*(is|are|can|could|should|will|would|does|do|did|why|how|what|which|who|where|when)\b|\b(opinion|commentary|column|cramer|explained|explainer|analysis|what (it|this|that) means|means for (investors|the stock|shareholders|you)|weighs? in|week ahead|stock market today|markets? (wrap|today)|morning (brief|bid)|premarket|pre-market|after-hours movers|stocks? (making|on the move|moving)|trending (stocks?|tickers?)|(dow|nasdaq|s&p( 500)?|wall street|stocks|futures)\b.{0,25}\b(falls?|fell|rises?|rose|slips?|slipped|gains?|gained|drops?|dropped|rall\w*|slides?|slid|jumps?|jumped|tumbles?|tumbled|climbs?|climbed|edges?|mixed)|\bvs\.?\s|may not|lessons|look back|recalling|a year after|anniversary|keynote|podcast|video|interview|bull (case|vs)|bear case|(could|might|would) (hurt|hit|help|weigh)|won'?t (hurt|matter|stop))\b/i;
+// The company is only mentioned, not the one the news is about: "backed by Nvidia", "Nvidia-backed CoreWeave",
+// "TSMC, a key Nvidia supplier", "a former Nvidia engineer"
+const BEFORE_NAME = /\b(former|ex-|backed by|funded by|supplier to|partner of|rival|rivals|peer|peers|like|including|such as|vs\.?|versus|than|of|at|against|from|defraud\w*|victims?)\s*$/i;
+const AFTER_NAME = /^(-backed|-funded|-linked|-owned|'s?\s+(supplier|partner|rival|customer|backer|investee|ex-|former)|\s+(supplier|partner|rival|customer|backer|investee|peer|engineer|employee|worker|contractor|alum)s?\b|\s+and\s|,\s*\w+(,|\s+and)\s)/i;
+/** Is the name at title[start..end) the subject of the headline (not a backer, partner, supplier, rival, ex-employer,
+ *  or one of a list of companies)? */
+export function asSubject(title: string, start: number, end: number): boolean {
+  return start < 70 && !BEFORE_NAME.test(title.slice(0, start)) && !AFTER_NAME.test(title.slice(end));
+}
+/** The company (`re`) is named in the title as its subject, and no other mention of it is as a backer, partner or the
+ *  like ("Nvidia stock rises after Nvidia-backed CoreWeave agrees to buy…" is CoreWeave's news). */
+export function subjectIn(title: string, re: RegExp, lower = false): boolean {
+  const hay = lower ? title.toLowerCase() : title;
+  const ms = [...hay.matchAll(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`))];
+  if (!ms.length) return false;
+  const end = (m: RegExpMatchArray) => m.index! + m[0].length;
+  return asSubject(title, ms[0].index!, end(ms[0])) && ms.every((m) => !AFTER_NAME.test(title.slice(end(m))));
+}
 export const GENERIC = new Set(["the", "inc", "corp", "corporation", "company", "co", "ltd", "limited", "plc", "group", "holdings", "holding", "class", "common", "stock",
   "shares", "trust", "fund", "etf", "international", "global", "industries", "technologies", "technology"]);
 const AMBIGUOUS = new Set(["american", "general", "united", "first", "national", "new"]);
 export const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Why a headline about this stock matters ("investigation", "deal", ...), or null when it is ordinary news. */
 export function majorWhy(title: string): string | null {
-  if (!title || CHATTER.test(title)) return null;
+  if (!title || CHATTER.test(title) || NOISE.test(title) || lawAd(title)) return null;
   return MAJOR.find(([re]) => re.test(title))?.[1] ?? null;
 }
 /** The words a headline names the company by ("nvidia", "general motors"), or null. */
@@ -390,14 +432,15 @@ export function nameWords(name: string): string | null {
   if (!AMBIGUOUS.has(ws[i])) return ws[i];
   return i + 1 < ws.length && !GENERIC.has(ws[i + 1]) ? `${ws[i]} ${ws[i + 1]}` : null;
 }
-/** Is the headline about this stock: naming the company or its ticker, or tagged by Yahoo with it among a few. */
+/** Is the headline about this stock: naming the company or its ticker as its subject (Yahoo's tags are not enough). */
 export function about(n: YNews, ticker: string, name: string): boolean {
-  const tags = (n.relatedTickers ?? []).map((t) => t.toUpperCase());
-  const title = n.title ?? "";
+  const title = n.title ?? "", tags = (n.relatedTickers ?? []).map((t) => t.toUpperCase());
   const words = nameWords(name), base = ticker.split(/[.\-=]/)[0].toUpperCase();
-  const named = (!!words && new RegExp(`(?<![a-z0-9])${words.split(" ").map(esc).join("\\s+")}(?![a-z0-9])`).test(title.toLowerCase()))
-    || (base.length >= 3 && new RegExp(`(?<![A-Za-z0-9])${esc(base)}(?![A-Za-z0-9])`).test(title));   // the ticker as written: "NOW", not "now"
-  return named || (tags.includes(ticker.toUpperCase()) && tags.length <= 3);
+  // named as its subject (the name, or the ticker as written: "NOW", not "now"); a headline only tagged with the stock
+  // by Yahoo (not naming it) is about something else
+  return (!!words && subjectIn(title, new RegExp(`(?<![a-z0-9])${words.split(" ").map(esc).join("\\s+")}(?![a-z0-9])`), true))
+    || (base.length >= 3 && subjectIn(title, new RegExp(`(?<![A-Za-z0-9])${esc(base)}(?![A-Za-z0-9])`)))
+    || (tags.length === 1 && tags[0] === ticker.toUpperCase());   // Yahoo tagged it with this stock alone
 }
 /** Major headlines about this stock (the others can never alert and are not stored). */
 export function newsItems(ticker: string, name: string, news: YNews[]): Item[] {

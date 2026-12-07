@@ -21,7 +21,7 @@
 // chosen markets and size (at most 20 a run, most runs read a handful); company events are also looked at during the
 // day every 2 hours; the Justice Department's feed every 2 hours; headlines 3 small requests a run. A run's market work
 // stops at its time limit and the next run continues where it stopped.
-import { DATASET, DAY, FRESH_MS, GENERIC, OWNER, clearOutbox, flushNotes, loadConfig as loadConfigOf, queueNotes, datasetAt, dayStart, esc, iso, majorWhy, money, normTicker, noteId, stockLike, thousands, titleCase, who, type Env, type Note,
+import { DATASET, DAY, lawAd, sameStory, subjectIn, topicGroup, FRESH_MS, GENERIC, OWNER, clearOutbox, flushNotes, loadConfig as loadConfigOf, queueNotes, datasetAt, dayStart, esc, iso, majorWhy, money, normTicker, noteId, stockLike, thousands, titleCase, who, type Env, type Note,
   type Raw } from "./watch";
 
 // A market: the two US ones built in (full sources), or an exchange you add (universe.ts EXCHANGES: headlines). NYSE
@@ -394,15 +394,13 @@ export function rfcDate(s: string): number {
   const z = m[7] ?? "GMT", off = /^[+-]/.test(z) ? (z[0] === "-" ? -1 : 1) * (Number(z.slice(1, 3)) * 60 + Number(z.slice(3, 5))) : ZONE[z.toLowerCase()] ?? 0;
   return Date.UTC(Number(m[3]), MON[m[2].toLowerCase()], Number(m[1]), Number(m[4]), Number(m[5]), Number(m[6] ?? 0)) - off * 60000;
 }
+export { lawAd };
 export function parseRss(xml: string): RssItem[] {
   return block(xml, "item").map((x) => {
     const g = (t: string) => ent(x.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`))?.[1] ?? "");
     return { title: g("title"), link: g("link"), guid: g("guid") || g("link"), pub: rfcDate(g("pubDate")) };
   }).filter((i) => i.title && i.link);
 }
-// Law firms' "investor alert" press releases: ads looking for clients, dozens a day for any stock that fell
-const LAW_ADS = /\b(shareholders?|investors?|stockholders?) (alert|notice|reminder)\b|\blaw (firm|offices?)\b|\b(llp|p\.?c\.?) (announces|reminds|investigates|files)\b|\breminds\b.{0,40}\b(investors|shareholders)\b|\blead plaintiff\b|\b(filing|class action) deadline\b|\bdeadline (alert|reminder|approaching)\b|\b(investors?|shareholders?)\b.{0,30}\b(who lost|lost money|with losses|encouraged|urged|opportunity to lead)\b|\blost money\b|\b(contact|secure) (the )?(firm|counsel)\b|\b(llp|p\.?c\.?|law|& associates)\b.{0,30}\b(encourages|urges|notifies|alerts)\b|\b(kuehn|robbins llp|rigrodsky|lowey dannenberg|scott\+scott|bernstein litowitz|zhang investor law)\b|\bon behalf of (investors|shareholders)\b|\b(rosen|pomerantz|levi & korsinsky|bronstein|glancy|faruqi|bragar|kessler topaz|robbins geller|schall|gross law|portnoy|frank r\. cruz|howard g\. smith|kirby mcinerney|bernstein liebhard|holzer|kahn swick|johnson fistel|block & leviton|hagens berman|edelson lechtzin|kaskela|halper sadeh|brodsky & smith|monteverde|ademi|wohl & fruchter|labaton|bleichmar)\b/i;
-export const lawAd = (title: string) => LAW_ADS.test(title);
 const TOPIC_OF: Record<string, Topic> = { investigation: "investigation", regulator: "regulator", legal: "legal", lawsuit: "lawsuit", solvency: "solvency",
   incident: "incident", accounting: "accounting", leadership: "leadership", deal: "deal", outlook: "outlook", "trade rules": "trade rules" };
 // Company names in headlines. A name's first meaningful word is enough when it is distinctive ("Nvidia"); a brand that
@@ -484,6 +482,10 @@ export function dojAlerts(items: RssItem[], ns: Namer[], cfg: MarketConfig, m: M
   }
   return out;
 }
+/** Is the company the subject of a headline (not its backer, partner, supplier, rival or ex-employer)? */
+export function newsSubject(title: string, n: Namer): boolean {
+  return n.re.some((r) => subjectIn(title, r));
+}
 export function newsAlerts(items: RssItem[], chunk: Listed[], cfg: MarketConfig, now: number): MAlert[] {
   const ns = namers(chunk), out: MAlert[] = [];
   for (const it of items) {
@@ -496,7 +498,7 @@ export function newsAlerts(items: RssItem[], chunk: Listed[], cfg: MarketConfig,
     // notable: in other news the company named is often only a customer or creditor
     // a headline found more than 2 hours after it was published is listed, not pushed: it is not breaking any more
     const late = now - it.pub > FRESH_MS;
-    for (const n of named(it.title, ns))
+    for (const n of named(it.title, ns).filter((x) => newsSubject(it.title, x)))
       out.push({ id: `${id}:${n.t}`, at: now, ticker: n.t, name: n.name, src: "news", topic, pub: it.pub,
         ...(late ? { silent: true, note: "Found late" } : {}),
         tier: topic === "leadership" && subject(it.title, n) ? "urgent" : "notable",
@@ -516,9 +518,15 @@ export function inQuiet(now: number, cfg: MarketConfig): boolean {
 }
 const loud = (cfg: MarketConfig, t: Tier) => cfg.now === "all" || (cfg.now === "notable" && t !== "info") || (cfg.now === "urgent" && t === "urgent");
 const brief = (a: MAlert): Brief => ({ id: a.id, ticker: a.ticker, title: a.title, tier: a.tier });
+/** Many alerts in one notification: the most important one per company (three companies at most), then how many each
+ *  company has ("NVDA 14, AAPL 2"), so one busy stock does not fill it. */
 function group(title: string, xs: Brief[], id: string): Note {
-  const top = xs.slice().sort((a, b) => RANK[a.tier] - RANK[b.tier]).slice(0, 3).map((x) => x.title).join(" · ");
-  return { id: noteId(id), title, body: `${top}${xs.length > 3 ? ` · and ${xs.length - 3} more` : ""}. Open ProjectInvest to see them.` };
+  const by = new Map<string, number>(), seen = new Set<string>();
+  for (const x of xs) by.set(x.ticker, (by.get(x.ticker) ?? 0) + 1);
+  const top = xs.slice().sort((a, b) => RANK[a.tier] - RANK[b.tier]).filter((x) => !seen.has(x.ticker) && !!seen.add(x.ticker)).slice(0, 3).map((x) => x.title).join(" · ");
+  const many = [...by].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t, n]) => `${t} ${n}`).join(", ");
+  const rest = xs.length - Math.min(3, by.size);
+  return { id: noteId(id), title, body: `${top}${rest > 0 ? ` · and ${rest} more${many ? ` (${many})` : ""}` : ""}. Open ProjectInvest to see them.` };
 }
 const MAX_PENDING = 100;
 /** The summary's hour, moved to the end of quiet hours when it falls inside them (or it would never come). */
@@ -532,18 +540,37 @@ export function summaryAt(cfg: MarketConfig): number {
  * for the morning, or in the day's summary (info items are listed only, unless everything is to notify). The same
  * company and kind (or the same person trading it) within 7 days is listed silently, unless it is louder than before.
  */
+/** A headline's words as a key (the same title from two feeds or links). */
+const titleKey = (a: MAlert) => (a.src === "news" ? `nt:${normTicker(a.ticker)}:${a.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().slice(0, 90)}` : null);
 export function deliver(m: MState, found: MAlert[], cfg: MarketConfig, now: number): Note[] {
   const day = localDay(now, cfg), quiet = inQuiet(now, cfg), notes: Note[] = [], right: Brief[] = [];
   if (m.sentDay !== day) { m.sentDay = day; m.sent = 0; }
   const have = new Set(m.alerts.flatMap((a) => [a.id, ...(a.ids ?? [])]));
-  const fresh = found.filter((a) => !have.has(a.id)).sort((x, y) => RANK[x.tier] - RANK[y.tier]);
+  // a headline another site wrote again (the same words, another link) is the same story: taken once
+  const told = (a: MAlert) => (a.src === "news" ? m.alerts.some((b) => b.src === "news" && b.ticker === a.ticker && (b.pub ?? b.at) > now - NEWS_RECENT
+    && sameStory(a.title, b.title, a.ticker, a.name)) : false);
+  const fresh: MAlert[] = [];
+  for (const a of found.filter((x) => !have.has(x.id)).sort((x, y) => RANK[x.tier] - RANK[y.tier])) {
+    const key = titleKey(a);
+    if (key && m.seen[key] != null) continue;
+    if (key) m.seen[key] = now;
+    fresh.push(a);
+  }
   for (const a of fresh) {
     if (a.silent) continue;                         // found late: listed only
-    const key = `${normTicker(a.ticker)}:${a.topic}${a.who ? `:${a.who}` : ""}`, r = m.repeat[key];
-    if (r && r[0] > now - REPEAT && RANK[a.tier] >= RANK[r[1]]) a.silent = true; else m.repeat[key] = [now, a.tier];
+    // the same company and kind of news (a probe, a fine and a lawsuit are one kind), or the same person trading it
+    const key = `${normTicker(a.ticker)}:${a.who ? a.topic : topicGroup(a.topic)}${a.who ? `:${a.who}` : ""}`, r = m.repeat[key];
+    if (r && r[0] > now - REPEAT && RANK[a.tier] >= RANK[r[1]]) a.silent = true;
+    else if (a.src === "news" && told(a)) a.silent = true;
+    else m.repeat[key] = [now, a.tier];
   }
-  const all = [...fresh, ...m.alerts];                // when full, the least important go first
-  m.alerts = all.length <= MAX_ALERTS ? all : all.filter((a, i) => a.tier !== "info" || i < MAX_ALERTS / 2).slice(0, MAX_ALERTS);
+  // when full: repeats and headlines go first, filings last (they are what can never be read again elsewhere)
+  const all = [...fresh, ...m.alerts];
+  const cost = (a: MAlert) => (a.silent ? 0 : a.src === "news" ? 1 : a.tier === "info" ? 2 : 3);
+  if (all.length > MAX_ALERTS) {
+    const drop = new Set(all.map((a, i) => [a, i] as const).sort((x, y) => cost(x[0]) - cost(y[0]) || y[1] - x[1]).slice(0, all.length - MAX_ALERTS).map(([a]) => a));
+    m.alerts = all.filter((a) => !drop.has(a));
+  } else m.alerts = all;
   const toSummary = (a: MAlert) => { if (cfg.summaryHour >= 0 && (a.tier !== "info" || cfg.now === "all")) m.pending.push(brief(a)); };
   for (const a of fresh.filter((x) => !x.silent)) {
     if (!loud(cfg, a.tier)) toSummary(a);

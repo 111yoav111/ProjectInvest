@@ -35,6 +35,17 @@ function Line({ x }: { x: FeedItem }) {
     : <div className="alert-line" dir="auto">{x.title}</div>;
 }
 
+/** The other headlines of one story, folded under its row. */
+function More({ xs }: { xs: FeedItem[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="alert-more">
+      <button className="link small" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Hide" : `+${xs.length} more headline${xs.length > 1 ? "s" : ""}`}</button>
+      {open && <ul>{xs.map((y) => <li key={y.id}><Line x={y} /><span className="muted small"> · {time(y.at)}</span></li>)}</ul>}
+    </div>);
+}
+
 export function AlertsPage({ data: given, onOpenStock = goStock }: { data?: Data | null; onOpenStock?: (t: string) => void }) {
   const [data, setData] = useState<Data | null>(given ?? null);
   const [q, setQ] = useState("");
@@ -131,6 +142,7 @@ export function AlertsPage({ data: given, onOpenStock = goStock }: { data?: Data
                   <span className="alert-time">{time(x.at)}</span>
                 </div>
                 <Line x={x} />
+                {x.more && <More xs={x.more} />}
                 <div className="alert-foot">
                   <span className="muted small alert-detail" dir="auto">{x.detail}</span>
                   {!x.mine && !x.group && <button className="link small" aria-pressed={following.includes(x.ticker)} onClick={() => { void doFollow(x); }}>

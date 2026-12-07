@@ -96,7 +96,11 @@ ProjectInvest to check while the phone sleeps (about 1% battery a day on Wi-Fi, 
 the alert itself (a tap opens its story) or the first one and "+N more". Turned off, nothing runs. A headline is pushed only
 while it is news (published at most 2 hours before the app finds it; older ones are listed, marked "Found late"),
 and once per story: more headlines on a story already told that day are listed as "More on this story"; a new
-development of the same kind (a CFO leaving after the CEO came back) is told.
+development of the same kind (a CFO leaving after the CEO came back) is told. At most 2 headline notifications per stock
+in 24 hours (filings are not counted); the rest are listed, marked "Many headlines today". Talk about the news is not
+news: questions, opinion, explainers, previews, the market's day, comparisons and headlines where the company is only
+a backer, partner, supplier or rival never alert. On the Alerts page a stock's headlines of one kind on one day are one
+row with "+N more"; filings and trades always keep their own rows.
 
 How nothing slips: every report and headline is remembered (60 days), so nothing alerts twice, and a late or
 skipped run still finds what came in meanwhile. A stock's older items are taken in silently the first time it is
@@ -126,7 +130,8 @@ Built not to spam:
   some by name, insider buys and/or sells and their amounts, what notifies right away, a daily cap, the summary
   hour and quiet hours.
 - **Calm by design.** The same company with the same kind of news (or the same person trading it) within 7 days is
-  listed but not told again, unless it is more serious. An official's report with dozens of trades is one alert.
+  listed but not told again, unless it is more serious (a probe, a fine and a lawsuit are one kind; the same story
+  from several sites is taken once). A summary notification names each company once, with counts ("NVDA 14"). An official's report with dozens of trades is one alert.
   Law firms' "investor alert" ads are dropped. Planned (10b5-1) sales never alert. A headline only counts as news
   about a company when it names it as the subject. Changing a filter starts from that moment, so a wider filter
   never floods you.

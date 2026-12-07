@@ -367,7 +367,20 @@ describe("whose news a headline is", () => {
       "Lost Money on Nvidia? Join Class Action", "Kuehn Law Encourages Investors of Nvidia to Contact the Firm"]) expect(lawAd(t)).toBe(true);
     for (const t of ["Nvidia sued by FTC over chip deal", "Boeing misses FAA deadline to fix quality", "Judge sets deadline for Boeing plea"]) expect(lawAd(t)).toBe(false);
   });
-  it("headlines alert by topic; the same company and topic within 7 days is listed silently", async () => {
+  it("one story from many sites is taken once; a probe, a fine and a lawsuit are one kind; filings stay when the list is full", () => {
+    const m = loadMarket(fakeEnv(() => undefined).env);
+    const h = (id: string, title: string, topic: string): MAlert => ({ id, at: T0, pub: T0, ticker: "NVDA", src: "news", topic, tier: "notable", title: `NVDA: ${title}`, body: "x" });
+    deliver(m, [h("y:1:NVDA", "China opens antitrust probe into Nvidia", "investigation")], mcfg({ now: "all", since: 0 }), T0);
+    deliver(m, [h("y:2:NVDA", "China opens antitrust probe into Nvidia", "investigation"),            // the same title, another link: dropped
+      h("y:3:NVDA", "EU regulators fine Nvidia over chip bundling", "regulator")], mcfg({ now: "all", since: 0 }), T0 + 60000);
+    expect(m.alerts.map((a) => [a.id, !!a.silent])).toEqual([["y:3:NVDA", true], ["y:1:NVDA", false]]);   // a fine after a probe: the same kind, listed only
+    const filing: MAlert = { id: "k:1", at: T0, ticker: "NVDA", src: "event", topic: "incident", tier: "notable", title: "NVDA: cyber incident (8-K)", body: "8-K" };
+    deliver(m, [filing], mcfg({ now: "all", since: 0 }), T0 + 120000);
+    deliver(m, Array.from({ length: 400 }, (_, i) => ({ ...h(`y:x${i}:ABC`, `Abc story number ${i}`, "deal"), ticker: "ABC" })), mcfg({ now: "all", since: 0 }), T0 + 180000);
+    expect(m.alerts.length).toBe(300);
+    expect(m.alerts.some((a) => a.id === "k:1")).toBe(true);                                       // a busy news day never pushes a filing out
+  });
+    it("headlines alert by topic; the same company and topic within 7 days is listed silently", async () => {
     const item = (t: string, g: string, at: number) => `<item><title><![CDATA[${t}]]></title><link>https://n/${g}</link><guid>${g}</guid><pubDate>${new Date(at).toUTCString()}</pubDate></item>`;
     let feed = `<rss><channel>${item("Nvidia faces DOJ criminal probe", "g1", T0 - HOUR)}${item("Is Nvidia a buy? Analysts say yes", "g2", T0 - HOUR)}${item("SHAREHOLDER ALERT: Rosen Law Firm investigates Nvidia", "g3", T0)}</channel></rss>`;
     const f = fakeEnv(any((u) => (u.startsWith(YNEWS) ? { status: 200, text: feed } : undefined), none));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MIN_GAP_MS, YRSS, flushNotes, queueNotes, sameStory, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
+import { MIN_GAP_MS, YRSS, flushNotes, queueNotes, quietNews, sameStory, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
   normTicker, notesFor, officialItems, saveConfig, sideOf, stockLike, thousands, type Alert, type Config, type Env, type Note, type State } from "./watch";
 
 const T0 = Date.UTC(2026, 2, 10, 15);                   // a fixed day: nothing here reads the clock
@@ -385,7 +385,7 @@ describe("a run", () => {
     expect(sameStory("NVDA: Nvidia CFO resigns", "NVDA: Nvidia reinstates Jensen Huang as CEO", "NVDA", "NVIDIA Corporation")).toBe(false);
   });
   it("a whole check (officials, news, the whole market) shows one notification, not a burst; one item shows on its own", async () => {
-    const at = T0 + DAY, item = (t: string, g: string) => `<item><title>${t}</title><link>https://n/${g}</link><guid>${g}</guid><pubDate>${new Date(at).toUTCString()}</pubDate></item>`;
+    const at = T0 + DAY, item = (t: string, g: string, when = at) => `<item><title>${t}</title><link>https://n/${g}</link><guid>${g}</guid><pubDate>${new Date(when).toUTCString()}</pubDate></item>`;
     let feed = "<rss></rss>";
     const g = { sha: SHA1, rows: [] as unknown[] };
     const f = fakeEnv((url) => url.includes("/v1/finance/search") ? { status: 200, text: JSON.stringify({ news: [] }) }
@@ -401,8 +401,20 @@ describe("a run", () => {
     feed = `<rss>${item("Nvidia hit with DOJ probe", "1")}${item("Nvidia CFO resigns", "2")}${item("Nvidia to acquire Acme", "3")}</rss>`;
     f.advance(30 * MIN);
     await check(f.env);
-    expect(f.notes.map((n) => n.title).slice(1)).toEqual(["NVDA: Nvidia to acquire Acme"]);            // one item: itself (a tap opens its story)
-    expect(f.notes[1].id).toBe(noteId(loadState(f.env).alerts[0].id));
+    expect(f.notes.length).toBe(1);                                              // a third NVDA headline in a day: listed, not pushed
+    expect(loadState(f.env).alerts.find((a) => a.id === "n:3")).toMatchObject({ silent: true, note: "Many headlines today" });
+    feed = `<rss>${item("Nvidia hit with DOJ probe", "1")}${item("Nvidia CFO resigns", "2")}${item("Nvidia to acquire Acme", "3")}${item("Nvidia recalls RTX cards", "4", at + DAY + 30 * MIN)}</rss>`;
+    f.advance(DAY);
+    await check(f.env);
+    expect(f.notes.map((n) => n.title).slice(1)).toEqual(["NVDA: Nvidia recalls RTX cards"]);         // a day later: one item, itself (a tap opens its story)
+    expect(f.notes[1].id).toBe(noteId("n:4"));
+  });
+  it("a busy stock: at most 2 headline notifications a day, the same story once, the rest listed", () => {
+    const n = (id: string, title: string, topic: string, min: number): Alert => ({ id, at: T0 + min * MIN, pub: T0 + min * MIN, ticker: "NVDA", kind: "news", title: `NVDA: ${title}`, body: "x", topic });
+    const found = [n("1", "China opens antitrust probe into Nvidia", "investigation", 0), n("2", "China antitrust probe into Nvidia widens", "regulator", 1),
+      n("3", "Nvidia CFO resigns", "leadership", 2), n("4", "Nvidia to acquire Acme", "deal", 3), n("5", "Nvidia recalls RTX cards", "incident", 4)];
+    quietNews(found, [], { NVDA: "NVIDIA Corporation" }, T0 + 10 * MIN);
+    expect(found.map((a) => a.note ?? "told")).toEqual(["told", "More on this story", "told", "Many headlines today", "Many headlines today"]);
   });
   it("stops starting new stocks when its time is up, and the next run continues there", async () => {
     const f = fakeEnv((url) => { f.advance(15000); return url.includes("search") ? { status: 200, text: "{}" } : url.startsWith(YRSS) ? { status: 200, text: "<rss></rss>" } : undefined; });

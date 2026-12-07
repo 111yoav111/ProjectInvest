@@ -603,6 +603,8 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 .alert-time { margin-left: auto; color: var(--muted); }
 .alert-line { margin: 6px 0 4px; font-size: 15px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .alert-foot { display: flex; align-items: baseline; gap: 12px; }
+.alert-more ul { list-style: none; margin: 4px 0 0; padding: 0 0 0 10px; border-left: 2px solid var(--border); display: grid; gap: 4px; }
+.alert-more li .alert-line { display: inline; }
 .alert-detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ticker-chip { border: 1px solid var(--accent); color: var(--text); background: rgba(var(--accent-rgb), 0.14); border-radius: 999px; padding: 2px 9px;
   font-size: 12px; font-weight: 700; letter-spacing: 0.02em; cursor: pointer; }
