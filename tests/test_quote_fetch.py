@@ -227,3 +227,19 @@ def test_price_stats_falls_back_to_the_direct_route(monkeypatch):
     monkeypatch.setattr(pr, "_direct_closes", lambda t, start: series[t])
     s = yahoo.price_stats("XYZ.TA")
     assert s["last"] == 50.0 and s["currency"] == "ILS" and s["vs_market_1y_pct"] is not None
+
+
+def test_direct_history_keeps_the_currency_it_came_with(monkeypatch):
+    """The chart answer names its units: agorot closes are converted without another lookup."""
+    from invest import yahoo_direct
+    monkeypatch.setattr(prices.YFinanceProvider, "_cur_cache", {})
+    monkeypatch.setattr(prices.YF, "until", 1e18)                    # yfinance paused: the direct route only
+    ts = [int(pd.Timestamp(d).timestamp()) + 25000 for d in ("2024-03-04", "2024-03-05", "2024-03-06")]
+    monkeypatch.setattr(yahoo_direct, "chart", lambda *a, **k: {"meta": {"currency": "ILA", "gmtoffset": 7200},
+                                                                "timestamp": ts, "indicators": {"quote": [{"close": [4000.0, 4100.0, 4050.0]}]}})
+
+    def no_lookup(t):
+        raise AssertionError("currency asked again")
+    monkeypatch.setattr(yahoo_direct, "quote", no_lookup)
+    df = prices.YFinanceProvider().history(["XYZ.TA"], "2024-03-01")
+    assert list(df["XYZ.TA"]) == [40.0, 41.0, 40.5]

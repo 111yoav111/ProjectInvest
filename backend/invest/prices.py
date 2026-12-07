@@ -210,6 +210,8 @@ def _direct_closes(t: str, start: str) -> Optional[pd.Series]:
     closes = ((res.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
     ts = res.get("timestamp") or []
     off = (res.get("meta") or {}).get("gmtoffset") or 0
+    if (res.get("meta") or {}).get("currency"):     # the units of these closes, from the same answer (no extra lookup)
+        YFinanceProvider._cur_cache.setdefault(t, res["meta"]["currency"])
     s = pd.Series(closes, index=pd.to_datetime([x + off for x in ts], unit="s").normalize(), dtype="float64").dropna()
     s = s[~s.index.duplicated(keep="last")]
     return s[s.index >= pd.Timestamp(start)]
