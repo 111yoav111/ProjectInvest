@@ -56,10 +56,34 @@ def detail(ticker: str, quotes) -> dict:
     company-details server is the one that most often times out) never blanks the page.
     What is missing is listed in "gaps". Works the same on weekends: prices are the last close."""
     import yfinance as yf
+    from concurrent.futures import ThreadPoolExecutor
     from . import yahoo_direct
+    from .prices import drop_bad_prints
     from .tools.yahoo import news, price_metrics
     t = yf.Ticker(ticker)
     gaps: list[str] = []
+
+    def read_news() -> list[dict]:
+        # News comes in on weekends and holidays too: two routes, so a closed market or one slow server never hides it.
+        try:
+            got = [{**h, "time": h.get("time")} for h in news(ticker, 6).get("headlines", [])]
+        except Exception as e:
+            log.info("news via yfinance failed for %s: %s", ticker, e)
+            got = []
+        return got or yahoo_direct.news(ticker, 6)
+
+    def mix_or_none() -> dict:
+        try:
+            return analyst_mix(ticker)
+        except Exception:
+            return {}
+    # Four separate Yahoo requests: asked side by side (each on its own Ticker), the page waits for the slowest one
+    # instead of all four in a row.
+    ex = ThreadPoolExecutor(3)
+    f_hist = ex.submit(lambda: yf.Ticker(ticker).history(period="2y", auto_adjust=True))
+    f_news = ex.submit(read_news)
+    f_mix = ex.submit(mix_or_none)
+    ex.shutdown(wait=False)
     try:
         i = t.info or {}
     except Exception as e:
@@ -84,8 +108,7 @@ def detail(ticker: str, quotes) -> dict:
     price = q.price if q else (_f(i.get("currentPrice") or i.get("regularMarketPrice")) or 0) / div
     prev = q.prev_close if q else (_f(i.get("previousClose")) or 0) / div or None
     try:
-        from .prices import drop_bad_prints
-        hist = drop_bad_prints(t.history(period="2y", auto_adjust=True)["Close"].dropna()).dropna()   # >1y so the 1-year return exists; Yahoo's units mistakes out
+        hist = drop_bad_prints(f_hist.result()["Close"].dropna()).dropna()   # >1y so the 1-year return exists; Yahoo's units mistakes out
     except Exception as e:
         log.warning("price history failed for %s: %s", ticker, e)
         hist = pd.Series(dtype=float)
@@ -98,22 +121,13 @@ def detail(ticker: str, quotes) -> dict:
     raw_price = _f(i.get("currentPrice") or i.get("regularMarketPrice"))
     about = i.get("longBusinessSummary") or ""
     pct = lambda v: None if v is None else v / 100                        # noqa: E731  (price_metrics gives percent numbers)
-    # News comes in on weekends and holidays too: two routes, so a closed market or one slow server never hides it.
     headlines: list[dict] = []
     try:
-        headlines = [{**h, "time": h.get("time")} for h in news(ticker, 6).get("headlines", [])]
+        headlines = f_news.result()
     except Exception as e:
-        log.info("news via yfinance failed for %s: %s", ticker, e)
-    if not headlines:
-        try:
-            headlines = yahoo_direct.news(ticker, 6)
-        except Exception as e:
-            log.warning("news failed for %s: %s", ticker, e)
-            gaps.append("News did not load this time.")
-    try:
-        mix = analyst_mix(ticker)
-    except Exception:
-        mix = {}
+        log.warning("news failed for %s: %s", ticker, e)
+        gaps.append("News did not load this time.")
+    mix = f_mix.result()
     return {
         "ticker": ticker, "name": i.get("longName") or i.get("shortName") or ticker,
         "exchange": i.get("fullExchangeName") or i.get("exchange"), "currency": cur,
@@ -171,18 +185,34 @@ def technicals(closes: list[float]) -> dict:
 
 
 def analyst_mix(ticker: str) -> dict:
-    """Buy/hold/sell counts + latest up/downgrades (best effort)."""
+    """Buy/hold/sell counts + latest up/downgrades (best effort). Reads only the two Yahoo parts it shows (the full
+    `ratings` tool also reads company details, price targets and ESG scores: three more requests the page does not use)."""
+    import yfinance as yf
+    from .tools.yahoo import summarize_rating_actions
+    t = yf.Ticker(ticker)
+    mix, buy_pct, recent = None, None, []
     try:
-        from .tools.yahoo import ratings
-        r = ratings(ticker)
+        rs = t.recommendations_summary
+        if rs is not None and len(rs):
+            row = rs.iloc[0]
+            a = {k: int(row[k]) for k in ("strongBuy", "buy", "hold", "sell", "strongSell") if k in row}
+            if a:
+                mix = {"strong_buy": a.get("strongBuy", 0), "buy": a.get("buy", 0), "hold": a.get("hold", 0),
+                       "sell": a.get("sell", 0), "strong_sell": a.get("strongSell", 0)}
+            n = sum(a.values())
+            if n:                                   # the same rounding as the ratings tool: whole percent
+                buy_pct = round(100 * (a.get("strongBuy", 0) + a.get("buy", 0)) / n) / 100
     except Exception:
-        return {"mix": None, "recent": [], "buy_pct": None}
-    a = r.get("analysts_now") or {}
-    mix = {"strong_buy": a.get("strongBuy", 0), "buy": a.get("buy", 0), "hold": a.get("hold", 0),
-           "sell": a.get("sell", 0), "strong_sell": a.get("strongSell", 0)} if a else None
-    recent = [{"date": x.get("date"), "firm": x.get("firm"), "action": x.get("action"), "grade": x.get("grade")}
-              for x in (r.get("recent_actions") or {}).get("latest", [])[:5]]
-    return {"mix": mix, "recent": recent, "buy_pct": (r.get("share_buy_pct") or 0) / 100 if r.get("share_buy_pct") is not None else None}
+        pass
+    try:
+        ud = t.upgrades_downgrades
+        if ud is not None and len(ud):
+            ud = ud[ud.index >= pd.Timestamp.now() - pd.Timedelta(days=120)]
+            recent = [{"date": x.get("date"), "firm": x.get("firm"), "action": x.get("action"), "grade": x.get("grade")}
+                      for x in summarize_rating_actions(ud)["latest"][:5]]
+    except Exception:
+        pass
+    return {"mix": mix, "recent": recent, "buy_pct": buy_pct}
 
 
 def series(ticker: str, rng: str) -> dict:
