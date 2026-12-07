@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayChange, snapshot, type Tx } from "./portfolio";
+import { closedToday, dayChange, snapshot, type Tx } from "./portfolio";
 
 // the same cases as tests/test_portfolio.py (test_today_counts_todays_buys_from_their_buy_price)
 const tx = (id: number, side: "buy" | "sell", shares: number, price: number, date: string, fee = 0): Tx =>
@@ -27,5 +27,27 @@ describe("today's change", () => {
     expect(h.day_change_pct).toBeCloseTo(90 / (10 * 196 + 10 * 195));
     expect(s.day_change).toBeCloseTo(90);
     expect(s.day_change_pct).toBeCloseTo(90 / 3910);
+  });
+
+  // the same cases as tests/test_portfolio.py (test_today_with_a_sale_today_..., test_today_counts_a_holding_sold_out_today)
+  const q = (price: number, prev: number) => ({ price, prev_close: prev, currency: "USD", change_pct: price / prev - 1, fetched_at: 0 });
+  it("a sale today: the total % is measured against the last close", () => {
+    const s = snapshot({ txs: [tx(1, "buy", 20, 150, "2025-01-02"), tx(2, "sell", 10, 199, today)], cash: {}, base: "USD",
+      provider: "test", today, assets: {}, quotes: { AAPL: q(200, 196) }, fx: () => 1 });
+    const day = 10 * 200 + 10 * 199 - 20 * 196;
+    expect(s.day_change).toBeCloseTo(day);
+    expect(s.day_change_pct).toBeCloseTo(day / (20 * 196));
+  });
+
+  it("a holding sold out today still counts in today's change", () => {
+    const nv = (id: number, side: "buy" | "sell", shares: number, price: number, date: string, fee = 0): Tx => ({ ...tx(id, side, shares, price, date, fee), ticker: "NVDA" });
+    const txs = [tx(1, "buy", 10, 150, "2025-01-02"), nv(2, "buy", 5, 90, "2025-01-02"), nv(3, "sell", 5, 101, today, 1)];
+    expect(closedToday(txs, today)).toEqual(["NVDA"]);
+    const s = snapshot({ txs, cash: {}, base: "USD", provider: "test", today, assets: {},
+      quotes: { AAPL: q(200, 196), NVDA: q(100, 102) }, fx: () => 1 });
+    expect(s.holdings.map((h) => h.ticker)).toEqual(["AAPL"]);
+    const nvda = 5 * 101 - 1 - 5 * 102;
+    expect(s.day_change).toBeCloseTo(40 + nvda);
+    expect(s.day_change_pct).toBeCloseTo((40 + nvda) / (10 * 196 + 5 * 102));
   });
 });
