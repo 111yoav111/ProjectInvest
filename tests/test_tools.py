@@ -222,3 +222,32 @@ def test_price_check_handles_tiny_prices_nan_and_spaces():
             fresh.check_report({"summary": "x", "tickers": ["AAPL"], "prices": {"AAPL": bad}}, "analysis", live)
     with pytest.raises(ValueError, match="market says 200"):
         fresh.check_report({"summary": "x", "tickers": [" aapl"], "prices": {" aapl ": 150}}, "analysis", live)
+
+
+def test_brief_starts_blocks_that_need_no_profile_at_once(monkeypatch, tmp_path):
+    """Only tape, the SEC block and federal contracts wait for the company profile; the rest run next to it, and the
+    market value comes from the profile's own Yahoo read (one read, not two in parallel)."""
+    import threading
+    from invest.tools import __main__ as m, fresh, gov, health, peers, street, tape, yahoo
+    monkeypatch.setenv("INVEST_DATA_DIR", str(tmp_path))
+    started = threading.Event()
+    info_reads = []
+
+    def company(t):
+        assert started.wait(5), "the profile-free blocks waited for the company profile"
+        info_reads.append(t)
+        return {"name": "Acme Corp", "country": "United States", "industry": "Software", "short_pct_float": 2.0}
+    seen = {}
+    monkeypatch.setattr(yahoo, "company", company)
+    monkeypatch.setattr(m, "_mcap", lambda t: 5e9)
+    monkeypatch.setattr(street, "street", lambda t: started.set() or {})
+    for mod, name in ((yahoo, "ratings"), (yahoo, "financials"), (peers, "compare"), (m, "insiders_with_signal")):
+        monkeypatch.setattr(mod, name, lambda *a, **k: {})
+    monkeypatch.setattr(yahoo, "news", lambda t, n: {"headlines": []})
+    monkeypatch.setattr(fresh, "quote", lambda ts: {"quotes": {ts[0]: {"price": 10.0}}})
+    monkeypatch.setattr(tape, "tape", lambda t, s, mcap, si: seen.update(tape=(mcap, si)) or {})
+    monkeypatch.setattr(health, "run", lambda t, s, mcap: seen.update(sec=mcap) or {"health": {}, "redflags": {}})
+    monkeypatch.setattr(gov, "contracts", lambda name: seen.update(gov=name) or {})
+    out = m.cmd_brief("ACME", set(), True)
+    assert info_reads == ["ACME"] and seen == {"tape": (5e9, 2.0), "sec": 5e9, "gov": "Acme Corp"}
+    assert out["q"]["p"] == 10.0 and out["co"]["name"] == "Acme Corp" and "votes" in out

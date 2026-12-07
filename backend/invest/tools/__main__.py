@@ -130,32 +130,43 @@ def cmd_brief(ticker: str, skip: set[str], refresh: bool = False) -> dict:
     from . import brief_fmt, fresh, gov, health, peers, street, tape, yahoo
     from ._util import cached_blocks
     t0 = time.time()
-    got, _ = cached_blocks(f"brief:co:{ticker}", BRIEF_TTL, {"company": lambda: yahoo.company(ticker),
-                                                              "mcap": lambda: _mcap(ticker)}, refresh)
-    co = got["company"]
-    name = co.get("name") if isinstance(co, dict) else None
-    mcap = got["mcap"] if isinstance(got["mcap"], (int, float)) else None
-    short_pct = co.get("short_pct_float") if isinstance(co, dict) else None
-    jobs = {
+    # Blocks that need nothing from the company profile start at once, next to it; only tape, the SEC block and the
+    # federal contracts wait for it (market value, short interest, the company name). One Yahoo profile read: the
+    # market value comes from the same cached snapshot afterwards.
+    free = {
         "quote": lambda: fresh.quote([ticker])["quotes"].get(ticker) or {"error": "no live price"},
-        "tape": lambda: tape.tape(ticker, None, mcap, short_pct),
         "street": lambda: street.street(ticker),
-        "sec": lambda: health.run(ticker, None, mcap),
         "ratings": lambda: yahoo.ratings(ticker),
         "insiders": lambda: insiders_with_signal(ticker),
         "financials": lambda: yahoo.financials(ticker),
         "news": lambda: yahoo.news(ticker, 5),
         "peers": lambda: peers.compare(ticker),
-        # US federal money also reaches foreign companies' US units (e.g. CHIPS Act grants to a chip maker's US fabs),
-        # so it is checked for every company; the home country's own government money is a web task (gov_lens)
-        "gov_contracts": (lambda: gov.contracts(name)) if name else (lambda: {"skipped": "no company name to search"}),
     }
-    jobs = {k: v for k, v in jobs.items() if k not in skip or k == "quote"}
-    live = {k: v for k, v in jobs.items() if k in BRIEF_LIVE}
-    with ThreadPoolExecutor(len(jobs)) as ex:
-        live_futs = {k: ex.submit(safe, fn, k) for k, fn in live.items()}
-        res, reused = cached_blocks(f"brief:{ticker}", BRIEF_TTL, {k: v for k, v in jobs.items() if k not in BRIEF_LIVE}, refresh)
+    free = {k: v for k, v in free.items() if k not in skip or k == "quote"}
+    with ThreadPoolExecutor(len(free) + 1) as ex:
+        live_futs = {k: ex.submit(safe, fn, k) for k, fn in free.items() if k in BRIEF_LIVE}
+        free_fut = ex.submit(cached_blocks, f"brief:{ticker}", BRIEF_TTL,
+                             {k: v for k, v in free.items() if k not in BRIEF_LIVE}, refresh)
+        got, _ = cached_blocks(f"brief:co:{ticker}", BRIEF_TTL, {"company": lambda: yahoo.company(ticker)}, refresh)
+        co = got["company"]
+        name = co.get("name") if isinstance(co, dict) else None
+        mcap = _mcap(ticker)
+        short_pct = co.get("short_pct_float") if isinstance(co, dict) else None
+        needs_co = {
+            "tape": lambda: tape.tape(ticker, None, mcap, short_pct),
+            "sec": lambda: health.run(ticker, None, mcap),
+            # US federal money also reaches foreign companies' US units (e.g. CHIPS Act grants to a chip maker's US
+            # fabs), so it is checked for every company; the home country's own government money is a web task (gov_lens)
+            "gov_contracts": (lambda: gov.contracts(name)) if name else (lambda: {"skipped": "no company name to search"}),
+        }
+        needs_co = {k: v for k, v in needs_co.items() if k not in skip}
+        res, reused = cached_blocks(f"brief:dep:{ticker}", BRIEF_TTL, needs_co, refresh)
+        res2, reused2 = free_fut.result()
+        res.update(res2)
+        reused.update(reused2)
         res.update({k: f.result() for k, f in live_futs.items()})
+    order = ("quote", "tape", "street", "sec", "ratings", "insiders", "financials", "news", "peers", "gov_contracts")
+    jobs = [k for k in order if k in res]
     res = {k: res[k] for k in jobs}                                      # the usual order
     sec = res.pop("sec", None)
     if isinstance(sec, dict) and "health" in sec:
