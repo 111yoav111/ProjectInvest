@@ -159,11 +159,13 @@ the chart drop small markers on the trade days: officials' trades and company in
 
 - **Chart types:** candles, hollow candles, Heikin-Ashi, OHLC bars, line, area, baseline.
 - **Bars and ranges:** 1-minute to monthly bars, any range from one day to the whole history (or type one, like `18m`).
-- **20 indicators**, each with settings you can change:
-  - on the price: moving averages (simple, exponential, weighted), VWAP, Bollinger Bands®, Keltner and Donchian
-    channels, Ichimoku, Parabolic SAR, Supertrend;
+- **24 indicators**, each with settings you can change:
+  - on the price: moving averages (simple, exponential, weighted, Hull), VWAP, Bollinger Bands®, Keltner and
+    Donchian channels, Ichimoku, Parabolic SAR, Supertrend, support and resistance zones (shaded price bands where
+    past swing highs and lows bunched together; stronger and more recent ones are darker; past turning points, not
+    a forecast);
   - in their own panes: RSI, MACD, stochastic, ADX, CCI, Williams %R, rate of change, OBV, money flow,
-    ATR, standard deviation.
+    Chaikin money flow, ATR, standard deviation.
 - **Scales and compare:** price, log, percent and index-to-100 scales; compare with other symbols (SPY, QQQ...).
 - **Drawings:** horizontal lines, trend lines, Fibonacci retracements and a measure tool, with a magnet,
   undo/redo and keyboard shortcuts.

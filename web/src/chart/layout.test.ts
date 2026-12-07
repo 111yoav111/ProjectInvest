@@ -38,7 +38,8 @@ describe("indicator registry", () => {
   it("every indicator gives lines as long as the bars (or longer, for ones drawn ahead)", () => {
     for (const d of DEFS) {
       const outs = d.calc(bars, defaults(d));
-      expect(outs.length, d.id).toBeGreaterThan(0);
+      if (d.id !== "sr") expect(outs.length, d.id).toBeGreaterThan(0);   // S/R: a steady climb never comes back to a level, so no zone
+      else expect(d.calc(bars.map((b, i) => ({ ...b, c: b.c - i * 0.1, h: b.h - i * 0.1, l: b.l - i * 0.1 })), defaults(d)).length).toBeGreaterThan(0);   // ranging: zones
       for (const o of outs) {
         expect(o.data.length, `${d.id} ${o.name}`).toBeGreaterThanOrEqual(bars.length);
         expect(o.data.some((v) => v != null && Number.isFinite(v)), `${d.id} ${o.name}`).toBe(true);

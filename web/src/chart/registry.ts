@@ -6,11 +6,12 @@ import type { Bar, Line } from "./indicators";
 export type Param = { key: string; label: string; def: number; min: number; max: number; step?: number };
 export type Out = {
   name: string; data: Line; color: string;
-  kind?: "line" | "hist" | "dots";
+  kind?: "line" | "hist" | "dots" | "zone";   // zone: a shaded band from `base` up to the line (support / resistance)
+  base?: number;
   colors?: (string | null)[];          // per-point colors (histograms, Supertrend)
   dashed?: boolean;
 };
-export type Group = "Moving averages" | "Bands & channels" | "Trend" | "Momentum" | "Volume" | "Volatility";
+export type Group = "Moving averages" | "Bands & channels" | "Support & resistance" | "Trend" | "Momentum" | "Volume" | "Volatility";
 export type Def = {
   id: string; name: string; group: Group; overlay: boolean; params: Param[];
   levels?: number[];                   // guide lines in the pane (RSI 30/70 ...)
@@ -35,6 +36,9 @@ export const DEFS: Def[] = [
   { id: "wma", name: "Weighted moving average", group: "Moving averages", overlay: true, params: [P("n", "Length", 20)],
     about: "Linearly weighted average: the newest bar counts N times, the oldest once.",
     calc: (b, p) => [{ name: `WMA ${p.n}`, data: I.wma(closes(b), p.n), color: C.violet }] },
+  { id: "hma", name: "Hull moving average", group: "Moving averages", overlay: true, params: [P("n", "Length", 21, 2)],
+    about: "A moving average that follows the price closely with little lag (Alan Hull's formula).",
+    calc: (b, p) => [{ name: `HMA ${p.n}`, data: I.hma(closes(b), p.n), color: C.green }] },
   { id: "vwap", name: "VWAP (volume-weighted average price)", group: "Moving averages", overlay: true, params: [],
     about: "Average price paid, weighted by volume. Restarts each day on intraday bars.",
     calc: (b) => [{ name: "VWAP", data: I.vwap(b), color: C.orange }] },
@@ -51,6 +55,18 @@ export const DEFS: Def[] = [
     about: "Highest high and lowest low of the last N bars: breakouts above or below.",
     calc: (b, p) => { const r = I.donchian(b, p.n); return [
       { name: "Upper", data: r.upper, color: C.violet }, { name: "Mid", data: r.mid, color: C.grey, dashed: true }, { name: "Lower", data: r.lower, color: C.violet }]; } },
+  { id: "sr", name: "Support & resistance zones", group: "Support & resistance", overlay: true,
+    params: [P("strength", "Swing strength (bars each side)", 5, 2, 50), P("lookback", "Look back (bars)", 300, 50, 5000, 10),
+             P("width", "Zone height (× ATR)", 0.6, 0.1, 3, 0.1), P("touches", "Min. touches", 2, 2, 10), P("count", "Zones shown", 6, 1, 12)],
+    about: "Price bands where the price turned several times: swing highs and lows (the extreme of N bars on each side) grouped "
+      + "into bands about one ATR tall. Green below the price (support), red above it (resistance), grey around it. Stronger "
+      + "bands (more and newer touches) are more opaque. Past turning points, not a forecast: a band can break.",
+    calc: (b, p) => I.supportResistance(b, p.strength, p.lookback, p.width, p.touches, p.count).map((z, k, all) => {
+      const top = Math.max(...all.map((x) => x.score)), a = 0.10 + 0.22 * (z.score / top);
+      const rgb = z.side === "support" ? "12,163,12" : z.side === "resistance" ? "230,103,103" : "168,167,159";
+      return { name: `${z.side === "support" ? "S" : z.side === "resistance" ? "R" : "S/R"}${k + 1} ×${z.touches}`, kind: "zone" as const, base: z.lo,
+               color: `rgba(${rgb},${a.toFixed(2)})`, data: b.map((_, i) => (i >= z.first ? z.hi : null)) };
+    }) },
   { id: "ichimoku", name: "Ichimoku cloud", group: "Trend", overlay: true,
     params: [P("conv", "Conversion", 9), P("base", "Base", 26), P("spanB", "Span B", 52), P("disp", "Displacement", 26)],
     about: "Conversion and base lines, a cloud shifted forward, and the close shifted back.",
@@ -111,6 +127,9 @@ export const DEFS: Def[] = [
   { id: "obv", name: "On-balance volume", group: "Volume", overlay: false, params: [],
     about: "Running total of volume: added on up days, taken away on down days.",
     calc: (b) => [{ name: "OBV", data: I.obv(b), color: C.blue }] },
+  { id: "cmf", name: "Chaikin money flow", group: "Volume", overlay: false, params: [P("n", "Length", 20)], levels: [0],
+    about: "Buying vs selling pressure from where each bar closes in its range, weighted by volume (−1 to +1).",
+    calc: (b, p) => [{ name: `CMF ${p.n}`, data: I.cmf(b, p.n), color: C.gold }] },
   { id: "mfi", name: "Money flow index", group: "Volume", overlay: false, params: [P("n", "Length", 14)], levels: [20, 80],
     about: "A volume-weighted RSI (0-100).",
     calc: (b, p) => [{ name: `MFI ${p.n}`, data: I.mfi(b, p.n), color: C.green }] },
@@ -124,8 +143,10 @@ export const DEFS: Def[] = [
 
 export const defOf = (id: string) => DEFS.find((d) => d.id === id);
 export const defaults = (d: Def) => Object.fromEntries(d.params.map((p) => [p.key, p.def]));
+const SHORT: Record<string, string> = { bb: "BB", psar: "SAR", willr: "%R", waves: "Waves", keltner: "KC", donchian: "DC", supertrend: "ST",
+  ichimoku: "Ichimoku", sr: "S/R", stoch: "Stoch", stddev: "StdDev" };
 export const label = (d: Def, p: Record<string, number>) => {
-  const short = d.id === "bb" ? "BB" : d.id === "psar" ? "SAR" : d.id === "willr" ? "%R" : d.id === "waves" ? "Waves" : d.id.toUpperCase();
+  const short = SHORT[d.id] ?? d.id.toUpperCase();
   return d.params.length ? `${short} ${d.params.map((x) => p[x.key] ?? x.def).join(" ")}` : short;
 };
 /** A parameter as typed -> a valid value (clamped to its range). */

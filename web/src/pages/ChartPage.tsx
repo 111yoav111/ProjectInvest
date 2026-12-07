@@ -17,7 +17,7 @@ import { api, getBackend, ServerBackend, type ChartMark, type Holding, type Ohlc
 import { Modal } from "../components/Modals";
 import { RangePicker } from "../components/RangePicker";
 import { localDay, num, pct, price, signedMoney, spanDays } from "../format";
-import { heikinAshi, type Bar } from "../chart/indicators";
+import { cleanBars, heikinAshi, type Bar } from "../chart/indicators";
 import { DEFS, clampParam, defOf, defaults, label, type Def, type Instance, type Out } from "../chart/registry";
 import { type Drawing, type Pt, type Prefs, loadDrawings, loadPrefs, saveDrawings, savePrefs, FIB_LEVELS } from "../chart/layout";
 import { VERDICT, nextWeekdays, offsetIn, coneLines, horizonText, inWindow, lookalikesEdge, lowWindow, mergeMarks, newsOnBars, positionAt, timingView, type Mark, type NewsItem } from "../chart/layers";
@@ -121,7 +121,8 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
   ticker: string; holding: Holding | null; holdings?: Holding[]; onBack: () => void; onAsk?: (question: string) => void;
 }) {
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
-  const set = useCallback((p: Partial<Prefs>) => setPrefs((v) => { const n = { ...v, ...p }; savePrefs(n); return n; }), []);
+  const set = useCallback((p: Partial<Prefs>) => setPrefs((v) => ({ ...v, ...p })), []);
+  useEffect(() => { savePrefs(prefs); }, [prefs]);                    // saved once per change (an updater must stay pure)
   const iv = prefs.interval === "auto" ? autoInterval(prefs.range) : prefs.interval;
   const [data, setData] = useState<Ohlc | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -256,16 +257,28 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
   // Indicators, facts and marks all read these times: VWAP's day, dates and months are the exchange's.
   const offOf = useMemo(() => offsetIn(data?.tz, data?.gmtoffset ?? 0), [data]);
   const shown: Shown = useMemo(() => {
-    const bars = ((data?.bars ?? []) as Bar[]).map((b) => ({ ...b, t: b.t + offOf(b.t) }));
+    const bars = cleanBars((data?.bars ?? []) as Bar[]).map((b) => ({ ...b, t: b.t + offOf(b.t) }));   // a bar without a price is left out
     return { bars, times: bars.map((b) => b.t) };
   }, [data, offOf]);
   shownRef.current = shown;
   const inds = useMemo(() => prefs.indicators.map((x) => ({ x, def: defOf(x.id) })).filter((r): r is { x: Instance; def: Def } => !!r.def), [prefs.indicators]);
   // saved settings are clamped before use (a broken value in storage must not crash the page)
-  const computed = useMemo(() => inds.map(({ x, def }) => {
-    const p = Object.fromEntries(def.params.map((q) => [q.key, clampParam(q, Number(x.params?.[q.key] ?? q.def))]));
-    return { x, def, outs: x.hidden ? [] : def.calc(shown.bars, p) };
-  }), [inds, shown]);
+  // each indicator is worked out again only when its own settings or the bars change (not when another one is edited)
+  const calcCache = useRef(new Map<string, { bars: Bar[]; key: string; outs: Out[] }>());
+  const computed = useMemo(() => {
+    const cache = calcCache.current, live = new Set<string>();
+    const out = inds.map(({ x, def }) => {
+      const p = Object.fromEntries(def.params.map((q) => [q.key, clampParam(q, Number(x.params?.[q.key] ?? q.def))]));
+      const key = `${def.id}|${JSON.stringify(p)}|${x.hidden ? 1 : 0}`, hit = cache.get(x.uid);
+      live.add(x.uid);
+      if (hit && hit.bars === shown.bars && hit.key === key) return { x, def, outs: hit.outs };
+      const outs = x.hidden ? [] : def.calc(shown.bars, p);
+      cache.set(x.uid, { bars: shown.bars, key, outs });
+      return { x, def, outs };
+    });
+    for (const k of [...cache.keys()]) if (!live.has(k)) cache.delete(k);
+    return out;
+  }, [inds, shown]);
   const daily = !intraday(iv);
   const newsAt = useMemo(() => newsOnBars(news, shown.times, offOf, daily), [news, shown, offOf, daily]);
   const facts = useMemo(() => readChart(shown.bars, { daily: iv === "1d" }), [shown, iv]);
@@ -526,7 +539,12 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
         const pts = o.data.map((v, i) => (v == null ? null : { time: timeAt(i), value: v, ...(o.colors?.[i] ? { color: o.colors[i] as string } : {}) }))
           .filter((x): x is { time: UTCTimestamp; value: number; color?: string } => !!x);
         if (!pts.length) continue;
-        const s = o.kind === "hist"
+        // a zone: a band shaded from its bottom (`base`) to its top, ending at the last bar; it never stretches the scale
+        const s = o.kind === "zone" && o.base != null
+          ? add(c.addSeries(BaselineSeries, { baseValue: { type: "price", price: o.base }, topFillColor1: o.color, topFillColor2: o.color,
+              topLineColor: o.color.replace(/,[\d.]+\)$/, ",0.9)"), lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+              autoscaleInfoProvider: () => null }, at))
+          : o.kind === "hist"
           ? add(c.addSeries(HistogramSeries, { color: o.color, priceLineVisible: false, lastValueVisible: false }, at))
           : add(c.addSeries(LineSeries, { color: o.color, lineWidth: o.kind === "dots" ? 1 : 1, priceLineVisible: false, lastValueVisible: !def.overlay,
                                           crosshairMarkerVisible: false, lineStyle: o.dashed ? LineStyle.Dashed : LineStyle.Solid,
@@ -703,7 +721,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
         }
       }
     }
-    if (next !== prefs) { savePrefs(next); setPrefs(next); }
+    if (next !== prefs) setPrefs(next);
   }, [aiQueue, ai.step, prefs, ticker, iv]);
   const setAiStep = useCallback((step: number) => setAi((l) => ({ ...l, step: Math.max(1, Math.min(l.steps.length, step)) })), []);
   const keepAi = (n: number) => {
@@ -805,7 +823,10 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     return chartContext({
       now: `${now.toLocaleString("en-US", { weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, timeZoneName: "short" })}`,
       ticker, interval: iv, range: prefs.range, currency: cur, tz: data?.tz ?? null, bars: bars.slice(a, z + 1),
-      indicators: computed.filter((c) => c.outs.length).map((c) => ({ label: label(c.def, { ...defaults(c.def), ...c.x.params }), values: c.outs.map((o) => o.data[lastI] ?? null) })),
+      indicators: computed.filter((c) => c.outs.length).map((c) => c.outs[0].kind === "zone"
+        // zones as text: "S/R zones: R1 ×3 195.2-196.8; S2 ×4 180.1-181.9" (the values are bands, not one number)
+        ? { label: `S/R zones (×touches, low-high): ${c.outs.map((o) => `${o.name} ${fmtV(o.base ?? null)}-${fmtV(o.data[lastI] ?? null)}`).join("; ")}`, values: [] }
+        : { label: label(c.def, { ...defaults(c.def), ...c.x.params }), values: c.outs.map((o) => o.data[lastI] ?? null) }),
       layers, userDraws: userDraws.filter(Boolean), aiDraws, nextNumber: nextNumber(ai),
       pointer: pointer ? { ...pointer, bar: bars[nearest(times, pointer.t)] ?? null } : null,
       span: span && inSpan.length ? { ...span, bars: inSpan } : null,
@@ -891,7 +912,8 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
             {computed.map(({ x, def, outs }) => (
               <div key={x.uid} className={x.hidden ? "muted" : ""}>
                 <span className="ind-name" onClick={() => setEditing(x.uid)}>{label(def, { ...defaults(def), ...x.params })}</span>
-                {outs.map((o) => <i key={o.name} style={{ color: o.color }}> {fmtV(valAt(o, hi))}</i>)}
+                {outs.map((o) => <i key={o.name} style={{ color: o.kind === "zone" ? o.color.replace(/,[\d.]+\)$/, ",1)") : o.color }}>
+                  {o.kind === "zone" ? ` ${o.name.split(" ")[0]} ${fmtV(o.base ?? null)}–${fmtV(valAt(o, hi))}` : ` ${fmtV(valAt(o, hi))}`}</i>)}
               </div>
             ))}
             {wantLook && look.p?.query_dates && <div className="pro-news">Shaded: the recent shape ({look.p.query_dates[0]} to {look.p.query_dates[1]}) matched against past periods</div>}

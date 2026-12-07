@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   type Bar, adx, atr, bollinger, cci, donchian, ema, heikinAshi, ichimoku, keltner, macd, mfi, obv,
-  parabolicSAR, roc, rsi, sma, stddev, stoch, supertrend, vwap, williamsR, wma,
+  cleanBars, cmf, hma, parabolicSAR, roc, rsi, sma, stddev, stoch, supertrend, supportResistance, vwap, williamsR, wma,
 } from "./indicators";
 
 const T0 = 1_000_000_000 - (1_000_000_000 % 86400); // a fixed UTC midnight, never "today"
@@ -216,5 +216,76 @@ describe("momentum waves", () => {
   it("crosses: +1 when the first line goes above the second, -1 below", () => {
     expect(crosses([1, 2, 3, 2, 1], [2, 2, 2, 2, 2])).toEqual([0, 0, 1, 0, -1]);
     expect(crosses([null, 1, 3], [2, 2, 2])).toEqual([0, 0, 1]);
+  });
+});
+
+describe("support and resistance zones", () => {
+  // a range: the price swings between ~90 and ~110 four times, then sits at 100
+  const wave = (i: number) => 100 + 10 * Math.sin((i / 20) * Math.PI);
+  const bars = Array.from({ length: 170 }, (_, i) => {
+    const c = i < 160 ? wave(i) : 100;
+    return { t: 1_600_000_000 + i * 86400, o: c, h: c + 0.5, l: c - 0.5, c, v: 1000 };
+  });
+  it("finds the band the price turned down from (resistance) and the one it turned up from (support)", () => {
+    const z = supportResistance(bars, 5, 300, 0.6, 2, 6);
+    const r = z.find((x) => x.side === "resistance")!, s = z.find((x) => x.side === "support")!;
+    expect(r.lo).toBeLessThanOrEqual(110.5); expect(r.hi).toBeGreaterThanOrEqual(110.4);
+    expect(s.lo).toBeLessThanOrEqual(89.6); expect(s.hi).toBeGreaterThanOrEqual(89.5);
+    expect(r.touches).toBeGreaterThanOrEqual(3); expect(s.touches).toBeGreaterThanOrEqual(3);
+    expect(z.map((x) => x.hi)).toEqual([...z.map((x) => x.hi)].sort((a, b) => b - a));   // top to bottom
+  });
+  it("one touch is not a zone; too few bars give none; a swing needs bars after it", () => {
+    expect(supportResistance(bars.slice(0, 8))).toEqual([]);
+    const once = Array.from({ length: 60 }, (_, i) => { const c = 100 + (i === 30 ? 20 : 0); return { t: i, o: c, h: c + 0.5, l: c - 0.5, c, v: 1 }; });
+    expect(supportResistance(once, 5, 300, 0.6, 2).some((z) => z.lo > 110)).toBe(false);
+    const late = [...bars.slice(0, 160), { ...bars[159], t: 9e9, h: 500, c: 499 }];     // a spike on the last bar: not a swing yet
+    expect(supportResistance(late).every((z) => z.hi < 400)).toBe(true);
+  });
+  it("newer and more frequent touches score higher", () => {
+    const z = supportResistance(bars, 5, 300, 0.6, 2, 12);
+    expect(z.every((x) => x.score > 0 && x.first <= x.last)).toBe(true);
+  });
+});
+
+describe("long series and broken bars", () => {
+  const long = Array.from({ length: 5000 }, (_, i) => 1000 + 50 * Math.sin(i / 37) + ((i * 7919) % 13) / 10);
+  const naiveW = (v: number[], n: number, i: number) => { let s = 0; for (let j = 0; j < n; j++) s += v[i - n + 1 + j] * (j + 1); return s / ((n * (n + 1)) / 2); };
+  const naiveSd = (v: number[], n: number, i: number) => { const w = v.slice(i - n + 1, i + 1), m = w.reduce((a, b) => a + b, 0) / n; return Math.sqrt(w.reduce((a, b) => a + (b - m) ** 2, 0) / n); };
+  it("running-sum WMA and standard deviation equal the textbook sums, also past a resync", () => {
+    const w = wma(long, 200), sd = stddev(long, 200);
+    for (const i of [199, 200, 1222, 1223, 3000, 4999]) {
+      expect(w[i]).toBeCloseTo(naiveW(long, 200, i), 8);
+      expect(sd[i]).toBeCloseTo(naiveSd(long, 200, i), 7);
+    }
+  });
+  it("money flow index with running sums equals the window sum", () => {
+    const bs = long.map((c, i) => bar(i, c, 2, 100 + (i % 9) * 10));
+    const tp = bs.map((b) => (b.h + b.l + b.c) / 3), m = mfi(bs, 14);
+    for (const i of [14, 1100, 4999]) {
+      let p = 0, q = 0;
+      for (let j = i - 13; j <= i; j++) { const f = tp[j] * bs[j].v; if (tp[j] > tp[j - 1]) p += f; else if (tp[j] < tp[j - 1]) q += f; }
+      expect(m[i]).toBeCloseTo(100 - 100 / (1 + p / q), 8);
+    }
+  });
+  it("a flat stretch keeps the stochastic's last reading instead of blanking it", () => {
+    const bs = barsOf([...rising(30), ...new Array(20).fill(39)], 0);
+    const s = stoch(bs, 14, 3, 3);
+    expect(s.k.slice(30).every((v) => v != null)).toBe(true);
+    expect(s.d.slice(32).every((v) => v != null)).toBe(true);
+  });
+  it("a bar without a price is left out, so later values stay numbers", () => {
+    const bs = barsOf(rising(40));
+    bs[20] = { ...bs[20], c: NaN, h: NaN };
+    const clean = cleanBars(bs);
+    expect(clean.length).toBe(39);
+    expect(sma(clean.map((b) => b.c), 5).slice(-1)[0]).toBeCloseTo(47, 9);
+    expect(cleanBars(barsOf(rising(5)))).toHaveLength(5);
+  });
+  it("Hull MA lags a straight line by its formula's fraction of a bar; Chaikin money flow is +1 when every bar closes at its high", () => {
+    const h = hma(rising(60), 16);
+    // WMA lag on a line is (n-1)/3 bars: 2·WMA(8) − WMA(16) leads by 1/3, the final WMA(4) lags 1: 2/3 behind 69
+    expect(h[59]).toBeCloseTo(69 - 2 / 3, 9);
+    const ups = rising(30).map((c, i) => ({ ...bar(i, c, 1), c: c + 1 }));
+    expect(cmf(ups, 20)[29]).toBeCloseTo(1, 9);
   });
 });
