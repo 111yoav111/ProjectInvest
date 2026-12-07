@@ -71,3 +71,16 @@ def test_short_history_has_no_z_and_stats_is_pure():
     assert s["market"] == "not available"
     with pytest.raises(ValueError):
         move.stats([100.0], 0)
+
+
+def test_an_old_day_says_the_headlines_did_not_reach_it():
+    """The news feed holds only the newest headlines: for a window older than all of them, "cause not confirmed" must
+    come with the gap, not read as "nothing happened"."""
+    close_20 = dt.datetime(2026, 11, 20, 21, 0, tzinfo=dt.timezone.utc).timestamp()
+    later = {"time": close_20 + 5 * 86400, "title": "Much later", "url": "https://example.org/z"}
+    r = run(frame(), heads=[later])
+    assert r["cause_status"].startswith("cause not confirmed")
+    assert any(g.startswith("headlines reach back only to 2026-11-25") for g in r["data_gaps"])
+    assert any("headlines not searched" in g for g in run(frame())["data_gaps"])
+    before = {"time": close_20 - 3 * 86400, "title": "Old", "url": "https://example.org/a"}
+    assert not any("headlines" in g for g in run(frame(), heads=[before, later]).get("data_gaps", []))

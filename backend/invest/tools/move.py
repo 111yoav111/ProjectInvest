@@ -184,7 +184,14 @@ def explain(ticker: str, date: Optional[str] = None, prices: Callable = _prices,
         s["partial"] = "the session is still open: the move is not final"
     a, b = w.pop("from_ts"), w.pop("to_ts")
     try:
-        heads = [h for h in news(ticker) if h.get("time") and a < float(h["time"]) <= b]
+        feed = [h for h in news(ticker) if h.get("time")]
+        heads = [h for h in feed if a < float(h["time"]) <= b]
+        oldest = min((float(h["time"]) for h in feed), default=None)
+        if oldest is None or oldest > a:
+            # the feed holds only the newest headlines: a window older than its oldest one was never searched
+            reach = dt.datetime.fromtimestamp(oldest, dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if oldest else None
+            gaps.append(f"headlines reach back only to {reach}: the window's start was not searched" if reach
+                        else "no dated headlines loaded: headlines not searched")
     except Exception as e:
         heads = []
         gaps.append(f"headlines did not load ({type(e).__name__})")
