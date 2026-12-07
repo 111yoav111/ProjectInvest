@@ -45,3 +45,14 @@ def test_core_downloaded_once_and_merged(fake):
 def test_dotted_tickers_do_not_share_a_file(fake):
     patterns, _ = fake
     assert patterns._adhoc_store("SAP.DE").with_suffix(".npz") != patterns._adhoc_store("SAP").with_suffix(".npz")
+
+
+def test_old_adhoc_stores_are_pruned(fake):
+    import os
+    import time
+    patterns, _ = fake
+    old = patterns._stores() / "adhoc_OLD.npz"
+    old.write_bytes(b"x")
+    os.utime(old, (time.time() - 5 * 86400,) * 2)
+    patterns._adhoc_store("ZZZ")
+    assert not old.exists() and (patterns._stores() / "adhoc_ZZZ.npz").exists()

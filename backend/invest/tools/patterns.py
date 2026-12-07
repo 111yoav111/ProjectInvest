@@ -102,7 +102,19 @@ def _adhoc_store(ticker: str) -> Path:
     store.save(path)
     with _lock:
         _services.pop(str(path), None)          # a cached engine on the old file must not be reused
+    _prune_adhoc()
     return path
+
+
+def _prune_adhoc(days: float = 3.0) -> None:
+    """Ad-hoc stores are a day's cache of public prices (~1.5 MB per ticker): drop the ones nobody used for days."""
+    cutoff = time.time() - days * 86400
+    for f in _stores().glob("adhoc_*"):
+        try:
+            if f.stat().st_mtime < cutoff:
+                f.unlink()
+        except OSError:
+            pass
 
 
 def search(ticker: str, window: str = "3m", end: Optional[str] = None, universe: str = "auto",
