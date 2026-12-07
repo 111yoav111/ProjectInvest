@@ -123,10 +123,10 @@ def test_build_merges_markets_and_converts_caps():
 def test_build_keeps_one_list_failing_as_an_error():
     def members_of(m):
         raise ValueError("no answer")
-    d = planets.build({"markets": ["dax"], "portfolio": True}, holdings=[{"ticker": "AAPL", "name": "Apple", "sector": "Technology"}],
+    d = planets.build({"markets": ["dax"], "portfolio": True}, holdings=[{"ticker": "AAPL", "name": "Apple", "sector": "Technology", "value": 1234.5}],
                       members_of=members_of, quotes_of=lambda s: [], closes_of=lambda s: None, fx_of=lambda c: {"USD": 1.0})
     assert d["errors"] == ["DAX 40: no answer"]
-    assert [(m["t"], m["s"], m["mk"]) for m in d["members"]] == [("AAPL", "Technology", ["portfolio"])]
+    assert [(m["t"], m["s"], m["mk"], m["pos"]) for m in d["members"]] == [("AAPL", "Technology", ["portfolio"], 1234.5)]
 
 
 def test_jobs_report_progress_then_the_data():

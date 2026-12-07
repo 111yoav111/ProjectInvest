@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lean, type Member, reasons } from "./data";
+import { lean, type Member, reasons, together } from "./data";
 import { frame, heat, inPoly, R, sectorIndex, sectorLayout, splitLayout } from "./layout";
 
 const SECS = ["Technology", "Healthcare", "Energy", "Financial Services", "Industrials"];
@@ -43,6 +43,14 @@ describe("sectors layout", () => {
   });
 });
 
+describe("a small planet", () => {
+  it("keeps sizes in proportion (a holding 10x bigger is a dot ~3x wider)", () => {
+    const ms = market(14).map((m, i) => ({ ...m, cap: i === 0 ? 3000 : i === 1 ? 300 : 100 + i }));
+    const r = new Map(sectorLayout(ms).dots.map((d) => [d.t, d.r]));
+    expect(r.get("T0")! / r.get("T1")!).toBeCloseTo(Math.sqrt(10), 1);
+  });
+});
+
 describe("bearish · bullish layout", () => {
   const ms = market(300);
   const p = splitLayout(ms);
@@ -80,6 +88,10 @@ describe("helpers", () => {
     expect(f.get("B")!.pct).toBe(0);
     const ms = [{ t: "A", cap: 3e9 }, { t: "B", cap: 1e9 }] as Member[];
     expect(sectorIndex(s, ms).map((p) => [p.sector, p.bench])).toEqual([[0, 0], [7.5, 0], [3.25, 10]]);
+  });
+
+  it("says how closely two stocks move together", () => {
+    expect([0.95, 0.8, 0.7, 0.5].map(together)).toEqual(["almost in step", "almost in step", "closely", "often"]);
   });
 
   it("names the lean and the strongest reasons", () => {

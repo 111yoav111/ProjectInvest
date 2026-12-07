@@ -8,7 +8,7 @@ import { Hint } from "../components/Hint";
 import { shortDay } from "../format";
 import table from "../sectors.json";
 import {
-  BUILT_IN, capText, lean, type Market, type Member, PART_NAME, type PlanetData, type PlanetLoad, planetApi, reasons,
+  BUILT_IN, capText, lean, together, type Market, type Member, PART_NAME, type PlanetData, type PlanetLoad, planetApi, reasons,
   type Saved, spec as mkSpec, STAGE,
 } from "../planets/data";
 import { frame, heat, inPoly, type Placed, R, sectorLayout, splitLayout } from "../planets/layout";
@@ -40,6 +40,8 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   const [building, setBuilding] = useState(false);
   const [lapse, setLapse] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [showLinks, setShowLinks] = useState(() => { try { return localStorage.getItem("planet.links") === "1"; } catch { return false; } });
+  const toggleLinks = () => setShowLinks((v) => { try { localStorage.setItem("planet.links", v ? "0" : "1"); } catch { /* remembered only when it can be */ } return !v; });
   const [tool, setTool] = useState<"move" | "lasso">("move");
   const [cam, setCam] = useState<Cam>({ x: 0, y: 0, k: 1 });
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -71,7 +73,10 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   const members = useMemo(() => data?.members ?? [], [data]);
   const byT = useMemo(() => new Map(members.map((m) => [m.t, m])), [members]);
   const mine = useMemo(() => new Set(holdings.map((h) => h.ticker)), [holdings]);
-  const placed: Placed = useMemo(() => (mode === "split" ? splitLayout(members) : sectorLayout(members)), [members, mode]);
+  // the portfolio on its own: dots sized by what the user holds (as on the Allocation pie); any other planet: market cap
+  const byHolding = planet.spec.portfolio && !planet.spec.markets.length && !planet.spec.tickers.length;
+  const sized = useMemo(() => (byHolding ? members.map((m) => ({ ...m, cap: m.pos ?? 0 })) : members), [members, byHolding]);
+  const placed: Placed = useMemo(() => (mode === "split" ? splitLayout(sized) : sectorLayout(sized)), [sized, mode]);
   const pos = useMemo(() => new Map(placed.dots.map((d) => [d.t, d])), [placed]);
   const series = data?.series ?? null;
   const fr = useMemo(() => (series && lapse != null ? frame(series, lapse) : null), [series, lapse]);
@@ -157,10 +162,11 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   const remove = (id: string) => { saveList(saved.filter((p) => p.id !== id)); if (cur === id) setCur("sp500"); };
 
   const focus = sel ?? (hover && !hover.startsWith("s:") ? hover : null);
-  const partners = useMemo(() => {
-    if (!data || !focus) return [];
+  const partners = useMemo(() => {                   // the lines drawn: only with Links on
+    if (!data || !focus || !showLinks) return [];
     return data.links.filter((l) => l[0] === focus || l[1] === focus);
-  }, [data, focus]);
+  }, [data, focus, showLinks]);
+  const selLinks = useMemo(() => (data && sel ? data.links.filter((l) => l[0] === sel || l[1] === sel) : []), [data, sel]);
   const dragOut = drag && (drag.kind === "stock" || drag.kind === "sector") && drag.moved > 6;
 
   return (
@@ -179,6 +185,8 @@ export function Planets({ holdings, base, onReload, onAsk }: {
           <button type="button" className={mode === "sectors" ? "on" : ""} aria-pressed={mode === "sectors"} onClick={() => { setMode("sectors"); setPicked(null); }}>Sectors</button>
           <button type="button" className={mode === "split" ? "on" : ""} aria-pressed={mode === "split"} onClick={() => { setMode("split"); setPicked(null); }}>Bearish · Bullish</button>
           <button type="button" className={tool === "lasso" ? "on" : ""} aria-pressed={tool === "lasso"} title="Circle an area (or hold Shift and drag)" onClick={() => setTool(tool === "lasso" ? "move" : "lasso")}>◌ Circle</button>
+          <button type="button" className={showLinks ? "on" : ""} aria-pressed={showLinks} title="Lines between stocks (and sectors) that move together beyond the market"
+                  onClick={toggleLinks}>⟋ Links</button>
         </div>
       </div>
 
@@ -220,7 +228,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
                     <circle cx={c.x} cy={c.y} r={c.r} />
                   </g>
                 ))}
-                {mode === "sectors" && data.sector_links.map(([a, b, r]) => {
+                {mode === "sectors" && showLinks && data.sector_links.map(([a, b, r]) => {
                   const A = placed.clusters.find((c) => c.s === a), B = placed.clusters.find((c) => c.s === b);
                   if (!A || !B) return null;
                   return <path key={`${a}~${b}`} className="pl-slink" d={`M${A.x},${A.y} Q${(A.x + B.x) * 0.3},${(A.y + B.y) * 0.3} ${B.x},${B.y}`} style={{ strokeWidth: 1 + r * 4 }}>
@@ -235,7 +243,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
                   const f = fr?.get(d.t);
                   const r = d.r * (f?.scale ?? 1);
                   const own = mine.has(d.t);
-                  const dim = (picked && !picked.includes(d.t)) || (sel && sel !== d.t && !partners.some((l) => l[0] === d.t || l[1] === d.t));
+                  const dim = (picked && !picked.includes(d.t)) || (sel && showLinks && sel !== d.t && !partners.some((l) => l[0] === d.t || l[1] === d.t));
                   return (
                     <g key={d.t} className={`pl-dot${own ? " mine" : ""}${sel === d.t ? " sel" : ""}${dim ? " dim" : ""}`}
                        style={{ transform: `translate(${d.x.toFixed(1)}px,${d.y.toFixed(1)}px)` }}
@@ -266,13 +274,13 @@ export function Planets({ holdings, base, onReload, onAsk }: {
               {dragOut && <text className="pl-drop" y={VIEW - 18} textAnchor="middle">Drop outside the planet to open</text>}
             </svg>
           )}
-          {data && <Legend lapse={lapse != null} split={mode === "split"} off={placed.off.length} />}
+          {data && <Legend lapse={lapse != null} split={mode === "split"} off={placed.off.length} links={showLinks} holding={byHolding} />}
         </div>
 
         <aside className="pl-side" aria-label="Details">
           {picked ? <Picked list={picked.map((t) => byT.get(t)!).filter(Boolean)} split={mode === "split"} onPick={(t) => { setSel(t); setPicked(null); }}
                             onMake={(name) => addPlanet({ id: `p${Date.now().toString(36)}`, name, spec: mkSpec({ tickers: picked.slice(0, 300) }) })} onClose={() => setPicked(null)} />
-            : sel && byT.get(sel) ? <StockCard m={byT.get(sel)!} own={mine.has(sel)} links={partners.length} onOpen={() => setOpen({ kind: "stock", id: sel })} onAsk={onAsk} />
+            : sel && byT.get(sel) ? <StockCard m={byT.get(sel)!} own={mine.has(sel)} links={selLinks} names={byT} onPick={setSel} onOpen={() => setOpen({ kind: "stock", id: sel })} onAsk={onAsk} />
             : data ? <Summary data={data} name={planet.name} onSector={(s) => setOpen({ kind: "sector", id: s })} /> : null}
         </aside>
       </div>
@@ -285,6 +293,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
                  onChange={(e) => { setPlaying(false); setLapse(Number(e.target.value)); }} />
           <span className="pl-day">{lapse == null ? "Today" : shortDay(data.series.dates[lapse], true)}</span>
           {lapse != null && <button type="button" className="btn sm ghost" onClick={() => { setPlaying(false); setLapse(null); }}>Today</button>}
+          {lapse == null && <span className="muted small pl-lapse-hint">▶ replays the last 6 months · color: gain since then · size: price</span>}
         </div>
       )}
       {data && (data.errors.length > 0 || data.truncated) && (
@@ -324,14 +333,15 @@ function Loading({ load, name }: { load: PlanetLoad | null; name: string }) {
   );
 }
 
-function Legend({ lapse, split, off }: { lapse: boolean; split: boolean; off: number }) {
+function Legend({ lapse, split, off, links, holding }: { lapse: boolean; split: boolean; off: number; links: boolean; holding: boolean }) {
   return (
     <div className="pl-legend" aria-hidden="true">
       <span className="pl-heat"><i style={{ background: `linear-gradient(90deg, ${heat(-3)}, ${heat(0)}, ${heat(3)})` }} />{lapse ? "−15% … +15% since the start" : "−3% … +3% today"}</span>
       <span><b className="lg-glow" />yours</span>
       <span><b className="lg-ring" />earnings soon</span>
-      <span>size: market cap</span>
+      <span>size: {holding ? "your holding" : "market cap"}</span>
       {split && off > 0 && <span>{off} without enough data</span>}
+      {links && <span><b className="lg-link" />move together (point at a stock)</span>}
     </div>
   );
 }
@@ -346,7 +356,8 @@ function ScoreBar({ s }: { s: number | null }) {
   );
 }
 
-function StockCard({ m, own, links, onOpen, onAsk }: { m: Member; own: boolean; links: number; onOpen: () => void; onAsk?: (q: string) => void }) {
+function StockCard({ m, own, links, names, onPick, onOpen, onAsk }: { m: Member; own: boolean; links: [string, string, number][];
+  names: Map<string, Member>; onPick: (t: string) => void; onOpen: () => void; onAsk?: (q: string) => void }) {
   const q = `Planets put ${m.t} at "${lean(m.score)}" (score ${m.score?.toFixed(2) ?? "none"}) from these checks: ${m.parts.map((p) => `${PART_NAME[p.k]}: ${p.text}`).join("; ")}. In 3 short lines: is that fair, and what do the checks miss?`;
   return (
     <div className="pl-card">
@@ -366,7 +377,22 @@ function StockCard({ m, own, links, onOpen, onAsk }: { m: Member; own: boolean; 
         ))}
         {!m.parts.length && <li className="muted small">No checks could be read for this stock.</li>}
       </ul>
-      {links > 0 && <div className="muted small">Lines: {links} stock{links === 1 ? "" : "s"} that move with it beyond the market (1 year)</div>}
+      {links.length > 0 && (
+        <div className="pl-moves">
+          <div className="small"><b>Moves with</b>
+            <Hint label="What moving together means">Over the last year, on days this stock did better or worse than the planet as a
+              whole, these stocks often did the same (r: correlation of those extra daily moves, 1 = always in step). Usual reasons: two
+              share classes of one company, the same business or customers, the same supply chain. It is not a reason to buy or sell;
+              owning both adds less spread than it looks.</Hint></div>
+          <ul>
+            {links.map(([a, b, r]) => {
+              const o = a === m.t ? b : a, om = names.get(o);
+              return <li key={o}><button type="button" className="risk-tk" onClick={() => onPick(o)}>{o}</button>
+                <span className="muted small"> {together(r)} · r {r.toFixed(2)}{om && om.s !== m.s ? ` · ${om.s}` : ""}</span></li>;
+            })}
+          </ul>
+        </div>
+      )}
       <div className="pl-actions">
         <button type="button" className="btn sm" onClick={onOpen}>Open {m.t}</button>
         {onAsk && m.parts.length > 0 && <button type="button" className="btn sm ghost" onClick={() => onAsk(q)} title="A short AI view of these numbers (opens the advisor)">Ask AI ›</button>}
@@ -421,8 +447,8 @@ function Summary({ data, name, onSector }: { data: PlanetData; name: string; onS
       <div className="pl-card-h"><b>{name}</b><span className="muted small">{data.members.length} stocks</span>
         <Hint label="How Planets works">Drag a sector or a stock off the planet to open it. Circle an area (◌ or Shift-drag) to list it or make a planet
           from it. Bearish · Bullish places each stock by the app's own checks (analysts, trend, 12-month momentum, earnings outlook,
-          your saved advisor scan counts double); click a stock for its numbers. Lines: stocks whose daily moves go together beyond the
-          market over a year.</Hint></div>
+          your saved advisor scan counts double); click a stock for its numbers and the stocks it moves with. ⟋ Links draws those as
+          lines (and sectors that move together as curves). ▶ replays the last 6 months.</Hint></div>
       <ul className="pl-secs">
         {secs.map((s) => (
           <li key={s.s}><button type="button" onClick={() => onSector(s.s)}>

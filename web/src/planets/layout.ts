@@ -11,13 +11,16 @@ export type Placed = { dots: Dot[]; clusters: Cluster[]; off: string[] };
 const GOLD = Math.PI * (3 - Math.sqrt(5));
 const DENSITY = 0.46;                                  // share of a sector circle its dots fill
 
-/** Dot radii from market caps: areas in proportion, all dots together ~40% of the planet. No cap: the smallest. */
-export function radii(ms: Member[], fill = 0.4, min = 3, max = 34): Map<string, number> {
+/** Dot radii from market caps: areas in proportion, all dots together ~40% of the planet. No cap: the smallest.
+ *  The cap on a dot's size grows as there are fewer stocks, so a small planet (a portfolio) keeps its proportions. */
+export function radii(ms: Member[], fill = 0.4, min = 3, max = Math.max(34, (R * 0.9) / Math.sqrt(Math.max(1, ms.length)))): Map<string, number> {
   const caps = ms.map((m) => (m.cap && m.cap > 0 ? m.cap : 0));
   const known = caps.filter((c) => c > 0);
   const median = known.length ? [...known].sort((a, b) => a - b)[Math.floor(known.length / 2)] : 1;
   const tot = caps.reduce((a, c) => a + (c || median * 0.3), 0) || 1;
-  const k = Math.sqrt((fill * R * R) / tot);
+  const top = Math.max(0, ...caps);
+  // a small planet (up to 60 stocks: a portfolio, a hand-made list) keeps exact proportions: nothing hits the size cap
+  const k = Math.min(Math.sqrt((fill * R * R) / tot), ms.length <= 60 && top > 0 ? max / Math.sqrt(top) : Infinity);
   return new Map(ms.map((m, i) => [m.t, Math.max(min, Math.min(max, k * Math.sqrt(caps[i] || median * 0.3)))]));
 }
 
@@ -96,7 +99,7 @@ const area0 = (list: Member[], rad: Map<string, number>) => list.reduce((a, m) =
  *  Stocks without a score stay off the planet (listed in `off`). */
 export function splitLayout(ms: Member[]): Placed {
   const on = ms.filter((m) => m.score != null);
-  const rad = radii(on, 0.26, 2.5, 22);
+  const rad = radii(on, 0.26, 2.5, Math.max(22, (R * 0.5) / Math.sqrt(Math.max(1, on.length))));
   const W = R * 0.86;
   const dots: Dot[] = on.map((m, i) => ({ t: m.t, s: m.s, r: rad.get(m.t)!, x: m.score! * W, y: ((i * 37) % 11 - 5) * 3 }));
   dots.sort((a, b) => b.r - a.r || a.t.localeCompare(b.t));

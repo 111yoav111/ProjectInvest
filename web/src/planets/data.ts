@@ -4,6 +4,7 @@ export type Part = { k: "analysts" | "trend" | "momentum" | "outlook" | "scan"; 
 export type Member = {
   t: string; n: string; s: string; mk: string[]; cap: number | null; cur: string | null; chg: number | null;
   score: number | null; parts: Part[]; earn: string | null;
+  pos?: number | null;                  // the user's holding (portfolio planets), in the portfolio's base currency
 };
 export type Series = { dates: string[]; c: Record<string, (number | null)[]> };
 export type PlanetData = {
@@ -59,3 +60,6 @@ export function lean(score: number | null): string {
 }
 
 export const capText = (v: number | null) => v == null ? "" : v >= 1e12 ? `$${(v / 1e12).toFixed(1)}T` : v >= 1e9 ? `$${(v / 1e9).toFixed(v >= 1e11 ? 0 : 1)}B` : `$${Math.round(v / 1e6)}M`;
+
+/** How closely two stocks' extra moves went together (r: a correlation, 1 = always in step), in words. */
+export const together = (r: number) => (r >= 0.8 ? "almost in step" : r >= 0.6 ? "closely" : "often");

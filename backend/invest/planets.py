@@ -432,7 +432,9 @@ def build(spec: dict, *, holdings: list[dict], db=None, progress: Callable[[str,
     if spec.get("portfolio"):
         for h in holdings:
             t = h["ticker"]
-            members.setdefault(t, {"t": t, "n": h.get("name") or t, "s": sector_name(h.get("sector")), "mk": []})["mk"].append("portfolio")
+            m = members.setdefault(t, {"t": t, "n": h.get("name") or t, "s": sector_name(h.get("sector")), "mk": []})
+            m["mk"].append("portfolio")
+            m["pos"] = _num(h.get("value"))                # the user's holding, in the portfolio's base currency
     for t in spec.get("tickers") or []:
         members.setdefault(t, {"t": t, "n": t, "s": "Other", "mk": []})["mk"].append("added")
     keep = set(spec.get("sectors") or [])
@@ -485,7 +487,8 @@ def build(spec: dict, *, holdings: list[dict], db=None, progress: Callable[[str,
         out.append({"t": t, "n": (q.get("shortName") or m["n"])[:60] if m["n"] == t else m["n"], "s": m["s"], "mk": m["mk"],
                     "cap": round(cap * rate) if cap and rate else None, "cur": cur,
                     "chg": _num(q.get("regularMarketChangePercent")), **sc,
-                    "earn": earn if earn and today.isoformat() <= earn <= soon else None})
+                    "earn": earn if earn and today.isoformat() <= earn <= soon else None,
+                    **({"pos": round(m["pos"], 2) if m.get("pos") is not None else None} if "pos" in m else {})})
     stock_links, sector_links = [], []
     series = None
     if closes is not None and len(closes):

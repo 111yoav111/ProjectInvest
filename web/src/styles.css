@@ -1573,6 +1573,10 @@ tr:focus-within .row-actions { opacity: 1; }
 .pl-heat i { display: inline-block; width: 64px; height: 7px; border-radius: 4px; }
 .lg-glow, .lg-ring { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
 .lg-glow { border: 2px solid #ffd36b; box-shadow: 0 0 6px #ffd36b; }
+.lg-link { display: inline-block; width: 16px; height: 0; border-top: 2px solid rgba(220, 214, 255, .7); vertical-align: middle; margin-right: 4px; }
+.pl-moves { margin-top: 8px; }
+.pl-moves ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+.pl-lapse-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lg-ring { border: 1.5px dashed #9fd0ff; }
 .pl-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 20px; }
 .pl-orb { width: 120px; height: 120px; transform: rotate(-90deg); }
