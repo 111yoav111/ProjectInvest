@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import os
 import re
 import sqlite3
 import time
@@ -124,9 +125,10 @@ def run(force: bool = False, now: Optional[float] = None, inbox: bool = False) -
     root = config.data_dir()
     stamp = root / ".cleanup"
     try:
-        if not force and stamp.exists() and now - stamp.stat().st_mtime < RUN_EVERY:
+        if not force and stamp.exists() and 0 <= now - stamp.stat().st_mtime < RUN_EVERY:   # a clock set back: run
             return {"skipped": True}
         stamp.write_text("", encoding="utf-8")
+        os.utime(stamp, (now, now))
     except OSError:
         return {"skipped": True}
     out = {"files": 0, "bytes": 0}
