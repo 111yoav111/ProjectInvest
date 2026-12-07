@@ -324,28 +324,36 @@ def _strip(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
-def parse_13f(xml: str, dollars: bool = True) -> list[dict]:
+def parse_13f(xml: "str | ET.Element", dollars: bool = True) -> list[dict]:
     """A 13F information table -> one row per security (summed when listed several times: several managers or
     discretion types), options apart. `dollars`: filings from 2023 report values in dollars, older ones in thousands."""
-    root = ET.fromstring(xml)
+    return table_rows(ET.fromstring(xml) if isinstance(xml, str) else xml, dollars)[0]
+
+
+def table_rows(root: ET.Element, dollars: bool = True) -> tuple[list[dict], int, int]:
+    """parse_13f on an already-parsed table: (rows, entries in the table, entries whose value or shares cannot be read).
+    An unreadable entry is counted (the report warns about it), never quietly left out of the totals."""
+    ns = root.tag[:root.tag.index("}") + 1] if root.tag.startswith("{") else ""
     agg: dict[tuple[str, str], dict] = {}
-    for el in root.iter():
-        if _strip(el.tag) != "infoTable":
-            continue
+    entries = bad = 0
+    items = list(root.iter(ns + "infoTable")) or [el for el in root.iter() if _strip(el.tag) == "infoTable"]   # any prefix
+    for el in items:
+        entries += 1
         f = {_strip(c.tag): c for c in el}
         sh = {_strip(c.tag): (c.text or "").strip() for c in f.get("shrsOrPrnAmt", [])}
         text = lambda k: (f[k].text or "").strip() if k in f and f[k].text else ""
         cusip, pc = text("cusip").upper(), text("putCall").title()
         try:
-            value = float(text("value") or 0) * (1 if dollars else 1000)
-            shares = float(sh.get("sshPrnamt") or 0)
+            value = float(text("value").replace(",", "") or 0) * (1 if dollars else 1000)
+            shares = float((sh.get("sshPrnamt") or "").replace(",", "") or 0)
         except ValueError:
+            bad += 1
             continue
         r = agg.setdefault((cusip, pc), {"name": nice_name(text("nameOfIssuer")), "class": text("titleOfClass"), "cusip": cusip,
                                          "value": 0.0, "shares": 0.0, "unit": sh.get("sshPrnamtType") or "SH", "put_call": pc or None})
         r["value"] += value
         r["shares"] += shares
-    return list(agg.values())
+    return list(agg.values()), entries, bad
 
 
 def split_of(r: dict, p: dict) -> Optional[str]:
@@ -435,9 +443,10 @@ def _report(cik: int, adsh: str, filed: str, ua: str) -> dict:
     if table is None:
         raise RuntimeError("this 13F has no information table")
     dollars = filed >= "2023-01-03"
-    entries = sum(1 for el in table.iter() if _strip(el.tag) == "infoTable")
-    rows = parse_13f(ET.tostring(table, encoding="unicode"), dollars)
+    rows, entries, bad = table_rows(table, dollars)            # the table as parsed: no second serialize-and-parse
     warn = []
+    if bad:
+        warn.append(f"the {filed} filing has {bad} row{'s' if bad > 1 else ''} whose value or shares could not be read (left out of the totals)")
     if cover.get("tableEntryTotal") and str(entries) != cover["tableEntryTotal"].split(".")[0]:
         warn.append(f"the {filed} filing says {cover['tableEntryTotal']} rows but its table has {entries}")
     raw = sum(r["value"] for r in rows) / (1 if dollars else 1000)

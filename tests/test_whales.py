@@ -156,6 +156,19 @@ def test_13f_values_before_2023_were_in_thousands():
     assert next(r for r in rows if r["cusip"] == "060505104")["value"] == 2000
 
 
+def test_a_13f_entry_that_cannot_be_read_is_counted_not_dropped_quietly():
+    import xml.etree.ElementTree as ET
+    bad = ('<infoTable><nameOfIssuer>ODD CO</nameOfIssuer><titleOfClass>COM</titleOfClass><cusip>333333333</cusip><value>n/a</value>'
+           '<shrsOrPrnAmt><sshPrnamt>5</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt></infoTable>'
+           '<infoTable><nameOfIssuer>COMMA CO</nameOfIssuer><titleOfClass>COM</titleOfClass><cusip>444444444</cusip><value>1,250</value>'
+           '<shrsOrPrnAmt><sshPrnamt>2,000</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt></infoTable>')
+    rows, entries, unread = whales.table_rows(ET.fromstring(TABLE.format(a=1, sa=1, b=2, sb=1, extra=bad)))
+    assert (entries, unread) == (5, 1) and "333333333" not in {r["cusip"] for r in rows}
+    assert next((r["value"], r["shares"]) for r in rows if r["cusip"] == "444444444") == (1250, 2000)   # thousands separators read
+    plain = TABLE.format(a=1, sa=1, b=2, sb=1, extra="").replace(' xmlns="http://www.sec.gov/edgar/document/thirteenf/informationtable"', "")
+    assert whales.parse_13f(plain) == whales.parse_13f(TABLE.format(a=1, sa=1, b=2, sb=1, extra=""))   # with or without a namespace
+
+
 def test_whales_need_the_users_own_contact():
     import pytest
     from invest.disclosures import sec
