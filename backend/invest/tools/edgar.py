@@ -4,9 +4,22 @@ the callers say "needs SEC contact" and label nothing. Kept in memory only."""
 from __future__ import annotations
 
 import datetime as dt
-from typing import Any, Optional
+import threading
+from typing import Any, Callable, Optional
 
 ARCHIVE = "https://www.sec.gov/Archives/edgar/data"
+_flights: dict[str, threading.Lock] = {}
+_flights_lock = threading.Lock()
+
+
+def _once(key: str, fn: Callable[[], Any]) -> Any:
+    """One fetch per key at a time: `brief` asks for the same filing list from tape, health, redflags and the insider
+    signal at once; the first caller fetches (into sec's memory cache), the others wait and then read that cache,
+    instead of each spending a slot of the SEC gate on the same (large) document."""
+    with _flights_lock:
+        lock = _flights.setdefault(key, threading.Lock())
+    with lock:
+        return fn()
 
 
 def ua(settings: Optional[dict] = None) -> str:
@@ -40,10 +53,10 @@ def _rows(block: dict, cik: int) -> list[dict]:
 def submissions(ticker: str, ua_: str) -> tuple[Optional[int], dict]:
     """(CIK, the submissions JSON) or (None, {}) when the symbol has no SEC filer (non-US listings)."""
     from ..disclosures import sec
-    c = sec.cik(ticker, ua_)
+    c = _once("tickers", lambda: sec.cik(ticker, ua_))
     if c is None:
         return None, {}
-    return c, sec._cached(f"sub:{c}", lambda: sec._get(f"https://data.sec.gov/submissions/CIK{c:010d}.json", ua_))
+    return c, _once(f"sub:{c}", lambda: sec._cached(f"sub:{c}", lambda: sec._get(f"https://data.sec.gov/submissions/CIK{c:010d}.json", ua_)))
 
 
 def filings_since(cik: int, sub: dict, ua_: str, since: dt.date, max_pages: int = 3) -> list[dict]:
@@ -57,7 +70,8 @@ def filings_since(cik: int, sub: dict, ua_: str, since: dt.date, max_pages: int 
     for p in pages[:max_pages]:
         if not oldest or oldest <= since.isoformat() or not p.get("name"):
             break
-        doc = sec._cached(f"subpage:{p['name']}", lambda p=p: sec._get(f"https://data.sec.gov/submissions/{p['name']}", ua_))
+        key = f"subpage:{p['name']}"
+        doc = _once(key, lambda p=p, key=key: sec._cached(key, lambda: sec._get(f"https://data.sec.gov/submissions/{p['name']}", ua_)))
         more = _rows(doc, cik)
         rows += more
         oldest = min((r["filed"] for r in more if r["filed"]), default=oldest)

@@ -270,3 +270,28 @@ def test_peers_never_keep_an_empty_industry_answer(monkeypatch, tmp_path):
     assert peers.find_peers("ZZZ")["peers"] == []          # refused
     assert peers.find_peers("ZZZ")["peers"] == []          # empty
     assert peers.find_peers("ZZZ")["peers"] == ["AAA", "BBB"]   # asked again, not a cached []
+
+
+def test_sec_filing_list_is_fetched_once_when_brief_blocks_ask_together(monkeypatch):
+    """tape, health, redflags and the insider signal ask for the same filing list at the same moment: one request."""
+    import threading
+    import time as _time
+    from invest.disclosures import sec
+    from invest.tools import edgar
+    calls = []
+
+    def get(url, ua, kind="json"):
+        calls.append(url.rsplit("/", 1)[1])
+        _time.sleep(0.05)
+        if url.endswith("company_tickers.json"):
+            return {"0": {"cik_str": 7, "ticker": "ZZZ"}}
+        return {"name": "Zed", "filings": {"recent": {}, "files": []}}
+    sec._cache.clear()
+    monkeypatch.setattr(sec, "_get", get)
+    got = []
+    ths = [threading.Thread(target=lambda: got.append(edgar.submissions("ZZZ", "ua"))) for _ in range(4)]
+    [t.start() for t in ths]
+    [t.join() for t in ths]
+    sec._cache.clear()
+    assert sorted(calls) == ["CIK0000000007.json", "company_tickers.json"] and len(got) == 4
+    assert all(g[0] == 7 and g[1]["name"] == "Zed" for g in got)
