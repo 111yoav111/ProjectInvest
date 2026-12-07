@@ -279,7 +279,7 @@ while the app runs.
 
 <br>
 
-## Planets (PC)
+## Planets (PC and phone)
 
 A market as a planet: **sectors are clusters, stocks are dots** (size: market cap, colour: today's move). Your
 holdings glow, a dashed ring marks earnings in the next three weeks, and hovering a stock draws lines to the stocks
@@ -297,6 +297,7 @@ one, adds any stocks you search for, or keeps only some sectors.
 
 Member lists are read live from each index's Wikipedia list (facts only: ticker, name, sector), prices and ratings
 from Yahoo Finance; all of it stays in memory.
+The phone app has Planets too (no AI there: no Ask AI and no advisor-scan check); it starts on your portfolio.
 
 <br>
 

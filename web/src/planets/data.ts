@@ -1,4 +1,5 @@
-// Planets (PC): the server's planet data (backend/invest/planets.py) and the user's saved planets.
+// Planets: the planet data and the user's saved planets. From the PC server (backend/invest/planets.py), or on the phone
+// from the app itself (local/planets.ts, the same rules), whichever backend is active.
 import { getBackend } from "../api";
 export type Part = { k: "analysts" | "trend" | "momentum" | "outlook" | "scan"; w: number; s: number; text: string; report?: number };
 export type Member = {
@@ -19,15 +20,22 @@ export type Market = { id: string; name: string; region: string };
 /** Through the app's own server connection (its address and token), as every other page. */
 function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const b = getBackend() as unknown as { req?: <R>(m: string, u: string, body?: unknown) => Promise<R> };
-  if (!b.req) return Promise.reject(new Error("Planets need the PC server"));
+  if (!b.req) return Promise.reject(new Error("Planets are not available here"));
   return b.req<T>(method, path, body);
 }
 
+/** A backend that builds planets itself (the phone's LocalBackend). */
+export type PlanetBackend = {
+  markets(): Promise<{ markets: Market[]; presets: string[] }>; saved(): Promise<Saved[]>;
+  save(list: Saved[]): Promise<Saved[]>; load(spec: Spec): Promise<PlanetLoad>;
+};
+const own = () => (getBackend() as unknown as { planets?: PlanetBackend }).planets;
+
 export const planetApi = {
-  markets: () => req<{ markets: Market[]; presets: string[] }>("GET", "/api/planets/markets"),
-  saved: () => req<Saved[]>("GET", "/api/planets/saved"),
-  save: (list: Saved[]) => req<Saved[]>("PUT", "/api/planets/saved", list),
-  load: (spec: Spec) => req<PlanetLoad>("POST", "/api/planets/load", spec),
+  markets: () => own()?.markets() ?? req<{ markets: Market[]; presets: string[] }>("GET", "/api/planets/markets"),
+  saved: () => own()?.saved() ?? req<Saved[]>("GET", "/api/planets/saved"),
+  save: (list: Saved[]) => own()?.save(list) ?? req<Saved[]>("PUT", "/api/planets/saved", list),
+  load: (spec: Spec) => own()?.load(spec) ?? req<PlanetLoad>("POST", "/api/planets/load", spec),
 };
 
 export const spec = (o: Partial<Spec>): Spec => ({ markets: [], tickers: [], portfolio: false, sectors: [], ...o });

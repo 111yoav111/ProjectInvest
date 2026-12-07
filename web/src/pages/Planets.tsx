@@ -1,10 +1,12 @@
-// Planets (PC): a market, several markets, the portfolio or the user's own mix as a planet. Sectors are clusters, stocks
+// Planets (PC and phone): a market, several markets, the portfolio or the user's own mix as a planet. Sectors are clusters, stocks
 // are dots (size: market cap, colour: the move), holdings glow, earnings soon get a ring, lines join stocks that move
 // together beyond the market. Drag a sector or a stock off the planet to open it; circle an area to list it or make a
-// new planet; split the planet into bearish and bullish by the code score. Data: backend/invest/planets.py.
+// new planet; split the planet into bearish and bullish by the code score. Pinch or wheel to zoom. Data: backend/invest/planets.py
+// on the PC, local/planets.ts on the phone (the same rules; no AI on the phone, so no "Ask AI").
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Holding, type LookupHit } from "../api";
 import { Hint } from "../components/Hint";
+import { phoneUi } from "../device";
 import { shortDay } from "../format";
 import table from "../sectors.json";
 import {
@@ -30,7 +32,9 @@ export function Planets({ holdings, base, onReload, onAsk }: {
 }) {
   const [markets, setMarkets] = useState<Market[]>([]);
   const [saved, setSaved] = useState<Saved[]>([]);
-  const [cur, setCur] = useState<string>(() => { try { return localStorage.getItem("planet") || "sp500"; } catch { return "sp500"; } });
+  // the phone starts with the portfolio: a big market is a year of prices for hundreds of stocks over the phone's connection
+  const first = phoneUi() ? "portfolio" : "sp500";
+  const [cur, setCur] = useState<string>(() => { try { return localStorage.getItem("planet") || first; } catch { return first; } });
   const [load, setLoad] = useState<PlanetLoad | null>(null);
   const [mode, setMode] = useState<Mode>("sectors");
   const [sel, setSel] = useState<string | null>(null);
@@ -48,6 +52,9 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   const [cam, setCam] = useState<Cam>({ x: 0, y: 0, k: 1 });
   const [drag, setDrag] = useState<Drag | null>(null);
   const svg = useRef<SVGSVGElement>(null);
+  const side = useRef<HTMLElement>(null);
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ d: number; mx: number; my: number; cam: Cam } | null>(null);
 
   const all = useMemo(() => [...BUILT_IN, ...saved], [saved]);
   const planet = all.find((p) => p.id === cur) ?? BUILT_IN[0];
@@ -161,7 +168,44 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   // ------------------------------------------------------------------ saved planets
   const saveList = (list: Saved[]) => planetApi.save(list).then(setSaved).catch(() => undefined);
   const addPlanet = (p: Saved) => { saveList([...saved, p]); setCur(p.id); setBuilding(false); };
-  const remove = (id: string) => { saveList(saved.filter((p) => p.id !== id)); if (cur === id) setCur("sp500"); };
+  const remove = (id: string) => { saveList(saved.filter((p) => p.id !== id)); if (cur === id) setCur(first); };
+
+  // two fingers: zoom around the point between them (one finger keeps pan, drag-out and the lasso)
+  const view = (cx: number, cy: number) => {
+    const b = svg.current!.getBoundingClientRect(), u = (2 * VIEW) / Math.min(b.width, b.height);
+    return { x: (cx - b.left - b.width / 2) * u, y: (cy - b.top - b.height / 2) * u };
+  };
+  const touchDown = (e: React.PointerEvent) => {
+    if (e.pointerType !== "touch") return;
+    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.current.size === 2) {
+      const [a, b] = [...touches.current.values()];
+      const m = view((a.x + b.x) / 2, (a.y + b.y) / 2);
+      pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: m.x, my: m.y, cam };
+      setDrag(null); setLasso(null);
+    }
+  };
+  const touchMove = (e: React.PointerEvent) => {
+    if (!touches.current.has(e.pointerId)) return false;
+    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const p = pinch.current;
+    if (!p || touches.current.size < 2) return false;
+    const [a, b] = [...touches.current.values()];
+    const k = Math.max(0.6, Math.min(8, p.cam.k * Math.hypot(a.x - b.x, a.y - b.y) / p.d));
+    const m = view((a.x + b.x) / 2, (a.y + b.y) / 2);
+    setCam({ k, x: m.x - ((p.mx - p.cam.x) * k) / p.cam.k, y: m.y - ((p.my - p.cam.y) * k) / p.cam.k });
+    return true;
+  };
+  const touchUp = (e: React.PointerEvent) => {
+    touches.current.delete(e.pointerId);
+    if (touches.current.size < 2) pinch.current = null;
+  };
+
+  // a narrow screen shows the details under the planet: bring them into view when a stock, a link or an area is picked
+  useEffect(() => {
+    if ((sel || rel || picked) && side.current && window.matchMedia?.("(max-width: 900px)").matches)
+      side.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [sel, rel, picked]);
 
   const focus = sel ?? (hover && !hover.startsWith("s:") ? hover : null);
   const partners = useMemo(() => {                   // the lines drawn: only with Links on
@@ -196,7 +240,9 @@ export function Planets({ holdings, base, onReload, onAsk }: {
         <div className={`pl-stage${tool === "lasso" ? " lasso" : ""}${dragOut ? " dragging" : ""}`}>
           {!data ? <Loading load={load} name={planet.name} /> : (
             <svg ref={svg} viewBox={`${-VIEW} ${-VIEW} ${2 * VIEW} ${2 * VIEW}`} className="pl-svg" role="group" aria-label={`${planet.name}: ${members.length} stocks`}
-                 onPointerDown={(e) => down(e, "pan")} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={wheel}
+                 onPointerDownCapture={touchDown} onPointerUpCapture={touchUp} onPointerCancelCapture={touchUp}
+                 onPointerDown={(e) => { if (!pinch.current) down(e, "pan"); }} onPointerMove={(e) => { if (!touchMove(e) && !pinch.current) move(e); }}
+                 onPointerUp={up} onPointerCancel={up} onWheel={wheel}
                  onDoubleClick={() => setCam({ x: 0, y: 0, k: 1 })}>
               <defs>
                 <radialGradient id="pl-body" cx="38%" cy="32%" r="75%">
@@ -290,7 +336,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
           {data && <Legend lapse={lapse != null} split={mode === "split"} off={placed.off.length} links={showLinks} holding={byHolding} />}
         </div>
 
-        <aside className="pl-side" aria-label="Details">
+        <aside className="pl-side" aria-label="Details" ref={side}>
           {rel && data ? <RelationView rel={rel} data={data} by={byT} mine={mine} onBack={() => setRel(null)} onRel={setRel}
                                        onOpenStock={(t) => setOpen({ kind: "stock", id: t })} onOpenSector={(s) => setOpen({ kind: "sector", id: s })} onAsk={onAsk} />
             : picked ? <Picked list={picked.map((t) => byT.get(t)!).filter(Boolean)} split={mode === "split"} onPick={(t) => { setSel(t); setPicked(null); }}
@@ -343,7 +389,7 @@ function Loading({ load, name }: { load: PlanetLoad | null; name: string }) {
       </svg>
       <b>{name}</b>
       <span className="muted">{load?.state === "loading" ? STAGE[load.stage] ?? load.stage : "Starting"}…</span>
-      <span className="muted small">The first time takes a minute: a year of prices for every stock.</span>
+      <span className="muted small">The first time takes a minute: a year of prices for every stock.{phoneUi() ? " Big markets use more mobile data." : ""}</span>
     </div>
   );
 }
@@ -463,9 +509,9 @@ function Summary({ data, name, onSector }: { data: PlanetData; name: string; onS
   return (
     <div className="pl-card">
       <div className="pl-card-h"><b>{name}</b><span className="muted small">{data.members.length} stocks</span>
-        <Hint label="How Planets works">Drag a sector or a stock off the planet to open it. Circle an area (◌ or Shift-drag) to list it or make a planet
-          from it. Bearish · Bullish places each stock by the app's own checks (analysts, trend, 12-month momentum, earnings outlook,
-          your saved advisor scan counts double); click a stock for its numbers and the stocks it moves with. ⟋ Links draws those as
+        <Hint label="How Planets works">Drag a sector or a stock off the planet to open it (or tap a sector). Pinch or scroll to zoom. Circle an area (◌ or Shift-drag) to list it or make a planet
+          from it. Bearish · Bullish places each stock by the app's own checks (analysts, trend, 12-month momentum, earnings outlook{phoneUi() ? "" : ", your saved advisor scan counts double"});
+          click a stock for its numbers and the stocks it moves with. ⟋ Links draws those as
           lines (and sectors that move together as curves). ▶ replays the last 6 months.</Hint></div>
       <ul className="pl-secs">
         {secs.map((s) => (
