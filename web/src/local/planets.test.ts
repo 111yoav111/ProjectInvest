@@ -2,9 +2,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   build, clearMemo, type Closes, closesOf, cleanSaved, frameOf, links, load, logReturns, marketMembers, PageGone, pairCorr, parseMembers,
-  score, sparkRows, specKey, yahooSymbol,
+  roundEven, score, sparkMaps, sparkRows, specKey, tables, timing, yahooCloses, yahooSymbol,
 } from "./planets";
-import { setHttp } from "./http";
+import { HttpError, setHttp } from "./http";
 import { LocalBackend } from "./backend";
 import { memoryKV, setKV } from "./storage";
 
@@ -158,6 +158,10 @@ describe("planets on the phone", () => {
       () => undefined, { membersOf: async () => { throw new Error("no answer"); }, quotesOf: async () => [], closesOf: async () => ({ dates: [], c: {} }),
                          fxOf: async () => ({ USD: 1 }), sectorOf: async () => null });
     expect(d.errors).toEqual(["DAX 40: no answer"]);
+    const none = { membersOf: async () => [], quotesOf: async () => [], closesOf: async () => ({ dates: [], c: {} }), fxOf: async () => ({ USD: 1 }), sectorOf: async () => null };
+    await expect(build({ markets: [], tickers: [" "], portfolio: false, sectors: [] }, [], () => undefined, none)).rejects.toThrow(/Pick/);
+    const lower = await build({ markets: [], tickers: ["msft", "MSFT "], portfolio: false, sectors: [] }, [], () => undefined, none);
+    expect(lower.members.map((m) => [m.t, m.mk])).toEqual([["MSFT", ["added"]]]);      // one stock, however it was typed
     expect(d.members.map((m) => [m.t, m.s, m.mk, m.pos])).toEqual([["AAPL", "Technology", ["portfolio"], 1234.5]]);
   });
 
@@ -179,10 +183,75 @@ describe("planets on the phone", () => {
   });
 
   it("reads Yahoo's spark in both of its shapes", () => {
-    expect(sparkRows({ AAPL: { timestamp: [1, 2], close: [10, 11] } })).toEqual([["AAPL", [1, 2], [10, 11]]]);
+    expect(sparkRows({ AAPL: { timestamp: [1, 2], close: [10, 11] } })).toEqual([["AAPL", [1, 2], [10, 11], null]]);
     expect(sparkRows({ spark: { result: [{ symbol: "MSFT", response: [{ timestamp: [3], indicators: { quote: [{ close: [5] }] } }] }] } }))
-      .toEqual([["MSFT", [3], [5]]]);
+      .toEqual([["MSFT", [3], [5], null]]);
     expect(sparkRows(null)).toEqual([]);
+  });
+
+  it("dates spark bars by the exchange's clock and drops bad prints", () => {
+    const ts = (iso: string) => Date.parse(iso) / 1000;
+    // Tokyo: a bar at 00:00 UTC is 09:00 that day there; the UTC date is the day before... at 23:00 UTC.
+    const tokyo = { spark: { result: [{ symbol: "7203.T", response: [{ meta: { gmtoffset: 32400 }, timestamp: [ts("2026-03-01T23:00:00Z")], indicators: { quote: [{ close: [2500] }] } }] }] } };
+    expect([...sparkMaps(tokyo, ["7203.T"], "2026-01-01").got.get("7203.T")!.keys()]).toEqual(["2026-03-02"]);
+    // The flat shape has no clock: a US or European stock is dated by UTC, an Asian one is read on its own.
+    const days = ["2026-03-02", "2026-03-03", "2026-03-04", "2026-03-05", "2026-03-06"].map((d) => ts(d + "T14:30:00Z"));
+    const flat = { AAPL: { timestamp: days, close: [100, 101, 10100, 102, 103] }, "7203.T": { timestamp: days, close: [1, 1, 1, 1, 1] } };
+    const r = sparkMaps(flat, ["AAPL", "7203.T", "MSFT"], "2026-01-01");
+    expect([...r.got.get("AAPL")!.values()]).toEqual([100, 101, 101, 102, 103]);       // the bad print: the close before it
+    expect(r.missing).toEqual(["7203.T", "MSFT"]);
+  });
+
+  it("spark failures: a bad group is read one by one, a busy one is asked once more then skipped", async () => {
+    timing.backoff = 0;
+    const asked: string[] = [], alone: string[] = [];
+    const at = Math.floor(Date.now() / 86400_000 - 3) * 86400 + 15 * 3600, day = new Date(at * 1000).toISOString().slice(0, 10);   // inside the window, whatever today is
+    const ok = { A: { timestamp: [at], close: [5] } };
+    const get = (async (url: string) => {
+      const syms = decodeURIComponent(/symbols=([^&]+)/.exec(url)![1]);
+      asked.push(syms);
+      if (syms.startsWith("A,")) return ok;
+      if (syms.startsWith("BAD")) throw new HttpError(404, "q", "gone");
+      throw new HttpError(429, "q", "busy");
+    }) as never;
+    const one = (async (t: string) => { alone.push(t); if (t === "BAD2") throw new HttpError(429, "q", "busy"); return new Map([["2026-03-02", 1]]); }) as never;
+    const syms = ["A", ...Array.from({ length: 19 }, (_, i) => `Z${i}`), "BAD1", "BAD2", "BAD3", ...Array.from({ length: 17 }, (_, i) => `Y${i}`), "BUSY"];
+    const got = await yahooCloses(syms, get, one);
+    expect(asked.filter((s) => s.startsWith("BUSY")).length).toBe(2);             // asked again once, then skipped
+    expect(alone.slice(0, 2)).toEqual(["Z0", "Z1"]);                              // left out of a good answer: alone
+    expect(alone).not.toContain("BUSY");
+    expect(got.get("A")!.get(day)).toBe(5);
+    expect(alone.length).toBeLessThan(19 + 20);                                   // stopped after Yahoo said busy
+    timing.backoff = 2000;
+  });
+
+  it("table cells: a '>' or tag inside a quoted attribute, and a lone '<', are text handling", () => {
+    const t = tables(`<table class="wikitable"><tr><th>Ticker</th><th>Name</th></tr>
+      <tr><td>ACME</td><td><span data-mw='{"wt":"Acme<br>Inc"}' title="a > b">Acme Inc</span> &lt;1 &rsquo;s</td></tr>
+      <tr><td>X</td><td>a < b</td></tr></table>`);
+    expect(t[0]![1]).toEqual(["ACME", "Acme Inc <1 ’s"]);
+    expect(t[0]![2]).toEqual(["X", "a < b"]);
+  });
+
+  it("rounds like the PC: a tie goes to the even number", () => {
+    expect(roundEven(2.5)).toBe(2); expect(roundEven(3.5)).toBe(4); expect(roundEven(-2.5)).toBe(-2); expect(roundEven(2.6)).toBe(3);
+    expect(score({ averageAnalystRating: "2.5 - Buy", epsTrailingTwelveMonths: 1, epsForward: 1 }, null, null).parts[0].text)
+      .toBe("Analysts' mean rating 2.5 (Buy)");
+  });
+
+  it("the fast correlation path gives the pairwise answer", () => {
+    const g = rng(9);
+    const xs = Array.from({ length: 6 }, () => Float64Array.from({ length: 220 }, () => g(0.02)));
+    for (const x of xs.slice(0, 4)) x[0] = NaN;                   // same gaps: the fast path
+    xs[4][7] = NaN; xs[4][0] = NaN;                               // its own gaps: summed pair by pair
+    const slow = (a: Float64Array, b: Float64Array) => {
+      const ix = [...a.keys()].filter((d) => !Number.isNaN(a[d]) && !Number.isNaN(b[d]));
+      const ma = ix.reduce((s, d) => s + a[d], 0) / ix.length, mb = ix.reduce((s, d) => s + b[d], 0) / ix.length;
+      let cv = 0, va = 0, vb = 0; for (const d of ix) { cv += (a[d] - ma) * (b[d] - mb); va += (a[d] - ma) ** 2; vb += (b[d] - mb) ** 2; }
+      return cv / Math.sqrt(va * vb);
+    };
+    const c = pairCorr(xs, 100);
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) expect(c[i][j]).toBeCloseTo(slow(xs[i], xs[j]), 10);
   });
 
   it("jobs report progress, then the data; a planet with a part missing is built again soon", async () => {
@@ -198,13 +267,14 @@ describe("planets on the phone", () => {
     const ready = load(spec, run, 1_000_000 + 1000);
     expect(ready.state).toBe("ready");
     expect((load(spec, run, 1_000_000 + 1000 + 121_000) as { refreshing?: boolean }).refreshing).toBe(true);
-    expect(specKey({ ...spec, tickers: ["msft", "AAPL"] })).toBe("sp500|AAPL,MSFT||");
+    expect(specKey({ ...spec, tickers: ["msft", " AAPL "] })).toBe("sp500|AAPL,MSFT||");
   });
 
   it("saved planets: only names and what they hold, checked; kept on the phone", async () => {
     expect(cleanSaved([{ id: "p1", name: " Mine ", spec: { markets: ["sp500", "nope"], tickers: ["AAPL", "<b>"], portfolio: true, sectors: ["Energy"] } },
                        { id: "bad id!", name: "x", spec: {} }, "junk"]))
       .toEqual([{ id: "p1", name: "Mine", spec: { markets: ["sp500"], tickers: ["AAPL"], portfolio: true, sectors: ["Energy"] } }]);
+    expect(cleanSaved([{ id: "p3", name: "L", spec: { tickers: [" msft", "MSFT", "aapl"] } }])[0].spec.tickers).toEqual(["MSFT", "AAPL"]);
     setKV(memoryKV());
     setHttp(async () => ({ status: 500, data: {} }));
     const b = new LocalBackend();

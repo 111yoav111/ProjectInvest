@@ -3,7 +3,7 @@
 // together beyond the market. Drag a sector or a stock off the planet to open it; circle an area to list it or make a
 // new planet; split the planet into bearish and bullish by the code score. Pinch or wheel to zoom. Data: backend/invest/planets.py
 // on the PC, local/planets.ts on the phone (the same rules; no AI on the phone, so no "Ask AI").
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Holding, type LookupHit } from "../api";
 import { Hint } from "../components/Hint";
 import { phoneUi } from "../device";
@@ -13,7 +13,7 @@ import {
   BUILT_IN, capText, lean, together, type Market, type Member, PART_NAME, type PlanetData, type PlanetLoad, planetApi, reasons,
   type Saved, spec as mkSpec, STAGE,
 } from "../planets/data";
-import { frame, heat, inPoly, type Placed, R, sectorLayout, splitLayout } from "../planets/layout";
+import { frame, frameIndex, heat, inPoly, type Placed, R, sectorLayout, splitLayout } from "../planets/layout";
 import { type Rel, RelationView } from "../planets/RelationView";
 
 const StockPage = lazy(() => import("./StockPage").then((m) => ({ default: m.StockPage })));
@@ -55,6 +55,23 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   const side = useRef<HTMLElement>(null);
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ d: number; mx: number; my: number; cam: Cam } | null>(null);
+  const moved = useRef(0);                                  // how far the pointer went (a pan does not re-render per move)
+  const phone = phoneUi();
+
+  // pan and pinch: at most one camera update per screen frame
+  const camNow = useRef(cam);
+  camNow.current = cam;
+  const camNext = useRef<Cam | null>(null), camRaf = useRef(0);
+  const queueCam = useCallback((f: (c: Cam) => Cam) => {
+    camNext.current = f(camNext.current ?? camNow.current);
+    if (!camRaf.current) camRaf.current = requestAnimationFrame(() => {
+      camRaf.current = 0;
+      const n = camNext.current;
+      camNext.current = null;
+      if (n) setCam(n);
+    });
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(camRaf.current), []);
 
   const all = useMemo(() => [...BUILT_IN, ...saved], [saved]);
   const planet = all.find((p) => p.id === cur) ?? BUILT_IN[0];
@@ -85,10 +102,12 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   // the portfolio on its own: dots sized by what the user holds (as on the Allocation pie); any other planet: market cap
   const byHolding = planet.spec.portfolio && !planet.spec.markets.length && !planet.spec.tickers.length;
   const sized = useMemo(() => (byHolding ? members.map((m) => ({ ...m, cap: m.pos ?? 0 })) : members), [members, byHolding]);
-  const placed: Placed = useMemo(() => (mode === "split" ? splitLayout(sized) : sectorLayout(sized)), [sized, mode]);
+  const layouts = useMemo(() => ({} as Partial<Record<Mode, Placed>>), [sized]);   // both views kept: switching back is instant
+  const placed: Placed = useMemo(() => (layouts[mode] ??= mode === "split" ? splitLayout(sized) : sectorLayout(sized)), [layouts, sized, mode]);
   const pos = useMemo(() => new Map(placed.dots.map((d) => [d.t, d])), [placed]);
   const series = data?.series ?? null;
-  const fr = useMemo(() => (series && lapse != null ? frame(series, lapse) : null), [series, lapse]);
+  const fIdx = useMemo(() => (series ? frameIndex(series) : null), [series]);
+  const fr = useMemo(() => (series && fIdx && lapse != null ? frame(series, lapse, fIdx) : null), [series, fIdx, lapse]);
 
   // time-lapse: one trading day every 120 ms
   useEffect(() => {
@@ -117,25 +136,26 @@ export function Planets({ holdings, base, onReload, onAsk }: {
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     const p = world(e.clientX, e.clientY);
     const k = kind === "pan" && (tool === "lasso" || e.shiftKey) ? "lasso" : kind;
+    moved.current = 0;
     setDrag({ kind: k, id, x0: p.x, y0: p.y, x: p.x, y: p.y, moved: 0, cam });
     if (k === "lasso") { setLasso([[p.x, p.y]]); setPicked(null); }
   };
   const move = (e: React.PointerEvent) => {
     if (!drag) return;
-    const p = world(e.clientX, e.clientY);
-    const moved = Math.max(drag.moved, Math.hypot(p.x - drag.x0, p.y - drag.y0) * cam.k);
     if (drag.kind === "pan") {
       const s = svg.current!.getBoundingClientRect(), u = (2 * VIEW) / Math.min(s.width, s.height);
       const dx = (e.movementX || 0) * u, dy = (e.movementY || 0) * u;
-      setCam((c) => ({ ...c, x: c.x + dx, y: c.y + dy }));
-      setDrag({ ...drag, moved: drag.moved + Math.abs(dx) + Math.abs(dy) });
+      queueCam((c) => ({ ...c, x: c.x + dx, y: c.y + dy }));
+      moved.current += Math.abs(dx) + Math.abs(dy);
       return;
     }
-    if (drag.kind === "lasso") setLasso((l) => (l && (l.length < 2 || Math.hypot(p.x - l[l.length - 1][0], p.y - l[l.length - 1][1]) > 4) ? [...l, [p.x, p.y]] : l));
-    setDrag({ ...drag, x: p.x, y: p.y, moved });
+    const p = world(e.clientX, e.clientY);
+    moved.current = Math.max(moved.current, Math.hypot(p.x - drag.x0, p.y - drag.y0) * cam.k);
+    if (drag.kind === "lasso") { setLasso((l) => (l && (l.length < 2 || Math.hypot(p.x - l[l.length - 1][0], p.y - l[l.length - 1][1]) > 4) ? [...l, [p.x, p.y]] : l)); return; }
+    setDrag({ ...drag, x: p.x, y: p.y, moved: moved.current });
   };
   const up = () => {
-    const d = drag;
+    const d = drag && { ...drag, moved: moved.current };
     setDrag(null);
     if (!d) return;
     if (d.kind === "lasso") {
@@ -181,7 +201,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
     if (touches.current.size === 2) {
       const [a, b] = [...touches.current.values()];
       const m = view((a.x + b.x) / 2, (a.y + b.y) / 2);
-      pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: m.x, my: m.y, cam };
+      pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: m.x, my: m.y, cam: camNext.current ?? cam };
       setDrag(null); setLasso(null);
     }
   };
@@ -193,7 +213,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
     const [a, b] = [...touches.current.values()];
     const k = Math.max(0.6, Math.min(8, p.cam.k * Math.hypot(a.x - b.x, a.y - b.y) / p.d));
     const m = view((a.x + b.x) / 2, (a.y + b.y) / 2);
-    setCam({ k, x: m.x - ((p.mx - p.cam.x) * k) / p.cam.k, y: m.y - ((p.my - p.cam.y) * k) / p.cam.k });
+    queueCam(() => ({ k, x: m.x - ((p.mx - p.cam.x) * k) / p.cam.k, y: m.y - ((p.my - p.cam.y) * k) / p.cam.k }));
     return true;
   };
   const touchUp = (e: React.PointerEvent) => {
@@ -212,6 +232,13 @@ export function Planets({ holdings, base, onReload, onAsk }: {
     if (!data || !focus || !showLinks) return [];
     return data.links.filter((l) => l[0] === focus || l[1] === focus);
   }, [data, focus, showLinks]);
+  const partnerSet = useMemo(() => (sel && showLinks ? new Set(partners.flatMap((l) => [l[0], l[1]])) : null), [sel, showLinks, partners]);
+  const pickedSet = useMemo(() => (picked ? new Set(picked) : null), [picked]);
+  // the dot layer re-renders only when what it shows changes (not on every pan or hover); its handlers stay the same
+  const downRef = useRef(down);
+  downRef.current = down;
+  const onDot = useCallback((e: React.PointerEvent, t: string) => downRef.current(e, "stock", t), []);
+  const onHover = useCallback((e: React.PointerEvent, t: string | null) => { if (e.pointerType !== "touch") setHover(t); }, []);
   const selLinks = useMemo(() => (data && sel ? data.links.filter((l) => l[0] === sel || l[1] === sel) : []), [data, sel]);
   const dragOut = drag && (drag.kind === "stock" || drag.kind === "sector") && drag.moved > 6;
 
@@ -237,7 +264,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
       </div>
 
       <div className="pl-main">
-        <div className={`pl-stage${tool === "lasso" ? " lasso" : ""}${dragOut ? " dragging" : ""}`}>
+        <div className={`pl-stage${tool === "lasso" ? " lasso" : ""}${dragOut ? " dragging" : ""}${playing ? " playing" : ""}`}>
           {!data ? <Loading load={load} name={planet.name} /> : (
             <svg ref={svg} viewBox={`${-VIEW} ${-VIEW} ${2 * VIEW} ${2 * VIEW}`} className="pl-svg" role="group" aria-label={`${planet.name}: ${members.length} stocks`}
                  onPointerDownCapture={touchDown} onPointerUpCapture={touchUp} onPointerCancelCapture={touchUp}
@@ -297,28 +324,11 @@ export function Planets({ holdings, base, onReload, onAsk }: {
                           onClick={() => setRel({ kind: "stocks", a, b, r })}><title>{`${a} and ${b}: click for what this link means`}</title></line>
                   </g> : null;
                 })}
-                {placed.dots.map((d) => {
-                  const m = byT.get(d.t)!;
-                  const f = fr?.get(d.t);
-                  const r = d.r * (f?.scale ?? 1);
-                  const own = mine.has(d.t);
-                  const dim = (picked && !picked.includes(d.t)) || (sel && showLinks && sel !== d.t && !partners.some((l) => l[0] === d.t || l[1] === d.t));
-                  return (
-                    <g key={d.t} className={`pl-dot${own ? " mine" : ""}${sel === d.t ? " sel" : ""}${dim ? " dim" : ""}`}
-                       style={{ transform: `translate(${d.x.toFixed(1)}px,${d.y.toFixed(1)}px)` }}
-                       onPointerDown={(e) => down(e, "stock", d.t)} onPointerEnter={() => setHover(d.t)} onPointerLeave={() => setHover(null)}
-                       role="button" tabIndex={0} aria-label={`${d.t}, ${m.n}: ${pct(m.chg)} today, ${lean(m.score)}${own ? ", you own it" : ""}`}
-                       onKeyDown={(e) => { if (e.key === "Enter") setSel(d.t); }}>
-                      {own && <circle r={r + 5} className="pl-glow" filter="url(#pl-glow)" />}
-                      {m.earn && <circle r={r + 3.2} className="pl-event"><title>{`Earnings ${shortDay(m.earn)}`}</title></circle>}
-                      <circle r={r} fill={heat(f ? f.pct : m.chg, f ? 15 : 3)} className="pl-body" />
-                      {r * cam.k >= 10 && <text y={r > 16 ? 4 : 3} style={{ fontSize: Math.min(13, Math.max(6, r * 0.62)) }}>{d.t.replace(/\.[A-Z]+$/, "")}</text>}
-                    </g>
-                  );
-                })}
+                <DotLayer placed={placed} byT={byT} fr={fr} mine={mine} picked={pickedSet} partners={partnerSet} sel={sel}
+                          zoom={Math.round(cam.k * 4) / 4} soft={phone} onDot={onDot} onHover={onHover} onSel={setSel} />
                 {mode === "sectors" && placed.clusters.map((c) => (
                   <text key={c.s} x={c.x} y={c.y - c.r - 6} className="pl-slabel" style={{ fontSize: Math.max(11, Math.min(18, c.r / 5)) / Math.sqrt(cam.k) }}
-                        onPointerDown={(e) => down(e, "sector", c.s)} onPointerEnter={() => setHover(`s:${c.s}`)} onPointerLeave={() => setHover(null)}>
+                        onPointerDown={(e) => down(e, "sector", c.s)} onPointerEnter={(e) => onHover(e, `s:${c.s}`)} onPointerLeave={(e) => onHover(e, null)}>
                     {c.s}<title>{`${c.s}: ${c.n} stocks. Drag it off the planet (or click) to open.`}</title>
                   </text>
                 ))}
@@ -377,6 +387,36 @@ export function Planets({ holdings, base, onReload, onAsk }: {
     </div>
   );
 }
+
+type Frame = Map<string, { pct: number | null; scale: number }>;
+
+/** The stocks. A label shows once a dot is 10 px wide at this zoom (zoom comes in quarter steps, so a pinch re-draws the
+ *  dots only when a label could appear). The phone draws holdings with a soft ring, not a blur filter (cheaper to paint). */
+const DotLayer = memo(function DotLayer({ placed, byT, fr, mine, picked, partners, sel, zoom, soft, onDot, onHover, onSel }: {
+  placed: Placed; byT: Map<string, Member>; fr: Frame | null; mine: Set<string>; picked: Set<string> | null; partners: Set<string> | null;
+  sel: string | null; zoom: number; soft: boolean; onDot: (e: React.PointerEvent, t: string) => void;
+  onHover: (e: React.PointerEvent, t: string | null) => void; onSel: (t: string) => void;
+}) {
+  return <>{placed.dots.map((d) => {
+    const m = byT.get(d.t)!;
+    const f = fr?.get(d.t);
+    const r = d.r * (f?.scale ?? 1);
+    const own = mine.has(d.t);
+    const dim = (picked && !picked.has(d.t)) || (partners && sel !== d.t && !partners.has(d.t));
+    return (
+      <g key={d.t} className={`pl-dot${own ? " mine" : ""}${sel === d.t ? " sel" : ""}${dim ? " dim" : ""}`}
+         style={{ transform: `translate(${d.x.toFixed(1)}px,${d.y.toFixed(1)}px)` }}
+         onPointerDown={(e) => onDot(e, d.t)} onPointerEnter={(e) => onHover(e, d.t)} onPointerLeave={(e) => onHover(e, null)}
+         role="button" tabIndex={0} aria-label={`${d.t}, ${m.n}: ${pct(m.chg)} today, ${lean(m.score)}${own ? ", you own it" : ""}`}
+         onKeyDown={(e) => { if (e.key === "Enter") onSel(d.t); }}>
+        {own && (soft ? <circle r={r + 5} className="pl-glow soft" /> : <circle r={r + 5} className="pl-glow" filter="url(#pl-glow)" />)}
+        {m.earn && <circle r={r + 3.2} className="pl-event"><title>{`Earnings ${shortDay(m.earn)}`}</title></circle>}
+        <circle r={r} fill={heat(f ? f.pct : m.chg, f ? 15 : 3)} className="pl-body" />
+        {r * zoom >= 10 && <text y={r > 16 ? 4 : 3} style={{ fontSize: Math.min(13, Math.max(6, r * 0.62)) }}>{d.t.replace(/\.[A-Z]+$/, "")}</text>}
+      </g>
+    );
+  })}</>;
+});
 
 function Loading({ load, name }: { load: PlanetLoad | null; name: string }) {
   if (load?.state === "error") return <div className="pl-loading"><p className="err">{load.error}</p></div>;

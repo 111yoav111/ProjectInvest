@@ -10,7 +10,7 @@
 // Everything stays in memory; only the user's own list of planets is saved on the phone.
 import type { Holding } from "../api";
 import type { Member, Part, PlanetData, PlanetLoad, Saved, Series, Spec } from "../planets/data";
-import { getJson, getRaw } from "./http";
+import { getJson, getRaw, HttpError, pool } from "./http";
 import { open as yahooSession, dropSession } from "./insiders/company";
 import * as yahoo from "./yahoo";
 
@@ -30,7 +30,7 @@ const WIKI_REST = "https://en.wikipedia.org/api/rest_v1/page/html/";
 const UA = "ProjectInvest/1.0 (personal portfolio app; reads index member lists)";
 const Q = "https://query2.finance.yahoo.com";
 export const MAX_MEMBERS = 900;
-const TTL = 20 * 60_000, LIST_TTL = 24 * 3600_000, RETRY = 120_000;
+const TTL = 20 * 60_000, LIST_TTL = 24 * 3600_000, RETRY = 120_000, JOBS_MAX = 3;
 
 // GICS / ICB / Yahoo sector names -> the app's names, so planets from different lists merge.
 const SECTORS: Record<string, string> = {
@@ -77,7 +77,8 @@ export function sectorName(raw?: string | null): string {
 }
 
 // ------------------------------------------------------------------ member lists (Wikipedia)
-const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—" };
+const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", shy: "",
+  rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", hellip: "…", eacute: "é", egrave: "è", auml: "ä", ouml: "ö", uuml: "ü", szlig: "ß", ccedil: "ç" };
 const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
   if (e[0] === "#") { const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return Number.isFinite(n) ? String.fromCodePoint(n) : m; }
   return ENT[e.toLowerCase()] ?? m;
@@ -87,10 +88,12 @@ const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: 
 export function tables(html: string): (string[][] | null)[] {
   const out: (string[][] | null)[] = [];
   let depth = 0, skip = 0, row: string[] | null = null, cell: string[] | null = null;
-  const re = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)([^>]*)>|<!--[\s\S]*?-->|([^<]+)/g;
+  // A tag (its attributes may hold ">" inside quotes), a comment, text, or a lone "<" (text too).
+  const re = /<(\/?)([a-zA-Z][\w:-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|<!--[\s\S]*?-->|([^<]+)|(<)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html))) {
-    if (m[4] != null) { if (cell && !skip) cell.push(decode(m[4])); continue; }
+    const text = m[4] ?? m[5];
+    if (text != null) { if (cell && !skip) cell.push(decode(text)); continue; }
     if (!m[2]) continue;
     const close = m[1] === "/", tag = m[2].toLowerCase();
     const cur = depth === 1 && out.length ? out[out.length - 1] : null;
@@ -190,91 +193,163 @@ export async function marketMembers(mid: string, fetch: (page: string) => Promis
 // ------------------------------------------------------------------ quotes and closes (Yahoo)
 export type YQuote = Record<string, unknown> & { symbol?: string };
 
-/** Yahoo's quotes, a request per 100 stocks, inside its visitor session (the same one the insiders use). */
-async function yahooQuotes(symbols: string[]): Promise<YQuote[]> {
+export type Quotes = { rows: YQuote[]; missed: number; error?: string };
+const FIELDS = "symbol,currency,marketCap,regularMarketChangePercent,regularMarketPrice,averageAnalystRating,twoHundredDayAverage,"
+  + "fiftyTwoWeekHigh,epsTrailingTwelveMonths,epsForward,earningsTimestamp,earningsTimestampStart,shortName";
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const timing = { backoff: 2000 };     // tests set 0
+
+/** Yahoo's quotes, a request per 100 stocks (only the fields a planet uses), inside its visitor session (the same one
+ *  the insiders use). A refused session is opened again once; a busy answer (429) is asked again once, a little later.
+ *  A batch that still fails is counted, not thrown: the rest of the planet comes. */
+export async function yahooQuotes(symbols: string[], get: typeof getRaw = getRaw): Promise<Quotes> {
   const parts: string[][] = [];
   for (let i = 0; i < symbols.length; i += 100) parts.push(symbols.slice(i, i + 100));
-  const one = async (part: string[], again = true): Promise<YQuote[]> => {
+  let missed = 0, error: string | undefined;
+  const one = async (part: string[], fresh = true, busy = true): Promise<YQuote[]> => {
     const s = await yahooSession();
-    const r = await getRaw(`${Q}/v7/finance/quote?symbols=${encodeURIComponent(part.join(","))}&formatted=false&crumb=${encodeURIComponent(s.crumb)}`,
-                           s.cookie ? { Cookie: s.cookie, Accept: "application/json" } : { Accept: "application/json" });
-    if ((r.status === 401 || r.status === 403) && again) { dropSession(); return one(part, false); }
+    const r = await get(`${Q}/v7/finance/quote?symbols=${encodeURIComponent(part.join(","))}&fields=${FIELDS}&formatted=false&crumb=${encodeURIComponent(s.crumb)}`,
+                        s.cookie ? { Cookie: s.cookie, Accept: "application/json" } : { Accept: "application/json" });
+    if ((r.status === 401 || r.status === 403) && fresh) { dropSession(); return one(part, false, busy); }
+    if (r.status === 429 && busy) { await sleep(timing.backoff); return one(part, fresh, false); }
     if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
     const d = r.data as { quoteResponse?: { result?: YQuote[] } };
     return d?.quoteResponse?.result ?? [];
   };
-  const out: YQuote[] = [];
-  for (let i = 0; i < parts.length; i += 3) (await Promise.all(parts.slice(i, i + 3).map((p) => one(p)))).forEach((x) => out.push(...x));
-  return out;
+  const got = await pool(parts, 3, (p) => one(p).catch((e: Error) => { missed += p.length; error ??= String(e?.message ?? e).slice(0, 80); return [] as YQuote[]; }));
+  return { rows: got.flat(), missed, error };
 }
 
 export type Closes = { dates: string[]; c: Record<string, (number | null)[]> };
 type ByTicker = Map<string, Map<string, number>>;
 
-/** Yahoo's spark answer, in either of its two shapes: {T: {timestamp, close}} or {spark: {result: [{symbol, response: [chart]}]}}. */
-export function sparkRows(d: unknown): [string, number[], (number | null)[]][] {
-  const out: [string, number[], (number | null)[]][] = [];
+export type SparkRow = [string, number[], (number | null)[], number | null];
+
+/** Yahoo's spark answer, in either of its two shapes: {T: {timestamp, close}} or {spark: {result: [{symbol, response:
+ *  [chart]}]}}. The last item is the exchange's offset from UTC in seconds, when the answer has it (null if not). */
+export function sparkRows(d: unknown): SparkRow[] {
+  const out: SparkRow[] = [];
   const o = d as Record<string, unknown> | null;
-  const res = (o?.spark as { result?: { symbol?: string; response?: { timestamp?: number[]; indicators?: { quote?: { close?: (number | null)[] }[] } }[] }[] } | undefined)?.result;
+  type Chart = { timestamp?: number[]; meta?: { gmtoffset?: number }; indicators?: { quote?: { close?: (number | null)[] }[] } };
+  const res = (o?.spark as { result?: { symbol?: string; response?: Chart[] }[] } | undefined)?.result;
   if (Array.isArray(res)) {
     for (const r of res) {
       const c = r.response?.[0];
-      if (r.symbol && c?.timestamp && c.indicators?.quote?.[0]?.close) out.push([r.symbol, c.timestamp, c.indicators.quote[0].close]);
+      const off = typeof c?.meta?.gmtoffset === "number" ? c.meta.gmtoffset : null;
+      if (r.symbol && c?.timestamp && c.indicators?.quote?.[0]?.close) out.push([r.symbol, c.timestamp, c.indicators.quote[0].close, off]);
     }
     return out;
   }
   for (const [t, v] of Object.entries(o ?? {})) {
     const x = v as { timestamp?: number[]; close?: (number | null)[] } | null;
-    if (x && Array.isArray(x.timestamp) && Array.isArray(x.close)) out.push([t, x.timestamp, x.close]);
+    if (x && Array.isArray(x.timestamp) && Array.isArray(x.close)) out.push([t, x.timestamp, x.close, null]);
   }
   return out;
 }
 
-/** A year of daily closes for many stocks: Yahoo's spark (20 a request), a stock it leaves out read on its own. */
-async function yahooCloses(symbols: string[]): Promise<ByTicker> {
+// Exchanges that open after 00:00 UTC: a bar's UTC day is its own day there. Others (Asia, Australia) need the
+// exchange's offset to date a bar, so without it they are read one by one (history() has it).
+const UTC_SAFE = /^[^.]*$|\.(L|DE|PA|AS|BR|MI|MC|SW|TA|LS|VI|HE|CO|ST|OL|IR)$/;
+
+/** One spark answer as each stock's closes by day (bad prints dropped, as in history()); and the asked stocks it
+ *  could not date or left out (read one by one). */
+export function sparkMaps(d: unknown, group: string[], start: string): { got: ByTicker; missing: string[] } {
+  const got: ByTicker = new Map();
+  const want = new Set(group);
+  for (const [t, ts, raw, off] of sparkRows(d)) {
+    if (!want.has(t) || (off == null && !UTC_SAFE.test(t))) continue;
+    const cs = yahoo.dropBadPrints(raw.slice(0, ts.length));
+    const m = new Map<string, number>();
+    ts.forEach((x, i) => { const c = cs[i], day = new Date((x + (off ?? 0)) * 1000).toISOString().slice(0, 10); if (c != null && c > 0 && day >= start) m.set(day, c); });
+    if (m.size) got.set(t, m);
+  }
+  return { got, missing: group.filter((t) => !got.has(t)) };
+}
+
+/** A year of daily closes for many stocks: Yahoo's spark (20 a request, 4 at a time). A stock an answer leaves out, or
+ *  a group Yahoo calls bad (400/404), is read on its own. A busy or failed group is asked once more, then skipped:
+ *  reading its stocks one by one would only make Yahoo busier. The one-by-one reads stop at the first "busy" (429) or
+ *  after 3 failed connections in a row. */
+export async function yahooCloses(symbols: string[], get: typeof getJson = getJson, one: typeof yahoo.history = yahoo.history): Promise<ByTicker> {
   const out: ByTicker = new Map();
   const start = new Date(Date.now() - 400 * 86400_000).toISOString().slice(0, 10);
   const groups: string[][] = [];
   for (let i = 0; i < symbols.length; i += 20) groups.push(symbols.slice(i, i + 20));
-  const spark = async (g: string[]) => {
-    try {
-      const d = await getJson<unknown>(`${Q}/v8/finance/spark?symbols=${encodeURIComponent(g.join(","))}&range=2y&interval=1d`);     // ranges come in years: 2y, trimmed to the same 400 days below
-      for (const [t, ts, cs] of sparkRows(d)) {
-        if (!g.includes(t)) continue;
-        const m = new Map<string, number>();
-        ts.forEach((x, i) => { const c = cs[i], day = new Date(x * 1000).toISOString().slice(0, 10); if (c != null && c > 0 && day >= start) m.set(day, c); });
-        if (m.size) out.set(t, m);
+  const alone: string[] = [];
+  await pool(groups, 4, async (g) => {
+    for (let tries = 0; tries < 2; tries++) {
+      try {
+        const d = await get<unknown>(`${Q}/v8/finance/spark?symbols=${encodeURIComponent(g.join(","))}&range=2y&interval=1d`);     // ranges come in years: 2y, trimmed to the same 400 days
+        const { got, missing } = sparkMaps(d, g, start);
+        got.forEach((m, t) => out.set(t, m));
+        alone.push(...missing);
+        return;
+      } catch (e) {
+        const st = e instanceof HttpError ? e.status : 0;
+        if (st === 400 || st === 404) { alone.push(...g); return; }
+        if (!tries) await sleep(timing.backoff);
       }
-    } catch { /* read one by one below */ }
-  };
-  for (let i = 0; i < groups.length; i += 4) await Promise.all(groups.slice(i, i + 4).map(spark));
-  const left = symbols.filter((t) => !out.has(t));
-  for (let i = 0; i < left.length; i += 6) {
-    await Promise.all(left.slice(i, i + 6).map(async (t) => { try { const m = await yahoo.history(t, start); if (m.size) out.set(t, m); } catch { /* none */ } }));
-  }
+    }
+  });
+  let stop = false, down = 0;
+  await pool(alone, 6, async (t) => {
+    if (stop) return;
+    try { const m = await one(t, start); down = 0; if (m.size) out.set(t, m); }
+    catch (e) {
+      const st = e instanceof HttpError ? e.status : 0;
+      if (st === 429) stop = true;
+      else if (st === 0 && ++down >= 3) stop = true;
+    }
+  });
   return out;
 }
 
+// A stock's closes packed: days since 1970 (ascending) and the closes. A year of 1,200 stocks is ~6 MB this way, a
+// Map of date strings several times that.
+type Packed = { days: Int32Array; c: Float64Array };
+const DAY = 86400_000;
+const dayNum = (iso: string) => Math.round(Date.parse(iso + "T00:00:00Z") / DAY);
+const dayIso = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
+function pack(m: Map<string, number>): Packed {
+  const e = [...m.entries()].map(([d, v]) => [dayNum(d), v] as const).filter(([d]) => Number.isFinite(d)).sort((a, b) => a[0] - b[0]);
+  return { days: Int32Array.from(e, (x) => x[0]), c: Float64Array.from(e, (x) => x[1]) };
+}
+
 // A year of closes per stock, kept in memory a short while: planets share most of their stocks.
-const CLOSES_TTL = 15 * 60_000, CLOSES_MAX = 3000;
-const closesMemo = new Map<string, { at: number; m: Map<string, number> }>();
+const CLOSES_TTL = 15 * 60_000, CLOSES_MAX = 1200;
+const closesMemo = new Map<string, { at: number; p: Packed }>();
 export async function closesOf(symbols: string[], fetch: (s: string[]) => Promise<ByTicker> = yahooCloses, now = Date.now()): Promise<Closes> {
-  const have: ByTicker = new Map();
-  for (const t of symbols) { const v = closesMemo.get(t); if (v && now - v.at < CLOSES_TTL) have.set(t, v.m); }
+  for (const [k, v] of closesMemo) if (now - v.at >= CLOSES_TTL) closesMemo.delete(k);
+  const have = new Map<string, Packed>();
+  for (const t of symbols) { const v = closesMemo.get(t); if (v) have.set(t, v.p); }
   const todo = symbols.filter((t) => !have.has(t));
   if (todo.length) {
     const got = await fetch(todo);
-    for (const [t, m] of got) { if (m.size) { closesMemo.set(t, { at: now, m }); have.set(t, m); } }
+    for (const [t, m] of got) { if (m.size) { const p = pack(m); closesMemo.set(t, { at: now, p }); have.set(t, p); } }
     if (closesMemo.size > CLOSES_MAX) [...closesMemo.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, closesMemo.size - CLOSES_MAX).forEach(([k]) => closesMemo.delete(k));
   }
-  return frameOf(symbols.filter((t) => have.has(t)).map((t) => [t, have.get(t)!] as const));
+  return framePacked(symbols.filter((t) => have.has(t)).map((t) => [t, have.get(t)!] as const));
 }
-export function clearMemo() { closesMemo.clear(); lists.clear(); jobs.clear(); }
+export function clearMemo() { closesMemo.clear(); lists.clear(); jobs.clear(); sectorMemo.clear(); fxMemo = null; }
 
 /** Several stocks' closes on one calendar of days (a day one exchange was shut: empty for its stocks). */
 export function frameOf(cols: (readonly [string, Map<string, number>])[]): Closes {
-  const days = [...new Set(cols.flatMap(([, m]) => [...m.keys()]))].sort();
-  return { dates: days, c: Object.fromEntries(cols.map(([t, m]) => [t, days.map((d) => m.get(d) ?? null)])) };
+  return framePacked(cols.map(([t, m]) => [t, pack(m)] as const));
+}
+function framePacked(cols: (readonly [string, Packed])[]): Closes {
+  const all = new Set<number>();
+  for (const [, p] of cols) for (const d of p.days) all.add(d);
+  const days = Int32Array.from(all).sort();
+  const c: Record<string, (number | null)[]> = {};
+  for (const [t, p] of cols) {
+    const row: (number | null)[] = new Array(days.length).fill(null);
+    for (let i = 0, k = 0; i < p.days.length; i++) {      // both ascending: one walk
+      while (days[k] < p.days[i]) k++;
+      row[k] = p.c[i];
+    }
+    c[t] = row;
+  }
+  return { dates: Array.from(days, dayIso), c };
 }
 
 /** The price, 200-day average, 52-week high and day's change from the closes, for a stock without them in its quote. */
@@ -285,22 +360,37 @@ export function fillFromCloses(q: YQuote, s: (number | null)[] | undefined): YQu
   const chg = prev ? (px / prev - 1) * 100 : null;
   const last200 = xs.slice(-200), last252 = xs.slice(-252);
   return { ...q, regularMarketPrice: px, twoHundredDayAverage: last200.reduce((a, v) => a + v, 0) / 200,
-           fiftyTwoWeekHigh: Math.max(...last252), regularMarketChangePercent: q.regularMarketChangePercent ?? chg };
+           fiftyTwoWeekHigh: Math.max(...last252), regularMarketChangePercent: "regularMarketChangePercent" in q ? q.regularMarketChangePercent : chg };
 }
 
+// Exchange rates to the dollar: one quote request for all of them (kept for the planet's refresh time); the app's
+// own quote reader for any it leaves out.
+let fxMemo: { at: number; r: Record<string, number> } | null = null;
 async function fxRates(currencies: Set<string>): Promise<Record<string, number>> {
   const want = [...currencies].filter((c) => c && c !== "USD");
   const out: Record<string, number> = { USD: 1 };
-  if (!want.length) return out;
-  const r = await yahoo.quotes(want.map((c) => yahoo.fxTicker(c, "USD")));
-  for (const c of want) { const p = r.quotes[yahoo.fxTicker(c, "USD")]?.price; if (p) out[c] = p; }
+  if (fxMemo && Date.now() - fxMemo.at >= TTL) fxMemo = null;
+  for (const c of want) if (fxMemo?.r[c]) out[c] = fxMemo.r[c];
+  let left = want.filter((c) => !out[c]);
+  if (!left.length) return out;
+  const sym = (c: string) => `${c}USD=X`;
+  const got = await yahooQuotes(left.map(sym)).catch(() => null);
+  for (const q of got?.rows ?? []) { const c = left.find((x) => sym(x) === q.symbol), p = num(q.regularMarketPrice); if (c && p) out[c] = p; }
+  left = left.filter((c) => !out[c]);
+  if (left.length) {
+    const r = await yahoo.quotes(left.map((c) => yahoo.fxTicker(c, "USD")));
+    for (const c of left) { const p = r.quotes[yahoo.fxTicker(c, "USD")]?.price; if (p) out[c] = p; }
+  }
+  fxMemo = { at: fxMemo?.at ?? Date.now(), r: { ...(fxMemo?.r ?? {}), ...out } };
   return out;
 }
 
 // ------------------------------------------------------------------ the bull/bear score (code)
 const num = (x: unknown): number | null => { const v = typeof x === "number" ? x : typeof x === "string" && x.trim() ? Number(x) : NaN; return Number.isFinite(v) ? v : null; };
 const clip = (x: number) => Math.max(-1, Math.min(1, x));
-const pctText = (x: number) => `${x >= 0 ? "+" : "-"}${Math.abs(Math.round(x * 100))}%`;
+/** Python's round(): a tie goes to the even number (2.5 -> 2), as the PC's texts do. */
+export const roundEven = (v: number) => { const f = Math.floor(v); return v - f === 0.5 ? (f % 2 ? f + 1 : f) : Math.round(v); };
+const pctText = (x: number) => { const v = roundEven(x * 100); return `${v < 0 || Object.is(v, -0) || (v === 0 && x < 0) ? "-" : "+"}${Math.abs(v)}%`; };
 const RATING_WORDS: Record<number, string> = { 1: "Strong Buy", 2: "Buy", 3: "Hold", 4: "Underperform", 5: "Sell" };
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
@@ -310,12 +400,12 @@ export function score(q: YQuote, mom: number | null, medianMom: number | null): 
   const m = /^\s*([\d.]+)/.exec(String(q.averageAnalystRating ?? ""));
   const r = m ? num(m[1]) : null;
   if (r != null && r >= 1 && r <= 5)
-    parts.push({ k: "analysts", w: 1, s: clip((2.5 - r) / 1.0), text: `Analysts' mean rating ${r.toFixed(1)} (${RATING_WORDS[Math.min(5, Math.max(1, Math.round(r)))]})` });
+    parts.push({ k: "analysts", w: 1, s: clip((2.5 - r) / 1.0), text: `Analysts' mean rating ${r.toFixed(1)} (${RATING_WORDS[Math.min(5, Math.max(1, roundEven(r)))]})` });
   const px = num(q.regularMarketPrice), ma200 = num(q.twoHundredDayAverage), hi = num(q.fiftyTwoWeekHigh);
   if (px && ma200 && hi) {
     const a = px / ma200 - 1, b = px / hi - 1;
     parts.push({ k: "trend", w: 1, s: clip((clip(a / 0.15) + clip((b + 0.15) / 0.15)) / 2),
-                 text: `Price ${pctText(a)} vs its 200-day average, ${Math.round(Math.abs(b) * 100)}% below its 52-week high` });
+                 text: `Price ${pctText(a)} vs its 200-day average, ${roundEven(Math.abs(b) * 100)}% below its 52-week high` });
   }
   if (mom != null && medianMom != null)
     parts.push({ k: "momentum", w: 1, s: clip((mom - medianMom) / 0.3), text: `12-month return ${pctText(mom)} (this planet's median ${pctText(medianMom)})` });
@@ -350,23 +440,55 @@ export function logReturns(cols: (number | null)[][]): Float64Array[] {
 /** Pearson correlation of every pair of series over the days both have (pairwise complete); fewer than `minPeriods`
  *  shared days, or a flat line: NaN. Series are columns (one array per stock). */
 export function pairCorr(xs: Float64Array[], minPeriods: number): Float64Array[] {
-  const k = xs.length, n = xs[0]?.length ?? 0;
-  const out = Array.from({ length: k }, () => new Float64Array(k).fill(NaN));
-  for (let i = 0; i < k; i++) {
-    for (let j = i; j < k; j++) {
-      const a = xs[i], b = xs[j];
-      let c = 0, sa = 0, sb = 0;
-      for (let d = 0; d < n; d++) { const x = a[d], y = b[d]; if (x === x && y === y) { c++; sa += x; sb += y; } }
-      if (c < minPeriods) continue;
-      const ma = sa / c, mb = sb / c;
-      let cov = 0, va = 0, vb = 0;
-      for (let d = 0; d < n; d++) { const x = a[d], y = b[d]; if (x === x && y === y) { const p = x - ma, q = y - mb; cov += p * q; va += p * p; vb += q * q; } }
-      const den = Math.sqrt(va * vb);
-      const r = den > 0 ? Math.max(-1, Math.min(1, cov / den)) : NaN;
-      out[i][j] = r; out[j][i] = r;
-    }
-  }
+  const k = xs.length, out = Array.from({ length: k }, () => new Float64Array(k).fill(NaN));
+  const row = corrRows(xs, minPeriods);
+  for (let i = 0; i < k; i++) { const r = row(i); for (let j = i; j < k; j++) { out[i][j] = r[j]; out[j][i] = r[j]; } }
   return out;
+}
+
+/** corrRows(xs)(i): series i's correlation with each series j >= i (entries below i are not filled). Series with
+ *  their gaps on the same days (most stocks of one market) are standardized once, so a pair is one dot product;
+ *  other pairs are summed over the days both have. */
+function corrRows(xs: Float64Array[], minPeriods: number): (i: number) => Float64Array {
+  const k = xs.length, n = xs[0]?.length ?? 0;
+  const keyOf = (x: Float64Array) => { let s = ""; for (let d = 0; d < n; d++) s += x[d] === x[d] ? "1" : "0"; return s; };
+  const keys = xs.map(keyOf), count = new Map<string, number>();
+  for (const key of keys) count.set(key, (count.get(key) ?? 0) + 1);
+  let base = "", most = 0;
+  for (const [key, c] of count) if (c > most) { most = c; base = key; }
+  const have = [...base].filter((ch) => ch === "1").length;
+  // z: centred, unit length over the shared days, 0 on gaps. A flat series: null (correlates with nothing).
+  const z = xs.map((x, i) => {
+    if (keys[i] !== base) return undefined;
+    let m = 0; for (let d = 0; d < n; d++) if (x[d] === x[d]) m += x[d];
+    m /= have || 1;
+    const o = new Float64Array(n); let ss = 0;
+    for (let d = 0; d < n; d++) if (x[d] === x[d]) { o[d] = x[d] - m; ss += o[d] * o[d]; }
+    if (!(ss > 0)) return null;
+    const sd = Math.sqrt(ss); for (let d = 0; d < n; d++) o[d] /= sd;
+    return o;
+  });
+  const slow = (a: Float64Array, b: Float64Array) => {
+    let c = 0, sa = 0, sb = 0;
+    for (let d = 0; d < n; d++) { const x = a[d], y = b[d]; if (x === x && y === y) { c++; sa += x; sb += y; } }
+    if (c < minPeriods) return NaN;
+    const ma = sa / c, mb = sb / c;
+    let cov = 0, va = 0, vb = 0;
+    for (let d = 0; d < n; d++) { const x = a[d], y = b[d]; if (x === x && y === y) { const p = x - ma, q = y - mb; cov += p * q; va += p * p; vb += q * q; } }
+    const den = Math.sqrt(va * vb);
+    return den > 0 ? Math.max(-1, Math.min(1, cov / den)) : NaN;
+  };
+  return (i) => {
+    const out = new Float64Array(k).fill(NaN), zi = z[i];
+    for (let j = i; j < k; j++) {
+      const zj = z[j];
+      if (zi === undefined || zj === undefined) { out[j] = slow(xs[i], xs[j]); continue; }
+      if (zi === null || zj === null || have < minPeriods) continue;
+      let dot = 0; for (let d = 0; d < n; d++) dot += zi[d] * zj[d];
+      out[j] = Math.max(-1, Math.min(1, dot));
+    }
+    return out;
+  };
 }
 
 const nanMeanAcross = (xs: Float64Array[], n: number) => {
@@ -375,9 +497,27 @@ const nanMeanAcross = (xs: Float64Array[], n: number) => {
   return out;
 };
 
+type LinkPair = [string, string, number];
+
 /** Stock pairs whose extra daily moves (minus the planet's average that day) correlate at `minR` or more over the last
  *  year, at most `top` per stock; and each sector's strongest partner sector at 0.3 or more. */
-export function links(cl: Closes, sectors: Record<string, string>, top = 2, minR = 0.45): [[string, string, number][], [string, string, number][]] {
+export function links(cl: Closes, sectors: Record<string, string>, top = 2, minR = 0.45): [LinkPair[], LinkPair[]] {
+  const run = linkSteps(cl, sectors, top, minR);
+  for (;;) { const s = run.next(); if (s.done) return s.value; }
+}
+
+/** links(), giving the screen a moment every ~12 ms (a 900-stock planet is ~400k pairs). */
+export async function linksAsync(cl: Closes, sectors: Record<string, string>, top = 2, minR = 0.45): Promise<[LinkPair[], LinkPair[]]> {
+  const run = linkSteps(cl, sectors, top, minR);
+  let t0 = Date.now();
+  for (;;) {
+    const s = run.next();
+    if (s.done) return s.value;
+    if (Date.now() - t0 > 12) { await new Promise((r) => setTimeout(r, 0)); t0 = Date.now(); }
+  }
+}
+
+function* linkSteps(cl: Closes, sectors: Record<string, string>, top: number, minR: number): Generator<void, [LinkPair[], LinkPair[]]> {
   const all = Object.keys(cl.c);
   if (all.length < 3) return [[], []];
   const full = logReturns(all.map((t) => cl.c[t]));
@@ -392,14 +532,30 @@ export function links(cl: Closes, sectors: Record<string, string>, top = 2, minR
   if (names.length < 3) return [[], []];
   const day = nanMeanAcross(rets, n);
   const resid = rets.map((r) => { const o = new Float64Array(n); for (let d = 0; d < n; d++) o[d] = r[d] - day[d]; return o; });
-  const c = pairCorr(resid, 150);
-  const k = Math.min(top, names.length - 1);
+  yield;
+  const K = names.length, c = Array.from({ length: K }, () => new Float64Array(K));
+  const row = corrRows(resid, 150);
+  for (let i = 0; i < K; i++) {
+    const r = row(i);
+    for (let j = i; j < K; j++) { const v = j === i || !(r[j] === r[j]) ? -1 : r[j]; c[i][j] = v; c[j][i] = v; }
+    yield;
+  }
+  const k = Math.min(top, K - 1);
   const pairs = new Map<string, number>();
-  names.forEach((a, i) => {
-    const best = names.map((_, j) => [j, j === i || !(c[i][j] === c[i][j]) ? -1 : c[i][j]] as const).sort((p, q) => q[1] - p[1]).slice(0, k);
-    for (const [j, r] of best) if (r >= minR) pairs.set([a, names[j]].sort().join("\u0000"), r2(r));
-  });
-  const stock = [...pairs.entries()].sort((p, q) => q[1] - p[1]).map(([key, r]) => { const [a, b] = key.split("\u0000"); return [a, b, r] as [string, string, number]; });
+  const bestJ = new Int32Array(k), bestR = new Float64Array(k);
+  for (let i = 0; i < K; i++) {                      // each stock's k strongest partners: one pass, no sort
+    bestJ.fill(-1); bestR.fill(-Infinity);
+    const ci = c[i];
+    for (let j = 0; j < K; j++) {
+      const v = ci[j];
+      if (v <= bestR[k - 1]) continue;
+      let p = k - 1;
+      while (p > 0 && v > bestR[p - 1]) { bestR[p] = bestR[p - 1]; bestJ[p] = bestJ[p - 1]; p--; }
+      bestR[p] = v; bestJ[p] = j;
+    }
+    for (let x = 0; x < k; x++) if (bestJ[x] >= 0 && bestR[x] >= minR) pairs.set([names[i], names[bestJ[x]]].sort().join("\u0000"), r2(bestR[x]));
+  }
+  const stock = [...pairs.entries()].sort((p, q) => q[1] - p[1]).map(([key, r]) => { const [a, b] = key.split("\u0000"); return [a, b, r] as LinkPair; });
   const groups = [...new Set(names.map((t) => sectors[t] ?? "Other"))].sort();
   const sec = new Map<string, number>();
   if (groups.length >= 3) {
@@ -411,7 +567,7 @@ export function links(cl: Closes, sectors: Record<string, string>, top = 2, minR
       if (j >= 0 && best >= 0.3) sec.set([a, groups[j]].sort().join("\u0000"), r2(best));
     });
   }
-  return [stock, [...sec.entries()].map(([key, r]) => { const [a, b] = key.split("\u0000"); return [a, b, r] as [string, string, number]; })];
+  return [stock, [...sec.entries()].map(([key, r]) => { const [a, b] = key.split("\u0000"); return [a, b, r] as LinkPair; })];
 }
 
 // ------------------------------------------------------------------ building a planet
@@ -422,21 +578,35 @@ const sig5 = (v: number) => Number(v.toPrecision(5));
 
 export type Deps = {
   membersOf: (mid: string) => Promise<Row[]>;
-  quotesOf: (syms: string[]) => Promise<YQuote[]>;
+  quotesOf: (syms: string[]) => Promise<YQuote[] | Quotes>;
   closesOf: (syms: string[]) => Promise<Closes>;
   fxOf: (curs: Set<string>) => Promise<Record<string, number>>;
   sectorOf: (t: string) => Promise<{ sector?: string; name?: string } | null>;
 };
+// A stock's sector from Yahoo's search (for stocks no list names), kept a day: it rarely changes.
+const sectorMemo = new Map<string, { at: number; v: { sector?: string; name?: string } | null }>();
+async function sectorLookup(t: string) {
+  const hit = sectorMemo.get(t);
+  if (hit && Date.now() - hit.at < LIST_TTL) return hit.v;
+  const h = (await yahoo.search(t)).find((x) => x.ticker === t);
+  const v = h ? { sector: h.sector ?? undefined, name: h.name ?? undefined } : null;
+  if (sectorMemo.size > 2000) sectorMemo.clear();
+  sectorMemo.set(t, { at: Date.now(), v });
+  return v;
+}
 const DEPS: Deps = {
-  membersOf: (mid) => marketMembers(mid), quotesOf: yahooQuotes, closesOf: (s) => closesOf(s), fxOf: fxRates,
-  sectorOf: async (t) => { const h = (await yahoo.search(t)).find((x) => x.ticker === t); return h ? { sector: h.sector ?? undefined, name: h.name ?? undefined } : null; },
+  membersOf: (mid) => marketMembers(mid), quotesOf: (s) => yahooQuotes(s), closesOf: (s) => closesOf(s), fxOf: fxRates, sectorOf: sectorLookup,
 };
+const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const tick = (t: unknown) => (typeof t === "string" ? t.trim().toUpperCase() : "");
 
 /** spec: {markets, tickers, portfolio, sectors (names to keep, or none)}. */
 export async function build(spec: Spec, holdings: Pick<Holding, "ticker" | "name" | "sector" | "value">[],
                             progress: (stage: string, p: number) => void = () => undefined, deps: Partial<Deps> = {},
-                            today = new Date().toISOString().slice(0, 10)): Promise<PlanetData> {
+                            today = localDay()): Promise<PlanetData> {
   const d = { ...DEPS, ...deps };
+  const added = [...new Set((spec.tickers ?? []).map(tick).filter(Boolean))];
+  if (!(spec.markets ?? []).some((m) => MARKETS[m]) && !added.length && !spec.portfolio) throw new Error("Pick a market, your portfolio or some stocks");
   const members = new Map<string, { t: string; n: string; s: string; mk: string[]; pos?: number | null }>();
   const errors: string[] = [];
   progress("members", 0.05);
@@ -449,26 +619,31 @@ export async function build(spec: Spec, holdings: Pick<Holding, "ticker" | "name
     const m = members.get(h.ticker)!;
     m.mk.push("portfolio"); m.pos = num(h.value);
   }
-  for (const t of spec.tickers ?? []) { if (!members.has(t)) members.set(t, { t, n: t, s: "Other", mk: [] }); members.get(t)!.mk.push("added"); }
+  for (const t of added) { if (!members.has(t)) members.set(t, { t, n: t, s: "Other", mk: [] }); members.get(t)!.mk.push("added"); }
   const keep = new Set(spec.sectors ?? []);
   if (keep.size) for (const [t, m] of members) if (!keep.has(m.s)) members.delete(t);
   const syms = [...members.keys()].slice(0, MAX_MEMBERS);
+  // The closes are the slow part: they start first and load while the quotes and sectors come.
+  const closesJob = d.closesOf([...syms, "SPY"]).then((c) => ({ c, e: null as Error | null }), (e: Error) => ({ c: null as Closes | null, e }));
   progress("quotes", 0.15);
   const quotes = new Map<string, YQuote>();
-  try { for (const q of await d.quotesOf(syms)) if (q.symbol) quotes.set(q.symbol, q); }
-  catch (e) { errors.push(`Ratings and market caps (Yahoo) did not load: ${String((e as Error).message).slice(0, 100)}`); }
+  try {
+    const got = await d.quotesOf(syms);
+    const rows = Array.isArray(got) ? got : got.rows;
+    for (const q of rows) if (q.symbol) quotes.set(q.symbol, q);
+    if (!Array.isArray(got) && got.missed) errors.push(`Ratings and market caps (Yahoo) did not load for ${got.missed} of ${syms.length} stocks${got.error ? ` (${got.error})` : ""}`);
+  } catch (e) { errors.push(`Ratings and market caps (Yahoo) did not load: ${String((e as Error).message).slice(0, 100)}`); }
   progress("history", 0.35);
-  const closesJob = d.closesOf([...syms, "SPY"]).then((c) => ({ c, e: null as Error | null }), (e: Error) => ({ c: null as Closes | null, e }));
   let fx: Record<string, number> = { USD: 1 };
   try { fx = await d.fxOf(new Set([...quotes.values()].map((q) => (typeof q.currency === "string" ? major(q.currency) : "")).filter(Boolean))); }
   catch { /* caps without a rate stay empty */ }
   const unknown = syms.filter((t) => members.get(t)!.s === "Other");
-  for (let i = 0; i < unknown.length; i += 6) await Promise.all(unknown.slice(i, i + 6).map(async (t) => {
+  await pool(unknown, 6, async (t) => {
     const info = await d.sectorOf(t).catch(() => null);
     const m = members.get(t)!;
     m.s = sectorName(info?.sector);
     if (m.n === t && info?.name) m.n = info.name.slice(0, 60);
-  }));
+  });
   const job = await closesJob;
   const closes = job.c;
   if (job.e) errors.push(`Price history did not load: ${String(job.e.message).slice(0, 100)}`);
@@ -503,17 +678,18 @@ export async function build(spec: Spec, holdings: Pick<Holding, "ticker" | "name
                  .map(([t, v]) => [t, v.slice(from).map((x) => (x == null ? null : sig5(x)))])) };
     try {
       const mine: Closes = { dates: closes.dates, c: Object.fromEntries(syms.filter((t) => closes.c[t]).map((t) => [t, closes.c[t]])) };
-      [stockLinks, sectorLinks] = links(mine, Object.fromEntries(syms.map((t) => [t, members.get(t)!.s])));
+      [stockLinks, sectorLinks] = await linksAsync(mine, Object.fromEntries(syms.map((t) => [t, members.get(t)!.s])));
     } catch (e) { errors.push(`Links: ${String((e as Error).message).slice(0, 120)}`); }
   }
   progress("done", 1);
   return { state: "ready", members: out, links: stockLinks, sector_links: sectorLinks, series, errors,
-           truncated: members.size > MAX_MEMBERS, as_of: Date.now() / 1000 };
+           truncated: members.size > MAX_MEMBERS, as_of: Date.now() / 1000,
+           sources: [...((spec.markets ?? []).length ? ["Members: Wikipedia lists (CC BY-SA)"] : []), "Prices and ratings: Yahoo Finance"] };
 }
 
 // ------------------------------------------------------------------ jobs: one per planet spec, served while they run
 export const specKey = (s: Spec) => [
-  (s.markets ?? []).filter((m) => MARKETS[m]).sort().join(","), [...new Set((s.tickers ?? []).map((t) => t.toUpperCase()))].sort().join(","),
+  (s.markets ?? []).filter((m) => MARKETS[m]).sort().join(","), [...new Set((s.tickers ?? []).map(tick).filter(Boolean))].sort().join(","),
   s.portfolio ? "p" : "", [...(s.sectors ?? [])].sort().join(","),
 ].join("|");
 
@@ -529,7 +705,8 @@ export function load(spec: Spec, run: (s: Spec, prog: (st: string, p: number) =>
   if (stale && !j?.running) {
     j = { ...(j ?? {}), running: true, stage: "members", p: 0, at: now, error: null };
     jobs.set(key, j);
-    if (jobs.size > 6) [...jobs.entries()].sort((a, b) => a[1].at - b[1].at).slice(0, jobs.size - 6).forEach(([k]) => { if (k !== key) jobs.delete(k); });
+    if (jobs.size > JOBS_MAX) [...jobs.entries()].filter(([k, x]) => k !== key && !x.running).sort((a, b) => a[1].at - b[1].at)
+      .slice(0, jobs.size - JOBS_MAX).forEach(([k]) => jobs.delete(k));
     const job = j;
     run(spec, (stage, p) => { job.stage = stage; job.p = p; })
       .then((data) => { job.data = data; job.running = false; job.error = null; })
@@ -553,7 +730,7 @@ export function cleanSaved(items: unknown): Saved[] {
     const id = str(o?.id, 40), name = str(o?.name, 60).trim();
     if (!/^[\w-]{1,40}$/.test(id) || !name) return [];
     const s = o.spec ?? {};
-    return [{ id, name, spec: { markets: list(s.markets, 8, (m) => !!MARKETS[m]), tickers: list(s.tickers, 300, (t) => /^[A-Z0-9.^=-]{1,20}$/i.test(t)),
+    return [{ id, name, spec: { markets: list(s.markets, 8, (m) => !!MARKETS[m]), tickers: [...new Set(list(s.tickers, 300, () => true).map(tick).filter((t) => /^[A-Z0-9.^=-]{1,20}$/.test(t)))],
                                 portfolio: s.portfolio === true, sectors: list(s.sectors, 20, (v) => v.length <= 40) } }];
   });
 }

@@ -10,7 +10,7 @@ export type Member = {
 export type Series = { dates: string[]; c: Record<string, (number | null)[]> };
 export type PlanetData = {
   state: "ready"; members: Member[]; links: [string, string, number][]; sector_links: [string, string, number][];
-  series: Series | null; errors: string[]; truncated: boolean; as_of: number; refreshing?: boolean;
+  series: Series | null; errors: string[]; truncated: boolean; as_of: number; refreshing?: boolean; sources?: (string | null)[];
 };
 export type PlanetLoad = PlanetData | { state: "loading"; stage: string; progress: number } | { state: "error"; error: string };
 export type Spec = { markets: string[]; tickers: string[]; portfolio: boolean; sectors: string[] };
