@@ -394,3 +394,18 @@ def test_the_history_and_famous_funds_endpoints_ask_nothing_without_the_users_co
     assert "needs_contact" in c.get("/api/insiders/famous-funds/AAPL?ciks=1067983,1336528").json()
     assert c.get("/api/insiders/famous-funds/AAPL?ciks=1;2").status_code == 422
     assert c.get("/api/insiders/fund/1/history?cusip=bad!cusip").status_code == 422
+
+
+def test_13f_reports_kept_in_memory_are_bounded(monkeypatch):
+    from invest.disclosures import sec
+
+    def get(url, ua, kind="json"):
+        if url.endswith("index.json"):
+            return {"directory": {"item": [{"name": "primary_doc.xml"}, {"name": "t.xml"}]}}
+        return _cover(rows=1, total=5) if url.endswith("primary_doc.xml") else _table(_row("APPLE INC", "037833100", 5, 1))
+    monkeypatch.setattr(sec, "_get", get)
+    monkeypatch.setattr(whales, "_13f", {})
+    monkeypatch.setattr(whales, "MAX_13F", 4)
+    for i in range(6):
+        whales._report(1, f"0001-26-00000{i}", "2026-11-14", "ua")
+    assert 0 < len(whales._13f) <= 4 and "0001-26-000005" in whales._13f       # the newest stays

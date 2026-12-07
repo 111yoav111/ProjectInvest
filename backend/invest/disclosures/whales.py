@@ -47,6 +47,7 @@ _lock = threading.Lock()
 _f4: dict[str, list[dict]] = {}              # whale rows per Form 4 accession number (a filing never changes)
 _feed = Feed("whales")
 _13f: dict[str, dict] = {}                   # 13F reports per accession number
+MAX_13F = 400                                # famous funds (40 x 2 quarters) + a dozen funds' histories (9 quarters) fit
 _days: dict[str, list[dict]] = {}            # rows of past days read in full (a past day's filings are final)
 
 
@@ -464,6 +465,9 @@ def _report(cik: int, adsh: str, filed: str, ua: str) -> dict:
            "declared_value": cover.get("tableValueTotal"), "dollars": dollars}
     with _lock:
         _13f[adsh] = rep
+        if len(_13f) > MAX_13F:                  # bounded: a big fund's table is thousands of rows; drop the oldest-read half
+            for k in list(_13f)[:MAX_13F // 2]:
+                _13f.pop(k, None)
     return rep
 
 
