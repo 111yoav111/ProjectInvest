@@ -55,8 +55,35 @@ def _service_for(path: Path):
     return svc
 
 
+def _frame(store):
+    """A PriceStore back as a close-price frame (dates x tickers)."""
+    import numpy as np
+    import pandas as pd
+    return pd.DataFrame(np.exp(store.log_close.astype(np.float64)).T, index=pd.DatetimeIndex(store.dates), columns=store.tickers)
+
+
+def _core_frame(fresh_through):
+    """CORE's 26 years of public closes, downloaded once and shared by every ticker's ad-hoc store (about
+    6 s of the ~8 s download a new ticker used to wait for). Kept in DATA_DIR/stores/core.npz (~2 MB) and
+    downloaded again when it is 20 hours old or a fresh download has a newer day than it."""
+    from pattern_engine import PriceStore, load_from_yfinance
+    path = _stores() / "core"
+    npz = path.with_suffix(".npz")
+    if npz.exists() and time.time() - npz.stat().st_mtime < 20 * 3600:
+        try:
+            core = PriceStore.load(path)
+            if fresh_through is None or core.dates[-1] >= fresh_through:
+                return _frame(core)
+        except Exception:
+            pass
+    core = load_from_yfinance(list(CORE), start="2000-01-01", benchmark="SPY")
+    core.save(path)
+    return _frame(core)
+
+
 def _adhoc_store(ticker: str) -> Path:
-    from pattern_engine import load_from_yfinance
+    from pattern_engine import PriceStore, load_from_yfinance
+    import pandas as pd
     from .peers import find_peers
     # No "." in the name: with_suffix(".npz") would cut "SAP.DE" to "SAP" and share one file with the US "SAP".
     path = _stores() / f"adhoc_{ticker.replace('=', '_').replace('^', '_').replace('.', '_')}"
@@ -67,7 +94,11 @@ def _adhoc_store(ticker: str) -> Path:
         peers = find_peers(ticker, n=10)["peers"]
     except Exception:
         peers = []
-    store = load_from_yfinance(list(dict.fromkeys([ticker, *peers, *CORE])), start="2000-01-01", benchmark="SPY")
+    own = load_from_yfinance(list(dict.fromkeys([ticker, *peers])), start="2000-01-01", benchmark="SPY")
+    fresh = _frame(own)
+    core = _core_frame(own.dates[-1] if len(own.dates) else None)
+    close = pd.concat([fresh, core.drop(columns=[c for c in core.columns if c in fresh.columns])], axis=1)
+    store = PriceStore.from_close_frame(close, benchmark="SPY")
     store.save(path)
     with _lock:
         _services.pop(str(path), None)          # a cached engine on the old file must not be reused
