@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 from collections import Counter
-from typing import Optional
+from typing import Callable, Optional, Union
 
 from . import signals as S
 from ._util import clean
@@ -65,8 +65,10 @@ def lockup_days(text: str) -> Optional[int]:
     return Counter(days).most_common(1)[0][0] if days else None
 
 
-def redflags(ticker: str, settings: Optional[dict] = None, fcf: Optional[float] = None,
+def redflags(ticker: str, settings: Optional[dict] = None, fcf: Union[None, float, Callable[[], Optional[float]]] = None,
              today: Optional[dt.date] = None) -> dict:
+    """`fcf` (free cash flow, from `health`) may be a function: it is asked only once the 8-K checks are done, so
+    `health.run` loads the company facts meanwhile."""
     from ..disclosures import sec
     from . import edgar
     from .health import today as _today
@@ -110,6 +112,8 @@ def redflags(ticker: str, settings: Optional[dict] = None, fcf: Optional[float] 
             exits.append({"filed": r["filed"], "who": who})
             src.append(r["index"])
     gc = None
+    if callable(fcf):
+        fcf = fcf()
     if fcf is not None and fcf < 0:
         k10 = next((r for r in rows if r["form"] == "10-K"), None)
         if k10:

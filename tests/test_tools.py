@@ -295,3 +295,32 @@ def test_sec_filing_list_is_fetched_once_when_brief_blocks_ask_together(monkeypa
     sec._cache.clear()
     assert sorted(calls) == ["CIK0000000007.json", "company_tickers.json"] and len(got) == 4
     assert all(g[0] == 7 and g[1]["name"] == "Zed" for g in got)
+
+
+def test_health_run_loads_company_facts_while_redflags_reads_8ks(monkeypatch):
+    """The company facts (a large file) load next to the 8-K reads; redflags asks for free cash flow only after them."""
+    import threading
+    from invest.disclosures import sec
+    from invest.tools import health
+    keys = ("accessionNumber", "filingDate", "reportDate", "acceptanceDateTime", "form", "items", "primaryDocument")
+    rows = [("0000000001-26-000001", "2026-05-12", "2026-05-12", "2026-05-12T21:00:00.000Z", "8-K", "5.02", "d1.htm")]
+    sub = {"name": "Zed", "sic": "3674", "filings": {"recent": {k: [r[i] for r in rows] for i, k in enumerate(keys)}, "files": []}}
+    read_8k = threading.Event()
+
+    def get(url, ua, kind="json"):
+        if "companyfacts" in url:
+            assert read_8k.wait(5), "company facts were loaded before the 8-K checks could start"
+            return {"facts": {}}
+        if url.endswith("company_tickers.json"):
+            return {"0": {"cik_str": 1, "ticker": "ZZZ"}}
+        if "submissions" in url:
+            return sub
+        read_8k.set()
+        return "<html>nothing to see</html>"
+    import datetime as _dt
+    sec._cache.clear()
+    monkeypatch.setattr(sec, "_get", get)
+    monkeypatch.setattr(health, "today", lambda: _dt.date(2026, 6, 1))      # the 8-K's own year, not the clock
+    r = health.run("ZZZ", {"sources": {"sec_contact_name": "Test", "sec_contact_email": "test@example.org"}}, 1e9)
+    sec._cache.clear()
+    assert set(r) == {"health", "redflags"} and r["redflags"]["red"]["l"] in ("none", "bull", "bear")

@@ -129,7 +129,9 @@ def today() -> dt.date:
 
 def run(ticker: str, settings: Optional[dict] = None, mcap: Optional[float] = None) -> dict[str, Any]:
     """`health` and `redflags` together (they share the SEC filing list; redflags needs health's free cash flow)."""
+    from concurrent.futures import ThreadPoolExecutor
     from . import redflags
-    h = health(ticker, settings, mcap)
-    rf = redflags.redflags(ticker, settings, h.get("_fcf"))
-    return {"health": h, "redflags": rf}
+    with ThreadPoolExecutor(1) as ex:       # the company facts (a large file) load while redflags reads the 8-Ks
+        h = ex.submit(health, ticker, settings, mcap)
+        rf = redflags.redflags(ticker, settings, lambda: h.result().get("_fcf"))
+        return {"health": h.result(), "redflags": rf}
