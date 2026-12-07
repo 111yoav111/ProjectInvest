@@ -9,7 +9,7 @@ import { spanDays } from "../format";
 
 export type MarketState = "open" | "pre" | "post" | "night" | "closed" | "24h";
 /** Extended-hours trade (pre-market, after hours or the night session), compared with the regular close. */
-export type Ext = { session: "pre" | "post" | "night"; price: number; change_pct: number; time: number };
+export type Ext = { session: "pre" | "post" | "night"; price: number; change_pct: number; time: number; source?: string; estimate?: boolean };
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** The US session at `t` (epoch seconds), New York time; the PC's prices.session_at (exchange holidays read as normal

@@ -6,6 +6,7 @@ import { store } from "./storage";
 import { asOf, closedToday, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
 import type { Thesis } from "./thesis";
 import { analyzeTiming, overnightGap, toDays } from "./timing";
+import * as alpaca from "./alpaca";
 import * as yahoo from "./yahoo";
 import { localDay, spanDays } from "../format";
 import { stripUnsafeKeys } from "../safe";
@@ -77,13 +78,23 @@ export class LocalBackend implements Backend {
     this.chain = run.catch(() => undefined);
     return run;
   }
-  async exportData(): Promise<Data> { return JSON.parse(JSON.stringify(await this.load())); }
+  async exportData(): Promise<Data> {
+    const d: Data = JSON.parse(JSON.stringify(await this.load()));
+    const src = (d.settings as { sources?: Record<string, unknown> }).sources;
+    if (src) { delete src.alpaca_key_id; delete src.alpaca_secret; }      // a key is never in a transfer code or backup file
+    return d;
+  }
   async importData(d: Data): Promise<void> {
     if (d?.v !== 1 || !Array.isArray(d.txs)) throw new Error("Not a ProjectInvest phone backup");
     stripUnsafeKeys(d);                       // a file from outside: Object.assign with a "__proto__" key would swap the prototype
     // A code from the PC carries no phone settings (`settings: {}`): keep this phone's own then.
     await this.mutate((cur) => {
       const settings = d.settings && Object.keys(d.settings).length ? d.settings : cur.settings;
+      const mine = (cur.settings as { sources?: Record<string, unknown> }).sources;
+      if (mine?.alpaca_key_id && settings !== cur.settings) {          // an imported backup has no key: keep this device's own
+        const s = settings as { sources?: Record<string, unknown> };
+        s.sources = { ...(s.sources ?? {}), alpaca_key_id: mine.alpaca_key_id, alpaca_secret: mine.alpaca_secret };
+      }
       Object.assign(cur, emptyData(), d, { settings, assets: { ...cur.assets, ...(d.assets ?? {}) } });
     });
   }
@@ -115,6 +126,7 @@ export class LocalBackend implements Backend {
     const stale = [...new Set(tickers)].filter((t) => force || !this.qcache.has(t) || now - this.qcache.get(t)!.fetched_at * 1000 > ttl);
     if (stale.length) {
       const r = await yahoo.quotes(stale);
+      await this.addNight(Object.values(r.quotes));
       Object.values(r.quotes).forEach((q) => { this.qcache.set(q.ticker, q); this.qerrors.delete(q.ticker); });
       Object.entries(r.errors).forEach(([t, e]) => this.qerrors.set(t, e));
     }
@@ -122,6 +134,19 @@ export class LocalBackend implements Backend {
     tickers.forEach((t) => { const q = this.qcache.get(t); if (q) out[t] = q; });   // last good price if a refresh failed
     return out;
   }
+  /** The optional night-session prices (local/alpaca.ts) for US stocks Yahoo had none for; nothing without a key. */
+  private async addNight(qs: yahoo.Quote[]): Promise<void> {
+    const need = qs.filter((q) => q.market_state === "night" && q.currency === "USD" && q.price && q.ext?.session !== "night");
+    if (!need.length) return;
+    const k = alpaca.keysOf((await this.settings()).sources);
+    if (!k) return;
+    const got = await alpaca.night(need.map((q) => q.ticker), k);
+    for (const q of need) {
+      const v = got[q.ticker];
+      if (v) q.ext = { session: "night", price: v.price, change_pct: v.price / q.price - 1, time: v.time, source: "Alpaca", estimate: v.estimate };
+    }
+  }
+  async alpacaCheck() { return alpaca.check(alpaca.keysOf((await this.settings()).sources)); }
   private async fxMap(currencies: string[], base: string, force = false): Promise<(c: string) => number | null> {
     const need = [...new Set(currencies)].filter((c) => c !== base);
     const qs = await this.quotes(need.map((c) => yahoo.fxTicker(c, base)), force);

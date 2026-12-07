@@ -82,7 +82,7 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
               <td className={`${tone(todayPct(h))}${old(h) ? " old-px" : ""}`} title={todayTitle(h)}>
                 {pct(todayPct(h))}
                 {h.ext_price != null && (
-                  <div className={`small ${tone(h.ext_change_pct)}`} title={`${SESSION_NAME[h.ext_session ?? "post"]}: ${price(h.ext_price, h.currency)}`}>
+                  <div className={`small ${tone(h.ext_change_pct)}`} title={`${SESSION_NAME[h.ext_session ?? "post"]}: ${price(h.ext_price, h.currency)}${h.ext_via ? ` (via ${h.ext_via})` : ""}`}>
                     {SESSION_SHORT[h.ext_session ?? "post"]} {pct(h.ext_change_pct)}</div>
                 )}
               </td>
@@ -115,6 +115,7 @@ export function ExtBadge({ h }: { h: Holding }) {
       <span className="ext-tag">{SESSION_NAME[h.ext_session ?? "post"].toUpperCase()}</span>
       <span>{price(h.ext_price, h.currency)}</span>
       <b>{pct(h.ext_change_pct)}</b>
+      {h.ext_via ? <span className="muted">via {h.ext_via}</span> : null}
       {h.ext_time ? <span className="muted">{new Date(h.ext_time * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}</span> : null}
     </div>
   );

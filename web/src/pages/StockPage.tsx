@@ -89,7 +89,8 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
     ? { price: holding.price, change_pct: holding.change_pct, prev_close: holding.prev_close, market_state: holding.market_state ?? d?.quote?.market_state,
         market_time: holding.market_time ?? d?.quote?.market_time,
         ext: holding.ext_price != null && holding.ext_session
-          ? { session: holding.ext_session, price: holding.ext_price, change_pct: holding.ext_change_pct ?? 0, time: d?.quote?.ext?.time ?? 0 }
+          ? { session: holding.ext_session, price: holding.ext_price, change_pct: holding.ext_change_pct ?? 0, time: d?.quote?.ext?.time ?? holding.ext_time ?? 0,
+              source: d?.quote?.ext?.source, estimate: d?.quote?.ext?.estimate }
           : d?.quote?.ext ?? null }
     : d?.quote ?? null;
   const cur = d?.currency ?? holding?.currency ?? "USD";
@@ -356,7 +357,7 @@ export function QuoteBlock({ q, cur, extNote = "" }: { q: Q; cur: string; extNot
       )}
       {q.ext && (
         <div className={`ext-box ${tone(q.ext.change_pct)}`}>
-          <div className="ext-label">{SESSION[q.ext.session]}{q.ext.time ? ` · ${timeOf(q.ext.time)}` : ""}</div>
+          <div className="ext-label">{SESSION[q.ext.session]}{q.ext.time ? ` · ${timeOf(q.ext.time)}` : ""}{q.ext.source ? ` · via ${q.ext.source}${q.ext.estimate ? " (estimate)" : ""}` : ""}</div>
           <div className="ext-row">
             <span className="ext-price">{price(q.ext.price, cur)}</span>
             <span>{pct(q.ext.change_pct)} ({signedPrice(q.ext.price - q.price, cur)})</span>

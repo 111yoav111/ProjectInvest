@@ -11,7 +11,7 @@ export type Tx = {
 export type Split = [date: string, ratio: number];
 export type Asset = { ticker: string; name: string; kind: string; currency: string; exchange: string | null; sector: string | null; industry: string | null; country: string | null; pending?: boolean };
 export type QuoteLike = { price: number; prev_close: number | null; currency: string; change_pct: number | null; fetched_at: number;
-                          market_state?: string; market_time?: number | null; ext?: { session: "pre" | "post" | "night"; price: number; change_pct: number; time: number } | null };
+                          market_state?: string; market_time?: number | null; ext?: { session: "pre" | "post" | "night"; price: number; change_pct: number; time: number; source?: string; estimate?: boolean } | null };
 
 const EPS = 1e-9;
 
@@ -19,6 +19,11 @@ export type Position = { ticker: string; shares: number; cost: number; realized:
 
 // ---- stock splits: same rules as as_of / split_factor / split_adjust in backend/invest/portfolio.py
 /** The day a row's share count was true: a trade's own date; a typed holding: the day it was typed. */
+/** Where an extended-hours price came from when it was not Yahoo (the optional night-price add-on; the PC's ext_via). */
+export function extVia(ext?: { source?: string; estimate?: boolean } | null): string | null {
+  return ext?.source ? ext.source + (ext.estimate ? ", estimate" : "") : null;
+}
+
 export function asOf(t: Tx): string {
   return (t.source || "trade") === "trade" ? t.date : (t.created_at || "9999-12-31").slice(0, 10);
 }
@@ -136,6 +141,7 @@ export function snapshot(args: {
       market_state: q.market_state as Holding["market_state"], market_time: q.market_time ?? null, quote_time: q.fetched_at,
       ext_session: q.ext?.session ?? null, ext_price: q.ext?.price ?? null, ext_change_pct: q.ext?.change_pct ?? null,
       ext_change: q.ext ? p.shares * (q.ext.price - q.price) * r : null, ext_time: q.ext?.time ?? null,
+      ext_via: extVia(q.ext),
     });
   }
   const cashRows = Object.entries(cash).map(([currency, amount]) => {
