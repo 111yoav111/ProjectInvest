@@ -77,13 +77,13 @@ def detail(ticker: str, quotes) -> dict:
             return analyst_mix(ticker)
         except Exception:
             return {}
-    # Four separate Yahoo requests: asked side by side (each on its own Ticker), the page waits for the slowest one
-    # instead of all four in a row.
+    # Separate Yahoo requests: prices and news are asked side by side with the company details (each on its own
+    # Ticker), so the page waits for the slowest instead of all in a row. Analysts come after the details, and only for
+    # a company: a fund has none, and Yahoo's refusal (404) would make yfinance renew its session under the other
+    # requests still running.
     ex = ThreadPoolExecutor(3)
     f_hist = ex.submit(lambda: yf.Ticker(ticker).history(period="2y", auto_adjust=True))
     f_news = ex.submit(read_news)
-    f_mix = ex.submit(mix_or_none)
-    ex.shutdown(wait=False)
     try:
         i = t.info or {}
     except Exception as e:
@@ -101,6 +101,8 @@ def detail(ticker: str, quotes) -> dict:
              "dayHigh": m["day_high"], "dayLow": m["day_low"], "volume": m["volume"], "regularMarketPrice": m["price"],
              "previousClose": m["prev_close"], "regularMarketTime": m["time"]}
         gaps.append("Company details, ratios and analyst data did not load from Yahoo this time; prices and news are shown.")
+    f_mix = ex.submit(mix_or_none) if i.get("quoteType") == "EQUITY" else None
+    ex.shutdown(wait=False)
     cur_raw = i.get("currency")
     cur, _ = normalize_currency(cur_raw, None)
     div = 100.0 if cur_raw in ("ILA", "GBp", "GBX", "ZAc") else 1.0
@@ -127,7 +129,7 @@ def detail(ticker: str, quotes) -> dict:
     except Exception as e:
         log.warning("news failed for %s: %s", ticker, e)
         gaps.append("News did not load this time.")
-    mix = f_mix.result()
+    mix = f_mix.result() if f_mix else {"mix": None, "recent": [], "buy_pct": None}
     return {
         "ticker": ticker, "name": i.get("longName") or i.get("shortName") or ticker,
         "exchange": i.get("fullExchangeName") or i.get("exchange"), "currency": cur,
