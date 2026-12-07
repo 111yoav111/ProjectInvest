@@ -291,7 +291,7 @@ export type ReportMeta = { id: number; created_at: string; title: string; kind: 
 export type Report = ReportMeta & { body: ReportBody };
 
 /** A stock's calendar: the next (and last) earnings day and its dividend; null parts are not known. */
-/** Thesis tracker (PC server): the user's "why" and 2-4 conditions, tested by code. */
+/** Thesis tracker (PC server and phone): the user's "why" and 2-4 conditions, tested by code. */
 export type ThesisCondition = { metric: string; op: ">" | "<"; value: number };
 export type ThesisInfo = { ticker: string; thesis: { why: string; conditions: ThesisCondition[]; created_at: string; reviewed_at: string | null } | null;
   review_due: string | null; buy_note: string | null; metrics: { id: string; label: string; unit: string }[] };
@@ -392,7 +392,9 @@ export interface Backend {
   secFilings?(ticker: string): Promise<SecFilings>;
   /** Phone only: read 4 more months of reports. */
   insidersMore?(): Promise<{ months: number }>;
-  // thesis tracker: the PC server only (a backend without it hides the panel)
+  // the stock page's insiders box (a backend without it hides the box)
+  insidersSummary?(t: string): Promise<StockInsiders>;
+  // thesis tracker (a backend without it hides the panel)
   thesis?(t: string): Promise<ThesisInfo>;
   saveThesis?(t: string, body: { why: string; conditions: ThesisCondition[] }): Promise<unknown>;
   thesisCheck?(t: string): Promise<ThesisCheck>;

@@ -157,7 +157,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
         )}
       </div>
 
-      {canMark && <InsidersBox ticker={ticker} />}
+      {getBackend().insidersSummary && <InsidersBox ticker={ticker} />}
 
       {/* ---------- your position ---------- */}
       {holding && (
@@ -575,7 +575,7 @@ export function PriceChart({ s, range, marks = [], onHover }: { s: StockSeries |
   );
 }
 
-// ---------------------------------------------------------------- insiders & officials on this stock (PC)
+// ---------------------------------------------------------------- insiders & officials on this stock (PC server, and the phone itself)
 const compactUsd = (v: number) => v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v)}`;
 
 function SideBar({ label, w, unit }: { label: string; w: StockInsiders["insiders"]["d90"]; unit: string }) {
@@ -599,7 +599,7 @@ function InsidersBox({ ticker }: { ticker: string }) {
   useEffect(() => {
     let alive = true, timer = 0;
     setD(null); setErr(false);
-    const tick = () => (getBackend() as ServerBackend).insidersSummary(ticker).then((r) => {
+    const tick = () => getBackend().insidersSummary!(ticker).then((r) => {
       if (!alive) return;
       setD(r);
       if (r.partial) timer = window.setTimeout(tick, 4000);            // reports still being read: keep filling in
@@ -654,8 +654,8 @@ function InsidersBox({ ticker }: { ticker: string }) {
   );
 }
 
-/** Thesis tracker (PC server; a backend without it hides this): why the user owns it, and 2-4 conditions tested by
- *  code on the server. A failed one says "thesis condition failed": what to do is the user's call. */
+/** Thesis tracker (PC server and phone; a backend without it hides this): why the user owns it, and 2-4 conditions tested by
+ *  code. A failed one says "thesis condition failed": what to do is the user's call. */
 function ThesisPanel({ ticker }: { ticker: string }) {
   const b = getBackend();
   const [info, setInfo] = useState<ThesisInfo | null>(null);
