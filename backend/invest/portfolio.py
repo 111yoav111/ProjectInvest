@@ -117,6 +117,13 @@ def closed_today(txs: list[dict], today: str) -> list[str]:
     return sorted({t["ticker"] for t in txs if not held_before(t, today)} - open_)
 
 
+def ext_via(ext: Optional[dict]) -> Optional[str]:
+    """Where an extended-hours price came from when it was not Yahoo (the optional night-price add-on)."""
+    if not ext or not ext.get("source"):
+        return None
+    return ext["source"] + (", estimate" if ext.get("estimate") else "")
+
+
 class Portfolio:
     def __init__(self, db: DB, quotes: QuoteCache):
         self.db = db
@@ -323,6 +330,7 @@ class Portfolio:
                 "ext_session": q.ext["session"] if q.ext else None, "ext_price": q.ext["price"] if q.ext else None,
                 "ext_change_pct": q.ext["change_pct"] if q.ext else None, "ext_time": q.ext["time"] if q.ext else None,
                 "ext_change": p.shares * (q.ext["price"] - q.price) * r if q.ext else None,
+                "ext_via": ext_via(q.ext),
             })
         cash = [{"currency": c["currency"], "amount": c["amount"],
                  "value": c["amount"] * fx[c["currency"]] if fx.get(c["currency"]) else None} for c in cash_rows]

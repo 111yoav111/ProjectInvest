@@ -4,6 +4,7 @@ import type { Settings } from "../api";
 import { AppearanceStudio } from "../components/AppearanceStudio";
 import { ExportModal } from "../components/ExportModal";
 import { phoneUi } from "../device";
+import { NightPrices } from "../components/NightPrices";
 
 const STYLES = [
   ["long_term", "Long-term hold"], ["buy_the_dip", "Buy the dip"], ["growth", "Growth"],
@@ -123,6 +124,8 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
         <p className="muted">The SEC asks automated tools to name a contact. With one set, company insiders come from the official Form 4 filings (complete, with 10b5-1 plan flags); without it, from Yahoo's shorter list.</p>
         <label className="check"><input type="checkbox" checked={src.senate_terms_accepted} onChange={(e) => setSrc({ senate_terms_accepted: e.target.checked })} /> I accept the Senate disclosure site's terms: I won't use Senate reports for any unlawful or commercial purpose, credit rating, or soliciting money (personal use only).</label>
       </div>
+
+      <NightPrices src={src} setSrc={setSrc} save={save} />
 
       </>}
 

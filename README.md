@@ -133,6 +133,11 @@ as current on the day you typed it.
   visible. Only tickers you hold or watch are fetched.
 - **Data source**: `yfinance` (free, about 15 min delayed). The provider sits behind one interface
   (`backend/invest/prices.py`), so Finnhub or another vendor can be added.
+- **Night session (optional)**: Nasdaq and NYSE Arca trade 21:00-04:00 New York (23/5). Yahoo has no
+  night prices yet; with your own free Alpaca key (Settings > Night prices) the app shows Alpaca's
+  overnight price for US stocks when Yahoo has none, marked "via Alpaca" (up to 15 min late, or the
+  bid/ask middle marked as an estimate). Without a key nothing changes. The key stays in your local
+  settings and is never in a backup or transfer code.
 - **Views**: donut by holding, sector or type, a second donut, value over time and a sortable holdings
   table. Turn each one on or off in Settings.
 

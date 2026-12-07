@@ -32,7 +32,7 @@ class Quote:
     currency: str
     fetched_at: float
     market_state: Optional[str] = None      # open | pre | post | night | closed | 24h (US-listed and crypto only)
-    ext: Optional[dict] = None              # {"session": "pre"|"post", "price", "change_pct", "time"}
+    ext: Optional[dict] = None              # {"session": "pre"|"post"|"night", "price", "change_pct", "time"[, "source", "estimate"]}
     trade_time: Optional[float] = None      # epoch seconds of the last regular-session trade, from the same answer
 
     @property
@@ -540,11 +540,12 @@ class QuoteCache:
     needs a ticker someone is already fetching waits for that fetch, while callers that need DIFFERENT tickers
     fetch side by side (the stock page no longer waits behind a whole portfolio refresh)."""
 
-    def __init__(self, provider: PriceProvider, ttl: float = 60.0):
+    def __init__(self, provider: PriceProvider, ttl: float = 60.0, night=None):
         """Prices live only in memory for `ttl` seconds (so one refresh is not many requests).
         Nothing is written to disk: after a restart every price is asked for again."""
         self.provider = provider
         self.ttl = ttl
+        self.night = night          # optional night-session prices (alpaca.Night): asked only when Yahoo has none
         self._q: dict[str, Quote] = {}
         self._lock = threading.Lock()
         self._inflight: dict[str, threading.Event] = {}               # ticker -> set when its fetch has ended
@@ -660,6 +661,25 @@ class QuoteCache:
             elif t in bars:
                 q.ext = ext_from_bars(bars[t], q.price)
                 self._ext[t] = (now, q.ext)
+        if state == "night" and self.night is not None:
+            self._add_night([quotes[t] for t in us if not (quotes[t].ext and quotes[t].ext["session"] == "night")], now)
+
+    def _add_night(self, qs: list["Quote"], now: float) -> None:
+        """The night-session price from the optional add-on for the stocks Yahoo had none for."""
+        qs = [q for q in qs if q.price]
+        if not qs:
+            return
+        try:
+            got = self.night([q.ticker for q in qs])
+        except Exception as e:      # a bonus source: never break prices for it
+            log.warning("night prices failed: %s", type(e).__name__)
+            return
+        for q in qs:
+            v = got.get(q.ticker)
+            if v:
+                q.ext = {"session": "night", "price": v["price"], "change_pct": v["price"] / q.price - 1, "time": v["time"],
+                         "source": "Alpaca", "estimate": bool(v.get("estimate"))}
+                self._ext[q.ticker] = (now, q.ext)
 
     def fx(self, frm: str, to: str) -> Optional[float]:
         """Units of `to` per 1 `frm`."""

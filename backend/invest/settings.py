@@ -54,6 +54,9 @@ DEFAULTS: dict[str, Any] = {
         "senate_terms_accepted": False,    # the Senate disclosure site's terms (no commercial use, credit rating or fundraising)
         "sec_contact_name": "",            # the SEC requires a name and contact email on automated requests
         "sec_contact_email": "",
+        # optional night-session prices (alpaca.py): the user's own free Alpaca key; empty = off, the app works without it
+        "alpaca_key_id": "",
+        "alpaca_secret": "",
     },
 }
 
@@ -77,6 +80,9 @@ def public_settings(s: dict) -> dict:
     keys = (out.get("agent") or {}).get("keys") or {}
     for k, v in list(keys.items()):
         keys[k] = (MASK + str(v)[-4:]) if v else ""
+    src = out.get("sources") or {}
+    if src.get("alpaca_secret"):
+        src["alpaca_secret"] = MASK + str(src["alpaca_secret"])[-4:]
     return out
 
 
@@ -90,6 +96,9 @@ def update_settings(db: DB, patch: dict) -> dict:
     if isinstance(keys, dict):
         for k in [k for k, v in keys.items() if isinstance(v, str) and v.startswith(MASK)]:
             keys.pop(k)
+    src = (patch or {}).get("sources")
+    if isinstance(src, dict) and isinstance(src.get("alpaca_secret"), str) and src["alpaca_secret"].startswith(MASK):
+        src.pop("alpaca_secret")
     cur = _merge(db.get_json("settings", {}), patch)
     unknown = set(patch) - set(DEFAULTS)
     if unknown:
@@ -117,6 +126,10 @@ def update_settings(db: DB, patch: dict) -> dict:
     email = str(merged["sources"].get("sec_contact_email") or "").strip()
     if email and not re.match(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$", email):
         raise ValueError("SEC contact email does not look like an email address")
+    for k in ("alpaca_key_id", "alpaca_secret"):
+        v = merged["sources"].get(k)
+        if not isinstance(v, str) or (v.strip() and not re.match(r"^[A-Za-z0-9_\-/+=.]{8,200}$", v.strip())):
+            raise ValueError("Alpaca key ID and secret: paste them as Alpaca shows them (letters and digits)")
     if "base_currency" in cur:
         cur["base_currency"] = merged["base_currency"] = str(merged["base_currency"]).upper()
     db.set_json("settings", cur)

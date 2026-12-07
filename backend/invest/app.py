@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import config
+from . import alpaca, config
 from .chat import ChatRunner, status as chat_status
 from .db import DB
 from .portfolio import Portfolio
@@ -284,7 +284,8 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     api_token = api_token or os.environ.get("INVEST_API_TOKEN") or None
     db = db or DB(config.db_path())
     provider = provider or YFinanceProvider()
-    cache = QuoteCache(provider, ttl=float(get_settings(db)["refresh_seconds"]))
+    night = alpaca.Night(lambda: get_settings(db))
+    cache = QuoteCache(provider, ttl=float(get_settings(db)["refresh_seconds"]), night=night)
     pf = Portfolio(db, cache)
     reports = Reports(db)
 
@@ -799,6 +800,11 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
             bad(e)
         cache.ttl = float(s["refresh_seconds"])
         return public_settings(s)
+
+    @app.post("/api/sources/alpaca/check")
+    async def alpaca_check():
+        """Settings' "Test" button for the optional night-price key (one small request to Alpaca)."""
+        return await run(alpaca.check, get_settings(db))
 
     # ---------------------------------------------------------------- reports (from the AI advisor)
     @app.get("/api/reports")

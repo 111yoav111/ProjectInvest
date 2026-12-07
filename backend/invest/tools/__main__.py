@@ -95,7 +95,8 @@ def _db():
 def _portfolio(db=None):
     from ..portfolio import Portfolio
     from ..prices import QuoteCache, YFinanceProvider
-    return Portfolio(db or _db(), QuoteCache(YFinanceProvider()))
+    from .fresh import night_source
+    return Portfolio(db or _db(), QuoteCache(YFinanceProvider(), night=night_source()))
 
 
 def cmd_portfolio() -> dict:

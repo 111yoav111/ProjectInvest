@@ -398,6 +398,15 @@ describe("review findings (phone)", () => {
     await b.importData({ v: 1, next_id: 1, txs: [], cash: {}, assets: {}, watchlist: [], settings: { base_currency: "ILS" } });
     expect((await b.settings()).base_currency).toBe("ILS");      // a phone backup brings its own settings
   });
+  it("an Alpaca key never leaves in a backup, and a restored backup keeps this device's key", async () => {
+    const b = new LocalBackend();
+    await b.patchSettings({ sources: { alpaca_key_id: "PKTESTKEY1", alpaca_secret: "abcdefghij1234" } });
+    const out = await b.exportData();
+    expect(JSON.stringify(out)).not.toContain("abcdefghij1234");
+    expect(JSON.stringify(out)).not.toContain("PKTESTKEY1");
+    await b.importData({ ...out, settings: { base_currency: "ILS" } });
+    expect((await b.settings()).sources?.alpaca_secret).toBe("abcdefghij1234");
+  });
 });
 
 // ---------------------------------------------------------------- stock splits (same cases as tests/test_splits.py)

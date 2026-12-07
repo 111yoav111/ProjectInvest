@@ -9,6 +9,7 @@ export type Holding = {
   market_state?: MarketState; market_time?: number | null;
   ext_session?: ExtSession | null; ext_price?: number | null; ext_change_pct?: number | null; ext_change?: number | null;
   ext_time?: number | null;
+  ext_via?: string | null;              // where a night price came from when not Yahoo ("Alpaca", "Alpaca, estimate")
   quote_time?: number | null;           // when this price was fetched
 };
 export type MarketState = "open" | "pre" | "post" | "night" | "closed" | "24h";
@@ -48,7 +49,7 @@ export type StockDetail = {
   ticker: string; name: string; exchange: string | null; currency: string; kind: string | null;
   sector: string | null; industry: string | null;
   quote: { price: number; prev_close: number | null; change_pct: number | null; market_state?: MarketState | null;
-           market_time?: number | null; ext?: { session: ExtSession; price: number; change_pct: number; time: number } | null } | null;
+           market_time?: number | null; ext?: { session: ExtSession; price: number; change_pct: number; time: number; source?: string; estimate?: boolean } | null } | null;
   day?: { high: number | null; low: number | null; volume: number | null } | null;
   range_52w?: [number, number] | null;
   stats?: { ret_1m: number | null; ret_3m: number | null; ret_1y: number | null; off_high: number | null; volatility: number | null } | null;
@@ -283,7 +284,8 @@ export type Settings = {
            alerts: { enabled: boolean; move_pct: number; news: boolean }; default_universe: string;
            preopen?: { enabled: boolean; time: string } };   // PC: the pre-open brief (New York time, weekdays)
   agent: { allow_portfolio_edits: "never" | "on_request"; web_chat: boolean; provider?: string; models?: Record<string, string>; keys?: Record<string, string> };
-  sources?: { senate_terms_accepted: boolean; sec_contact_name: string; sec_contact_email: string };
+  sources?: { senate_terms_accepted: boolean; sec_contact_name: string; sec_contact_email: string;
+             alpaca_key_id?: string; alpaca_secret?: string };   // optional night prices (the user's own key)
 };
 
 export type Source = { title?: string; url: string };
@@ -388,6 +390,8 @@ export interface Backend {
   unwatch(t: string): Promise<unknown>;
   settings(): Promise<Settings>;
   patchSettings(p: Record<string, unknown>): Promise<Settings>;
+  /** Settings' test of the optional Alpaca night-price key. */
+  alpacaCheck?(): Promise<{ ok: boolean; message: string }>;
   reports(): Promise<ReportMeta[]>;
   report(id: number): Promise<Report>;
   deleteReport(id: number): Promise<unknown>;
@@ -480,6 +484,7 @@ export class ServerBackend implements Backend {
   unwatch = (t: string) => this.req("DELETE", `/api/watchlist/${encodeURIComponent(t)}`);
   settings = () => this.req<Settings>("GET", "/api/settings");
   patchSettings = (p: Record<string, unknown>) => this.req<Settings>("PATCH", "/api/settings", p);
+  alpacaCheck = () => this.req<{ ok: boolean; message: string }>("POST", "/api/sources/alpaca/check", {});
   reports = () => this.req<ReportMeta[]>("GET", "/api/reports");
   report = (id: number) => this.req<Report>("GET", `/api/reports/${id}`);
   deleteReport = (id: number) => this.req("DELETE", `/api/reports/${id}`);
@@ -544,6 +549,7 @@ export const api: Omit<Backend, "kind"> = {
   unwatch: (t) => active.unwatch(t),
   settings: () => active.settings(),
   patchSettings: (p) => active.patchSettings(p),
+  alpacaCheck: () => active.alpacaCheck ? active.alpacaCheck() : Promise.reject(new Error("Not available here")),
   reports: () => active.reports(),
   report: (id) => active.report(id),
   deleteReport: (id) => active.deleteReport(id),
