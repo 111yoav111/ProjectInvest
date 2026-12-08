@@ -362,6 +362,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
       else if (e.altKey && e.code === "KeyM") { e.preventDefault(); pickTool("measure"); }
       else if (e.altKey && e.code === "KeyR") { e.preventDefault(); chart.current?.timeScale().fitContent(); }
       else if (e.altKey && e.code === "KeyI") { e.preventDefault(); setPicker(true); }
+      else if (e.altKey && e.key === "Enter") { e.preventDefault(); fullRef.current(); }
       else if (e.key === "Delete" && draw.list.length) commit(draw.list.slice(0, -1));
     };
     window.addEventListener("keydown", k);
@@ -775,6 +776,14 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
     });
   };
   const full = () => (document.fullscreenElement ? document.exitFullscreen() : page.current?.requestFullscreen())?.catch(() => undefined);
+  const fullRef = useRef(full);
+  fullRef.current = full;
+  const [isFull, setIsFull] = useState(false);
+  useEffect(() => {
+    const on = () => setIsFull(!!page.current && document.fullscreenElement === page.current);
+    document.addEventListener("fullscreenchange", on);
+    return () => document.removeEventListener("fullscreenchange", on);
+  }, []);
 
   const { bars, times } = shown;
   const hi = Math.min(hover ?? bars.length - 1, bars.length - 1);          // a hover from the previous bars must not point past these
@@ -877,7 +886,7 @@ export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
         <div className="spacer" />
         <button className="btn sm ghost" onClick={() => chart.current?.timeScale().fitContent()} title="Show all bars (Alt+R)">Fit</button>
         <button className="btn sm ghost" onClick={shot} title="Save the chart as a PNG image">Snapshot</button>
-        <button className="btn sm ghost" onClick={full} title="Full screen">⛶</button>
+        <button className={`btn sm ghost ${isFull ? "on" : ""}`} onClick={full} aria-pressed={isFull} title={isFull ? "Leave full screen (Esc)" : "Full screen (Alt+Enter)"}>⛶ {isFull ? "Exit" : "Full screen"}</button>
         <button className={`btn sm ghost ${panel ? "on" : ""}`} onClick={() => setPanel(!panel)} aria-pressed={panel} title="Side panel">☰</button>
       </div>
 

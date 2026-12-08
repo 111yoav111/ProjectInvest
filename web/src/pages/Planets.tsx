@@ -175,15 +175,39 @@ export function Planets({ holdings, base, onReload, onAsk }: {
       else setOpen({ kind: "sector", id: d.id });
     }
   };
-  const wheel = (e: React.WheelEvent) => {
-    const f = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+  // The wheel zooms the planet, never the page: React's wheel handler is passive (it cannot stop the page scrolling),
+  // so a native listener with { passive: false } does it. A trackpad's small steps zoom a little, a mouse notch ~15%.
+  const wheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+    const f = Math.exp(-Math.max(-300, Math.min(300, dy)) * 0.0012);
     const s = svg.current!.getBoundingClientRect(), u = (2 * VIEW) / Math.min(s.width, s.height);
     const vx = (e.clientX - s.left - s.width / 2) * u, vy = (e.clientY - s.top - s.height / 2) * u;
-    setCam((c) => {
+    queueCam((c) => {
       const k = Math.max(0.6, Math.min(8, c.k * f));
       return { k, x: vx - ((vx - c.x) * k) / c.k, y: vy - ((vy - c.y) * k) / c.k };
     });
   };
+  const wheelRef = useRef(wheel);
+  wheelRef.current = wheel;
+  const hasSvg = !!data;
+  useEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const on = (e: WheelEvent) => wheelRef.current(e);
+    el.addEventListener("wheel", on, { passive: false });
+    return () => el.removeEventListener("wheel", on);
+  }, [hasSvg]);
+
+  // full screen (PC): the planet, its bar and side panel fill the screen; Esc leaves
+  const root = useRef<HTMLDivElement>(null);
+  const [isFull, setIsFull] = useState(false);
+  useEffect(() => {
+    const on = () => setIsFull(document.fullscreenElement === root.current && !!root.current);
+    document.addEventListener("fullscreenchange", on);
+    return () => document.removeEventListener("fullscreenchange", on);
+  }, []);
+  const full = () => (document.fullscreenElement ? document.exitFullscreen() : root.current?.requestFullscreen())?.catch(() => undefined);
 
   // ------------------------------------------------------------------ saved planets
   const saveList = (list: Saved[]) => planetApi.save(list).then(setSaved).catch(() => undefined);
@@ -243,7 +267,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   const dragOut = drag && (drag.kind === "stock" || drag.kind === "sector") && drag.moved > 6;
 
   return (
-    <div className="planets">
+    <div className="planets" ref={root}>
       <div className="pl-bar">
         <div className="pl-chips" role="tablist" aria-label="Planets">
           {all.map((p) => (
@@ -260,6 +284,11 @@ export function Planets({ holdings, base, onReload, onAsk }: {
           <button type="button" className={tool === "lasso" ? "on" : ""} aria-pressed={tool === "lasso"} title="Circle an area (or hold Shift and drag)" onClick={() => setTool(tool === "lasso" ? "move" : "lasso")}>◌ Circle</button>
           <button type="button" className={showLinks ? "on" : ""} aria-pressed={showLinks} title="Lines between stocks (and sectors) that move together beyond the market"
                   onClick={toggleLinks}>⟋ Links</button>
+          {!phone && document.fullscreenEnabled && (
+            <button type="button" className={isFull ? "on" : ""} aria-pressed={isFull} title={isFull ? "Leave full screen (Esc)" : "Full screen"} onClick={full}>
+              ⛶ {isFull ? "Exit" : "Full screen"}
+            </button>
+          )}
         </div>
       </div>
 
@@ -269,7 +298,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
             <svg ref={svg} viewBox={`${-VIEW} ${-VIEW} ${2 * VIEW} ${2 * VIEW}`} className="pl-svg" role="group" aria-label={`${planet.name}: ${members.length} stocks`}
                  onPointerDownCapture={touchDown} onPointerUpCapture={touchUp} onPointerCancelCapture={touchUp}
                  onPointerDown={(e) => { if (!pinch.current) down(e, "pan"); }} onPointerMove={(e) => { if (!touchMove(e) && !pinch.current) move(e); }}
-                 onPointerUp={up} onPointerCancel={up} onWheel={wheel}
+                 onPointerUp={up} onPointerCancel={up}
                  onDoubleClick={() => setCam({ x: 0, y: 0, k: 1 })}>
               <defs>
                 <radialGradient id="pl-body" cx="38%" cy="32%" r="75%">
