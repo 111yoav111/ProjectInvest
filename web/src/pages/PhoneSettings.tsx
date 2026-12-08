@@ -18,7 +18,8 @@ import { pcAddress, sendToPc } from "../qrSend";
 const QrScan = lazy(() => import("../components/QrScan").then((m) => ({ default: m.QrScan })));
 
 
-export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void }) {
+/** `onSourceChanged(done?)`: reload the data; `done` is shown after it (this page is drawn anew while it reloads). */
+export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: string) => void }) {
   const id = useId();
   const [look, setLook] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -80,8 +81,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
       const text = isNative() ? (await Clipboard.read()).value : await navigator.clipboard.readText();
       if (!confirm("Replace this phone's portfolio with the backup from the clipboard?")) return;
       await localBackend.importData(JSON.parse((await decodeTransfer(text)) ?? text));
-      onSourceChanged();
-      note("bk", "Restored.");
+      onSourceChanged("Restored.");
     } catch (e) { note("bk", `Restore failed: ${(e as Error).message}`); }
   }
 
@@ -91,11 +91,13 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
     try {
       const json = await decodeTransfer(code);
       if (!json) throw new Error("This is not a ProjectInvest transfer code.");
-      const d = JSON.parse(json) as { txs: unknown[] };
-      if (!confirm(`Replace this phone's portfolio with the PC's (${d.txs.length} ${d.txs.length === 1 ? "trade" : "trades"})?`)) return note("bk", "Nothing changed.");
+      const d = JSON.parse(json) as { txs: { ticker?: string }[] };
+      const names = [...new Set(d.txs.map((t) => t.ticker).filter(Boolean))];
+      const list = names.slice(0, 8).join(", ") + (names.length > 8 ? ` and ${names.length - 8} more` : "");
+      if (!confirm(`Replace this phone's portfolio with the one in the QR code (${d.txs.length} ${d.txs.length === 1 ? "trade" : "trades"}${list ? `: ${list}` : ""})?\n\n`
+        + "This can't be undone: Copy backup first if you may want this phone's portfolio back.")) return note("bk", "Nothing changed.");
       await localBackend.importData(JSON.parse(json));
-      onSourceChanged();
-      note("bk", "Done: the PC's portfolio is on this phone.");
+      onSourceChanged("Done: the portfolio from the QR code is on this phone.");
     } catch (e) { note("bk", `Import failed: ${(e as Error).message}`); }
   }
 
@@ -106,11 +108,12 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
     try {
       const data = await localBackend.exportData();
       const n = data.txs.length;
-      if (!confirm(`Send this phone's portfolio (${n} ${n === 1 ? "trade" : "trades"}) to the PC at ${pc.host}? The PC shows it before importing.`)) return note("bk", "Nothing sent.");
+      if (!confirm(`Send this phone's portfolio (${n} ${n === 1 ? "trade" : "trades"}, encrypted) to the PC at ${pc.host}?\n\n`
+        + `Check that the PC's window shows "This PC: ${pc.host}" under the QR code. The PC shows it before importing.`)) return note("bk", "Nothing sent.");
       note("bk", "Sending…");
-      await sendToPc(pc.url, await encodeTransfer(data));
+      await sendToPc(pc, await encodeTransfer(data));
       note("bk", "Sent: check the PC, where Import shows it.");
-    } catch (e) { note("bk", `Send failed: ${(e as Error).message} Is the phone on the same Wi-Fi as the PC?`); }
+    } catch (e) { note("bk", `Send failed: ${(e as Error).message}`); }
   }
 
   async function testConnection() {

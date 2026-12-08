@@ -17,13 +17,15 @@ straight from Yahoo, the same source as the PC app.
 3. Open **ProjectInvest** → **Import** and paste your holdings, a broker CSV, or a transfer code from
    the PC (PC: **Portfolio → Export → Copy code**). Or **+ Add holding** for one at a time.
    The other way works the same: phone **Export → Copy code**, then **Import** on the PC.
-   Or by QR code: on the PC **Settings → Backup & move → Move by QR code** (or the "QR code…" button in Export
-   or Import), on the phone **Settings → Privacy & backup → Scan from PC**. Only the phone uses a camera.
+   Or by QR code: on the PC **Settings → Backup & move → Move by QR code…** (or "QR code for the phone…" in
+   Export, "QR code from the phone…" in Import), on the phone **Settings → Privacy & backup → Scan from PC**.
+   Only the phone uses a camera.
    - **Export** (PC → phone): replaces the phone's portfolio with the PC's (a large one comes as a few codes the
-     PC shows in turn).
-   - **Import** (phone → PC): the code holds a one-time address on the PC's Wi-Fi; the phone asks, then sends its
-     portfolio there, and the PC shows it in Import before saving. Same Wi-Fi needed; the phone sends only to a
-     home-network address.
+     PC shows in turn). The phone lists the stocks first; it can't be undone, so **Copy backup** first if needed.
+   - **Import** (phone → PC): the code holds a one-time address on the PC's home network and a key. The phone
+     shows the PC's address (check it matches "This PC" under the code), asks, then sends its portfolio
+     encrypted with that key; the PC shows it in Import before saving. Same Wi-Fi needed, and the PC's firewall
+     must allow its port (8766; the PC's window shows how). The phone sends only to a home-network address.
    The camera is asked for only when you scan, and its picture never leaves the phone.
 
 Everything stays in the app's private storage: no Google cloud backup (it's switched off),

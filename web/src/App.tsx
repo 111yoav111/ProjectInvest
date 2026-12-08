@@ -327,7 +327,7 @@ export default function App() {
   }, [settings, load]);
 
   const reload = useCallback(() => { load(true); setTick((t) => t + 1); }, [load]);
-  const sourceChanged = useCallback(async () => {
+  const sourceChanged = useCallback(async (done?: string) => {
     setSnap(null);
     await offline.clearCache();                 // the saved snapshot belonged to the other data source
     const dev = await getDevice();
@@ -335,6 +335,7 @@ export default function App() {
     try { setSettings(await api.settings()); } catch (e) { setErr((e as Error).message); }
     await load(true);
     setTick((t) => t + 1);
+    if (done) setNotice(done);
   }, [load]);
   // Age of the prices on screen: the oldest price used (a saved one when the data source is unreachable),
   // not when the page was put together.
