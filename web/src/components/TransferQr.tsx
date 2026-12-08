@@ -97,9 +97,28 @@ function ExportQr() {
   );
 }
 
+type Receive = { id: string; url: string; port: number; fixed: boolean };
+
+/** How to let the phone through this PC's firewall: the port, and a ready ufw line for this network (Linux). */
+function FirewallHelp({ rx }: { rx: Receive }) {
+  const ip = /^http:\/\/(\d+\.\d+\.\d+)\.\d+:/.exec(rx.url)?.[1];
+  return (
+    <details className="small muted" style={{ marginTop: 10 }}>
+      <summary>The phone says "Send failed"? Allow port {rx.port} in this PC's firewall</summary>
+      <p style={{ margin: "6px 0" }}>
+        The phone reaches this PC on TCP port <b>{rx.port}</b>, from your home network only.
+        {!rx.fixed && <> (Port 8766 is in use by another program, so this code uses another port that changes each time.)</>}
+      </p>
+      <p style={{ margin: "6px 0" }}>Linux (ufw), once:</p>
+      <code className="qr-cmd">sudo ufw allow from {ip ? `${ip}.0/24` : "<your network>/24"} to any port {rx.port} proto tcp</code>
+      <p style={{ margin: "6px 0" }}>Windows: allow ProjectInvest on private networks when it asks (or in Windows Security → Firewall → Allow an app).</p>
+    </details>
+  );
+}
+
 /** Phone → PC: a one-time address for the phone to send its portfolio to. */
 function ImportQr({ onCode }: { onCode: (code: string) => void }) {
-  const [rx, setRx] = useState<{ id: string; url: string } | null>(null);
+  const [rx, setRx] = useState<Receive | null>(null);
   const [state, setState] = useState<"starting" | "waiting" | "expired" | "error">("starting");
   const [err, setErr] = useState<string | null>(null);
   const [round, setRound] = useState(0);
@@ -115,7 +134,7 @@ function ImportQr({ onCode }: { onCode: (code: string) => void }) {
         else setState("expired");
       } catch { if (alive) timer = window.setTimeout(poll, 2000); }
     };
-    req<{ id: string; url: string }>("POST", "/api/qr/receive").then((r) => {
+    req<Receive>("POST", "/api/qr/receive").then((r) => {
       if (!alive) { req("DELETE", `/api/qr/receive/${r.id}`).catch(() => {}); return; }
       id = r.id; setRx(r); setState("waiting");
       timer = window.setTimeout(poll, 1000);
@@ -147,9 +166,9 @@ function ImportQr({ onCode }: { onCode: (code: string) => void }) {
         </div>
       )}
       <p className="small muted" style={{ margin: "10px 0 0" }}>
-        The phone and this PC must be on the same Wi-Fi. If Windows asks whether to let ProjectInvest use private networks, allow it.
-        Nothing is saved until you press Import.
+        The phone and this PC must be on the same Wi-Fi. Nothing is saved until you press Import.
       </p>
+      {rx && state === "waiting" && <FirewallHelp rx={rx} />}
     </>
   );
 }

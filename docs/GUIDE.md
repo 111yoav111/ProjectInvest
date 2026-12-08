@@ -90,7 +90,9 @@ actually had, or today's holdings valued back in time).
   - *Import: phone → PC*: a code with a one-time address on this PC's Wi-Fi. The phone sends its portfolio
     there and the usual Import preview opens; nothing is saved until you press Import. The address takes
     one upload, closes after 5 minutes or five wrong tries, and keeps what it gets in memory only.
-    Both devices must be on the same Wi-Fi (Windows may ask to allow the app on private networks).
+    Both devices must be on the same Wi-Fi. The phone reaches the PC on TCP port 8766 (`INVEST_QR_PORT` changes
+    it): allow it once from your home network in the PC's firewall (the window shows the exact `ufw` line on
+    Linux; Windows asks to allow the app on private networks).
 
 There are three ways to enter a holding, and you can mix them per stock:
 

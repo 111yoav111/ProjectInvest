@@ -1683,3 +1683,4 @@ tr:focus-within .row-actions { opacity: 1; }
 .qr-box { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .qr-svg { width: min(360px, 80vw); height: auto; border-radius: 10px; display: block; }
 .qr-steps { display: flex; align-items: center; gap: 10px; text-align: center; max-width: 420px; }
+.qr-cmd { display: block; padding: 6px 8px; border-radius: 6px; background: var(--surface-2); user-select: all; overflow-wrap: anywhere; }

@@ -1,5 +1,6 @@
 """Phone -> PC by QR code: the one-time address (qr_receive.py). Offline: it listens on 127.0.0.1 here."""
 import json
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -31,6 +32,17 @@ def wait_closed(url):
             return True
         time.sleep(0.05)
     return False
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(autouse=True)
+def _any_port(monkeypatch):
+    monkeypatch.setattr(qr_receive, "PORT", 0)      # most tests: any free port (the fixed one has its own tests)
 
 
 @pytest.fixture
@@ -110,3 +122,22 @@ def test_api(db, provider, monkeypatch):
         qr_receive.RECEIVER.stop()
     monkeypatch.setattr(qr_receive, "lan_ip", lambda: None)
     assert c.post("/api/qr/receive").status_code == 400
+
+
+def test_fixed_port_kept_across_new_codes(rx):
+    p = free_port()
+    a = rx.start(host="127.0.0.1", port=p)
+    assert a["port"] == p and a["fixed"] and f":{p}/r/" in a["url"]
+    b = rx.start(host="127.0.0.1", port=p)           # "New code": the old address lets go first, the port stays
+    assert b["port"] == p and b["fixed"]
+    assert post(b["url"], {"code": CODE}) == 200
+
+
+def test_busy_fixed_port_falls_back(rx):
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        p = other.getsockname()[1]
+        s = rx.start(host="127.0.0.1", port=p)
+        assert s["port"] != p and not s["fixed"]
+        assert post(s["url"], {"code": CODE}) == 200

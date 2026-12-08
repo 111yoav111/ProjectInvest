@@ -5,12 +5,15 @@ code (PIT1:…) there. The PC then shows the usual Import preview; nothing is sa
 
 The address is a small separate listener on the PC's own network address (the main app stays on 127.0.0.1):
 - one path, /r/<random token>, POST only; any other request gets 404 and five wrong tries close it;
+- one fixed port (PORT, 8766; INVEST_QR_PORT changes it) so a firewall can allow it once; if that port is busy, any
+  free one (the window then says a firewall may block it);
 - open for five minutes at most, closed after the first good upload or when the window is closed;
 - the body must be a transfer code and nothing else, at most a few MB; it is kept in memory only, never on disk.
 """
 from __future__ import annotations
 
 import hmac
+import os
 import http.server
 import json
 import re
@@ -21,6 +24,7 @@ import time
 from typing import Optional
 
 TTL = 300.0                      # seconds the address stays open
+PORT = int(os.environ.get("INVEST_QR_PORT") or 8766)   # one port to allow in a firewall (the app itself is 8765)
 MAX_BODY = 6_000_000             # bytes: a transfer code is far smaller (the web app caps a backup at 5 M characters)
 MAX_BAD = 5                      # wrong paths or bodies before the address closes
 CODE = re.compile(r"PIT1:[A-Za-z0-9_-]{8,}")
@@ -44,11 +48,11 @@ class Receiver:
         self._lock = threading.Lock()
         self._cur: Optional[dict] = None
 
-    def start(self, host: Optional[str] = None, ttl: float = TTL, now=time.monotonic) -> dict:
+    def start(self, host: Optional[str] = None, ttl: float = TTL, now=time.monotonic, port: Optional[int] = None) -> dict:
         host = host or lan_ip()
         if not host:
             raise RuntimeError("This PC is not on a network the phone can reach (connect it to Wi-Fi or a home network).")
-        self.stop()
+        self.stop(wait=True)                      # the old one lets go of the port first
         token = secrets.token_urlsafe(24)
         st = {"id": secrets.token_hex(8), "token": token, "code": None, "state": "waiting", "bad": 0, "until": now() + ttl}
         recv = self
@@ -113,8 +117,13 @@ class Receiver:
                 self._send(200, {"ok": True})
                 recv._close(st, "received")
 
-        srv = http.server.ThreadingHTTPServer((host, 0), Handler)
-        srv.daemon_threads = True
+        want = PORT if port is None else port
+        try:
+            srv = _Server((host, want), Handler)
+        except OSError:
+            if not want:
+                raise
+            srv = _Server((host, 0), Handler)         # the fixed port is busy: any free one
         st["server"], st["now"] = srv, now
         st["url"] = f"http://{host}:{srv.server_address[1]}/r/{token}"
         threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.25}, daemon=True).start()
@@ -124,9 +133,10 @@ class Receiver:
         st["timer"] = timer
         with self._lock:
             self._cur = st
-        return {"id": st["id"], "url": st["url"], "expires_in": int(ttl)}
+        got = srv.server_address[1]
+        return {"id": st["id"], "url": st["url"], "expires_in": int(ttl), "port": got, "fixed": bool(want) and got == want}
 
-    def _close(self, st: dict, state: str):
+    def _close(self, st: dict, state: str, wait: bool = False):
         with self._lock:
             if st["state"] == "waiting":
                 st["state"] = state
@@ -134,7 +144,10 @@ class Receiver:
         if st.get("timer"):
             st["timer"].cancel()
         if srv:
-            threading.Thread(target=lambda: (srv.shutdown(), srv.server_close()), daemon=True).start()
+            if wait:
+                srv.shutdown(); srv.server_close()
+            else:
+                threading.Thread(target=lambda: (srv.shutdown(), srv.server_close()), daemon=True).start()
 
     def poll(self, rid: str) -> dict:
         """The window asks every second. A received code is handed over once, then forgotten."""
@@ -151,14 +164,20 @@ class Receiver:
             self._close(st, out["state"])
         return out
 
-    def stop(self, rid: Optional[str] = None):
+    def stop(self, rid: Optional[str] = None, wait: bool = False):
         with self._lock:
             st = self._cur
             if not st or (rid is not None and not hmac.compare_digest(st["id"], rid)):
                 return
             self._cur = None
             st["code"] = None
-        self._close(st, "closed")
+        self._close(st, "closed", wait)
+
+
+class _Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    # on Windows SO_REUSEADDR lets a second program take a port that is in use: never there
+    allow_reuse_address = os.name != "nt"
 
 
 RECEIVER = Receiver()
