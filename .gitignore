@@ -42,3 +42,6 @@ packages/pattern_engine/rust_kernel/target/
 .claude/settings.local.json
 *.tsbuildinfo
 
+
+# ---- AI assistant notes: kept on this computer only ----
+CLAUDE.md

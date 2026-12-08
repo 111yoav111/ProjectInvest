@@ -311,7 +311,7 @@ Windows checks run on the `ProjectInvest-PC` branch.
 
 ### Rules for changes
 
-The same rules the project's own AI assistant follows (`CLAUDE.md`):
+The rules every change follows:
 
 - **Checks before every push.** Run `scripts/check.sh` and push only when it ends with "All checks passed."
   A pre-push hook does it for you and refuses a push that fails. Turn it on once per clone:
