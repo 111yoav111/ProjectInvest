@@ -1679,3 +1679,7 @@ tr:focus-within .row-actions { opacity: 1; }
 .pl-news { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .pl-dot { transition: none; } .pl-drawer { animation: none; } }
 
+/* PC → phone by QR code */
+.qr-box { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.qr-svg { width: min(360px, 80vw); height: auto; border-radius: 10px; display: block; }
+.qr-steps { display: flex; align-items: center; gap: 10px; text-align: center; max-width: 420px; }

@@ -20,6 +20,13 @@ that are covered by the BSD Zero Clause License (text below).
 Licensed under the MIT License (text below).
 
 
+3. QR Code Generator for JavaScript (qrcode-generator) 2.0.4
+-----------------------------------------------------------
+Copyright (c) 2009 Kazuhiko Arase. URL: http://www.d-project.com/
+Licensed under the MIT License (text below). Used for the QR code that moves your portfolio to the phone.
+The word 'QR Code' is a registered trademark of DENSO WAVE INCORPORATED.
+
+
 Apache License 2.0
 ------------------
                                  Apache License

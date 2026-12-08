@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import type { Settings } from "../api";
 import { AppearanceStudio } from "../components/AppearanceStudio";
 import { ExportModal } from "../components/ExportModal";
+import { TransferQrModal } from "../components/TransferQr";
 import { phoneUi } from "../device";
 import { NightPrices } from "../components/NightPrices";
 
@@ -165,15 +166,21 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
   );
 }
 
-/** Backup & move: the same Export as on the Portfolio page. */
+/** Backup & move: the same Export as on the Portfolio page, and the phone's QR code. */
 function BackupCard() {
   const [open, setOpen] = useState(false);
+  const [qr, setQr] = useState(false);
   return (
     <div className="card">
       <h2>Backup & move</h2>
-      <p className="sub">Export gives a transfer code (paste it into Portfolio → Import on the phone or another PC), a backup file and a CSV of your holdings.</p>
-      <button className="btn" onClick={() => setOpen(true)}>Export portfolio…</button>
+      <p className="sub">Export gives a transfer code (paste it into Portfolio → Import on the phone or another PC), a backup file and a CSV of your holdings.
+        Or show a QR code and scan it with the phone app.</p>
+      <div className="row">
+        <button className="btn" onClick={() => setOpen(true)}>Export portfolio…</button>
+        <button className="btn" onClick={() => setQr(true)}>Show QR code for the phone…</button>
+      </div>
       {open && <ExportModal onClose={() => setOpen(false)} />}
+      {qr && <TransferQrModal onClose={() => setQr(false)} />}
     </div>
   );
 }
