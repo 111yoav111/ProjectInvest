@@ -2,7 +2,7 @@
 // Stored on this device only.
 import { AppearanceStudio } from "../components/AppearanceStudio";
 import { Info } from "../components/Info";
-import { useEffect, useId, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { Clipboard } from "@capacitor/clipboard";
 import { ServerBackend } from "../api";
 import { getDevice, initBackend, isNative, localBackend, patchDevice, secrets, type Device } from "../device";
@@ -14,10 +14,13 @@ import { decodeTransfer, encodeTransfer } from "../transfer";
 import { guardRecents, lockAvailable, unlock } from "../lock";
 import { checkServerAddress } from "../phoneNet";
 
+const QrScan = lazy(() => import("../components/QrScan").then((m) => ({ default: m.QrScan })));
+
 
 export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void }) {
   const id = useId();
   const [look, setLook] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [d, setD] = useState<Device | null>(null);
   const [srvToken, setSrvToken] = useState("");
   const [ghToken, setGhToken] = useState("");
@@ -81,6 +84,19 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
     } catch (e) { note("bk", `Restore failed: ${(e as Error).message}`); }
   }
 
+  async function fromPc(code: string) {
+    setScanning(false);
+    try {
+      const json = await decodeTransfer(code);
+      if (!json) throw new Error("This is not a ProjectInvest transfer code.");
+      const d = JSON.parse(json) as { txs: unknown[] };
+      if (!confirm(`Replace this phone's portfolio with the PC's (${d.txs.length} ${d.txs.length === 1 ? "trade" : "trades"})?`)) return note("bk", "Nothing changed.");
+      await localBackend.importData(JSON.parse(json));
+      onSourceChanged();
+      note("bk", "Done: the PC's portfolio is on this phone.");
+    } catch (e) { note("bk", `Import failed: ${(e as Error).message}`); }
+  }
+
   async function testConnection() {
     note("net", "Testing…");
     const tests: [string, string][] = [
@@ -138,6 +154,13 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
             <button className="btn" onClick={restore}>Restore from clipboard</button>
           </div>
         )}
+        {d.mode === "phone" && (
+          <div className="row" style={{ marginTop: 6 }}>
+            <button className="btn primary" onClick={() => { note("bk", ""); setScanning(true); }}>Scan from PC</button>
+            <span className="small muted" style={{ alignSelf: "center" }}>The PC shows a QR code in Settings → Backup & move.</span>
+          </div>
+        )}
+        {scanning && <Suspense fallback={null}><QrScan onCode={fromPc} onClose={() => setScanning(false)} /></Suspense>}
         {msg.bk && <p className="small muted">{msg.bk}</p>}
       </div>
 

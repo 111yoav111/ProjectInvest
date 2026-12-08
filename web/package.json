@@ -1,7 +1,7 @@
 {
   "name": "projectinvest-web",
   "private": true,
-  "version": "0.16.2",
+  "version": "0.16.3",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -20,6 +20,7 @@
     "@capacitor/clipboard": "8.0.1",
     "@capacitor/core": "8.6.2",
     "@capacitor/preferences": "8.0.1",
+    "jsqr": "1.4.0",
     "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1",

@@ -79,6 +79,9 @@
     <!-- Alerts on time: set the check alarm again after a restart; ask (once) to check while the phone sleeps. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Settings > Scan from PC: reads the PC's QR code; asked for only when you tap it. Frames stay on the phone. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- The background-runner plugin also declares these; the alerts need none of them, so they are removed. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
