@@ -84,15 +84,19 @@ actually had, or today's holdings valued back in time).
 - **Export** gives a short transfer code: copy it, send it to yourself, and paste it into **Import** on
   the other device (PC or phone). Trades, buy prices, cash and the watchlist all come along. On the PC,
   Export also saves a backup file or a CSV of your holdings.
-- **Move by QR code** (Settings > Backup & move, or the "QR code…" button in Export and Import): the PC shows
-  the code and the phone app scans it (Settings > Scan from PC); the PC never uses a camera.
+- **Move by QR code** (Settings > Backup & move > "Move by QR code…", or "QR code for the phone…" in Export and
+  "QR code from the phone…" in Import): the PC shows the code and the phone app scans it (phone: Settings → Privacy &
+  backup → Scan from PC); the PC never uses a camera.
   - *Export: PC → phone*: your portfolio as QR codes (a larger one is a few codes, shown in turn).
-  - *Import: phone → PC*: a code with a one-time address on this PC's Wi-Fi. The phone sends its portfolio
-    there and the usual Import preview opens; nothing is saved until you press Import. The address takes
-    one upload, closes after 5 minutes or five wrong tries, and keeps what it gets in memory only.
+  - *Import: phone → PC*: a code with a one-time address on this PC's home network and a key made in the page. The
+    phone shows the PC's address, asks, then sends its portfolio there encrypted with that key (AES-256-GCM: the
+    server and the Wi-Fi only see ciphertext). The page decrypts it and the usual Import preview opens; nothing is
+    saved until you press Import. The address takes one upload, closes after 5 minutes or five wrong uploads, drops
+    silent connections, and keeps what it gets in memory only. It opens only on a home-network address (10.x,
+    172.16–31.x, 192.168.x).
     Both devices must be on the same Wi-Fi. The phone reaches the PC on TCP port 8766 (`INVEST_QR_PORT` changes
-    it): allow it once from your home network in the PC's firewall (the window shows the exact `ufw` line on
-    Linux; Windows asks to allow the app on private networks).
+    it): allow it once from your home network in the PC's firewall (the window shows a ready `ufw` line for Linux;
+    Windows asks to allow the app on private networks).
 
 There are three ways to enter a holding, and you can mix them per stock:
 

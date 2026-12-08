@@ -196,7 +196,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
       {exporting && <Suspense fallback={null}><ExportModal onClose={() => setExporting(false)} onQr={() => { setExporting(false); setQr("export"); }} /></Suspense>}
       {importing && <Suspense fallback={null}><ImportModal key={received} snap={snap} initialText={received} onSaved={onReload}
                                                                        onClose={() => { setImporting(false); setReceived(""); }}
-                                                                       onQr={() => { setImporting(false); setQr("import"); }} /></Suspense>}
+                                                                       onQr={() => { setImporting(false); setReceived(""); setQr("import"); }} /></Suspense>}
       {qr && <Suspense fallback={null}><TransferQrModal start={qr} onCode={fromPhone} onClose={() => setQr(null)} /></Suspense>}
       {cash && <CashModal snap={snap} onClose={() => setCash(false)} onSaved={onReload} />}
     </>

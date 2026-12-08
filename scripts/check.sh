@@ -38,7 +38,7 @@ if [ -z "${CI:-}" ] && git rev-parse --git-dir >/dev/null 2>&1; then
   changed=$(for f in $changed; do [ -f "$f" ] && echo "$f"; done)
   if [ -n "$changed" ]; then
     step "new or changed tests, 10 times: $(echo $changed)"
-    for i in $(seq 10); do "$PY" -m pytest -q -x -p no:cacheprovider $changed >/dev/null || { echo "Run $i failed: a test depends on timing"; "$PY" -m pytest -q -x -p no:cacheprovider $changed; exit 1; }; done
+    for i in $(seq 10); do "$PY" -m pytest -q -x -p no:cacheprovider $changed >/dev/null || { echo "Run $i of 10 failed (passed before): look for timing, threads or test order"; "$PY" -m pytest -q -x -p no:cacheprovider $changed; exit 1; }; done
     echo "10 of 10 passed"
   fi
 fi

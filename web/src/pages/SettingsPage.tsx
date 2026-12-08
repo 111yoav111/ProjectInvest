@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useId, useState } from "react";
 import { api, type Settings, type Snapshot } from "../api";
 import { AppearanceStudio } from "../components/AppearanceStudio";
 import { ExportModal } from "../components/ExportModal";
-import { TransferQrModal } from "../components/TransferQr";
+const TransferQrModal = lazy(() => import("../components/TransferQr").then((m) => ({ default: m.TransferQrModal })));
 const ImportModal = lazy(() => import("../components/ImportModal").then((m) => ({ default: m.ImportModal })));
 import { phoneUi } from "../device";
 import { NightPrices } from "../components/NightPrices";
@@ -174,7 +174,7 @@ function BackupCard() {
   const [got, setGot] = useState<{ code: string; snap: Snapshot } | null>(null);     // the phone sent its portfolio
   const [err, setErr] = useState("");
   const fromPhone = useCallback((code: string) => {
-    setQr(false);
+    setQr(false); setErr("");
     api.portfolio().then((snap) => setGot({ code, snap })).catch((e) => setErr((e as Error).message));
   }, []);
   return (
@@ -188,7 +188,7 @@ function BackupCard() {
       </div>
       {open && <ExportModal onClose={() => setOpen(false)} onQr={() => { setOpen(false); setQr(true); }} />}
       {err && <div className="err" role="alert">{err}</div>}
-      {qr && <TransferQrModal onCode={fromPhone} onClose={() => setQr(false)} />}
+      {qr && <Suspense fallback={null}><TransferQrModal onCode={fromPhone} onClose={() => setQr(false)} /></Suspense>}
       {got && <Suspense fallback={null}><ImportModal snap={got.snap} initialText={got.code} onSaved={() => undefined} onClose={() => setGot(null)} /></Suspense>}
     </div>
   );

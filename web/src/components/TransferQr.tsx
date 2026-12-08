@@ -1,13 +1,15 @@
 // Move by QR code (PC only). The PC shows the codes; only the phone uses a camera.
 // - Export (PC → phone): the portfolio's transfer code as QR codes. A small portfolio is one code; a larger one is a few,
 //   shown in turn (src/qrParts.ts) until the phone has them all. Made on this PC and shown on screen only.
-// - Import (phone → PC): one QR code with a one-time address on this PC's Wi-Fi (backend: qr_receive.py). The phone
-//   scans it and sends its portfolio there; the usual Import preview then shows it before anything is saved.
+// - Import (phone → PC): one QR code with a one-time address on this PC's Wi-Fi (backend: qr_receive.py) and a key made
+//   in this page (src/qrCrypt.ts). The phone sends its portfolio there, encrypted; this page decrypts it and the usual
+//   Import preview shows it before anything is saved.
 import { useEffect, useMemo, useState } from "react";
 import qrcode from "qrcode-generator";
 import { getBackend } from "../api";
 import { buildBackup, encodeTransfer } from "../transfer";
 import { qrParts } from "../qrParts";
+import { newKey, unseal } from "../qrCrypt";
 import { Modal } from "./Modals";
 
 const STEP_MS = 450;                        // per part: long enough for a phone to read one in a pass
@@ -97,41 +99,54 @@ function ExportQr() {
   );
 }
 
-type Receive = { id: string; url: string; port: number; fixed: boolean };
+type Receive = { id: string; url: string; host: string; port: number; configured: number; fixed: boolean };
+type ImportState = "starting" | "waiting" | "expired" | "closed" | "error";
 
-/** How to let the phone through this PC's firewall: the port, and a ready ufw line for this network (Linux). */
+/** How to let the phone through this PC's firewall: the port, and a ready ufw line (Linux). */
 function FirewallHelp({ rx }: { rx: Receive }) {
-  const ip = /^http:\/\/(\d+\.\d+\.\d+)\.\d+:/.exec(rx.url)?.[1];
+  // a /24 is what almost every home router uses; on another network the user puts in their own
+  const net = /^192\.168\.\d+\./.test(rx.host) ? rx.host.replace(/\.\d+$/, ".0/24") : "<your home network>";
   return (
     <details className="small muted" style={{ marginTop: 10 }}>
-      <summary>The phone says "Send failed"? Allow port {rx.port} in this PC's firewall</summary>
-      <p style={{ margin: "6px 0" }}>
-        The phone reaches this PC on TCP port <b>{rx.port}</b>, from your home network only.
-        {!rx.fixed && <> (Port 8766 is in use by another program, so this code uses another port that changes each time.)</>}
-      </p>
-      <p style={{ margin: "6px 0" }}>Linux (ufw), once:</p>
-      <code className="qr-cmd">sudo ufw allow from {ip ? `${ip}.0/24` : "<your network>/24"} to any port {rx.port} proto tcp</code>
+      <summary>The phone says it can't reach the PC? Allow port {rx.port} in this PC's firewall</summary>
+      {rx.fixed ? <>
+        <p style={{ margin: "6px 0" }}>The phone reaches this PC on TCP port <b>{rx.port}</b>. Allow it once, from your home network only.</p>
+        <p style={{ margin: "6px 0" }}>Linux (ufw):</p>
+        <code className="qr-cmd">sudo ufw allow from {net} to any port {rx.port} proto tcp</code>
+      </> : (
+        <p style={{ margin: "6px 0" }}>
+          Port {rx.configured || "(none set)"} is in use by another program, so this code uses port {rx.port}, which changes
+          every time and can't be allowed once. Close the program using port {rx.configured}, or start ProjectInvest with
+          another fixed port (INVEST_QR_PORT), then make a new code.
+        </p>
+      )}
       <p style={{ margin: "6px 0" }}>Windows: allow ProjectInvest on private networks when it asks (or in Windows Security → Firewall → Allow an app).</p>
     </details>
   );
 }
 
-/** Phone → PC: a one-time address for the phone to send its portfolio to. */
+/** Phone → PC: a one-time address for the phone to send its portfolio to, with a key only the QR code carries. */
 function ImportQr({ onCode }: { onCode: (code: string) => void }) {
   const [rx, setRx] = useState<Receive | null>(null);
-  const [state, setState] = useState<"starting" | "waiting" | "expired" | "error">("starting");
+  const [key, setKey] = useState("");
+  const [state, setState] = useState<ImportState>("starting");
   const [err, setErr] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   useEffect(() => {
     let alive = true, id = "", timer = 0;
-    setRx(null); setState("starting"); setErr(null);
+    const k = newKey();                   // made here, in this page: the server never sees it
+    setRx(null); setKey(k); setState("starting"); setErr(null);
     const poll = async () => {
       try {
         const r = await req<{ state: string; code?: string }>("GET", `/api/qr/receive/${id}`);
         if (!alive) return;
-        if (r.code) { alive = false; id = ""; onCode(r.code); return; }
+        if (r.code) {
+          alive = false; id = "";
+          try { onCode(await unseal(r.code, k)); } catch (e) { setErr((e as Error).message); setState("closed"); }
+          return;
+        }
         if (r.state === "waiting") timer = window.setTimeout(poll, 1000);
-        else setState("expired");
+        else setState(r.state === "expired" ? "expired" : "closed");
       } catch { if (alive) timer = window.setTimeout(poll, 2000); }
     };
     req<Receive>("POST", "/api/qr/receive").then((r) => {
@@ -144,24 +159,26 @@ function ImportQr({ onCode }: { onCode: (code: string) => void }) {
       if (id) req("DELETE", `/api/qr/receive/${id}`).catch(() => {});
     };
   }, [round, onCode]);
-  const qr = useMemo(() => (rx ? qrPath(`PIR1:${rx.url}`) : null), [rx]);
+  const qr = useMemo(() => (rx && key ? qrPath(`PIR1:${rx.url}#${key}`) : null), [rx, key]);
   return (
     <>
       <p className="sub" style={{ margin: "0 0 12px" }}>
         On the phone open <b>Settings → Privacy & backup → Scan from PC</b> and point it at this code. The phone sends its
-        portfolio straight to this PC over your Wi-Fi; you then see what came in and choose whether to import it.
+        portfolio straight to this PC over your Wi-Fi, encrypted; you then see what came in and choose whether to import it.
       </p>
       {err && <div className="err" role="alert">{err}</div>}
       {state === "starting" && <div className="skeleton" style={{ height: 320 }} />}
-      {qr && state === "waiting" && (
+      {qr && rx && state === "waiting" && (
         <div className="qr-box">
           <QrSvg qr={qr} label="QR code: this PC's one-time address" />
-          <div className="qr-steps small muted">Waiting for the phone… This code works once, for 5 minutes.</div>
+          <div className="qr-steps small muted"><span>This PC: <b>{rx.host}</b>. The phone shows this address before it sends. The code works once, for 5 minutes.</span></div>
         </div>
       )}
-      {state === "expired" && (
+      {(state === "expired" || state === "closed") && (
         <div className="qr-box">
-          <p className="muted" style={{ margin: 0 }}>This code has expired.</p>
+          <p className="muted" style={{ margin: 0 }}>
+            {state === "expired" ? "This code has expired." : "This code was closed (it was used, or got too many wrong tries)."}
+          </p>
           <button type="button" className="btn sm" onClick={() => setRound((x) => x + 1)}>New code</button>
         </div>
       )}
