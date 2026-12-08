@@ -8,7 +8,8 @@ import { buildBackup, downloadText, encodeTransfer, holdingsCsv } from "../trans
 import { Modal } from "./Modals";
 import { localDay } from "../format";
 
-export function ExportModal({ onClose }: { onClose: () => void }) {
+/** `onQr`: the PC's "QR code…" button (Move by QR code); the phone has no such button. */
+export function ExportModal({ onClose, onQr }: { onClose: () => void; onQr?: () => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [code, setCode] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -56,6 +57,7 @@ export function ExportModal({ onClose }: { onClose: () => void }) {
             {phone && typeof navigator.share === "function" && <button className="btn sm" onClick={share}>Share…</button>}
             {!phone && <button className="btn sm" onClick={() => downloadText(`projectinvest-${date}.json`, JSON.stringify(data, null, 1), "application/json")}>Download backup file</button>}
             {!phone && <button className="btn sm ghost" onClick={() => downloadText(`projectinvest-holdings-${date}.csv`, holdingsCsv(data), "text/csv")}>Holdings as CSV</button>}
+            {onQr && <button className="btn sm ghost" onClick={onQr}>QR code for the phone…</button>}
           </div>
           <div role="status">{msg && <p className="small muted" style={{ margin: "8px 0 0" }}>{msg}</p>}</div>
         </>

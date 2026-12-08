@@ -13,16 +13,15 @@ import { setHideAmounts } from "../format";
 import { decodeTransfer, encodeTransfer } from "../transfer";
 import { guardRecents, lockAvailable, unlock } from "../lock";
 import { checkServerAddress } from "../phoneNet";
+import { pcAddress, sendToPc } from "../qrSend";
 
 const QrScan = lazy(() => import("../components/QrScan").then((m) => ({ default: m.QrScan })));
-const TransferQrModal = lazy(() => import("../components/TransferQr").then((m) => ({ default: m.TransferQrModal })));
 
 
 export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void }) {
   const id = useId();
   const [look, setLook] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [showQr, setShowQr] = useState(false);
   const [d, setD] = useState<Device | null>(null);
   const [srvToken, setSrvToken] = useState("");
   const [ghToken, setGhToken] = useState("");
@@ -88,6 +87,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
 
   async function fromPc(code: string) {
     setScanning(false);
+    if (code.startsWith("PIR1:")) return toPc(code);
     try {
       const json = await decodeTransfer(code);
       if (!json) throw new Error("This is not a ProjectInvest transfer code.");
@@ -97,6 +97,20 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
       onSourceChanged();
       note("bk", "Done: the PC's portfolio is on this phone.");
     } catch (e) { note("bk", `Import failed: ${(e as Error).message}`); }
+  }
+
+  /** Phone → PC: the PC's "Import" QR code holds a one-time address on its Wi-Fi; send this phone's portfolio there. */
+  async function toPc(text: string) {
+    const pc = pcAddress(text);
+    if (!pc) return note("bk", "That QR code is not a PC address on your home network: nothing was sent.");
+    try {
+      const data = await localBackend.exportData();
+      const n = data.txs.length;
+      if (!confirm(`Send this phone's portfolio (${n} ${n === 1 ? "trade" : "trades"}) to the PC at ${pc.host}? The PC shows it before importing.`)) return note("bk", "Nothing sent.");
+      note("bk", "Sending…");
+      await sendToPc(pc.url, await encodeTransfer(data));
+      note("bk", "Sent: check the PC, where Import shows it.");
+    } catch (e) { note("bk", `Send failed: ${(e as Error).message} Is the phone on the same Wi-Fi as the PC?`); }
   }
 
   async function testConnection() {
@@ -159,11 +173,9 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
         {d.mode === "phone" && (
           <div className="row" style={{ marginTop: 6 }}>
             <button className="btn primary" onClick={() => { note("bk", ""); setScanning(true); }}>Scan from PC</button>
-            <button className="btn" onClick={() => { note("bk", ""); setShowQr(true); }}>Show QR for PC</button>
           </div>
         )}
-        {d.mode === "phone" && <p className="small muted" style={{ margin: "6px 0 0" }}>PC → phone: the PC shows a QR code in Settings → Backup & move. Phone → PC: show yours to the PC's camera (PC: Portfolio → Import → Scan QR code).</p>}
-        {showQr && <Suspense fallback={null}><TransferQrModal onClose={() => setShowQr(false)} /></Suspense>}
+        {d.mode === "phone" && <p className="small muted" style={{ margin: "6px 0 0" }}>On the PC open Settings → Backup & move → Move by QR code, then scan it here. Export brings the PC's portfolio to this phone; Import sends this phone's to the PC (same Wi-Fi).</p>}
         {scanning && <Suspense fallback={null}><QrScan onCode={fromPc} onClose={() => setScanning(false)} /></Suspense>}
         {msg.bk && <p className="small muted">{msg.bk}</p>}
       </div>

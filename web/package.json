@@ -1,7 +1,7 @@
 {
   "name": "projectinvest-web",
   "private": true,
-  "version": "0.16.4",
+  "version": "0.16.5",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -22,7 +22,6 @@
     "@capacitor/preferences": "8.0.1",
     "jsqr": "1.4.0",
     "pdfjs-dist": "6.5.438",
-    "qrcode-generator": "2.0.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recharts": "3.11.0"
