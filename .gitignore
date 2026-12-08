@@ -45,3 +45,6 @@ web/android/
 # start files made by start.py for each computer (only that system's own)
 /start.sh
 /start.bat
+
+# ---- AI assistant notes: kept on this computer only ----
+CLAUDE.md

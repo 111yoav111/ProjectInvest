@@ -70,9 +70,12 @@ class Receiver:
                 self.wfile.write(data)
 
             def _refuse(self):
+                # the state changes before the answer goes out, so whoever sees the 404 also sees it closed
                 with recv._lock:
                     st["bad"] += 1
                     close = st["bad"] >= MAX_BAD
+                    if close and st["state"] == "waiting":
+                        st["state"] = "closed"
                 self._send(404, {"error": "not found"})
                 if close:
                     recv._close(st, "closed")

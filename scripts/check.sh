@@ -30,6 +30,19 @@ for d in $DATES; do
   INVEST_TEST_TODAY=$d "$PY" -m pytest -q -p no:cacheprovider tests
 done
 
+# New or changed tests run 10 more times here: a test that depends on timing (threads, sockets, a slower Windows
+# runner) must fail on this computer, before the push, not in CI. Skipped in CI itself.
+if [ -z "${CI:-}" ] && git rev-parse --git-dir >/dev/null 2>&1; then
+  base=$(git rev-parse -q --verify origin/ProjectInvest-PC || git rev-parse HEAD~1)
+  changed=$( { git diff --name-only "$base" -- 'tests/test_*.py'; git ls-files --others --exclude-standard -- 'tests/test_*.py'; } | sort -u)
+  changed=$(for f in $changed; do [ -f "$f" ] && echo "$f"; done)
+  if [ -n "$changed" ]; then
+    step "new or changed tests, 10 times: $(echo $changed)"
+    for i in $(seq 10); do "$PY" -m pytest -q -x -p no:cacheprovider $changed >/dev/null || { echo "Run $i failed: a test depends on timing"; "$PY" -m pytest -q -x -p no:cacheprovider $changed; exit 1; }; done
+    echo "10 of 10 passed"
+  fi
+fi
+
 step "pattern engine tests"
 (cd packages/pattern_engine && "$PY" -m pytest -q)
 step "intraday timing tests"
