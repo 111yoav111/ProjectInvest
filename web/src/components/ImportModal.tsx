@@ -1,11 +1,14 @@
 // Add many holdings at once: paste or drop anything (broker CSV, spreadsheet rows,
 // typed lines, a ProjectInvest backup), check the preview, import.
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api, type Snapshot } from "../api";
 import { importTrades, parseImport, type ImportRow } from "../importer";
 import { decodeTransfer } from "../transfer";
 import { localDay, num, price } from "../format";
 import { Modal } from "./Modals";
+import { phoneUi } from "../device";
+
+const QrScan = lazy(() => import("./QrScan").then((m) => ({ default: m.QrScan })));
 
 type Row = ImportRow & { name?: string | null; state: "new" | "checking" | "ok" | "unknown" | "saving" | "saved" | "error"; error?: string; skip?: boolean };
 
@@ -19,8 +22,11 @@ async function pool<T>(items: T[], n: number, fn: (x: T, i: number) => Promise<v
   }));
 }
 
-export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClose: () => void; onSaved: () => void }) {
+/** `scan`: open the camera at once to read the phone's QR code (PC Settings > Backup & move). */
+export function ImportModal({ snap, onClose, onSaved, scan = false }: { snap: Snapshot; onClose: () => void; onSaved: () => void; scan?: boolean }) {
   const [text, setText] = useState("");
+  const [scanning, setScanning] = useState(scan);
+  const canScan = !phoneUi() && !!navigator.mediaDevices?.getUserMedia;     // the phone scans from Settings > Scan from PC
   const [rows, setRows] = useState<Row[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ ok: number; failed: number } | null>(null);
@@ -125,6 +131,7 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
             <button type="button" className="btn sm" onClick={() => file.current?.click()}>Choose a file…</button>
             <input ref={file} type="file" accept=".csv,.tsv,.txt,.json,text/*" hidden onChange={(e) => readFile(e.target.files?.[0])} />
             <button className="btn sm ghost" onClick={async () => { try { setText(await navigator.clipboard.readText()); } catch { /* blocked: paste by hand */ } }}>Paste from clipboard</button>
+            {canScan && <button type="button" className="btn sm ghost" onClick={() => setScanning(true)} title="Read the phone's QR code (phone: Settings → Show QR for PC) with this computer's camera">Scan QR code…</button>}
             <span className="muted small" style={{ marginLeft: "auto" }}>
               {parsed.format === "empty" ? "Nothing leaves this device." : <>
                 Found <b>{parsed.rows.length}</b> {parsed.rows.length === 1 ? "line" : "lines"}
@@ -203,6 +210,7 @@ export function ImportModal({ snap, onClose, onSaved }: { snap: Snapshot; onClos
           </div>
         </>
       )}
+      {scanning && <Suspense fallback={null}><QrScan onCode={(c) => { setScanning(false); setText(c); }} onClose={() => setScanning(false)} /></Suspense>}
     </Modal>
   );
 }

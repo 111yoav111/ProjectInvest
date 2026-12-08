@@ -15,12 +15,14 @@ import { guardRecents, lockAvailable, unlock } from "../lock";
 import { checkServerAddress } from "../phoneNet";
 
 const QrScan = lazy(() => import("../components/QrScan").then((m) => ({ default: m.QrScan })));
+const TransferQrModal = lazy(() => import("../components/TransferQr").then((m) => ({ default: m.TransferQrModal })));
 
 
 export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void }) {
   const id = useId();
   const [look, setLook] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [showQr, setShowQr] = useState(false);
   const [d, setD] = useState<Device | null>(null);
   const [srvToken, setSrvToken] = useState("");
   const [ghToken, setGhToken] = useState("");
@@ -157,9 +159,11 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: () => void
         {d.mode === "phone" && (
           <div className="row" style={{ marginTop: 6 }}>
             <button className="btn primary" onClick={() => { note("bk", ""); setScanning(true); }}>Scan from PC</button>
-            <span className="small muted" style={{ alignSelf: "center" }}>The PC shows a QR code in Settings → Backup & move.</span>
+            <button className="btn" onClick={() => { note("bk", ""); setShowQr(true); }}>Show QR for PC</button>
           </div>
         )}
+        {d.mode === "phone" && <p className="small muted" style={{ margin: "6px 0 0" }}>PC → phone: the PC shows a QR code in Settings → Backup & move. Phone → PC: show yours to the PC's camera (PC: Portfolio → Import → Scan QR code).</p>}
+        {showQr && <Suspense fallback={null}><TransferQrModal onClose={() => setShowQr(false)} /></Suspense>}
         {scanning && <Suspense fallback={null}><QrScan onCode={fromPc} onClose={() => setScanning(false)} /></Suspense>}
         {msg.bk && <p className="small muted">{msg.bk}</p>}
       </div>
