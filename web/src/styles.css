@@ -1246,6 +1246,8 @@ tr:focus-within .row-actions { opacity: 1; }
 
 /* feature: planets (PC and phone) */
 .planets { display: flex; flex-direction: column; gap: 12px; }
+.planets:fullscreen { background: var(--page); padding: 14px 18px; overflow: auto; }
+.planets:fullscreen .pl-stage { max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); }
 .pl-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .pl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .pl-chip { display: inline-flex; align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; }
@@ -1260,7 +1262,7 @@ tr:focus-within .row-actions { opacity: 1; }
 .pl-modes button.on { background: var(--surface-3); color: var(--text); }
 .pl-main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
 @media (max-width: 900px) { .pl-main { grid-template-columns: 1fr; } }
-.pl-stage { position: relative; aspect-ratio: 1 / 1; max-height: calc(100vh - 190px); width: 100%; margin: 0 auto;
+.pl-stage { position: relative; aspect-ratio: 1 / 1; overscroll-behavior: contain; max-height: calc(100vh - 190px); width: 100%; margin: 0 auto;
   background: radial-gradient(circle at 50% 50%, #15122b 0%, var(--page) 70%); border-radius: var(--radius); overflow: hidden; }
 .pl-stage::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .5;
   background-image: radial-gradient(1px 1px at 12% 18%, #fff8, transparent), radial-gradient(1px 1px at 78% 12%, #fff6, transparent),
@@ -1399,3 +1401,4 @@ tr:focus-within .row-actions { opacity: 1; }
 .pl-date { color: #9fd0ff; font-size: 12px; }
 .pl-news { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .pl-dot { transition: none; } .pl-drawer { animation: none; } }
+
