@@ -1,9 +1,11 @@
 import { AiConnect } from "../components/AiConnect";
-import { useId, useState } from "react";
-import type { Settings } from "../api";
+import { lazy, Suspense, useId, useState } from "react";
 import { AppearanceStudio } from "../components/AppearanceStudio";
 import { ExportModal } from "../components/ExportModal";
 import { TransferQrModal } from "../components/TransferQr";
+import { api, type Settings, type Snapshot } from "../api";
+
+const ImportModal = lazy(() => import("../components/ImportModal").then((m) => ({ default: m.ImportModal })));
 import { phoneUi } from "../device";
 import { NightPrices } from "../components/NightPrices";
 
@@ -170,17 +172,24 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
 function BackupCard() {
   const [open, setOpen] = useState(false);
   const [qr, setQr] = useState(false);
+  const [scanSnap, setScanSnap] = useState<Snapshot | null>(null);       // phone → PC: the Import preview, camera first
+  const [note, setNote] = useState("");
+  const scan = () => { setNote(""); api.portfolio().then(setScanSnap).catch((e) => setNote((e as Error).message)); };
   return (
     <div className="card">
       <h2>Backup & move</h2>
       <p className="sub">Export gives a transfer code (paste it into Portfolio → Import on the phone or another PC), a backup file and a CSV of your holdings.
-        Or show a QR code and scan it with the phone app.</p>
+        Or move it by QR code: show one for the phone, or scan the phone's (phone: Settings → Show QR for PC) with this computer's camera.</p>
       <div className="row">
         <button className="btn" onClick={() => setOpen(true)}>Export portfolio…</button>
         <button className="btn" onClick={() => setQr(true)}>Show QR code for the phone…</button>
+        <button className="btn" onClick={scan}>Scan the phone's QR code…</button>
       </div>
+      {note && <p className="small muted" role="status">{note}</p>}
       {open && <ExportModal onClose={() => setOpen(false)} />}
       {qr && <TransferQrModal onClose={() => setQr(false)} />}
+      {scanSnap && <Suspense fallback={null}><ImportModal snap={scanSnap} scan onClose={() => setScanSnap(null)}
+                                                          onSaved={() => setNote("Imported: open Portfolio to see it.")} /></Suspense>}
     </div>
   );
 }

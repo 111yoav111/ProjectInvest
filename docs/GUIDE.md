@@ -392,8 +392,9 @@ Claude Code asks before running each tool command. To pre-approve the read-only 
 
 The same app runs on Android with **no server**: the portfolio lives on the phone, and prices come
 straight from Yahoo. It has Portfolio, Watchlist, Timing and Insiders; the advisor is PC only. Moving
-your portfolio across takes one transfer code (Export here, Import there), or point the phone at this
-PC with **My PC server** mode.
+your portfolio across takes one transfer code (Export here, Import there), a QR code either way (PC → phone:
+Settings > Backup & move > Show QR code for the phone; phone → PC: the phone's Settings > Show QR for PC, read with
+this PC's webcam in Portfolio > Import > Scan QR code), or point the phone at this PC with **My PC server** mode.
 
 The phone app is built from the [`ProjectInvest-Phone`](../../../tree/ProjectInvest-Phone) branch (same
 screens, plus the Android project). Install, modes and setup are in that branch's `docs/PHONE.md`.
