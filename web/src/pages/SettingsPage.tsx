@@ -1,10 +1,9 @@
 import { AiConnect } from "../components/AiConnect";
-import { lazy, Suspense, useId, useState } from "react";
+import { lazy, Suspense, useCallback, useId, useState } from "react";
+import { api, type Settings, type Snapshot } from "../api";
 import { AppearanceStudio } from "../components/AppearanceStudio";
 import { ExportModal } from "../components/ExportModal";
 import { TransferQrModal } from "../components/TransferQr";
-import { api, type Settings, type Snapshot } from "../api";
-
 const ImportModal = lazy(() => import("../components/ImportModal").then((m) => ({ default: m.ImportModal })));
 import { phoneUi } from "../device";
 import { NightPrices } from "../components/NightPrices";
@@ -168,28 +167,29 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
   );
 }
 
-/** Backup & move: the same Export as on the Portfolio page, and the phone's QR code. */
+/** Backup & move: the same Export as on the Portfolio page, and Move by QR code (both ways; the phone scans). */
 function BackupCard() {
   const [open, setOpen] = useState(false);
   const [qr, setQr] = useState(false);
-  const [scanSnap, setScanSnap] = useState<Snapshot | null>(null);       // phone → PC: the Import preview, camera first
-  const [note, setNote] = useState("");
-  const scan = () => { setNote(""); api.portfolio().then(setScanSnap).catch((e) => setNote((e as Error).message)); };
+  const [got, setGot] = useState<{ code: string; snap: Snapshot } | null>(null);     // the phone sent its portfolio
+  const [err, setErr] = useState("");
+  const fromPhone = useCallback((code: string) => {
+    setQr(false);
+    api.portfolio().then((snap) => setGot({ code, snap })).catch((e) => setErr((e as Error).message));
+  }, []);
   return (
     <div className="card">
       <h2>Backup & move</h2>
       <p className="sub">Export gives a transfer code (paste it into Portfolio → Import on the phone or another PC), a backup file and a CSV of your holdings.
-        Or move it by QR code: show one for the phone, or scan the phone's (phone: Settings → Show QR for PC) with this computer's camera.</p>
+        Or move it by QR code: the PC shows the code, the phone app scans it (either way).</p>
       <div className="row">
         <button className="btn" onClick={() => setOpen(true)}>Export portfolio…</button>
-        <button className="btn" onClick={() => setQr(true)}>Show QR code for the phone…</button>
-        <button className="btn" onClick={scan}>Scan the phone's QR code…</button>
+        <button className="btn" onClick={() => setQr(true)}>Move by QR code…</button>
       </div>
-      {note && <p className="small muted" role="status">{note}</p>}
-      {open && <ExportModal onClose={() => setOpen(false)} />}
-      {qr && <TransferQrModal onClose={() => setQr(false)} />}
-      {scanSnap && <Suspense fallback={null}><ImportModal snap={scanSnap} scan onClose={() => setScanSnap(null)}
-                                                          onSaved={() => setNote("Imported: open Portfolio to see it.")} /></Suspense>}
+      {open && <ExportModal onClose={() => setOpen(false)} onQr={() => { setOpen(false); setQr(true); }} />}
+      {err && <div className="err" role="alert">{err}</div>}
+      {qr && <TransferQrModal onCode={fromPhone} onClose={() => setQr(false)} />}
+      {got && <Suspense fallback={null}><ImportModal snap={got.snap} initialText={got.code} onSaved={() => undefined} onClose={() => setGot(null)} /></Suspense>}
     </div>
   );
 }

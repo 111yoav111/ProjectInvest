@@ -1,96 +1,173 @@
-// The portfolio's transfer code as QR codes for the other device's camera. Both apps use this file:
-// PC → phone (PC Settings > Backup & move) and phone → PC (phone Settings > Show QR for PC, read by the PC's webcam).
-// A small portfolio is one QR code; a larger one is a few, shown in turn (src/qrParts.ts) until the other side has them all.
-// The code is made on this device and shown on screen only: nothing is uploaded.
+// Move by QR code (PC only). The PC shows the codes; only the phone uses a camera.
+// - Export (PC → phone): the portfolio's transfer code as QR codes. A small portfolio is one code; a larger one is a few,
+//   shown in turn (src/qrParts.ts) until the phone has them all. Made on this PC and shown on screen only.
+// - Import (phone → PC): one QR code with a one-time address on this PC's Wi-Fi (backend: qr_receive.py). The phone
+//   scans it and sends its portfolio there; the usual Import preview then shows it before anything is saved.
 import { useEffect, useMemo, useState } from "react";
 import qrcode from "qrcode-generator";
+import { getBackend } from "../api";
 import { buildBackup, encodeTransfer } from "../transfer";
 import { qrParts } from "../qrParts";
 import { Modal } from "./Modals";
-import { phoneUi } from "../device";
 
 const STEP_MS = 450;                        // per part: long enough for a phone to read one in a pass
-const STEP_WEBCAM_MS = 700;                 // a PC's webcam reads slower (focus, light, lower frame rate)
+type Mode = "export" | "import";
+type Qr = { n: number; d: string };
 
 /** One QR code as an SVG path (dark modules on white, with the quiet zone a scanner needs). */
-function QrSvg({ text, label }: { text: string; label: string }) {
-  const { n, d } = useMemo(() => {
-    const q = qrcode(0, "L");
-    q.addData(text, "Byte");
-    q.make();
-    const n = q.getModuleCount();
-    let d = "";
-    for (let r = 0; r < n; r++) {
-      for (let c = 0; c < n; c++) {
-        if (!q.isDark(r, c)) continue;
-        let w = 1;
-        while (c + w < n && q.isDark(r, c + w)) w++;
-        d += `M${c + 4} ${r + 4}h${w}v1h-${w}z`;
-        c += w - 1;
-      }
+function qrPath(text: string): Qr {
+  const q = qrcode(0, "L");
+  q.addData(text, "Byte");
+  q.make();
+  const n = q.getModuleCount();
+  const d: string[] = [];
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (!q.isDark(r, c)) continue;
+      let w = 1;
+      while (c + w < n && q.isDark(r, c + w)) w++;
+      d.push(`M${c + 4} ${r + 4}h${w}v1h-${w}z`);
+      c += w - 1;
     }
-    return { n, d };
-  }, [text]);
+  }
+  return { n, d: d.join("") };
+}
+
+function QrSvg({ qr, label }: { qr: Qr; label: string }) {
+  const s = qr.n + 8;
   return (
-    <svg className="qr-svg" viewBox={`0 0 ${n + 8} ${n + 8}`} role="img" aria-label={label} shapeRendering="crispEdges">
-      <rect width={n + 8} height={n + 8} fill="#fff" />
-      <path d={d} fill="#000" />
+    <svg className="qr-svg" viewBox={`0 0 ${s} ${s}`} role="img" aria-label={label} shapeRendering="crispEdges">
+      <rect width={s} height={s} fill="#fff" />
+      <path d={qr.d} fill="#000" />
     </svg>
   );
 }
 
-export function TransferQrModal({ onClose }: { onClose: () => void }) {
-  const [parts, setParts] = useState<string[] | null>(null);
+function req<T>(method: string, path: string): Promise<T> {
+  const b = getBackend() as unknown as { req?: <R>(m: string, u: string, body?: unknown) => Promise<R> };
+  if (!b.req) return Promise.reject(new Error("Not available here"));
+  return b.req<T>(method, path, method === "POST" ? {} : undefined);
+}
+
+/** PC → phone: the portfolio as QR codes. Every part is drawn once up front, so stepping through them is instant. */
+function ExportQr() {
+  const [qrs, setQrs] = useState<Qr[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
-  const phone = phoneUi();                    // on the phone: shown to the PC's webcam
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const p = qrParts(await encodeTransfer(await buildBackup()));
-        if (alive) setParts(p);
+        const parts = qrParts(await encodeTransfer(await buildBackup()));
+        if (alive) setQrs(parts.map(qrPath));
       } catch (e) { if (alive) setErr((e as Error).message); }
     })();
     return () => { alive = false; };
   }, []);
   useEffect(() => {
-    if (!parts || parts.length < 2 || paused) return;
-    const t = window.setInterval(() => setI((x) => (x + 1) % parts.length), phone ? STEP_WEBCAM_MS : STEP_MS);
+    if (!qrs || qrs.length < 2 || paused) return;
+    const t = window.setInterval(() => setI((x) => (x + 1) % qrs.length), STEP_MS);
     return () => window.clearInterval(t);
-  }, [parts, paused, phone]);
-
-  const many = !!parts && parts.length > 1;
+  }, [qrs, paused]);
+  const many = !!qrs && qrs.length > 1;
   return (
-    <Modal title={phone ? "Move to the PC by QR code" : "Move to the phone by QR code"} onClose={onClose}>
+    <>
+      <p className="sub" style={{ margin: "0 0 12px" }}>
+        On the phone open <b>Settings → Privacy & backup → Scan from PC</b> and point it at this screen.
+        It replaces the phone's portfolio with this one: trades, buy prices, cash and the watchlist.
+      </p>
       {err && <div className="err" role="alert">{err}</div>}
-      {phone ? (
-        <p className="sub" style={{ margin: "0 0 12px" }}>
-          On the PC open <b>Portfolio → Import → Scan QR code</b> (or Settings → Backup & move) and hold this screen up to its
-          camera, 20–30 cm away, with the brightness up. The PC shows what it read before anything is saved.
-        </p>
-      ) : (
-        <p className="sub" style={{ margin: "0 0 12px" }}>
-          On the phone open <b>Settings → Privacy & backup → Scan from PC</b> and point it at this screen.
-          It replaces the phone's portfolio with this one: trades, buy prices, cash and the watchlist.
-        </p>
-      )}
-      {!parts && !err && <div className="skeleton" style={{ height: 320 }} />}
-      {parts && (
+      {!qrs && !err && <div className="skeleton" style={{ height: 320 }} />}
+      {qrs && (
         <div className="qr-box">
-          <QrSvg text={parts[i]} label={many ? `QR code part ${i + 1} of ${parts.length}` : "QR code of your portfolio"} />
+          <QrSvg qr={qrs[i]} label={many ? `QR code part ${i + 1} of ${qrs.length}` : "QR code of your portfolio"} />
           {many && (
             <div className="qr-steps small muted">
-              Part {i + 1} of {parts.length}: the codes change by themselves; {phone ? "keep it in front of the PC's camera until the PC says it has them all." : "keep the phone on them until it says done."}
+              Part {i + 1} of {qrs.length}: the codes change by themselves; keep the phone on them until it says done.
               <button type="button" className="btn sm ghost" onClick={() => setPaused(!paused)}>{paused ? "Play" : "Pause"}</button>
             </div>
           )}
         </div>
       )}
       <p className="small muted" style={{ margin: "10px 0 0" }}>
-        The code holds your amounts and is shown on this screen only: {phone ? "show it to your own PC only." : "show it to your own phone, not to a camera or a screen share."}
+        The code holds your amounts and is shown on this screen only: show it to your own phone, not to a camera or a screen share.
       </p>
+    </>
+  );
+}
+
+/** Phone → PC: a one-time address for the phone to send its portfolio to. */
+function ImportQr({ onCode }: { onCode: (code: string) => void }) {
+  const [rx, setRx] = useState<{ id: string; url: string } | null>(null);
+  const [state, setState] = useState<"starting" | "waiting" | "expired" | "error">("starting");
+  const [err, setErr] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let alive = true, id = "", timer = 0;
+    setRx(null); setState("starting"); setErr(null);
+    const poll = async () => {
+      try {
+        const r = await req<{ state: string; code?: string }>("GET", `/api/qr/receive/${id}`);
+        if (!alive) return;
+        if (r.code) { alive = false; id = ""; onCode(r.code); return; }
+        if (r.state === "waiting") timer = window.setTimeout(poll, 1000);
+        else setState("expired");
+      } catch { if (alive) timer = window.setTimeout(poll, 2000); }
+    };
+    req<{ id: string; url: string }>("POST", "/api/qr/receive").then((r) => {
+      if (!alive) { req("DELETE", `/api/qr/receive/${r.id}`).catch(() => {}); return; }
+      id = r.id; setRx(r); setState("waiting");
+      timer = window.setTimeout(poll, 1000);
+    }).catch((e) => { if (alive) { setErr((e as Error).message); setState("error"); } });
+    return () => {
+      alive = false; window.clearTimeout(timer);
+      if (id) req("DELETE", `/api/qr/receive/${id}`).catch(() => {});
+    };
+  }, [round, onCode]);
+  const qr = useMemo(() => (rx ? qrPath(`PIR1:${rx.url}`) : null), [rx]);
+  return (
+    <>
+      <p className="sub" style={{ margin: "0 0 12px" }}>
+        On the phone open <b>Settings → Privacy & backup → Scan from PC</b> and point it at this code. The phone sends its
+        portfolio straight to this PC over your Wi-Fi; you then see what came in and choose whether to import it.
+      </p>
+      {err && <div className="err" role="alert">{err}</div>}
+      {state === "starting" && <div className="skeleton" style={{ height: 320 }} />}
+      {qr && state === "waiting" && (
+        <div className="qr-box">
+          <QrSvg qr={qr} label="QR code: this PC's one-time address" />
+          <div className="qr-steps small muted">Waiting for the phone… This code works once, for 5 minutes.</div>
+        </div>
+      )}
+      {state === "expired" && (
+        <div className="qr-box">
+          <p className="muted" style={{ margin: 0 }}>This code has expired.</p>
+          <button type="button" className="btn sm" onClick={() => setRound((x) => x + 1)}>New code</button>
+        </div>
+      )}
+      <p className="small muted" style={{ margin: "10px 0 0" }}>
+        The phone and this PC must be on the same Wi-Fi. If Windows asks whether to let ProjectInvest use private networks, allow it.
+        Nothing is saved until you press Import.
+      </p>
+    </>
+  );
+}
+
+/** The window: Export (PC → phone) or Import (phone → PC). `onCode` gets the code the phone sent (for the Import preview). */
+export function TransferQrModal({ start = "export", onCode, onClose }: {
+  start?: Mode; onCode: (code: string) => void; onClose: () => void;
+}) {
+  const [mode, setMode] = useState<Mode>(start);
+  return (
+    <Modal title="Move by QR code" onClose={onClose}>
+      <div className="seg" role="tablist" style={{ marginBottom: 12 }}>
+        <button type="button" role="tab" aria-selected={mode === "export"} className={mode === "export" ? "on" : ""}
+                onClick={() => setMode("export")}>Export: PC → phone</button>
+        <button type="button" role="tab" aria-selected={mode === "import"} className={mode === "import" ? "on" : ""}
+                onClick={() => setMode("import")}>Import: phone → PC</button>
+      </div>
+      {mode === "export" ? <ExportQr /> : <ImportQr onCode={onCode} />}
       <div className="modal-foot"><button className="btn" onClick={onClose}>Close</button></div>
     </Modal>
   );

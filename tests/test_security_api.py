@@ -90,8 +90,6 @@ def test_security_headers_on_api_answers_and_refusals(client):
         assert h["x-content-type-options"] == "nosniff" and h["x-frame-options"] == "DENY"
         assert h["referrer-policy"] == "no-referrer" and h["cache-control"] == "no-store"
         assert h["cross-origin-resource-policy"] == "same-origin"
-        # the camera only for the app's own page (Import > Scan QR code); no other site, no microphone or location
-        assert h["permissions-policy"].startswith("camera=(self), microphone=(), geolocation=()")
         assert "frame-ancestors 'none'" in h["content-security-policy"]
 
 

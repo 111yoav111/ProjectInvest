@@ -84,6 +84,13 @@ actually had, or today's holdings valued back in time).
 - **Export** gives a short transfer code: copy it, send it to yourself, and paste it into **Import** on
   the other device (PC or phone). Trades, buy prices, cash and the watchlist all come along. On the PC,
   Export also saves a backup file or a CSV of your holdings.
+- **Move by QR code** (Settings > Backup & move, or the "QR code…" button in Export and Import): the PC shows
+  the code and the phone app scans it (Settings > Scan from PC); the PC never uses a camera.
+  - *Export: PC → phone*: your portfolio as QR codes (a larger one is a few codes, shown in turn).
+  - *Import: phone → PC*: a code with a one-time address on this PC's Wi-Fi. The phone sends its portfolio
+    there and the usual Import preview opens; nothing is saved until you press Import. The address takes
+    one upload, closes after 5 minutes or five wrong tries, and keeps what it gets in memory only.
+    Both devices must be on the same Wi-Fi (Windows may ask to allow the app on private networks).
 
 There are three ways to enter a holding, and you can mix them per stock:
 
@@ -392,9 +399,9 @@ Claude Code asks before running each tool command. To pre-approve the read-only 
 
 The same app runs on Android with **no server**: the portfolio lives on the phone, and prices come
 straight from Yahoo. It has Portfolio, Watchlist, Timing and Insiders; the advisor is PC only. Moving
-your portfolio across takes one transfer code (Export here, Import there), a QR code either way (PC → phone:
-Settings > Backup & move > Show QR code for the phone; phone → PC: the phone's Settings > Show QR for PC, read with
-this PC's webcam in Portfolio > Import > Scan QR code), or point the phone at this PC with **My PC server** mode.
+your portfolio across takes one transfer code (Export here, Import there), a QR code shown here and scanned
+by the phone (Settings > Backup & move > Move by QR code, either way), or point the phone at this PC with
+**My PC server** mode.
 
 The phone app is built from the [`ProjectInvest-Phone`](../../../tree/ProjectInvest-Phone) branch (same
 screens, plus the Android project). Install, modes and setup are in that branch's `docs/PHONE.md`.

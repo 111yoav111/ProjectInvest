@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useId, useState, type ReactNode } from "react";
+import React, { lazy, Suspense, useCallback, useId, useState, type ReactNode } from "react";
 import { api, type Holding, type Settings, type Snapshot } from "../api";
 import type { Slice } from "../components/Donut";
 
@@ -8,6 +8,7 @@ const HistoryChart = lazy(() => import("../components/HistoryChart").then((m) =>
 // import and export (with their file parsers) load when first opened
 const ExportModal = lazy(() => import("../components/ExportModal").then((m) => ({ default: m.ExportModal })));
 const ImportModal = lazy(() => import("../components/ImportModal").then((m) => ({ default: m.ImportModal })));
+const TransferQrModal = lazy(() => import("../components/TransferQr").then((m) => ({ default: m.TransferQrModal })));
 const ChartSlot = ({ h }: { h: number }) => <div className="skeleton" style={{ height: h }} />;
 import { HoldingsTable } from "../components/HoldingsTable";
 import { CashModal, confirmDeleteHolding, HoldingModal, TradesModal } from "../components/Modals";
@@ -27,6 +28,9 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
   const [cash, setCash] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [qr, setQr] = useState<"export" | "import" | null>(null);     // Move by QR code (from Export or Import)
+  const [received, setReceived] = useState("");                     // a code the phone sent: opens the Import preview
+  const fromPhone = useCallback((code: string) => { setQr(null); setReceived(code); setImporting(true); }, []);
   const cur = snap.base_currency;
   const L = settings.layout;
   // Phone: a shorter header. Cash, Import and Export sit in a "⋯" menu (a native popover; where a WebView has none,
@@ -189,8 +193,11 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
       {adding && <HoldingModal base={cur} onClose={() => setAdding(false)} onSaved={onReload} />}
       {editing && <HoldingModal base={cur} edit={editing} onClose={() => setEditing(null)} onSaved={onReload} />}
       {trades && <TradesModal holding={trades} onClose={() => setTrades(null)} onChanged={onReload} />}
-      {exporting && <Suspense fallback={null}><ExportModal onClose={() => setExporting(false)} /></Suspense>}
-      {importing && <Suspense fallback={null}><ImportModal snap={snap} onClose={() => setImporting(false)} onSaved={onReload} /></Suspense>}
+      {exporting && <Suspense fallback={null}><ExportModal onClose={() => setExporting(false)} onQr={() => { setExporting(false); setQr("export"); }} /></Suspense>}
+      {importing && <Suspense fallback={null}><ImportModal key={received} snap={snap} initialText={received} onSaved={onReload}
+                                                                       onClose={() => { setImporting(false); setReceived(""); }}
+                                                                       onQr={() => { setImporting(false); setQr("import"); }} /></Suspense>}
+      {qr && <Suspense fallback={null}><TransferQrModal start={qr} onCode={fromPhone} onClose={() => setQr(null)} /></Suspense>}
       {cash && <CashModal snap={snap} onClose={() => setCash(false)} onSaved={onReload} />}
     </>
   );

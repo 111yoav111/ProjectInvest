@@ -174,7 +174,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "form-action 'self'; frame-ancestors 'none'")
 SECURITY_HEADERS = [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"no-referrer"),
                     (b"x-frame-options", b"DENY"), (b"cross-origin-opener-policy", b"same-origin"),
-                    (b"permissions-policy", b"camera=(self), microphone=(), geolocation=(), payment=(), usb=()")]   # camera: the phone's QR code (Import)
+                    (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), payment=(), usb=()")]
 DOCS = ("/api/docs", "/api/redoc")         # FastAPI's API pages load their own scripts from a CDN
 
 
@@ -941,6 +941,27 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     async def chat_delete(cid: str):
         runner.stop(cid)
         runner.chats.delete(cid)
+        return {"ok": True}
+
+    # Phone -> PC by QR code: a one-time address on this PC's Wi-Fi for the phone to send its portfolio to
+    # (qr_receive.py). The code stays in memory until the window takes it into the Import preview.
+    @app.post("/api/qr/receive")
+    async def qr_receive_start():
+        from .qr_receive import RECEIVER
+        try:
+            return await run(RECEIVER.start)
+        except (RuntimeError, OSError) as e:
+            bad(ValueError(str(e)))
+
+    @app.get("/api/qr/receive/{rid}")
+    async def qr_receive_poll(rid: Annotated[str, Path(pattern=r"^[0-9a-f]{16}$")]):
+        from .qr_receive import RECEIVER
+        return RECEIVER.poll(rid)
+
+    @app.delete("/api/qr/receive/{rid}")
+    async def qr_receive_stop(rid: Annotated[str, Path(pattern=r"^[0-9a-f]{16}$")]):
+        from .qr_receive import RECEIVER
+        RECEIVER.stop(rid)
         return {"ok": True}
 
     @app.get("/api/health")
