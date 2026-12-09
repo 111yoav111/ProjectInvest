@@ -255,6 +255,8 @@ export type Trade = {
 };
 export type Quote = { ticker: string; price: number; prev_close: number | null; currency: string; change_pct: number | null };
 export type WatchItem = { ticker: string; note: string | null; added_at: string; name: string | null; quote: Quote | null };
+/** A price level to be told about (in the stock's own currency); `*_hit`: when the PC's alert check sent it (null: not yet). */
+export type PriceAlert = { ticker: string; below: number | null; above: number | null; below_hit: string | null; above_hit: string | null };
 export type LookupHit = { ticker: string; name: string | null; exchange: string | null; kind: string; sector?: string | null; industry?: string | null };
 
 export type Profile = {
@@ -369,6 +371,11 @@ export interface Backend {
   watchlist(): Promise<WatchItem[]>;
   watch(ticker: string): Promise<unknown>;
   unwatch(t: string): Promise<unknown>;
+  /** The watchlist item's own note (empty: none). */
+  watchNote?(t: string, note: string): Promise<unknown>;
+  priceAlerts?(): Promise<PriceAlert[]>;
+  /** Both null: no alert for this stock. */
+  setPriceAlert?(t: string, below: number | null, above: number | null): Promise<PriceAlert>;
   settings(): Promise<Settings>;
   patchSettings(p: Record<string, unknown>): Promise<Settings>;
   /** Settings' test of the optional Alpaca night-price key. */
@@ -457,6 +464,10 @@ export class ServerBackend implements Backend {
   watchlist = () => this.req<WatchItem[]>("GET", "/api/watchlist");
   watch = (ticker: string) => this.req("POST", "/api/watchlist", { ticker });
   unwatch = (t: string) => this.req("DELETE", `/api/watchlist/${encodeURIComponent(t)}`);
+  watchNote = (t: string, note: string) => this.req("PATCH", `/api/watchlist/${encodeURIComponent(t)}`, { note });
+  priceAlerts = () => this.req<PriceAlert[]>("GET", "/api/price-alerts");
+  setPriceAlert = (t: string, below: number | null, above: number | null) =>
+    this.req<PriceAlert>("PUT", `/api/price-alerts/${encodeURIComponent(t)}`, { below, above });
   settings = () => this.req<Settings>("GET", "/api/settings");
   patchSettings = (p: Record<string, unknown>) => this.req<Settings>("PATCH", "/api/settings", p);
   alpacaCheck = () => this.req<{ ok: boolean; message: string }>("POST", "/api/sources/alpaca/check", {});
@@ -522,6 +533,9 @@ export const api: Omit<Backend, "kind"> = {
   watchlist: () => active.watchlist(),
   watch: (t) => active.watch(t).finally(watchlistChanged),
   unwatch: (t) => active.unwatch(t).finally(watchlistChanged),
+  watchNote: (t, n) => active.watchNote ? active.watchNote(t, n).finally(watchlistChanged) : Promise.reject(new Error("Not available here")),
+  priceAlerts: () => active.priceAlerts ? active.priceAlerts() : Promise.resolve([]),
+  setPriceAlert: (t, b, a) => active.setPriceAlert ? active.setPriceAlert(t, b, a) : Promise.reject(new Error("Not available here")),
   settings: () => active.settings(),
   patchSettings: (p) => active.patchSettings(p),
   alpacaCheck: () => active.alpacaCheck ? active.alpacaCheck() : Promise.reject(new Error("Not available here")),

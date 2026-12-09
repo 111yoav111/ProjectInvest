@@ -2,10 +2,11 @@
 // key numbers and news. Opened by tapping a holding (pie, legend, list) or a watchlist row.
 import { useEffect, useId, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries, type ThesisCheck, type ThesisCondition, type ThesisInfo } from "../api";
+import { api, getBackend, ServerBackend, STOCK_RANGES, type PriceAlert, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries, type ThesisCheck, type ThesisCondition, type ThesisInfo } from "../api";
 import { confirmDeleteHolding, HoldingModal, Modal, TradesModal } from "../components/Modals";
 import { axisDate, money, pct, price, seriesChange, SESSION_NAME, shares, signedMoney, signedPrice, tipDate, tone, shortDay } from "../format";
 import { RangePicker } from "../components/RangePicker";
+import { LevelsForm, LevelsText } from "../components/PriceLevels";
 import { FamousFunds } from "../components/FamousFunds";
 import { YearlyFigures } from "../components/YearlyFigures";
 import { extLink } from "../safe";
@@ -59,9 +60,12 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
   const [trades, setTrades] = useState(false);
   const [info, setInfo] = useState(false);
   const [watched, setWatched] = useState<boolean | null>(null);     // null = not known yet
+  const [alert, setAlert] = useState<PriceAlert | null>(null);
+  const [levelsOpen, setLevelsOpen] = useState(false);
   useEffect(() => {
     let alive = true;
     api.watchlist().then((w) => alive && setWatched(w.some((x) => x.ticker === ticker))).catch(() => undefined);
+    api.priceAlerts!().then((l) => alive && setAlert(l.find((a) => a.ticker === ticker) ?? null)).catch(() => undefined);
     return () => { alive = false; };
   }, [ticker]);
   async function toggleWatch() {
@@ -115,7 +119,17 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
         {watched !== null && !holding && (
           <button className={`btn sm watch-btn ${watched ? "on" : ""}`} onClick={toggleWatch} aria-pressed={watched}>{watched ? "★ Watching" : "☆ Watch"}</button>
         )}
+        {getBackend().setPriceAlert && (
+          <button className="btn sm" onClick={() => setLevelsOpen((v) => !v)} aria-expanded={levelsOpen} title="Tell me when the price is under or over a level">
+            Price alert{alert && (alert.below != null || alert.above != null) ? " ✓" : ""}</button>
+        )}
       </div>
+      {(levelsOpen || alert) && (
+        <div className="stock-levels">
+          {!levelsOpen && <><LevelsText a={alert} now={d?.quote?.price ?? holding?.price} currency={d?.currency ?? holding?.currency ?? "USD"} /></>}
+          {levelsOpen && <LevelsForm ticker={ticker} a={alert} currency={d?.currency ?? holding?.currency ?? "USD"} onSaved={(a) => setAlert(a)} onClose={() => setLevelsOpen(false)} />}
+        </div>
+      )}
       {err && !d && !holding ? (
         <div className="card empty">
           <h2>No data for {ticker}</h2>
