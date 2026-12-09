@@ -324,6 +324,48 @@ export function historyBuild(args: HistoryArgs): { out: History; frame: Frame | 
            frame: toFrame(dates.slice(first), first, values.slice(first), cols, null, txs, args.start) };
 }
 
+export type DividendRow = { ticker: string; currency: string; year: string; amount: number; payments: number };
+export type DividendYear = { year: string; total: number; complete: boolean };
+export const DIVIDEND_NOTE = (base: string) => "Estimated from your trades: the shares you held the day before each ex-dividend date times the dividend per "
+  + `share, before tax and fees. Totals are in ${base} at today's exchange rates.`;
+
+/** Dividend income per holding and year, estimated from the trades (today's share units) and each stock's dividends per
+ *  share ([ex-date, amount], in its currency): shares held at the end of the day before the ex-date. Each year's total is
+ *  in `base` at today's rates (`rates`: currency -> its price in base); a currency without a rate is left out of the
+ *  total and the year is marked incomplete. The PC's dividend_income, line by line (dividends.test.ts mirrors its tests). */
+export function dividendIncome(txs: Tx[], divs: Record<string, [string, [string, number][]]>, rates: Record<string, number | null>,
+                               base: string, today: string): { base_currency: string; years: DividendYear[]; rows: DividendRow[]; note: string } {
+  const by = new Map<string, Tx[]>();
+  for (const r of txs) by.set(r.ticker, [...(by.get(r.ticker) ?? []), r]);
+  const rows = new Map<string, DividendRow>();
+  for (const tk of Object.keys(divs).sort()) {
+    const [cur, pays] = divs[tk];
+    const trades = [...(by.get(tk) ?? [])].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    for (const [day, amount] of [...pays].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]))) {
+      if (day > today || !trades.length || trades[0].date >= day) continue;
+      let held = 0;
+      for (const r of trades) if (r.date < day) held += r.side === "buy" ? r.shares : -r.shares;
+      if (held <= EPS) continue;
+      const key = `${day.slice(0, 4)}|${tk}`;
+      const row = rows.get(key) ?? { ticker: tk, currency: cur, year: day.slice(0, 4), amount: 0, payments: 0 };
+      rows.set(key, row);
+      row.amount += held * amount;
+      row.payments += 1;
+    }
+  }
+  const years = new Map<string, DividendYear>();
+  for (const row of rows.values()) {
+    const y = years.get(row.year) ?? { year: row.year, total: 0, complete: true };
+    years.set(row.year, y);
+    const rate = row.currency === base ? 1 : rates[row.currency];
+    if (rate == null) y.complete = false;
+    else y.total += row.amount * rate;
+  }
+  return { base_currency: base, years: [...years.values()].sort((a, b) => (a.year < b.year ? 1 : -1)),
+    rows: [...rows.values()].sort((a, b) => Number(b.year) - Number(a.year) || b.amount - a.amount || (a.ticker < b.ticker ? -1 : 1)),
+    note: DIVIDEND_NOTE(base) };
+}
+
 /** Your return since the line's first day, time-weighted (the PC's _twr, same numbers): each day's change of what was held
  *  the day before, chained. Your own buys and sells move the value but not this; a day after holding nothing is no change.
  *  Prices and exchange rates only (no fees, no dividends). */

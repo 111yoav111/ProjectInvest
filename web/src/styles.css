@@ -1238,6 +1238,8 @@ tr:focus-within .row-actions { opacity: 1; }
 
 /* feature: filings card */
 .filings { margin-top: 16px; padding: 16px 20px; }
+.divs-years { flex-wrap: wrap; margin: 0 0 10px; }
+.divs-years b { font-weight: 600; margin-left: 4px; }
 .fil-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .fil-list li { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .fil-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
