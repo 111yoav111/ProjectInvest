@@ -308,3 +308,29 @@ def test_deleting_a_buy_a_sell_needs_is_refused(db, provider):
     with pytest.raises(ValueError):
         pf.delete_trade(b)
     assert len(pf.transactions("AAPL")) == 2
+
+
+# The same days as web/src/local/local.test.ts "your return (time-weighted)": a buy, a buy, a fall, sold out, a pause, back in.
+TWR_PX = [100.0, 110.0, 110.0, 99.0, 100.0, 120.0, 130.0, 143.0]
+TWR_SH = [10.0, 10.0, 20.0, 20.0, 0.0, 0.0, 5.0, 5.0]
+TWR_RET = [0.0, 0.1, 0.1, -0.01, 0.0, 0.0, 0.0, 0.1]
+
+
+def test_your_return_leaves_out_your_own_buys_and_sells():
+    import numpy as np
+    import pandas as pd
+    from invest.portfolio import _twr
+    idx = pd.date_range("2026-03-02", periods=len(TWR_PX), freq="D")
+    p, sh = pd.Series(TWR_PX, index=idx), pd.Series(TWR_SH, index=idx)
+    rate = pd.Series(np.ones(len(idx)), index=idx)
+    ret = _twr(p * sh, {"AAA": (p, rate, sh, "USD")})
+    assert ret.tolist() == pytest.approx(TWR_RET, abs=1e-12)
+
+
+def test_history_actual_points_carry_your_return(db, provider):
+    p = pf(db, provider)
+    p.set_shares("AAPL", 2, 100, date="2025-12-03")
+    pts = p.history("2025-12-01", "actual")["points"]
+    assert pts and pts[0]["ret"] == 0.0
+    # with one holding and no trade after the first day, your return is the price's own change
+    assert pts[-1]["ret"] == pytest.approx(pts[-1]["value"] / pts[0]["value"] - 1, rel=1e-9)

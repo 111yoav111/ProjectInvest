@@ -508,7 +508,8 @@ class Portfolio:
             # few days in (a weekend, a holiday) is not worth a note.
             if k > 0 and (first - idx[0]).days > 7:
                 started_by = sorted(t for t, g in gaps.items() if bool(g[k - 1]))
-        pts = [{"date": d, "value": v} for d, v in zip(total.index.strftime("%Y-%m-%d").tolist(), total.tolist())
+        ret = _twr(total, cols)
+        pts = [{"date": d, "value": v, "ret": r} for d, v, r in zip(total.index.strftime("%Y-%m-%d").tolist(), total.tolist(), ret.tolist())
                if np.isfinite(v)]
         out = {"base_currency": base, "mode": mode, "points": thin(pts), "started_by": started_by}
         return out, _frame(total, cols, trades=by_ticker, start=start)
@@ -689,6 +690,24 @@ def explain(frame: Optional[dict], base: str) -> dict:
     return {**empty, "from": frame["dates"][0], "to": frame["dates"][-1], "start_value": start_value,
             "end_value": frame["line"][-1], "flows": flows, "gain": gain,
             "pct": gain / at_work if at_work > EPS else None, "exact": True, "rows": rows}
+
+
+def _twr(total: pd.Series, cols: dict[str, tuple]) -> np.ndarray:
+    """Your return since the line's first day, time-weighted: each day's change of what was held the day before, chained.
+    Your own buys and sells move the value but not this (a trade counts at that day's close); a day after holding
+    nothing counts as no change. Prices and exchange rates only: fees and dividends are not in it (local/portfolio.ts twr)."""
+    idx = total.index
+    n = len(idx)
+    held = np.zeros(n)                       # day i: the shares held at the end of day i-1, at day i's prices
+    for p, rate, sh, _ in cols.values():
+        p_, r_, s_ = (x.reindex(idx).to_numpy(dtype=float) for x in (p, rate, sh))
+        held[1:] += np.nan_to_num(s_[:-1] * p_[1:] * r_[1:], nan=0.0, posinf=0.0, neginf=0.0)
+    v = total.to_numpy(dtype=float)
+    step = np.ones(n)
+    for i in range(1, n):
+        if v[i - 1] > EPS and np.isfinite(v[i - 1]):
+            step[i] = held[i] / v[i - 1]
+    return np.cumprod(step) - 1.0
 
 
 def _held(idx: pd.DatetimeIndex, rows: list[dict]) -> pd.Series:
