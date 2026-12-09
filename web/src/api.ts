@@ -372,12 +372,18 @@ export type Lobbying = {
 export type LobbyingOverlap = { name: string; district: string; buys: number; sells: number; committees: string[]; issues: string[] };
 export type LobbyingAnswer = { lobbying: Lobbying | null; overlap: LobbyingOverlap[]; partial: boolean; committees_as_of?: string | null };
 
+/** Dividend income per holding and year, estimated from the trades (before tax). `unread`: stocks not read this time. */
+export type Dividends = { base_currency: string; years: { year: string; total: number; complete: boolean }[];
+  rows: { ticker: string; currency: string; year: string; amount: number; payments: number }[]; note: string; unread: string[] };
+
 export interface Backend {
   readonly kind: "server" | "phone";
   portfolio(force?: boolean): Promise<Snapshot>;
   history(range: string, mode: string): Promise<History>;
   /** What moved the portfolio over a range (1D, 1W, 1M, YTD, 1Y, MAX). */
   attribution?(range: string): Promise<Attribution>;
+  /** Dividend income per holding and year, estimated from the trades. */
+  dividends?(): Promise<Dividends>;
   setHolding(h: Record<string, unknown>): Promise<unknown>;
   deleteHolding(t: string): Promise<unknown>;
   trades(t?: string): Promise<Trade[]>;
@@ -472,6 +478,7 @@ export class ServerBackend implements Backend {
     this.req<{ body: ReportBody }>("PATCH", `/api/reports/${rid}/map/${encodeURIComponent(nodeId)}`, { keep });
   history = (range: string, mode: string) => this.req<History>("GET", `/api/history?range=${range}&mode=${mode}`);
   attribution = (range: string) => this.req<Attribution>("GET", `/api/attribution?range=${encodeURIComponent(range)}`);
+  dividends = () => this.req<Dividends>("GET", "/api/dividends");
   setHolding = (h: Record<string, unknown>) => this.req("POST", "/api/holdings", h);
   deleteHolding = (t: string) => this.req("DELETE", `/api/holdings/${encodeURIComponent(t)}`);
   trades = (t?: string) => this.req<Trade[]>("GET", `/api/transactions${t ? `?ticker=${encodeURIComponent(t)}` : ""}`);
@@ -537,6 +544,7 @@ export const api: Omit<Backend, "kind"> = {
   portfolio: (force) => active.portfolio(force),
   history: (r, m) => active.history(r, m),
   attribution: (r) => active.attribution ? active.attribution(r) : Promise.reject(new Error("Not available here")),
+  dividends: () => active.dividends ? active.dividends() : Promise.reject(new Error("Not available here")),
   setHolding: (h) => active.setHolding(h),
   deleteHolding: (t) => active.deleteHolding(t),
   trades: (t) => active.trades(t),
