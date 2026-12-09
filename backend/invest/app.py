@@ -10,6 +10,7 @@ import hmac
 import os
 import json
 import logging
+import threading
 import time
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal, Optional
@@ -429,7 +430,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
 
     @app.get("/api/transactions")
     async def transactions(ticker: Optional[str] = Query(None, max_length=64)):
-        return pf.transactions(ticker)
+        return await run(pf.transactions, ticker)           # can reach Yahoo (splits): never on the event loop
 
     @app.post("/api/transactions")
     async def add_trade(t: TradeIn):
@@ -635,13 +636,19 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         return await run(service.company, _ticker(ticker), year, get_settings(db), quick)
 
     def warm_insiders() -> None:
-        """Once insiders are used, read the holdings' and watchlist's company insiders in the background."""
+        """Once insiders are used, read the holdings' and watchlist's company insiders in the background. Called from
+        async handlers: the holdings are looked up in a thread (it can reach Yahoo for splits), and only when due."""
         from .disclosures import service
-        try:
-            watched = [r["ticker"] for r in db.all("SELECT ticker FROM watchlist")]
-            service.warm([*pf.tickers(), *watched], get_settings(db))
-        except Exception as e:                 # a warm-up never breaks the page that started it
-            log.info("insiders warm-up did not start: %s", e)
+        if not service.warm_due():
+            return
+
+        def job():
+            try:
+                watched = [r["ticker"] for r in db.all("SELECT ticker FROM watchlist")]
+                service.warm([*pf.tickers(), *watched], get_settings(db))
+            except Exception as e:             # a warm-up never breaks the page that started it
+                log.info("insiders warm-up did not start: %s", e)
+        threading.Thread(target=job, daemon=True).start()
 
     @app.get("/api/insiders/marks/{ticker}")
     async def insiders_marks(ticker: str):
@@ -768,7 +775,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         from . import thesis
         t = _ticker(ticker)
         row = thesis.get(db, t)
-        notes = [x["note"] for x in pf.transactions(t) if x.get("side") == "buy" and x.get("note")]
+        notes = [x["note"] for x in await run(pf.transactions, t) if x.get("side") == "buy" and x.get("note")]
         return {"ticker": t, "thesis": row, "review_due": thesis.review_due(row, dt.date.today()) if row else None,
                 "buy_note": notes[-1] if notes else None,
                 "metrics": [{"id": k, **v} for k, v in thesis.METRICS.items()]}

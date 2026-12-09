@@ -116,6 +116,12 @@ _warm = {"at": 0.0, "busy": False}
 WARM_EVERY = 3600
 
 
+def warm_due() -> bool:
+    """Whether a warm-up would start now (a cheap check: callers ask it before looking up the tickers)."""
+    with _lock:
+        return not _warm["busy"] and time.time() - _warm["at"] >= WARM_EVERY
+
+
 def warm(tickers: list[str], settings: Optional[dict]) -> bool:
     """Reads the company insiders of these stocks (the user's holdings and watchlist) in the background, one at a
     time, so their stock pages open with the box filled. At most once an hour; returns True if it started."""
