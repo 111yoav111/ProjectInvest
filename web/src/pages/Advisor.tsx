@@ -21,7 +21,7 @@ export function Advisor({ settings, initialQuestion = "", openReport = null }: {
   const when = (t: string) => {
     const d = sqlTime(t), now = new Date();
     if (!d) return t;
-    return d.toDateString() === now.toDateString() ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return d.toDateString() === now.toDateString() ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   };
   const [building, setBuilding] = useState(false);
   const [mapErr, setMapErr] = useState<string | null>(null);

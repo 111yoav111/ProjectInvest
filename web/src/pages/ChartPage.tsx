@@ -77,8 +77,8 @@ function rangeStats(bars: Bar[], times: number[], a: number, b: number, iv: stri
 
 const fmtTime = (t: number, withTime: boolean) => {
   const d = new Date(t * 1000);                       // chart times are exchange clock times stored as UTC
-  const s = d.toLocaleDateString(undefined, { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" });
-  return withTime ? `${s} ${d.toLocaleTimeString(undefined, { timeZone: "UTC", hour: "2-digit", minute: "2-digit" })}` : s;
+  const s = d.toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" });
+  return withTime ? `${s} ${d.toLocaleTimeString("en-US", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" })}` : s;
 };
 const vol = (v: number) => (v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : String(Math.round(v)));
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -890,7 +890,7 @@ export function ChartPage({ ticker, holding: given, holdings = [], onBack, onAsk
         <button className="btn sm ghost" onClick={() => chart.current?.timeScale().fitContent()} title="Show all bars (Alt+R)">Fit</button>
         <button className="btn sm ghost" onClick={shot} title="Save the chart as a PNG image">Snapshot</button>
         <button className={`btn sm ghost ${isFull ? "on" : ""}`} onClick={full} aria-pressed={isFull} title={isFull ? "Leave full screen (Esc)" : "Full screen (Alt+Enter)"}>⛶ {isFull ? "Exit" : "Full screen"}</button>
-        <button className={`btn sm ghost ${panel ? "on" : ""}`} onClick={() => setPanel(!panel)} aria-pressed={panel} title="Side panel">☰</button>
+        <button className={`btn sm ghost ${panel ? "on" : ""}`} onClick={() => setPanel(!panel)} aria-pressed={panel} title="Side panel" aria-label="Side panel">☰</button>
       </div>
 
       <div className={`pro-body ${panel ? "" : "no-panel"} ${panel && tab === "advisor" ? "wide-panel" : ""}`}>
@@ -1049,10 +1049,10 @@ export function ChartPage({ ticker, holding: given, holdings = [], onBack, onAsk
                 <div key={x.uid} className="pro-item">
                   <button className="link" onClick={() => setEditing(editing === x.uid ? null : x.uid)} title="Settings">{label(def, { ...defaults(def), ...x.params })}</button>
                   <span className="spacer" />
-                  {onAsk && <button className="icon" title="Ask the advisor to teach this indicator on this chart"
+                  {onAsk && <button className="icon" title="Ask the advisor to teach this indicator on this chart" aria-label="Ask the advisor about this indicator"
                                     onClick={() => askAbout(`Teach me ${label(def, { ...defaults(def), ...x.params })} on this chart: what it measures, what it says now, and when it misleads. Show it step by step.`)}>?</button>}
                   <button className="icon" onClick={() => patchInd(x.uid, { hidden: !x.hidden })} title={x.hidden ? "Show" : "Hide"}>{x.hidden ? "◌" : "●"}</button>
-                  <button className="icon" onClick={() => set({ indicators: prefs.indicators.filter((y) => y.uid !== x.uid) })} title="Remove">×</button>
+                  <button className="icon" onClick={() => set({ indicators: prefs.indicators.filter((y) => y.uid !== x.uid) })} title="Remove" aria-label="Remove">×</button>
                   {editing === x.uid && (
                     <div className="pro-params">
                       {def.params.length ? def.params.map((p) => (
@@ -1076,7 +1076,7 @@ export function ChartPage({ ticker, holding: given, holdings = [], onBack, onAsk
               </form>
               {compares.map((c, k) => (
                 <div key={c.t} className="pro-item"><span style={{ color: COMPARE_COLORS[k % COMPARE_COLORS.length] }}>● {c.t}</span>
-                  <span className="spacer" /><button className="icon" onClick={() => setCompares(compares.filter((y) => y.t !== c.t))} title="Remove">×</button></div>
+                  <span className="spacer" /><button className="icon" onClick={() => setCompares(compares.filter((y) => y.t !== c.t))} title="Remove" aria-label="Remove">×</button></div>
               ))}
               {!!compares.length && <p className="muted small">Shown as % change from the first bar on screen.</p>}
             </section>
@@ -1109,7 +1109,7 @@ export function ChartPage({ ticker, holding: given, holdings = [], onBack, onAsk
               {draw.list.map((d) => (
                 <div key={d.id} className="pro-item">
                   <span>{d.kind === "hline" ? `Line at ${price(d.a.p, cur)}` : d.kind === "fib" ? "Fibonacci levels" : "Trend line"}</span>
-                  <span className="spacer" /><button className="icon" onClick={() => commit(draw.list.filter((y) => y.id !== d.id))} title="Remove">×</button>
+                  <span className="spacer" /><button className="icon" onClick={() => commit(draw.list.filter((y) => y.id !== d.id))} title="Remove" aria-label="Remove">×</button>
                 </div>
               ))}
             </section>
