@@ -278,7 +278,7 @@ export default function App() {
         </div>
       )}
       {err && <div className="err">{err}</div>}
-      {notice && <div className="note" role="status" onClick={() => setNotice(null)}>{notice}</div>}
+      {notice && <div className="note note-x" role="status"><span>{notice}</span><button type="button" className="note-close" aria-label="Dismiss" onClick={() => setNotice(null)}>✕</button></div>}
       <div className="shell">
       <main key={window.location.hash} className="page-enter">
       <Suspense fallback={<div className="skeleton" style={{ height: 320 }} />}>

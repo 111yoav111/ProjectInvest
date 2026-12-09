@@ -133,6 +133,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 /* ---------- misc ---------- */
 .err { background: rgba(230, 103, 103, 0.12); border: 1px solid rgba(230, 103, 103, 0.35); color: #f2b0b0; padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; }
 .note { background: rgba(250, 178, 25, 0.10); border: 1px solid rgba(250, 178, 25, 0.30); color: #f5d68f; padding: 10px 12px; border-radius: 8px; font-size: 13px; }
+.note-x { display: flex; align-items: flex-start; gap: 8px; }
+.note-x > span { flex: 1; }
+.note-close { flex: none; min-width: 40px; min-height: 40px; margin: -10px -8px -10px 0; background: none; border: 0; color: inherit; cursor: pointer; font-size: 14px; }
 .empty { text-align: center; padding: 48px 16px; color: var(--text-2); }
 .empty h2 { color: var(--text); }
 .muted { color: var(--muted); }

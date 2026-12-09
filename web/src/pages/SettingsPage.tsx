@@ -16,7 +16,10 @@ const SECTORS = ["Technology", "Healthcare", "Financial Services", "Energy", "In
   "Consumer Defensive", "Communication Services", "Utilities", "Real Estate", "Basic Materials", "Crypto"];
 
 export function SettingsPage({ settings, onSave }: { settings: Settings; onSave: (p: Record<string, unknown>) => Promise<void> }) {
-  const [s, setS] = useState<Settings>(settings);
+  const [s, setRaw] = useState<Settings>(settings);
+  // The fields below save with "Save settings" (the accent and the look save at once): say when some are not saved yet.
+  const [dirty, setDirty] = useState(false);
+  const setS = (n: Settings) => { setRaw(n); setDirty(true); };
   const [look, setLook] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -34,6 +37,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
       const profile = { ...P, configured: !!(P.risk_tolerance && P.horizon) };
       await onSave({ base_currency: s.base_currency, refresh_seconds: Number(s.refresh_seconds), layout: s.layout,
                      profile, scans: s.scans, agent: s.agent, ...(pc ? { sources: src } : {}) });
+      setDirty(false);
       setMsg("Saved.");
       setTimeout(() => setMsg(null), 2000);
     } catch (e) { setErr((e as Error).message); }
@@ -145,12 +149,12 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
           <div className="chips" role="group" aria-labelledby={`${f}-accent`}>
             {([["blue", "Blue", "#3987e5"], ["emerald", "Emerald", "#1fae7a"], ["violet", "Violet", "#8f7cf0"]] as const).map(([k, l, c]) => (
               <button key={k} type="button" className={`chip ${(s.layout.accent ?? "blue") === k ? "on" : ""}`} aria-pressed={(s.layout.accent ?? "blue") === k}
-                      onClick={() => { setS({ ...s, layout: { ...s.layout, accent: k } }); document.documentElement.dataset.accent = k; onSave({ layout: { accent: k } }).catch(() => undefined); }}>
+                      onClick={() => { setRaw({ ...s, layout: { ...s.layout, accent: k } }); document.documentElement.dataset.accent = k; onSave({ layout: { accent: k } }).catch(() => undefined); }}>
                 <span className="swatch" style={{ background: c }} aria-hidden />{l}</button>
             ))}
           </div></div>
-        <div className="field"><label>Appearance</label>
-          <button type="button" className="btn" style={{ alignSelf: "flex-start" }} onClick={() => setLook(true)}>Customize the look…</button></div>
+        {!phoneUi() && <div className="field"><label>Appearance</label>      {/* the phone opens it from its Look tile */}
+          <button type="button" className="btn" style={{ alignSelf: "flex-start" }} onClick={() => setLook(true)}>Customize the look…</button></div>}
         {look && <AppearanceStudio onClose={() => setLook(false)} />}
         <label className="check"><input type="checkbox" checked={s.layout.show_sector_chart} onChange={(e) => setS({ ...s, layout: { ...s.layout, show_sector_chart: e.target.checked } })} /> Second allocation chart</label>
         <label className="check"><input type="checkbox" checked={s.layout.show_history} onChange={(e) => setS({ ...s, layout: { ...s.layout, show_history: e.target.checked } })} /> Value over time</label>
@@ -161,7 +165,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
 
       <div className="row" style={{ alignItems: "center" }}>
         <button type="button" className="btn primary" style={{ flex: "none" }} onClick={save}>Save settings</button>
-        <span className="muted" role="status">{msg}</span>
+        <span className={msg ? "muted" : "warn-text small"} role="status">{msg ?? (dirty ? "Unsaved changes" : "")}</span>
       </div>
     </div>
   );
