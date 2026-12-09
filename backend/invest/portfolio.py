@@ -514,6 +514,19 @@ class Portfolio:
         out = {"base_currency": base, "mode": mode, "points": thin(pts), "started_by": started_by}
         return out, _frame(total, cols, trades=by_ticker, start=start)
 
+    # ------------------------------------------------------------ dividends
+    def dividends(self) -> dict:
+        """Dividend income per holding and year, estimated from the trades (see dividend_income). `unread`: stocks whose
+        dividends could not be read (asked again in 10 minutes)."""
+        base = self.base_currency()
+        txs = self._txs()
+        tickers = sorted({t["ticker"] for t in txs})
+        divs, unread = self.quotes.dividends(tickers)
+        curs = {c for c, _ in divs.values()} - {base}
+        q = self.quotes.get([fx_ticker(c, base) for c in curs]) if curs else {}
+        rates = {c: (q.get(fx_ticker(c, base)).price if q.get(fx_ticker(c, base)) else None) for c in curs}
+        return {**dividend_income(txs, divs, rates, base, dt.date.today().isoformat()), "unread": unread}
+
     # ------------------------------------------------------------ what moved the portfolio
     def attribution(self, start: Optional[str]) -> dict:
         """What moved the portfolio since `start` (None: since the last close, at live prices), per holding, in the base
@@ -690,6 +703,45 @@ def explain(frame: Optional[dict], base: str) -> dict:
     return {**empty, "from": frame["dates"][0], "to": frame["dates"][-1], "start_value": start_value,
             "end_value": frame["line"][-1], "flows": flows, "gain": gain,
             "pct": gain / at_work if at_work > EPS else None, "exact": True, "rows": rows}
+
+
+DIVIDEND_NOTE = ("Estimated from your trades: the shares you held the day before each ex-dividend date times the dividend per "
+                 "share, before tax and fees. Totals are in {base} at today's exchange rates.")
+
+
+def dividend_income(txs: list[dict], divs: dict[str, tuple[str, list[tuple[str, float]]]], rates: dict[str, Optional[float]],
+                    base: str, today: str) -> dict:
+    """Dividend income per holding and year, estimated from the trades (in today's share units) and each stock's dividends
+    per share (ex-date, amount, in its currency): shares held at the end of the day before the ex-date. Each year's total
+    is in `base` at today's rates (`rates`: currency -> its price in base); a currency without a rate is left out of the
+    total and the year is marked incomplete. Same rules as dividendIncome in web/src/local/portfolio.ts."""
+    by: dict[str, list[dict]] = {}
+    for r in txs:
+        by.setdefault(r["ticker"], []).append(r)
+    rows: dict[tuple[str, str], dict] = {}
+    for tk in sorted(divs):
+        cur, pays = divs[tk]
+        trades = sorted(by.get(tk, []), key=lambda r: r["date"])
+        for day, amount in sorted(pays):
+            if day > today or not trades or trades[0]["date"] >= day:
+                continue
+            held = sum(r["shares"] if r["side"] == "buy" else -r["shares"] for r in trades if r["date"] < day)
+            if held <= EPS:
+                continue
+            row = rows.setdefault((day[:4], tk), {"ticker": tk, "currency": cur, "year": day[:4], "amount": 0.0, "payments": 0})
+            row["amount"] += held * amount
+            row["payments"] += 1
+    years: dict[str, dict] = {}
+    for (year, _), row in rows.items():
+        y = years.setdefault(year, {"year": year, "total": 0.0, "complete": True})
+        rate = 1.0 if row["currency"] == base else rates.get(row["currency"])
+        if rate is None:
+            y["complete"] = False
+        else:
+            y["total"] += row["amount"] * rate
+    return {"base_currency": base, "years": sorted(years.values(), key=lambda y: y["year"], reverse=True),
+            "rows": sorted(rows.values(), key=lambda r: (-int(r["year"]), -r["amount"], r["ticker"])),
+            "note": DIVIDEND_NOTE.format(base=base)}
 
 
 def _twr(total: pd.Series, cols: dict[str, tuple]) -> np.ndarray:

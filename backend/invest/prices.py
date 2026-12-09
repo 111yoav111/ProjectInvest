@@ -421,6 +421,21 @@ class YFinanceProvider:
         sp = h["Stock Splits"]
         return [(pd.Timestamp(d).strftime("%Y-%m-%d"), float(r)) for d, r in sp.items() if r and float(r) > 0 and float(r) != 1.0]
 
+    def dividends(self, ticker: str) -> tuple[str, list[tuple[str, float]]]:
+        """Dividends per share as (ex-date, amount) in the major currency unit, and that currency. Raises on a failed
+        lookup (none found is an empty list). Amounts are per today's share (the source adjusts them for splits)."""
+        import yfinance as yf
+        tk = yf.Ticker(ticker)
+        h = tk.history(period="max", interval="1d", actions=True, auto_adjust=False, raise_errors=True)
+        if h is None or h.empty:
+            raise LookupError(f"no price history for {ticker}")
+        raw = (getattr(tk, "history_metadata", None) or {}).get("currency")
+        cur = normalize_currency(raw, None)[0]
+        if "Dividends" not in h.columns:
+            return cur, []
+        return cur, [(pd.Timestamp(d).strftime("%Y-%m-%d"), float(normalize_currency(raw, float(a))[1]))
+                     for d, a in h["Dividends"].items() if a and float(a) > 0]
+
     def search(self, query: str) -> list[dict]:
         return yf_search(query)
 
@@ -556,6 +571,7 @@ class QuoteCache:
         self._inflight: dict[str, threading.Event] = {}               # ticker -> set when its fetch has ended
         self._ext: dict[str, tuple[float, Optional[dict]]] = {}     # last pre/after-hours trade per ticker
         self._splits: dict[str, tuple[float, str, list[tuple[str, float]]]] = {}   # (until, day asked, splits): asked once a day
+        self._divs: dict[str, tuple[float, Optional[tuple[str, list[tuple[str, float]]]]]] = {}   # (until, (currency, dividends) or None: failed)
 
     def get(self, tickers: list[str], force: bool = False) -> dict[str, Quote]:
         tickers = list(dict.fromkeys(tickers))
@@ -641,6 +657,36 @@ class QuoteCache:
                     with self._lock:
                         self._splits[t] = (now + ttl, day, sp)
         return out
+
+    def dividends(self, tickers: list[str]) -> tuple[dict[str, tuple[str, list[tuple[str, float]]]], list[str]]:
+        """Each ticker's (currency, dividends) and the tickers that could not be read. Kept in memory for a day (a failed
+        lookup is asked again after 10 minutes); crypto and FX pay none and are not asked."""
+        fetch = getattr(self.provider, "dividends", None)
+        now, out, need = time.time(), {}, []
+        with self._lock:
+            for t in tickers:
+                hit = self._divs.get(t)
+                if hit and now < hit[0]:
+                    if hit[1] is not None:
+                        out[t] = hit[1]
+                elif fetch is not None and not t.endswith("-USD") and "=" not in t:
+                    need.append(t)
+        failed = [t for t in tickers if t in self._divs and now < self._divs[t][0] and self._divs[t][1] is None]
+        if need:
+            def one(t: str):
+                try:
+                    return t, fetch(t), 86400.0
+                except Exception:
+                    return t, None, 600.0
+            with ThreadPoolExecutor(min(8, len(need))) as ex:
+                for t, got, ttl in ex.map(one, need):
+                    with self._lock:
+                        self._divs[t] = (now + ttl, got)
+                    if got is None:
+                        failed.append(t)
+                    else:
+                        out[t] = got
+        return out, sorted(failed)
 
     def errors(self, tickers: list[str]) -> dict[str, str]:
         """Why the newest price is missing for these symbols (the last good one may still be shown)."""

@@ -412,6 +412,11 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
                 bad(e)
         return {**await run(pf.attribution, start), "range": r}
 
+    @app.get("/api/dividends")
+    async def dividends():
+        """Dividend income per holding and year, estimated from your trades (before tax)."""
+        return await run(pf.dividends)
+
     @app.post("/api/holdings")
     async def set_holding(h: HoldingIn):
         if h.mode == "shares":
