@@ -23,6 +23,19 @@ export const MARKETS: Record<string, { name: string; pages: string[]; suffix: st
   dax: { name: "DAX 40", pages: ["DAX"], suffix: ".DE", region: "Germany" },
   cac40: { name: "CAC 40", pages: ["CAC 40"], suffix: ".PA", region: "France" },
   ta35: { name: "TA-35", pages: ["TA-35 Index"], suffix: ".TA", region: "Israel" },
+  // more markets, picked with "+ Market" (each list read and checked on Wikipedia; exchanges that open after 00:00 UTC only,
+  // so their prices are dated from one batch answer: UTC_SAFE)
+  sp600: { name: "S&P SmallCap 600", pages: ["List of S&P 600 companies"], suffix: "", region: "US" },
+  tsx60: { name: "S&P/TSX 60", pages: ["S&P/TSX 60"], suffix: ".TO", region: "Canada" },
+  ftse250: { name: "FTSE 250", pages: ["FTSE 250 Index"], suffix: ".L", region: "UK" },
+  stoxx50: { name: "Euro Stoxx 50", pages: ["EURO STOXX 50"], suffix: "", region: "Eurozone" },
+  mdax: { name: "MDAX", pages: ["MDAX"], suffix: ".DE", region: "Germany" },
+  aex: { name: "AEX 25", pages: ["AEX index"], suffix: ".AS", region: "Netherlands" },
+  ibex35: { name: "IBEX 35", pages: ["IBEX 35"], suffix: ".MC", region: "Spain" },
+  ftsemib: { name: "FTSE MIB", pages: ["FTSE MIB"], suffix: ".MI", region: "Italy" },
+  omxs30: { name: "OMX Stockholm 30", pages: ["OMX Stockholm 30"], suffix: ".ST", region: "Sweden" },
+  omxh25: { name: "OMX Helsinki 25", pages: ["OMX Helsinki 25"], suffix: ".HE", region: "Finland" },
+  psi: { name: "PSI", pages: ["PSI-20"], suffix: ".LS", region: "Portugal" },
 };
 export const PRESETS = ["sp500", "ndx"];
 const WIKI = "https://en.wikipedia.org/w/api.php";
@@ -249,7 +262,7 @@ export function sparkRows(d: unknown): SparkRow[] {
 
 // Exchanges that open after 00:00 UTC: a bar's UTC day is its own day there. Others (Asia, Australia) need the
 // exchange's offset to date a bar, so without it they are read one by one (history() has it).
-const UTC_SAFE = /^[^.]*$|\.(L|DE|PA|AS|BR|MI|MC|SW|TA|LS|VI|HE|CO|ST|OL|IR)$/;
+const UTC_SAFE = /^[^.]*$|\.(L|DE|PA|AS|BR|MI|MC|SW|TA|LS|VI|HE|CO|ST|OL|IR|TO)$/;
 
 /** One spark answer as each stock's closes by day (bad prints dropped, as in history()); and the asked stocks it
  *  could not date or left out (read one by one). */
@@ -392,7 +405,7 @@ const clip = (x: number) => Math.max(-1, Math.min(1, x));
 export const roundEven = (v: number) => { const f = Math.floor(v); return v - f === 0.5 ? (f % 2 ? f + 1 : f) : Math.round(v); };
 const pctText = (x: number) => { const v = roundEven(x * 100); return `${v < 0 || Object.is(v, -0) || (v === 0 && x < 0) ? "-" : "+"}${Math.abs(v)}%`; };
 const RATING_WORDS: Record<number, string> = { 1: "Strong Buy", 2: "Buy", 3: "Hold", 4: "Underperform", 5: "Sell" };
-const r2 = (x: number) => Math.round(x * 100) / 100;
+const r2 = (x: number) => roundEven(x * 100) / 100;                 // Python's round(x, 2): a tie goes to the even digit
 
 /** The stock's place from bearish (-1) to bullish (+1): the weighted mean of the checks that have data (two at least). */
 export function score(q: YQuote, mom: number | null, medianMom: number | null): { score: number | null; parts: Part[] } {
@@ -405,7 +418,7 @@ export function score(q: YQuote, mom: number | null, medianMom: number | null): 
   if (px && ma200 && hi) {
     const a = px / ma200 - 1, b = px / hi - 1;
     parts.push({ k: "trend", w: 1, s: clip((clip(a / 0.15) + clip((b + 0.15) / 0.15)) / 2),
-                 text: `Price ${pctText(a)} vs its 200-day average, ${roundEven(Math.abs(b) * 100)}% below its 52-week high` });
+                 text: `Price ${pctText(a)} vs its 200-day average, ${b >= 0 ? "at a new 52-week high" : `${roundEven(Math.abs(b) * 100)}% below its 52-week high`}` });
   }
   if (mom != null && medianMom != null)
     parts.push({ k: "momentum", w: 1, s: clip((mom - medianMom) / 0.3), text: `12-month return ${pctText(mom)} (this planet's median ${pctText(medianMom)})` });
@@ -416,7 +429,7 @@ export function score(q: YQuote, mom: number | null, medianMom: number | null): 
     else parts.push({ k: "outlook", w: 1, s: -0.75, text: "Losses in the last 12 months and forecast for next year" });
   }
   const w = parts.reduce((a, p) => a + p.w, 0);
-  const val = parts.length >= 2 ? Math.round((parts.reduce((a, p) => a + p.w * p.s, 0) / w) * 1000) / 1000 : null;
+  const val = parts.length >= 2 ? roundEven((parts.reduce((a, p) => a + p.w * p.s, 0) / w) * 1000) / 1000 : null;
   return { score: val, parts: parts.map((p) => ({ ...p, s: r2(p.s) })) };
 }
 
@@ -610,7 +623,7 @@ export async function build(spec: Spec, holdings: Pick<Holding, "ticker" | "name
   const members = new Map<string, { t: string; n: string; s: string; mk: string[]; pos?: number | null }>();
   const errors: string[] = [];
   progress("members", 0.05);
-  for (const mid of (spec.markets ?? []).filter((m) => MARKETS[m])) {
+  for (const mid of [...new Set(spec.markets ?? [])].filter((m) => MARKETS[m])) {
     try { for (const r of await d.membersOf(mid)) { if (!members.has(r.t)) members.set(r.t, { ...r, mk: [] }); members.get(r.t)!.mk.push(mid); } }
     catch (e) { errors.push(`${MARKETS[mid].name}: ${String((e as Error).message).slice(0, 120)}`); }
   }
@@ -620,11 +633,14 @@ export async function build(spec: Spec, holdings: Pick<Holding, "ticker" | "name
     m.mk.push("portfolio"); m.pos = num(h.value);
   }
   for (const t of added) { if (!members.has(t)) members.set(t, { t, n: t, s: "Other", mk: [] }); members.get(t)!.mk.push("added"); }
+  // a sector filter keeps stocks whose sector is not known yet ("Other"): Yahoo's sector is read below, then they are filtered
   const keep = new Set(spec.sectors ?? []);
-  if (keep.size) for (const [t, m] of members) if (!keep.has(m.s)) members.delete(t);
-  const syms = [...members.keys()].slice(0, MAX_MEMBERS);
+  if (keep.size) for (const [t, m] of members) if (!keep.has(m.s) && m.s !== "Other") members.delete(t);
+  // past the limit, the user's own stocks (holdings, added) stay and the markets' last ones go
+  const own = (t: string) => members.get(t)!.mk.some((k) => k === "portfolio" || k === "added");
+  let syms = [...members.keys()].sort((a, b) => (own(a) ? 0 : 1) - (own(b) ? 0 : 1)).slice(0, MAX_MEMBERS);
   // The closes are the slow part: they start first and load while the quotes and sectors come.
-  const closesJob = d.closesOf([...syms, "SPY"]).then((c) => ({ c, e: null as Error | null }), (e: Error) => ({ c: null as Closes | null, e }));
+  const closesJob = d.closesOf([...new Set([...syms, "SPY"])]).then((c) => ({ c, e: null as Error | null }), (e: Error) => ({ c: null as Closes | null, e }));
   progress("quotes", 0.15);
   const quotes = new Map<string, YQuote>();
   try {
@@ -644,6 +660,10 @@ export async function build(spec: Spec, holdings: Pick<Holding, "ticker" | "name
     m.s = sectorName(info?.sector);
     if (m.n === t && info?.name) m.n = info.name.slice(0, 60);
   });
+  if (keep.size) {
+    syms = syms.filter((t) => keep.has(members.get(t)!.s));
+    for (const t of unknown) if (!keep.has(members.get(t)!.s)) members.delete(t);
+  }
   const job = await closesJob;
   const closes = job.c;
   if (job.e) errors.push(`Price history did not load: ${String(job.e.message).slice(0, 100)}`);
@@ -718,7 +738,7 @@ export function load(spec: Spec, run: (s: Spec, prog: (st: string, p: number) =>
   return { state: "loading", stage: j.stage, progress: Math.round(j.p * 100) / 100 };
 }
 
-export const markets = () => ({ markets: Object.entries(MARKETS).map(([id, m]) => ({ id, name: m.name, region: m.region })), presets: PRESETS });
+export const markets = () => ({ markets: Object.entries(MARKETS).map(([id, m]) => ({ id, name: m.name, region: m.region, page: m.pages[0] })), presets: PRESETS });
 
 /** The user's own planets (the only part kept on the phone): names and what they hold, nothing else. */
 export function cleanSaved(items: unknown): Saved[] {
@@ -731,6 +751,6 @@ export function cleanSaved(items: unknown): Saved[] {
     if (!/^[\w-]{1,40}$/.test(id) || !name) return [];
     const s = o.spec ?? {};
     return [{ id, name, spec: { markets: list(s.markets, 8, (m) => !!MARKETS[m]), tickers: [...new Set(list(s.tickers, 300, () => true).map(tick).filter((t) => /^[A-Z0-9.^=-]{1,20}$/.test(t)))],
-                                portfolio: s.portfolio === true, sectors: list(s.sectors, 20, (v) => v.length <= 40) } }];
+                                portfolio: s.portfolio === true, sectors: list(s.sectors, 20, (v) => v.length <= 40 && !/[,|]/.test(v)) } }];
   });
 }

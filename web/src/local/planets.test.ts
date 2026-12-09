@@ -165,6 +165,57 @@ describe("planets on the phone", () => {
     expect(d.members.map((m) => [m.t, m.s, m.mk, m.pos])).toEqual([["AAPL", "Technology", ["portfolio"], 1234.5]]);
   });
 
+  // the same cases as tests/test_planets.py (_build and the tests after it)
+  const bare = { membersOf: async () => [] as { t: string; n: string; s: string }[], quotesOf: async () => [], closesOf: async () => ({ dates: [], c: {} }),
+                 fxOf: async () => ({ USD: 1 }), sectorOf: async () => ({ sector: "Technology" }) };
+  const spec = (o: Record<string, unknown>) => ({ markets: [], tickers: [], portfolio: false, sectors: [], ...o });
+
+  it("reads SPY once when it is also a member", async () => {
+    const asked: string[][] = [];
+    await build(spec({ tickers: ["SPY", "AAPL", "AAPL"] }), [], () => undefined, { ...bare, closesOf: async (s) => { asked.push(s); return { dates: [], c: {} }; } });
+    expect(asked).toEqual([["SPY", "AAPL"]]);
+  });
+
+  it("counts duplicate tickers and markets once", async () => {
+    const d = await build(spec({ markets: ["dow", "dow"], tickers: ["X", "X"] }), [], () => undefined, { ...bare, membersOf: async () => [{ t: "A", n: "A Co", s: "Energy" }] });
+    expect(Object.fromEntries(d.members.map((m) => [m.t, m.mk]))).toEqual({ A: ["dow"], X: ["added"] });
+  });
+
+  it("filters by sector only once the sector of added stocks is known", async () => {
+    const secs: Record<string, string> = { AAPL: "Technology", XOM: "Energy" };
+    const d = await build(spec({ tickers: ["AAPL", "XOM"], sectors: ["Technology"] }), [], () => undefined, { ...bare, sectorOf: async (t: string) => ({ sector: secs[t] }) });
+    expect(d.members.map((m) => [m.t, m.s])).toEqual([["AAPL", "Technology"]]);
+  });
+
+  it("keeps the user's own stocks past the limit", async () => {
+    const big = Array.from({ length: 905 }, (_, i) => ({ t: `M${i}`, n: `M${i}`, s: "Energy" }));
+    const d = await build(spec({ markets: ["sp500"], tickers: ["MINE"] }), [], () => undefined, { ...bare, membersOf: async () => big });
+    expect(d.members.length).toBe(900);
+    expect(d.members.slice(0, 2).map((m) => m.t)).toEqual(["MINE", "M0"]);
+    expect(d.truncated).toBe(true);
+  });
+
+  it("keeps the quotes of the batches that came, and says how many did not", async () => {
+    const got = { rows: [{ symbol: "A", currency: "USD", marketCap: 1e9 }], missed: 100, error: "ReadTimeout" };
+    const d = await build(spec({ tickers: ["A", "B"] }), [], () => undefined, { ...bare, quotesOf: async () => got });
+    expect(d.members.find((m) => m.t === "A")!.cap).toBe(1_000_000_000);
+    expect(d.errors).toEqual(["Ratings and market caps (Yahoo) did not load for 100 of 2 stocks (ReadTimeout)"]);
+  });
+
+  it("says a price above the 52-week high is a new high", () => {
+    expect(score({ regularMarketPrice: 110, twoHundredDayAverage: 100, fiftyTwoWeekHigh: 105 }, null, null).parts[0].text)
+      .toBe("Price +10% vs its 200-day average, at a new 52-week high");
+    expect(score({ regularMarketPrice: 90, twoHundredDayAverage: 100, fiftyTwoWeekHigh: 100 }, null, null).parts[0].text)
+      .toBe("Price -10% vs its 200-day average, 10% below its 52-week high");
+  });
+
+  it("rounds a score tie to the even digit, as the PC does", () => {
+    // analysts 2.5 (0), trend 15% over the 200-day average at the high (+1), momentum at the median (0), losses (-0.75): 0.25 / 4
+    const s = score({ averageAnalystRating: "2.5", regularMarketPrice: 115, twoHundredDayAverage: 100, fiftyTwoWeekHigh: 115,
+                      epsTrailingTwelveMonths: -1, epsForward: -1 }, 0.1, 0.1);
+    expect(s.score).toBe(0.062);
+  });
+
   it("closes shared between planets come from memory for 15 minutes", async () => {
     const cl = closes();
     const asked: string[][] = [];
