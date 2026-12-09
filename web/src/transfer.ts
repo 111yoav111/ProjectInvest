@@ -3,7 +3,7 @@
 // small enough to send to yourself in a chat or email and paste into Import on the
 // other device. Works the same on the PC server and on the phone (no network needed).
 import { api, getBackend } from "./api";
-import { guessCurrency, LocalBackend, type Data } from "./local/backend";
+import type { Data, LocalBackend } from "./local/backend";
 import { MAX_IMPORT_CHARS, parseJsonSafe } from "./safe";
 
 export const CODE_PREFIX = "PIT1:";
@@ -11,7 +11,8 @@ export const CODE_PREFIX = "PIT1:";
 /** Everything needed to rebuild the portfolio elsewhere: trades, cash, watchlist, names. */
 export async function buildBackup(): Promise<Data> {
   const b = getBackend();
-  if (b instanceof LocalBackend) return b.exportData();        // the phone has the whole document (assets of sold stocks too)
+  if ("exportData" in b) return (b as LocalBackend).exportData();     // the phone has the whole document (assets of sold stocks too)
+  const { guessCurrency } = await import("./local/backend");
   const [txs, snap, watch] = await Promise.all([api.trades(), api.portfolio(), api.watchlist()]);
   const assets: Data["assets"] = Object.fromEntries(snap.holdings.map((h) => [h.ticker, {
     ticker: h.ticker, name: h.name ?? h.ticker, kind: h.kind ?? "stock", currency: h.currency,

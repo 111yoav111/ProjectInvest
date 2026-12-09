@@ -73,7 +73,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: st
   }
 
   async function backup() {
-    const full = { ...(await localBackend.exportData()), extras: await readExtras() };
+    const full = { ...(await (await localBackend()).exportData()), extras: await readExtras() };
     const text = await encodeTransfer(full);
     if (isNative()) await Clipboard.write({ string: text }); else await navigator.clipboard.writeText(text);
     note("bk", "Backup copied as a transfer code: the portfolio plus theses, planets, alert choices and the weekly recap. Keep it somewhere private; it also imports on the PC (Portfolio → Import, portfolio only).");
@@ -83,7 +83,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: st
       const text = isNative() ? (await Clipboard.read()).value : await navigator.clipboard.readText();
       if (!confirm("Replace this phone's portfolio with the backup from the clipboard?")) return;
       const d = JSON.parse((await decodeTransfer(text)) ?? text);
-      await localBackend.importData(d);
+      await (await localBackend()).importData(d);
       const more = await writeExtras(d?.extras);
       onSourceChanged(more.length ? `Restored: the portfolio and ${more.join(", ")}.${more.includes("alert choices") ? " Turn alerts on again in Notifications." : ""}` : "Restored.");
     } catch (e) { note("bk", `Restore failed: ${(e as Error).message}`); }
@@ -100,7 +100,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: st
       const list = names.slice(0, 8).join(", ") + (names.length > 8 ? ` and ${names.length - 8} more` : "");
       if (!confirm(`Replace this phone's portfolio with the one in the QR code (${d.txs.length} ${d.txs.length === 1 ? "trade" : "trades"}${list ? `: ${list}` : ""})?\n\n`
         + "This can't be undone: Copy backup first if you may want this phone's portfolio back.")) return note("bk", "Nothing changed.");
-      await localBackend.importData(JSON.parse(json));
+      await (await localBackend()).importData(JSON.parse(json));
       onSourceChanged("Done: the portfolio from the QR code is on this phone.");
     } catch (e) { note("bk", `Import failed: ${(e as Error).message}`); }
   }
@@ -110,7 +110,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: st
     const pc = pcAddress(text);
     if (!pc) return note("bk", "That QR code is not a PC address on your home network: nothing was sent.");
     try {
-      const data = await localBackend.exportData();
+      const data = await (await localBackend()).exportData();
       const n = data.txs.length;
       if (!confirm(`Send this phone's portfolio (${n} ${n === 1 ? "trade" : "trades"}, encrypted) to the PC at ${pc.host}?\n\n`
         + `Check that the PC's window shows "This PC: ${pc.host}" under the QR code. The PC shows it before importing.`)) return note("bk", "Nothing sent.");

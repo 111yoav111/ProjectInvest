@@ -3,7 +3,7 @@
 // kept in separate keys so they are never shown or exported by accident.
 import { Capacitor } from "@capacitor/core";
 import { ServerBackend, setBackend } from "./api";
-import { LocalBackend } from "./local/backend";
+import type { LocalBackend } from "./local/backend";
 import { store } from "./local/storage";
 
 export type Device = {
@@ -39,7 +39,9 @@ export const secrets = {
   setGithubToken: (v: string) => (v ? store.set(K.ghToken, v) : store.remove(K.ghToken)),
 };
 
-export const localBackend = new LocalBackend();
+let local: Promise<LocalBackend> | null = null;
+/** The phone's own data source, one per run. Loaded only when used: the PC page never downloads it. */
+export const localBackend = () => (local ??= import("./local/backend").then((m) => new m.LocalBackend()));
 
 /** Pick the data source for this run. Desktop browser: the server that served the page. */
 export async function initBackend(): Promise<Device | null> {
@@ -51,7 +53,7 @@ export async function initBackend(): Promise<Device | null> {
   if (d.mode === "server" && d.server_url) {
     setBackend(new ServerBackend(d.server_url.replace(/\/+$/, ""), await secrets.serverToken()));
   } else {
-    setBackend(localBackend);
+    setBackend(await localBackend());
   }
   return d;
 }
