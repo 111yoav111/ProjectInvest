@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import secrets
 import sys
 import time
 from pathlib import Path
@@ -593,11 +594,11 @@ class ChatRunner:
             self._tasks.pop(cid, None)
             self._publish(cid, {"type": "done"})
 
-    def _end_flags(self, before: int, flags: list[dict]) -> list[dict]:
-        self._attach_flags(before, flags)
+    def _end_flags(self, before: int, flags: list[dict], run: str) -> list[dict]:
+        self._attach_flags(before, flags, run)
         return [{"type": "tool", "label": f"Ignored {len(flags)} piece{'s' if len(flags) != 1 else ''} of text that tried to give the AI orders"}] if flags else []
 
-    def _env(self, unattended: bool = False) -> dict:
+    def _env(self, unattended: bool = False, run: str = "1") -> dict:
         env = dict(os.environ)
         env.pop("INVEST_UNATTENDED", None)
         if unattended:
@@ -606,8 +607,21 @@ class ChatRunner:
         # Make `python` resolve to this server's interpreter (the venv with our packages).
         env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
         env["PYTHONUTF8"] = "1"            # the tools print UTF-8 on every system (Windows' console default is not)
-        env["INVEST_CHAT_RUN"] = "1"       # `report save` leaves the figures to the fact check at the end of this run
-        return env
+        env["INVEST_CHAT_RUN"] = run       # `report save` leaves the figures to the fact check at the end of this run, and
+        return env                         # marks the report with this run (see _own)
+
+    def _own(self, before: int, run: str) -> list[dict]:
+        """The reports this run saved: newer than its start AND marked with its run id. Reports saved meanwhile by the
+        scheduler's alerts or from a terminal are not this chat's (not announced here, no flags added to them)."""
+        out = []
+        for r in self.db.all("SELECT id, body FROM reports WHERE id > ? ORDER BY id", (before,)):
+            try:
+                chk = json.loads(r["body"]).get("checked")
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(chk, dict) and chk.get("run") == run:
+                out.append(r)
+        return out
 
     def _max_report(self) -> int:
         r = self.db.one("SELECT MAX(id) AS m FROM reports")
@@ -628,11 +642,11 @@ class ChatRunner:
         finally:
             self.db.set_json(UNATTENDED_KEY, None)
 
-    def _attach_flags(self, before: int, flags: list[dict]) -> None:
+    def _attach_flags(self, before: int, flags: list[dict], run: str) -> None:
         """Every report saved in this run gets the flags (the user sees "ignored text that tried to give orders")."""
         if not flags:
             return
-        for r in self.db.all("SELECT id, body FROM reports WHERE id > ?", (before,)):
+        for r in self._own(before, run):
             body = json.loads(r["body"])
             have = body.get("injection_flags") if isinstance(body.get("injection_flags"), list) else []
             body["injection_flags"] = (have + [f for f in flags if f not in have])[:20]
@@ -695,14 +709,14 @@ class ChatRunner:
         if session_id and ":" in session_id:
             session_id = None
         async with self.lock, self._edits_locked(unattended):
-            before = self._max_report()
+            before, run = self._max_report(), secrets.token_hex(8)
             policy = settings["agent"]["allow_portfolio_edits"]
             model = agents.model_for("claude", settings, agents.model_mode(message, mode))
             flags: list[dict] = []
             names: dict = {}
             proc = await asyncio.create_subprocess_exec(
                 *build_cmd(stamp(message, mode, context), session_id, policy, mode, context, model, unattended), cwd=str(config.REPO_ROOT),
-                env=agents.cli_env("claude", self._env(unattended)),
+                env=agents.cli_env("claude", self._env(unattended, run)),
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                 limit=16 * 1024 * 1024)
             # stderr is read alongside stdout: a full stderr pipe (~64 KB) would otherwise block the CLI
@@ -729,9 +743,9 @@ class ChatRunner:
                 if auth_failed:
                     yield {"type": "error", "auth": True, "message": "Claude's sign-in has expired. Reconnect: open a terminal, run `claude`, "
                                                                      "type /login and sign in, then /exit. Then ask again here."}
-                for ev in self._end_flags(before, flags):
+                for ev in self._end_flags(before, flags, run):
                     yield ev
-                for r in self.db.all("SELECT id FROM reports WHERE id > ? ORDER BY id", (before,)):
+                for r in self._own(before, run):
                     yield {"type": "report", "id": r["id"]}
                 yield {"type": "done"}
             finally:
@@ -760,10 +774,10 @@ class ChatRunner:
         # sessions are stored as "provider:id", so a chat moved to another provider starts a new session there
         own = session_id.split(":", 1)[1] if session_id and session_id.startswith(pid + ":") else None
         async with self.lock, self._edits_locked(unattended):
-            before = self._max_report()
+            before, run = self._max_report(), secrets.token_hex(8)
             flags: list[dict] = []
             if agents.PROVIDERS[pid]["kind"] == "loop":
-                async for ev in agents.loop(pid, settings, brief, history, message, self._env(unattended), model=model,
+                async for ev in agents.loop(pid, settings, brief, history, message, self._env(unattended, run), model=model,
                                             unattended=unattended):
                     if ev["type"] == "flag":
                         row = {"source": ev["source"], "text": ev["text"]}
@@ -779,7 +793,7 @@ class ChatRunner:
                     cmd = await asyncio.to_thread(agents.gemini_cmd, message, own, brief, model, unattended)
                 state: Any = set() if pid == "codex" else []
                 parse = agents.parse_codex if pid == "codex" else agents.parse_gemini
-                proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(config.REPO_ROOT), env=agents.cli_env(pid, self._env(unattended)),
+                proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(config.REPO_ROOT), env=agents.cli_env(pid, self._env(unattended, run)),
                                                             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
                                                             stderr=asyncio.subprocess.PIPE, limit=16 * 1024 * 1024)
                 err_task = asyncio.create_task(_tail(proc.stderr))
@@ -811,8 +825,8 @@ class ChatRunner:
                         await proc.wait()
                     if not err_task.done():
                         err_task.cancel()
-            for ev in self._end_flags(before, flags):
+            for ev in self._end_flags(before, flags, run):
                 yield ev
-            for r in self.db.all("SELECT id FROM reports WHERE id > ? ORDER BY id", (before,)):
+            for r in self._own(before, run):
                 yield {"type": "report", "id": r["id"]}
             yield {"type": "done"}

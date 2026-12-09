@@ -12,6 +12,8 @@ import math
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Optional
 
+import re
+
 from ._util import clean, pct, yahoo_url
 
 NY = "America/New_York"
@@ -238,6 +240,9 @@ def check_report(body: dict, kind: str, quote_fn: Callable[[list[str]], dict] = 
     # In an app chat the server checks the figures against that chat's tool output when the run ends;
     # from a terminal there is no chat memory: only figures with their own URL and date stay.
     stamp["facts"] = {"status": "pending"} if os.environ.get("INVEST_CHAT_RUN") else fact_check(body, None)
+    run = os.environ.get("INVEST_CHAT_RUN", "")
+    if re.fullmatch(r"[0-9a-f]{16}", run):
+        stamp["run"] = run                 # the app chat that saved it (only that chat announces it)
     return clean(stamp)
 
 

@@ -78,7 +78,9 @@ def test_pending_reports_are_verified_once(tmp_path):
 def test_report_save_in_a_chat_leaves_figures_pending(monkeypatch):
     monkeypatch.setenv("INVEST_CHAT_RUN", "1")
     st = fresh.check_report({"summary": "x 5%"}, "daily")
-    assert st["facts"] == {"status": "pending"}
+    assert st["facts"] == {"status": "pending"} and "run" not in st
+    monkeypatch.setenv("INVEST_CHAT_RUN", "0123456789abcdef")             # an app chat: the report is marked as its own
+    assert fresh.check_report({"summary": "x 5%"}, "daily")["run"] == "0123456789abcdef"
     monkeypatch.delenv("INVEST_CHAT_RUN")
     st = fresh.check_report({"summary": "y 5%"}, "daily")
     assert st["facts"]["against"].startswith("source URL")

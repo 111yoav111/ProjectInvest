@@ -47,7 +47,9 @@ FAKE_CLAUDE = textwrap.dedent("""
     print(json.dumps({"type": "assistant", "message": {"content": [
         {"type": "tool_use", "name": "Bash", "input": {"command": "python -m invest.tools portfolio"}}]}}), flush=True)
     db = sqlite3.connect(os.path.join(os.environ["INVEST_DATA_DIR"], "invest.db"))
-    db.execute("INSERT INTO reports(title, body) VALUES('From fake claude', '{\\"summary\\": \\"ok\\"}')"); db.commit()
+    db.execute("INSERT INTO reports(title, kind, source, body) VALUES('An alert meanwhile', 'alert', 'schedule', '{}')")
+    db.execute("INSERT INTO reports(title, body) VALUES('From fake claude', ?)",
+               (json.dumps({"summary": "ok", "checked": {"run": os.environ["INVEST_CHAT_RUN"]}}),)); db.commit()
     print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "Echo: " + sys.argv[2].split("] ", 1)[-1]}]}}), flush=True)
     print(json.dumps({"type": "result", "subtype": "success", "session_id": "s-42"}), flush=True)
 """)
@@ -74,7 +76,9 @@ def test_chat_endpoint_streams_and_finds_new_report(fake_claude, provider):
     types = [e["type"] for e in events]
     assert types[0] == "chat" and "tool" in types and types[-1] == "done"
     assert {"type": "text", "text": "Echo: analyze AAPL"} in events
-    assert any(e["type"] == "report" for e in events)
+    mine = [e["id"] for e in events if e["type"] == "report"]
+    titles = {r["id"]: r["title"] for r in db.all("SELECT id, title FROM reports")}
+    assert [titles[i] for i in mine] == ["From fake claude"]          # the alert saved meanwhile is not this chat's
     # the chat is saved with everything that happened, and can be continued
     cid = events[0]["chat_id"]
     listed = c.get("/api/chats").json()
