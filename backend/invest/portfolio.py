@@ -185,14 +185,29 @@ class Portfolio:
         if shares <= 0 or price < 0 or fee < 0:
             raise ValueError("shares must be > 0, price and fee >= 0")
         date = _date(date)
-        txs = self._txs(ticker, extra=[dict(id=10**12, ticker=ticker, side=side, shares=shares, price=price,
-                                            fee=fee, date=date, cost_known=1, source="trade")])
-        build_positions(txs)  # raises if this would sell more than held
+        new = dict(id=10**12, ticker=ticker, side=side, shares=shares, price=price, fee=fee, date=date, cost_known=1, source="trade")
         self.ensure_asset(ticker)
+
+        def insert(c) -> int:
+            return int(c.execute("INSERT INTO transactions(ticker,side,shares,price,fee,date,source,note)"
+                                 " VALUES(?,?,?,?,?,?, 'trade', ?)", (ticker, side, shares, price, fee, date, note)).lastrowid)
+        return self._checked(ticker, lambda rows: rows + [new], insert)   # raises if this would sell more than held
+
+    def _checked(self, ticker: str, change, write):
+        """A write that must leave no sell of more than was held: the check and the write are one step. The ticker's
+        trades are read again inside one write transaction (BEGIN IMMEDIATE: the tools CLI is another process), so two
+        sells at once (a double click, the advisor editing too) cannot both pass. Splits are looked up before it
+        (network), and only again inside it when another write added an older trade in between."""
+        today = dt.date.today().isoformat()
+        need = lambda rows: any(as_of(t) < today for t in rows)              # noqa: E731
+        splits = self.quotes.splits([ticker]) if need(change(self._raw(ticker))) else {}
         with self.db.tx() as c:
-            cur = c.execute("INSERT INTO transactions(ticker,side,shares,price,fee,date,source,note)"
-                            " VALUES(?,?,?,?,?,?, 'trade', ?)", (ticker, side, shares, price, fee, date, note))
-            return int(cur.lastrowid)
+            c.execute("BEGIN IMMEDIATE")
+            rows = change([dict(r) for r in c.execute("SELECT * FROM transactions WHERE ticker=?", (ticker,)).fetchall()])
+            if need(rows) and not splits:
+                splits = self.quotes.splits([ticker])
+            build_positions(split_adjust(rows, splits) if splits else rows)
+            return write(c)
 
     def set_shares(self, ticker: str, shares: float, avg_cost: Optional[float] = None,
                    date: Optional[str] = None) -> None:
@@ -237,9 +252,8 @@ class Portfolio:
         row = self.db.one("SELECT * FROM transactions WHERE id=?", (tx_id,))
         if not row:
             raise KeyError(f"No transaction {tx_id}")
-        build_positions([t for t in self._txs(row["ticker"]) if t["id"] != tx_id])
-        with self.db.tx() as c:
-            c.execute("DELETE FROM transactions WHERE id=?", (tx_id,))
+        self._checked(row["ticker"], lambda rows: [t for t in rows if t["id"] != tx_id],
+                      lambda c: c.execute("DELETE FROM transactions WHERE id=?", (tx_id,)))
 
     def set_cash(self, currency: str, amount: float) -> None:
         currency = currency.upper()

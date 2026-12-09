@@ -257,3 +257,38 @@ def test_a_holding_typed_today_counts_from_the_last_close(db, provider):
     live = p.attribution(None)
     assert live["exact"] and live["gain"] == pytest.approx(40) and live["flows"] == pytest.approx(0)
     assert day_change([dict(tx(1, "buy", 10, 100, "2026-03-10"), source="amount")], "2026-03-10", 200, 196) == (40, 1960)
+
+
+def test_two_sells_at_once_cannot_sell_more_than_held(db, provider):
+    """The check and the write are one step, also across two connections (the tools CLI is another process)."""
+    import threading
+    from invest.db import DB
+    pf = Portfolio(db, QuoteCache(provider))
+    pf.add_trade("AAPL", "buy", 10, 100.0, date="2024-01-02")
+    other = Portfolio(DB(db.path), QuoteCache(provider))
+    start, out = threading.Barrier(2), []
+
+    def sell(p):
+        start.wait()
+        try:
+            p.add_trade("AAPL", "sell", 10, 120.0, date="2024-02-01")
+            out.append("ok")
+        except ValueError:
+            out.append("refused")
+    ts = [threading.Thread(target=sell, args=(p,)) for p in (pf, other)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert sorted(out) == ["ok", "refused"]
+    assert [t["side"] for t in pf.transactions("AAPL")].count("sell") == 1
+    pf.snapshot()                                                    # still readable
+
+
+def test_deleting_a_buy_a_sell_needs_is_refused(db, provider):
+    pf = Portfolio(db, QuoteCache(provider))
+    b = pf.add_trade("AAPL", "buy", 10, 100.0, date="2024-01-02")
+    pf.add_trade("AAPL", "sell", 10, 120.0, date="2024-02-01")
+    with pytest.raises(ValueError):
+        pf.delete_trade(b)
+    assert len(pf.transactions("AAPL")) == 2
