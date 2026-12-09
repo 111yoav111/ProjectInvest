@@ -470,6 +470,35 @@ describe("quotes while a market is closed", () => {
   });
 });
 
+describe("dividends on the phone", () => {
+  it("reads each stock's dividends once (agorot as shekels), estimates the income and lists what failed", async () => {
+    const day = (d: string) => Date.parse(`${d}T13:30:00Z`) / 1000;
+    const asked: string[] = [];
+    setHttp(async (url) => {
+      const u = new URL(url);
+      const sym = decodeURIComponent(u.pathname.split("/").pop()!);
+      if (url.includes("events=div")) {
+        asked.push(sym);
+        if (sym === "NVDA") return { status: 500, data: "down" };
+        const cur = sym === "XYZ.TA" ? "ILA" : "USD";
+        return { status: 200, data: { chart: { error: null, result: [{ meta: { symbol: sym, currency: cur }, timestamp: [],
+          events: { dividends: { a: { date: day("2025-06-02"), amount: sym === "XYZ.TA" ? 50 : 0.25 } } }, indicators: { quote: [{ close: [] }] } }] } } };
+      }
+      if (u.pathname.startsWith("/v8/finance/chart/") && PX[sym]) return { status: 200, data: chartJson(sym, url) };
+      return { status: 404, data: null };
+    });
+    const b = new LocalBackend();
+    await b.importData({ v: 1, next_id: 4, txs: [tx(1, "buy", 4, 100, "2025-01-02"), { ...tx(2, "buy", 10, 50, "2025-01-02"), ticker: "XYZ.TA" },
+      { ...tx(3, "buy", 1, 100, "2025-01-02"), ticker: "NVDA" }], cash: {}, assets: {}, watchlist: [], settings: {} });
+    const d = await b.dividends();
+    expect(d.rows.map((r) => [r.year, r.ticker, r.currency, r.amount])).toEqual([["2025", "XYZ.TA", "ILS", 5], ["2025", "AAPL", "USD", 1]]);
+    expect(d.unread).toEqual(["NVDA"]);
+    const n = asked.length;
+    expect((await b.dividends()).unread).toEqual(["NVDA"]);
+    expect(asked.length).toBe(n);                                    // kept in memory (a failed one is asked again after 10 minutes)
+  });
+});
+
 describe("a saved portfolio that cannot be read", () => {
   it("is never replaced by an empty one: a copy is kept and writes are refused", async () => {
     const kv = memoryKV(); setKV(kv);

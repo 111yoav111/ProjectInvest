@@ -93,7 +93,7 @@ type ChartResp = {
         tradingPeriods?: { pre?: Period[][]; regular?: Period[][]; post?: Period[][] } | Period[][];
       };
       timestamp?: number[];
-      events?: { splits?: Record<string, { date: number; numerator: number; denominator: number }> };
+      events?: { splits?: Record<string, { date: number; numerator: number; denominator: number }>; dividends?: Record<string, { date: number; amount: number }> };
       indicators: { quote: { close: (number | null)[]; open?: (number | null)[]; high?: (number | null)[]; low?: (number | null)[] }[]; adjclose?: { adjclose: (number | null)[] }[] };
     }[] | null;
     error: { code?: string; description?: string } | null;
@@ -309,6 +309,18 @@ export async function splits(ticker: string): Promise<[string, number][]> {
     .filter((s) => s.numerator > 0 && s.denominator > 0 && s.numerator !== s.denominator)
     .map((s): [string, number] => [new Date(s.date * 1000).toISOString().slice(0, 10), s.numerator / s.denominator])
     .sort((a, b) => (a[0] < b[0] ? -1 : 1));
+}
+
+/** Dividends per share as [ex-date, amount] in the major currency unit (pence and agorot read as pounds and shekels), and
+ *  that currency. Amounts are per today's share (Yahoo adjusts them for splits). Throws on a failed lookup. */
+export async function dividends(ticker: string): Promise<[string, [string, number][]]> {
+  const res = await chart(ticker, "range=max&interval=3mo&events=div");
+  const cur = normCurrency(res.meta.currency, null)[0];
+  const list = Object.values(res.events?.dividends ?? {})
+    .filter((d) => d.amount > 0 && Number.isFinite(d.amount))
+    .map((d): [string, number] => [new Date(d.date * 1000).toISOString().slice(0, 10), normCurrency(res.meta.currency, d.amount)[1]!])
+    .sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  return [cur, list];
 }
 
 export async function search(q: string): Promise<Hit[]> {

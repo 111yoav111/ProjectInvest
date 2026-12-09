@@ -1,13 +1,14 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
-import type { Attribution, LobbyingAnswer, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, StockInsiders, ThesisCheck, ThesisCondition, ThesisInfo, Trade, WatchItem } from "../api";
+import type { Attribution, Dividends, LobbyingAnswer, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, StockInsiders, ThesisCheck, ThesisCondition, ThesisInfo, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
-import { asOf, closedToday, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
+import { asOf, closedToday, dividendIncome, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
 import type { Thesis } from "./thesis";
 import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as alpaca from "./alpaca";
 import * as yahoo from "./yahoo";
+import { pool } from "./http";
 import { localDay, spanDays } from "../format";
 import { stripUnsafeKeys } from "../safe";
 
@@ -253,6 +254,29 @@ export class LocalBackend implements Backend {
     const curs = [...new Set(Object.values(qs).map((q) => q.currency))].filter((c) => c !== base);
     const fq = await this.quotes(curs.map((c) => yahoo.fxTicker(c, base)));
     return { ...explain(liveFrame({ txs, today: day, base, quotes: qs, fxQuote: (c) => fq[yahoo.fxTicker(c, base)] ?? null }), base), range: r };
+  }
+
+  /** Dividend income per holding and year, estimated from the trades (the PC's /api/dividends): each stock's dividends are
+   *  read once a day (a failed read is asked again after 10 minutes and listed in `unread`). */
+  private divCache = new Map<string, { until: number; got: [string, [string, number][]] | null }>();
+  async dividends(): Promise<Dividends> {
+    const d = await this.load();
+    const txs = await this.adjusted(d.txs);
+    const base = (await this.settings()).base_currency;
+    const now = Date.now(), divs: Record<string, [string, [string, number][]]> = {}, unread: string[] = [];
+    const tickers = [...new Set(txs.map((t) => t.ticker))].filter((t) => !t.endsWith("-USD") && !t.includes("=")).sort();
+    await pool(tickers, 4, async (t) => {
+      let hit = this.divCache.get(t);
+      if (!hit || now >= hit.until) {
+        const got = await yahoo.dividends(t).catch(() => null);
+        this.divCache.set(t, hit = { until: now + (got ? 86_400_000 : 600_000), got });
+      }
+      if (hit.got) divs[t] = hit.got; else unread.push(t);
+    });
+    const curs = [...new Set(Object.values(divs).map(([c]) => c))].filter((c) => c !== base);
+    const fq = curs.length ? await this.quotes(curs.map((c) => yahoo.fxTicker(c, base))) : {};
+    const rates = Object.fromEntries(curs.map((c) => [c, fq[yahoo.fxTicker(c, base)]?.price ?? null]));
+    return { ...dividendIncome(txs, divs, rates, base, today()), unread: unread.sort() };
   }
 
   private async historyArgs(range: string, mode: string) {
