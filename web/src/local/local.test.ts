@@ -528,6 +528,14 @@ describe("watchlist notes and price alerts on the phone (the PC's test_price_ale
   });
 });
 
+describe("officials on the Filings card (phone)", () => {
+  it("are read from memory only: nothing before the Insiders tab has read the reports", async () => {
+    const before = calls.length;
+    expect(await new LocalBackend().officialsIfRead("NVDA")).toBeNull();
+    expect(calls.length).toBe(before);                               // no request started
+  });
+});
+
 describe("a saved portfolio that cannot be read", () => {
   it("is never replaced by an empty one: a copy is kept and writes are refused", async () => {
     const kv = memoryKV(); setKV(kv);

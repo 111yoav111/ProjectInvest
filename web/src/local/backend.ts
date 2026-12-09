@@ -1,6 +1,6 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
-import type { Attribution, Dividends, LobbyingAnswer, PriceAlert, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, StockInsiders, ThesisCheck, ThesisCondition, ThesisInfo, Trade, WatchItem } from "../api";
+import type { Attribution, Dividends, LobbyingAnswer, OfficialTrade, PriceAlert, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, StockInsiders, ThesisCheck, ThesisCondition, ThesisInfo, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
 import { asOf, closedToday, dividendIncome, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
@@ -505,6 +505,10 @@ export class LocalBackend implements Backend {
     const { DAYS, daysBefore } = await import("./filings");
     return (await import("./insiders/sec")).secRecent(validTicker(t), await this.contact(), daysBefore(localDay(), DAYS));
   };
+  /** Officials' trades in this stock, only when the Insiders tab has read the reports (null otherwise). */
+  async officialsIfRead(ticker: string): Promise<OfficialTrade[] | null> {
+    return (await this.ins()).tradesIfRead(validTicker(ticker));
+  }
   async insidersCompany(ticker: string, _year?: number, quick = false) {
     const t = validTicker(ticker);
     if (quick) return (await this.ins()).company(t, (await this.load()).assets[t]?.name ?? null, true);

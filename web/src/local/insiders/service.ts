@@ -331,6 +331,13 @@ export function tradersIfRead(symbol: string): InsidersCompany["officials"]["peo
   return ticker(symbol).people;
 }
 
+/** The officials' trades in this stock, only when the Insiders tab has already read the reports (null otherwise): the
+ *  Filings card never starts reading House reports on its own. */
+export function tradesIfRead(symbol: string): InsidersCompany["officials"]["trades"] | null {
+  if (state.house.state !== "ready" || Date.now() - state.house.loadedAt > FRESH) return null;
+  return ticker(symbol).trades;
+}
+
 export function executive(name?: string): InsidersExecutive {
   const f = ensureExec(), { st, partial } = progress([f]);
   st.push(dataStatus());
