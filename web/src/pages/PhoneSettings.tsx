@@ -15,12 +15,14 @@ import { guardRecents, lockAvailable, unlock } from "../lock";
 import { checkServerAddress } from "../phoneNet";
 import { pcAddress, sendToPc } from "../qrSend";
 import { readExtras, writeExtras } from "../local/extras";
+import type { Data } from "../local/backend";
 
 const QrScan = lazy(() => import("../components/QrScan").then((m) => ({ default: m.QrScan })));
 
 
-/** `onSourceChanged(done?)`: reload the data; `done` is shown after it (this page is drawn anew while it reloads). */
-export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: string) => void }) {
+/** `onSourceChanged(done?)`: reload the data; `done` is shown after it (this page is drawn anew while it reloads).
+ *  `onRedraw`: draw the screens again with the same data (e.g. money amounts hidden or shown). */
+export function PhoneSettings({ onSourceChanged, onRedraw }: { onSourceChanged: (done?: string) => void; onRedraw?: () => void }) {
   const id = useId();
   const [look, setLook] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -28,6 +30,8 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: st
   const [srvToken, setSrvToken] = useState("");
   const [ghToken, setGhToken] = useState("");
   const [update, setUpdate] = useState<Release | null>(null);
+  const [updating, setUpdating] = useState(false);
+  const [picking, setPicking] = useState(false);       // "My PC server" tapped: its fields show, nothing is saved until Connect
   const [msg, setMsg] = useState<Record<string, string>>({});
   const note = (k: string, v: string) => setMsg((m) => ({ ...m, [k]: v }));
 
@@ -53,6 +57,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: st
       }
     }
     await secrets.setServerToken(srvToken.trim());
+    setPicking(false);
     await set({ mode, server_url: d!.server_url.trim().replace(/\/+$/, "") });
     await initBackend();
     onSourceChanged();
@@ -81,9 +86,16 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: st
   async function restore() {
     try {
       const text = isNative() ? (await Clipboard.read()).value : await navigator.clipboard.readText();
-      if (!confirm("Replace this phone's portfolio with the backup from the clipboard?")) return;
-      const d = JSON.parse((await decodeTransfer(text)) ?? text);
-      await (await localBackend()).importData(d);
+      // Read the backup first: a clipboard without one gets a plain message, not a question and then a JSON error.
+      let d: { txs?: { ticker?: string }[]; extras?: unknown } | null = null;
+      try { d = JSON.parse((await decodeTransfer(text ?? "")) ?? text ?? ""); } catch { d = null; }
+      if (!d || typeof d !== "object" || !Array.isArray(d.txs)) return note("bk", "The clipboard has no ProjectInvest backup: copy one first (Copy backup, or Export on the PC).");
+      const names = [...new Set(d.txs.map((t) => t.ticker).filter(Boolean))];
+      const list = names.slice(0, 8).join(", ") + (names.length > 8 ? ` and ${names.length - 8} more` : "");
+      if (!confirm(`Replace this phone's portfolio${d.extras ? " and its other saved choices (theses, planets, alerts, price alerts, weekly recap)" : ""} with the backup `
+        + `(${d.txs.length} ${d.txs.length === 1 ? "trade" : "trades"}${list ? `: ${list}` : ""})?\n\n`
+        + "This can't be undone: Copy backup first if you may want this phone's data back.")) return note("bk", "Nothing changed.");
+      await (await localBackend()).importData(d as Data);
       const more = await writeExtras(d?.extras);
       onSourceChanged(more.length ? `Restored: the portfolio and ${more.join(", ")}.${more.includes("alert choices") ? " Turn alerts on again in Notifications." : ""}` : "Restored.");
     } catch (e) { note("bk", `Restore failed: ${(e as Error).message}`); }
@@ -149,14 +161,17 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: st
     } catch (e) { note("upd", (e as Error).message); }
   }
   async function doUpdate() {
-    if (!update) return;
+    if (!update || updating) return;
+    setUpdating(true);
     try {
       const got = await installRelease(update, (p) => note("upd", p.total > 0 ? `Downloading… ${Math.round((100 * p.done) / p.total)}%` : "Downloading…"));
       note("upd", got === "allow-first" ? "Allow ProjectInvest to install updates (the switch that just opened), then come back and tap Update again."
         : "Android is asking to install it: tap Update there. Your data stays.");
     } catch (e) { note("upd", (e as Error).message); }
+    finally { setUpdating(false); }
   }
 
+  const server = d.mode === "server" || picking;
   return (
     <>
       <div className="mine-tiles">
@@ -170,7 +185,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: st
         <h2>Privacy & backup</h2>
         <label className="check"><input type="checkbox" checked={d.lock} onChange={(e) => toggleLock(e.target.checked)} /> Lock the app with fingerprint / phone PIN</label>
         {msg.lock && <p className="small muted">{msg.lock}</p>}
-        <label className="check"><input type="checkbox" checked={d.hide_amounts} onChange={async (e) => { const on = e.target.checked; await set({ hide_amounts: on }); setHideAmounts(on); onSourceChanged(); }} /> Hide money amounts on screen (show %)</label>
+        <label className="check"><input type="checkbox" checked={d.hide_amounts} onChange={async (e) => { const on = e.target.checked; await set({ hide_amounts: on }); setHideAmounts(on); (onRedraw ?? onSourceChanged)(); }} /> Hide money amounts on screen (show %)</label>
         {d.mode === "phone" && (
           <div className="row" style={{ marginTop: 6 }}>
             <button className="btn" onClick={backup}>Copy backup</button>
@@ -190,11 +205,12 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: st
       <div className="card">
         <h2>Where your data lives <Info>Phone: your portfolio is stored only on this phone and prices come straight from Yahoo. PC: use your home ProjectInvest server instead.</Info></h2>
         <div className="seg" style={{ marginBottom: 12 }} role="group" aria-label="Where your data lives">
-          <button className={d.mode === "phone" ? "on" : ""} aria-pressed={d.mode === "phone"} onClick={() => saveSource("phone")}>On this phone</button>
-          <button className={d.mode === "server" ? "on" : ""} aria-pressed={d.mode === "server"} onClick={() => set({ mode: "server" })}>My PC server</button>
+          <button className={!server ? "on" : ""} aria-pressed={!server} onClick={() => { setPicking(false); if (d.mode !== "phone") saveSource("phone"); }}>On this phone</button>
+          <button className={server ? "on" : ""} aria-pressed={server} onClick={() => setPicking(true)}>My PC server</button>
         </div>
-        {d.mode === "server" && (
+        {server && (
           <>
+            {d.mode !== "server" && <p className="small muted" style={{ margin: "0 0 8px" }}>Nothing changes until the PC answers Connect: until then this phone's own data is used.</p>}
             <div className="field"><label htmlFor={`${id}-url`}>PC address</label>
               <input id={`${id}-url`} type="url" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next"
                 value={d.server_url} placeholder="http://100.x.y.z:8765 (Tailscale)" onChange={(e) => setD({ ...d, server_url: e.target.value })} /></div>
@@ -230,7 +246,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: st
         <div className="info-line"><Info>Only while the repository is private: a fine-grained token, only this repository, “Contents: Read-only”. Stored only on this phone. A public repository needs none.</Info></div>
         <div className="row" style={{ flexWrap: "wrap" }}>
           <button className="btn" style={{ flex: "none" }} onClick={checkUpdate}>Check for updates</button>
-          {update && <button className="btn primary" style={{ flex: "none" }} onClick={doUpdate}>Update to {update.version}</button>}
+          {update && <button className="btn primary" style={{ flex: "none" }} onClick={doUpdate} disabled={updating}>{updating ? "Downloading…" : `Update to ${update.version}`}</button>}
         </div>
         {msg.upd && <p className="small muted" style={{ marginTop: 8 }}>{msg.upd}</p>}
       </div>

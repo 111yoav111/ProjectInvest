@@ -1,4 +1,4 @@
-// "My PC server" addresses (Settings > This phone). The app sends the server's token with every request, so plain
+// "My PC server" addresses (Settings > Where your data lives). The app sends the server's token with every request, so plain
 // http is only allowed where nobody on the internet can read it: Tailscale (encrypted by Tailscale), this phone, and
 // a home network (allowed, with a warning: others on the same Wi-Fi could read it). Anything else needs https.
 

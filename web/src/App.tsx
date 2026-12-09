@@ -332,6 +332,7 @@ export default function App() {
   }, [settings, load]);
 
   const reload = useCallback(() => { load(true); setTick((t) => t + 1); }, [load]);
+  const redraw = useCallback(() => setTick((t) => t + 1), []);     // same data, drawn again (e.g. amounts hidden): keeps the offline snapshot
   const sourceChanged = useCallback(async (done?: string) => {
     setSnap(null);
     await offline.clearCache();                 // the saved snapshot belonged to the other data source
@@ -423,7 +424,7 @@ export default function App() {
       <main key={window.location.hash} className="page-enter">
       <Suspense fallback={<div className="skeleton" style={{ height: 320 }} />}>
       {phone && tab === "settings" && (!settings || !snap) ? (
-        <PhoneSettings onSourceChanged={sourceChanged} />    /* always reachable, e.g. to fix an unreachable PC */
+        <PhoneSettings onSourceChanged={sourceChanged} onRedraw={redraw} />    /* always reachable, e.g. to fix an unreachable PC */
       ) : !settings || !snap ? (
         !err && <p className="muted">Loading…</p>
       ) : route.studio === "widget" ? (
@@ -458,7 +459,7 @@ export default function App() {
         <AlertsPage onOpenStock={openStock} />
       ) : (
         <div className="stack">
-          {phone && <PhoneSettings onSourceChanged={sourceChanged} />}
+          {phone && <PhoneSettings onSourceChanged={sourceChanged} onRedraw={redraw} />}
           <SettingsPage settings={settings} onSave={patchSettings} />
         </div>
       )}

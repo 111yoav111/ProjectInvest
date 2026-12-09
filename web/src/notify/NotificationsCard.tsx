@@ -81,7 +81,7 @@ export function NotificationsCard() {
           A light alarm wakes the app every 15 minutes (30 at night and at weekends), also while the phone sleeps, for a check
           of a few seconds, and one notification shows what it found (several at once become one, "+N more"). Company insiders: also
           checked when you open the app. Every report is remembered, so nothing is missed or told twice. Only reports from
-          after you turned this on alert. Breaking news: every 10 minutes during US market hours (a little more battery).
+          after you turned this on alert. Faster checks: every 10 minutes during US market hours (a little more battery).
         </Info></div>
         <div className="muted small">Last background check: {when(s?.at)}</div>
         {line("officials", "Officials (background)", p.officials)}

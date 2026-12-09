@@ -31,7 +31,7 @@ export const pick = (d: Partial<Data>): Partial<Data> =>
   Object.fromEntries(FIELDS.filter((k) => d[k] !== undefined).map((k) => [k, d[k]])) as Partial<Data>;
 export const BROKEN = "pi.data.v1.unreadable";       // a saved portfolio the app could not read, kept as it was
 export const UNREADABLE = "This phone's saved portfolio could not be read, so nothing was changed and a copy was kept. "
-  + "Restore a backup in Settings → This phone to carry on.";
+  + "Restore a backup in Settings → Privacy & backup to carry on.";
 
 /** Today's date where the user is (not UTC: an evening trade must not land on tomorrow). */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -292,10 +292,11 @@ export class LocalBackend implements Backend {
     const txs = await this.adjusted(d.txs);
     const tickers = m === "actual" ? [...new Set(txs.map((t) => t.ticker))] : [...openPositions(txs).keys()];
     const closes: Record<string, Map<string, number>> = {};
-    await Promise.all(tickers.map(async (t) => { try { closes[t] = await yahoo.history(t, start); } catch { /* missing */ } }));
+    // Four at a time, as quotes and dividends: a long trade history must not send dozens of requests at once (Yahoo answers 429).
+    await pool(tickers, 4, async (t) => { try { closes[t] = await yahoo.history(t, start); } catch { /* missing */ } });
     const curs = [...new Set(tickers.map((t) => d.assets[t]?.currency || "USD"))].filter((c) => c !== base);
     const fxCloses: Record<string, Map<string, number>> = {};
-    await Promise.all(curs.map(async (c) => { try { fxCloses[c] = await yahoo.history(yahoo.fxTicker(c, base), start); } catch { /* missing */ } }));
+    await pool(curs, 4, async (c) => { try { fxCloses[c] = await yahoo.history(yahoo.fxTicker(c, base), start); } catch { /* missing */ } });
     return { txs, mode: m, base, start, closes, fxCloses, assets: d.assets } as const;
   }
 

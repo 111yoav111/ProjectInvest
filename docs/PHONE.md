@@ -29,7 +29,7 @@ straight from Yahoo, the same source as the PC app.
    The camera is asked for only when you scan, and its picture never leaves the phone.
 
 Everything stays in the app's private storage: no Google cloud backup (it's switched off),
-nothing uploaded. To move to a new phone: **Settings → This phone → Copy backup** /
+nothing uploaded. To move to a new phone: **Settings → Privacy & backup → Copy backup** /
 **Restore from clipboard**. A backup holds the portfolio, watchlist (with notes), settings, your planets, theses, price
 alerts and alert choices; notifications restored from a backup start switched off until you turn them on
 again on the new phone.
@@ -38,7 +38,7 @@ Watchlist notes and price levels (✎ on a watchlist row, or "Price alert" on a 
 but a reached level is only shown in the app: the phone sends no notification for it. The Portfolio page's
 Dividends card and the value chart's "Return" view are the same as on the PC.
 
-## 2. Data source modes (Settings → This phone)
+## 2. Data source modes (Settings → Where your data lives)
 
 - **On this phone** (default): no setup.
 - **My PC server**: the app shows your home ProjectInvest instead (same portfolio as the PC). Run the server with a token on your PC:
@@ -108,7 +108,7 @@ Nothing is saved on the phone: reports are kept in memory while the app is open.
   market chatter (price moves, ratings, "should you buy") does not alert.
 
 On time, one at a time: a light alarm wakes the app every 15 minutes, also while the phone sleeps (every 10
-during US market hours with **Breaking news** on), for a check of a few seconds. Android lets apps check only now
+during US market hours with **Faster checks (US hours)** on), for a check of a few seconds. Android lets apps check only now
 and then in deep sleep, which made alerts come late and several at once; the Alerts tab asks once to allow
 ProjectInvest to check while the phone sleeps (about 1% battery a day on Wi-Fi, 2-3% on mobile data; every 30 minutes at night and at weekends). Each check shows **one** notification:
 the alert itself (a tap opens its story) or the first one and "+N more". Turned off, nothing runs. A headline is pushed only
@@ -190,7 +190,7 @@ Both are off until you turn them on.
   - Each part can be turned on or off, in any order, with its own look.
   - An optional notification tells you when it is ready.
 
-## 4. Security options (Settings → This phone)
+## 4. Security options (Settings → Privacy & backup)
 
 - **Lock with fingerprint / phone PIN**: off by default. When on, it asks on open and after
   1 minute in the background.
@@ -229,13 +229,13 @@ with the **same key**. Set that up once:
    (or ask Claude to push an `[apk]` commit).
 3. That build creates the app's signing key, encrypts it with your password (AES-256) and commits
    only the encrypted file (`web/android/signing/release.jks.enc`). Every later build reuses it.
-4. Uninstall the old app **one last time** (back up first: Settings → This phone → Copy backup),
+4. Uninstall the old app **one last time** (back up first: Settings → Privacy & backup → Copy backup),
    install the new signed build, and restore.
 
 From then on the app updates itself: when it opens (at most every 12 hours) it looks for a newer build and
 shows **"ProjectInvest x.y is ready · Update"** at the top. One tap downloads it and Android asks to install
 it; your portfolio stays. The first time, Android asks to allow ProjectInvest to install updates (one
-switch). **Settings → This phone → Check for updates** does the same on demand. While the repository is
+switch). **Settings → App version & updates → Check for updates** does the same on demand. While the repository is
 private, the app needs a read-only token (Settings → App version & updates); a public one needs none.
 
 Keep the password: without it, future builds can't reuse the key (you'd need a reinstall once more).

@@ -1,5 +1,5 @@
 // Optional app lock: fingerprint/face, with the phone's own PIN/pattern as fallback.
-// Off by default; the user turns it on in Settings > This phone.
+// Off by default; the user turns it on in Settings > Privacy & backup.
 import { BiometricAuth } from "@aparajita/capacitor-biometric-auth";
 import { registerPlugin } from "@capacitor/core";
 import { isNative } from "./device";
@@ -32,7 +32,7 @@ export async function lockUnusable(): Promise<string | null> {
   try {
     const r = await BiometricAuth.checkBiometry();
     return r.isAvailable || r.deviceIsSecure ? null
-      : "The app lock was turned off because this phone no longer has a screen lock (PIN, pattern or fingerprint). Set one, then turn the app lock on again in Settings > This phone.";
+      : "The app lock was turned off because this phone no longer has a screen lock (PIN, pattern or fingerprint). Set one, then turn the app lock on again in Settings > Privacy & backup.";
   } catch {
     return null;
   }
