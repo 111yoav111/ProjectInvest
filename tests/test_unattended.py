@@ -114,7 +114,8 @@ FAKE = textwrap.dedent("""
     with open(os.path.join(data, "edits.json"), "w", encoding="utf-8") as f:
         json.dump(runs, f)
     db = sqlite3.connect(os.path.join(data, "invest.db"))
-    db.execute("INSERT INTO reports(title, kind, source, body) VALUES('Daily', 'daily', 'schedule', '{\\"summary\\": \\"ok\\"}')"); db.commit()
+    db.execute("INSERT INTO reports(title, kind, source, body) VALUES('Daily', 'daily', 'schedule', ?)",
+               (json.dumps({"summary": "ok", "checked": {"run": os.environ["INVEST_CHAT_RUN"]}}),)); db.commit()   # as report save marks it
     say({"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}]}})
     say({"type": "result", "subtype": "success", "session_id": "s-9"})
 """).replace("INJECTED", json.dumps(INJECTED))
