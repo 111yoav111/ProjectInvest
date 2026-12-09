@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { FamousHolder, InsiderTrade } from "../api";
-import { buyNotes, daysBefore, eightKNotes, fundNotes, newestFirst } from "./filings";
+import type { FamousHolder, InsiderTrade, OfficialTrade } from "../api";
+import { buyNotes, daysBefore, eightKNotes, fundNotes, newestFirst, officialNotes } from "./filings";
 
 const since = "2025-03-01";
 const t = (o: Partial<InsiderTrade>): InsiderTrade => ({ date: "2025-03-10", name: "Jane Roe", role: "CEO", kind: "buy", shares: 1000,
@@ -42,5 +42,24 @@ describe("filing notes", () => {
     const n = newestFirst([{ ticker: "B", date: "2025-03-02", kind: "buy", what: "", url: "" },
       { ticker: "A", date: "2025-03-09", kind: "8-K", what: "", url: "" }, { ticker: "C", date: "2025-03-05", kind: "fund", what: "", url: "" }], 2);
     expect(n.map((x) => x.ticker)).toEqual(["A", "C"]);
+  });
+});
+
+describe("officials' trades on a holding", () => {
+  const ot = (o: Partial<OfficialTrade>): OfficialTrade => ({ name: "Jane Doe", district: "CA12", asset: "Nvidia", ticker: "NVDA", type: "stock", tx: "buy",
+    date: "2026-03-02", notified: "2026-03-20", owner: "self", amount: "$1,001 - $15,000", amount_min: 1001, amount_max: 15000,
+    source: "https://example.org/r.pdf", late_days: null, ...o });
+  it("one line per person, side and report, as ranges, saying whose account", () => {
+    const n = officialNotes("NVDA", [
+      ot({}), ot({ date: "2026-03-05", amount_min: 15001, amount_max: 50000 }),                       // same report: one line, ranges added
+      ot({ tx: "sell (full)", owner: "spouse", amount_min: 1000001, amount_max: null }),             // open-ended top range
+      ot({ notified: "2026-01-02" }),                                                                 // reported before the window
+      ot({ type: "bond" }), ot({ date_suspect: true }), ot({ tx: "exchange" }),                       // not a stock trade
+    ], "2026-03-01");
+    expect(n.map((x) => x.what)).toEqual([
+      "Jane Doe (CA12) reported 2 buys, $16K–$65K, traded 2026-03-02 to 2026-03-05",
+      "Jane Doe (CA12) reported a sale, over $1.0M, spouse's account, traded 2026-03-02",
+    ]);
+    expect(n.every((x) => x.kind === "official" && x.date === "2026-03-20" && x.url === "https://example.org/r.pdf")).toBe(true);
   });
 });

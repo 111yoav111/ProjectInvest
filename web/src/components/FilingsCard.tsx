@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api, getBackend, type FamousHolder, type Snapshot } from "../api";
 import { FAMOUS_INVESTORS, famousByCik, filerMatches, shortFund } from "../famousInvestors";
 import { localDay, shortDay } from "../format";
-import { buyNotes, DAYS, daysBefore, eightKNotes, FUND_DAYS, fundNotes, newestFirst, type FilingNote } from "../local/filings";
+import { buyNotes, DAYS, daysBefore, eightKNotes, FUND_DAYS, fundNotes, newestFirst, officialNotes, type FilingNote } from "../local/filings";
 import { Hint } from "./Hint";
 
 type Read = { notes: FilingNote[]; needs: string | null; partial: boolean };
@@ -38,6 +38,11 @@ async function readAll(tickers: string[]): Promise<{ filings: FilingNote[]; read
     if (!d || d.unmatched) continue;
     us.push(t);
     filings.push(...eightKNotes(t, d.filings, since), ...buyNotes(t, d.buys, since));
+  }
+  // officials' trades reported lately, from what is already read (memory only, never a new download for this card)
+  for (const t of tickers) {
+    const tr = await api.officialsIfRead!(t).catch(() => null);
+    if (tr) filings.push(...officialNotes(t, tr, since));
   }
   const fam = needs ? { notes: [], partial: false } : await famousNotes(us, daysBefore(today, FUND_DAYS));
   return { filings, us, read: { notes: newestFirst([...filings, ...fam.notes]), needs, partial: fam.partial } };
@@ -73,7 +78,9 @@ export function FilingsCard({ snap, onOpenStock }: { snap: Snapshot; onOpenStock
       <h2 className="risk-h">Filings <Hint label="About the filings card">
         New SEC filings on your US holdings from the last {DAYS} days: 8-K reports of a bankruptcy, an impairment, a delisting
         notice, a change of auditor, restated results or a change of officers or directors; open-market insider buys of
-        $100K or more (Form 4); and famous funds opening or closing a position (13F). As filed; open a line to read it.
+        $100K or more (Form 4); famous funds opening or closing a position (13F); and officials' buys and sales reported
+        lately (Congress and the executive branch, amounts as ranges, from what the Insiders tab has read). As filed; open
+        a line to read it.
       </Hint></h2>
       {!r ? <span className="skeleton risk-sk" />
         : r.needs ? <p className="muted small fil-none">Add your contact in Settings › Data sources to see new SEC filings on your holdings.</p>

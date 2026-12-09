@@ -412,6 +412,9 @@ export interface Backend {
   secFilings?(ticker: string): Promise<SecFilings>;
   /** Phone only: read 4 more months of reports. */
   insidersMore?(): Promise<{ months: number }>;
+  /** Officials' trades in this stock, from what is already read (the PC reads in the background; the phone only once the
+   *  Insiders tab has read the reports, null before): the Filings card never starts reading reports by itself. */
+  officialsIfRead?(t: string): Promise<OfficialTrade[] | null>;
   // the stock page's insiders box (a backend without it hides the box)
   insidersSummary?(t: string): Promise<StockInsiders>;
   // thesis tracker (a backend without it hides the panel)
@@ -486,6 +489,7 @@ export class ServerBackend implements Backend {
   insidersStatus = (year: number) => this.req<InsidersStatus>("GET", `/api/insiders/status?year=${year}`);
   insidersOverview = (year: number) => this.req<InsidersOverview>("GET", `/api/insiders/overview?year=${year}`);
   insidersPerson = (name: string, year: number) => this.req<InsidersPerson>("GET", `/api/insiders/person?name=${encodeURIComponent(name)}&year=${year}`);
+  officialsIfRead = (t: string) => this.insidersCompany(t, new Date().getFullYear(), true).then((c) => c.officials.trades);
   insidersCompany = (t: string, year: number, quick = false) => this.req<InsidersCompany>("GET", `/api/insiders/company/${encodeURIComponent(t)}?year=${year}${quick ? "&quick=true" : ""}`);
   insidersWhales = () => this.req<WhalesAnswer>("GET", "/api/insiders/whales");
   insidersFunds = (q: string) => this.req<FundSearch>("GET", `/api/insiders/funds?q=${encodeURIComponent(q)}`);
@@ -555,6 +559,7 @@ export const api: Omit<Backend, "kind"> = {
   insidersOverview: (y) => active.insidersOverview(y),
   insidersPerson: (n, y) => active.insidersPerson(n, y),
   insidersCompany: (t, y, q) => active.insidersCompany(t, y, q),
+  officialsIfRead: (t) => (active.officialsIfRead ? active.officialsIfRead(t) : Promise.resolve(null)),
   insidersUk: (c) => active.insidersUk(c),
   insidersExecutive: (n) => active.insidersExecutive(n),
   insidersEu: (n) => active.insidersEu(n),
