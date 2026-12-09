@@ -341,12 +341,13 @@ export async function fundSearch(q: string, contact: string): Promise<FundSearch
 }
 
 type Report = { rows: Raw[]; type: string; warnings: string[] };
-const reports = new Map<string, Report>();        // per accession (a filing never changes)
+const reports = new Map<string, Report>();        // per accession (a filing never changes); only the latest `kept.reports`
+export const kept = { reports: 24 };              // a big fund's table is megabytes: a phone keeps a few, not every one opened (tests set less)
 /** One 13F filing: its cover page (amendment type, declared rows and total) and its information table (the XML whose
  *  root is informationTable, whatever its name), with the PC's checks. */
 async function report(cik: number, adsh: string, filed: string, contact: string): Promise<Report> {
   const hit = reports.get(adsh);
-  if (hit) return hit;
+  if (hit) { reports.delete(adsh); reports.set(adsh, hit); return hit; }      // used last: kept longest
   const base = `https://www.sec.gov/Archives/edgar/data/${cik}/${adsh.replace(/-/g, "")}`;
   const idx = await secJson<{ directory?: { item?: { name: string }[] } }>(`${base}/index.json`, contact);
   const items = idx?.directory?.item;
@@ -371,6 +372,7 @@ async function report(cik: number, adsh: string, filed: string, contact: string)
   if (prices.length) { const mid = prices[Math.floor(prices.length / 2)]; if (mid < 0.05 || mid > 100_000) warnings.push(`the ${filed} filing's values look off by a factor of 1,000 (a filer's units mistake): check it`); }
   const rep = { rows, type: field(cover, "amendmentType").toUpperCase(), warnings };
   reports.set(adsh, rep);
+  for (const k of reports.keys()) { if (reports.size <= kept.reports) break; reports.delete(k); }
   return rep;
 }
 

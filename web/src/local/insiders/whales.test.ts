@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { setHttp, setHttpRaw } from "../http";
-import { businessDays, changes, cusipFor, famous, famousHolders, fund, fundHistory, hits, issuerKey, merged, niceName, parse13f, positionHistory, tableRows, resetWhales, stakeRow, subjectCik, whaleRows, whales } from "./whales";
+import { businessDays, changes, cusipFor, famous, famousHolders, fund, fundHistory, hits, issuerKey, merged, niceName, parse13f, positionHistory, tableRows, resetWhales, kept, stakeRow, subjectCik, whaleRows, whales } from "./whales";
 
 // The same samples as the PC's tests/test_whales.py: both apps must give the same rows.
 const FORM4 = `<?xml version="1.0"?>
@@ -230,6 +230,31 @@ describe("a fund (the PC's test)", () => {
     resetWhales();
     files["a-1"][0] = cover("", 3, 30_000);
     expect((await fund(1067983, CONTACT)).warnings![0]).toContain("says 3 rows but its table has 2");
+  });
+});
+
+describe("13F reports kept in memory", () => {
+  it("are the latest few read: an older one is read again when asked", async () => {
+    resetWhales();
+    kept.reports = 3;
+    const asked: string[] = [];
+    const sub = (cik: number) => ({ name: `FUND ${cik}`, filings: { recent: { form: ["13F-HR"], accessionNumber: [`c${cik}-1`], filingDate: ["2026-11-14"], reportDate: ["2026-09-30"] } } });
+    setHttp(async (url) => {
+      const cik = Number(url.match(/CIK0*(\d+)\.json/)?.[1] ?? 0);
+      if (cik) return { status: 200, data: sub(cik) };
+      asked.push(url.split("/").slice(-2)[0]);
+      return { status: 200, data: { directory: { item: [{ name: "t.xml" }, { name: "primary_doc.xml" }] } } };
+    });
+    setHttpRaw(async (url) => ({ status: 200, data: url.endsWith("primary_doc.xml") ? cover("", 1, 1_000) : table(row("APPLE INC", "037833100", 1_000, 10)), headers: {} }));
+    for (let c = 1; c <= 3; c++) await fund(c, CONTACT);
+    await fund(1, CONTACT);                                  // still kept (and now the most recently used)
+    expect(asked.filter((a) => a === "c11").length).toBe(1);
+    await fund(4, CONTACT);                                  // one more: the least recently used (fund 2) goes
+    await fund(1, CONTACT);
+    expect(asked.filter((a) => a === "c11").length).toBe(1);
+    await fund(2, CONTACT);
+    expect(asked.filter((a) => a === "c21").length).toBe(2);
+    kept.reports = 24;
   });
 });
 
