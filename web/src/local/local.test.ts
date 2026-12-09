@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { LocalBackend } from "./backend";
+import { BROKEN, LocalBackend } from "./backend";
 import { setHttp } from "./http";
 import { buildPositions, historySeries, snapshot, type Tx } from "./portfolio";
-import { memoryKV, setKV } from "./storage";
+import { memoryKV, setKV, store } from "./storage";
+import { readExtras, writeExtras } from "./extras";
 import { normCurrency, parseQuote, previousClose, quoteWithMeta, search, sectorConfig, series, technicals, wikiAbout } from "./yahoo";
 import { guessCurrency } from "./backend";
 
@@ -427,6 +428,58 @@ describe("review findings (phone)", () => {
     expect(JSON.stringify(out)).not.toContain("PKTESTKEY1");
     await b.importData({ ...out, settings: { base_currency: "ILS" } });
     expect((await b.settings()).sources?.alpaca_secret).toBe("abcdefghij1234");
+  });
+});
+
+describe("a saved portfolio that cannot be read", () => {
+  it("is never replaced by an empty one: a copy is kept and writes are refused", async () => {
+    const kv = memoryKV(); setKV(kv);
+    await kv.set("pi.data.v1", '{"v":1,"txs":[{"id":1');           // cut short
+    const b = new LocalBackend();
+    await expect(b.portfolio()).rejects.toThrow(/could not be read/);
+    await expect(b.addTrade({ ticker: "AAPL", side: "buy", shares: 1, price: 1 })).rejects.toThrow(/could not be read/);
+    expect(await kv.get("pi.data.v1")).toBe('{"v":1,"txs":[{"id":1');
+    expect(await kv.get(BROKEN)).toBe('{"v":1,"txs":[{"id":1');
+  });
+  it("a restored backup replaces it, and the copy stays", async () => {
+    const kv = memoryKV(); setKV(kv);
+    await kv.set("pi.data.v1", "not json");
+    const b = new LocalBackend();
+    await b.importData({ v: 1, next_id: 2, txs: [tx(1, "buy", 1, 100)], cash: {}, assets: {}, watchlist: [], settings: {} });
+    expect((await b.exportData()).txs.length).toBe(1);
+    expect(await kv.get(BROKEN)).toBe("not json");
+  });
+  it("a missing one is simply empty", async () => {
+    expect((await new LocalBackend().exportData()).txs).toEqual([]);
+  });
+  it("an import keeps only the document's own fields", async () => {
+    const b = new LocalBackend();
+    await b.importData({ v: 1, next_id: 1, txs: [], cash: {}, assets: {}, watchlist: [], settings: {}, extras: { x: 1 }, junk: 2 } as never);
+    expect(Object.keys(await b.exportData()).sort()).toEqual(["assets", "cash", "next_id", "settings", "txs", "v", "watchlist"]);
+  });
+});
+
+describe("phone backup extras", () => {
+  it("carries theses, planets, alert choices and the recap; alerts come back off", async () => {
+    const kv = memoryKV(); setKV(kv);
+    await kv.set("pi.theses.v1", JSON.stringify({ AAPL: { ticker: "AAPL", why: "moat" } }));
+    await kv.set("pi.planets", JSON.stringify([{ id: "p1", name: "Mine", spec: { kind: "custom", tickers: ["AAPL"] } }]));
+    await kv.set("pi.notify", JSON.stringify({ enabled: true, follow: ["NVDA"] }));
+    await kv.set("pi.notify.market", JSON.stringify({ on: true, preset: "calm" }));
+    await kv.set("pi.notify.ingested", JSON.stringify({ AAPL: 1 }));          // device bookkeeping: not part of a backup
+    const x = await readExtras();
+    expect(Object.keys(x).sort()).toEqual(["pi.notify", "pi.notify.market", "pi.planets", "pi.theses.v1"]);
+    setKV(memoryKV());
+    const done = await writeExtras(JSON.parse(JSON.stringify({ ...x, "pi.other": 1, "pi.theses.v1": { ...(x["pi.theses.v1"] as object), BAD: 5 } })));
+    expect(done).toEqual(["theses", "planets", "alert choices"]);
+    expect(await store.getJson("pi.notify", {})).toEqual({ enabled: false, follow: ["NVDA"] });
+    expect(await store.getJson<{ on: boolean }>("pi.notify.market", { on: true })).toMatchObject({ on: false });
+    expect(Object.keys(await store.getJson("pi.theses.v1", {}))).toEqual(["AAPL"]);
+    expect(await store.get("pi.other")).toBeNull();
+  });
+  it("ignores anything that is not an object", async () => {
+    expect(await writeExtras(null)).toEqual([]);
+    expect(await writeExtras([1, 2])).toEqual([]);
   });
 });
 

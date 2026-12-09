@@ -14,6 +14,7 @@ import { decodeTransfer, encodeTransfer } from "../transfer";
 import { guardRecents, lockAvailable, unlock } from "../lock";
 import { checkServerAddress } from "../phoneNet";
 import { pcAddress, sendToPc } from "../qrSend";
+import { readExtras, writeExtras } from "../local/extras";
 
 const QrScan = lazy(() => import("../components/QrScan").then((m) => ({ default: m.QrScan })));
 
@@ -72,16 +73,19 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: st
   }
 
   async function backup() {
-    const text = await encodeTransfer(await localBackend.exportData());
+    const full = { ...(await localBackend.exportData()), extras: await readExtras() };
+    const text = await encodeTransfer(full);
     if (isNative()) await Clipboard.write({ string: text }); else await navigator.clipboard.writeText(text);
-    note("bk", "Backup copied as a transfer code. Keep it somewhere private; it also imports on the PC (Portfolio → Import).");
+    note("bk", "Backup copied as a transfer code: the portfolio plus theses, planets, alert choices and the weekly recap. Keep it somewhere private; it also imports on the PC (Portfolio → Import, portfolio only).");
   }
   async function restore() {
     try {
       const text = isNative() ? (await Clipboard.read()).value : await navigator.clipboard.readText();
       if (!confirm("Replace this phone's portfolio with the backup from the clipboard?")) return;
-      await localBackend.importData(JSON.parse((await decodeTransfer(text)) ?? text));
-      onSourceChanged("Restored.");
+      const d = JSON.parse((await decodeTransfer(text)) ?? text);
+      await localBackend.importData(d);
+      const more = await writeExtras(d?.extras);
+      onSourceChanged(more.length ? `Restored: the portfolio and ${more.join(", ")}.${more.includes("alert choices") ? " Turn alerts on again in Notifications." : ""}` : "Restored.");
     } catch (e) { note("bk", `Restore failed: ${(e as Error).message}`); }
   }
 
