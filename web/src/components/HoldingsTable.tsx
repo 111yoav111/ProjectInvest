@@ -34,7 +34,7 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
 
   // Only a price that failed to refresh is dimmed (and says when it is from): everything else on screen is current.
   const old = (h: Holding) => notRefreshed?.[h.ticker] != null;
-  const oldTitle = (h: Holding) => old(h) ? `Not refreshed: price from ${h.quote_time ? new Date(h.quote_time * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "earlier"}` : undefined;
+  const oldTitle = (h: Holding) => old(h) ? `Not refreshed: price from ${h.quote_time ? new Date(h.quote_time * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "earlier"}` : undefined;
 
   if (compact) {
     return (
@@ -116,7 +116,7 @@ export function ExtBadge({ h }: { h: Holding }) {
       <span>{price(h.ext_price, h.currency)}</span>
       <b>{pct(h.ext_change_pct)}</b>
       {h.ext_via ? <span className="muted">via {h.ext_via}</span> : null}
-      {h.ext_time ? <span className="muted">{new Date(h.ext_time * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}</span> : null}
+      {h.ext_time ? <span className="muted">{new Date(h.ext_time * 1000).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}</span> : null}
     </div>
   );
 }

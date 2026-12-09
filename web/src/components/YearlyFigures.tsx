@@ -10,7 +10,7 @@ const TILES: FinKey[] = ["revenue", "net_income", "eps", "fcf"];
 const ALL: FinKey[] = ["revenue", "net_income", "eps", "fcf", "cash", "debt", "shares", "buybacks"];
 const count = (v: number) => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 }).format(v);
 const yearOf = (end: string) => end.slice(0, 4);
-const monthYear = (end: string) => new Date(`${end}T12:00:00`).toLocaleDateString(undefined, { month: "short", year: "numeric" });
+const monthYear = (end: string) => new Date(`${end}T12:00:00`).toLocaleDateString("en-US", { month: "short", year: "numeric" });
 
 /** One value as the page shows it: counts as 14.72B, per-share amounts in full, totals compact ($478.8B). */
 export function finValue(k: FinKey, f: FinFigure, v: number): string {

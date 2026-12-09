@@ -125,7 +125,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
         <div className="note" style={{ marginBottom: 16 }}>
           Showing the price from earlier in this session for {Object.keys(snap.price_errors).join(", ")}{(() => {
             const ts = snap.holdings.filter((h) => snap.price_errors![h.ticker] && h.quote_time).map((h) => h.quote_time!);
-            return ts.length ? ` (from ${new Date(Math.min(...ts) * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })})` : "";
+            return ts.length ? ` (from ${new Date(Math.min(...ts) * 1000).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })})` : "";
           })()}: the newest price could not be fetched. It refreshes by itself when the data source answers again.
           <PriceErrors errs={snap.price_errors} />
         </div>
@@ -213,7 +213,7 @@ function ExtMovers({ snap, onOpen }: { snap: Snapshot; onOpen?: (t: string) => v
   const eligible = snap.holdings.filter((h) => h.market_state && h.market_state !== "24h" && h.kind !== "crypto");
   const traded = eligible.filter((h) => h.ext_price != null).sort((a, b) => Math.abs(b.ext_change ?? 0) - Math.abs(a.ext_change ?? 0));
   const quiet = eligible.filter((h) => h.ext_price == null);
-  const when = (t?: number | null) => (t ? new Date(t * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }) : "");
+  const when = (t?: number | null) => (t ? new Date(t * 1000).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }) : "");
   return (
     <div className="card sec-ext">
       <div className="card-head">
@@ -249,7 +249,7 @@ function PriceErrors({ errs }: { errs: Record<string, string> }) {
 }
 
 function MarketLine({ m }: { m: NonNullable<Snapshot["market"]> }) {
-  const when = m.last_trade ? new Date(m.last_trade * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
+  const when = m.last_trade ? new Date(m.last_trade * 1000).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
   const text = { open: "Market open", pre: "Pre-market", post: "After hours", night: "Night session (thin trading)", closed: "Market closed" }[m.state];
   return (
     <div className="market-line">
