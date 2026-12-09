@@ -13,7 +13,6 @@ What a planet needs, all read live and kept in memory (nothing written to disk b
 from __future__ import annotations
 
 import datetime as dt
-import html
 import logging
 import math
 import re
@@ -37,6 +36,19 @@ MARKETS: dict[str, dict] = {
     "dax": {"name": "DAX 40", "pages": ["DAX"], "suffix": ".DE", "region": "Germany"},
     "cac40": {"name": "CAC 40", "pages": ["CAC 40"], "suffix": ".PA", "region": "France"},
     "ta35": {"name": "TA-35", "pages": ["TA-35 Index"], "suffix": ".TA", "region": "Israel"},
+    # more markets, picked with "+ Market" (each list read and checked on Wikipedia; exchanges that open after 00:00 UTC only,
+    # so the phone can date their prices from one batch answer)
+    "sp600": {"name": "S&P SmallCap 600", "pages": ["List of S&P 600 companies"], "suffix": "", "region": "US"},
+    "tsx60": {"name": "S&P/TSX 60", "pages": ["S&P/TSX 60"], "suffix": ".TO", "region": "Canada"},
+    "ftse250": {"name": "FTSE 250", "pages": ["FTSE 250 Index"], "suffix": ".L", "region": "UK"},
+    "stoxx50": {"name": "Euro Stoxx 50", "pages": ["EURO STOXX 50"], "suffix": "", "region": "Eurozone"},
+    "mdax": {"name": "MDAX", "pages": ["MDAX"], "suffix": ".DE", "region": "Germany"},
+    "aex": {"name": "AEX 25", "pages": ["AEX index"], "suffix": ".AS", "region": "Netherlands"},
+    "ibex35": {"name": "IBEX 35", "pages": ["IBEX 35"], "suffix": ".MC", "region": "Spain"},
+    "ftsemib": {"name": "FTSE MIB", "pages": ["FTSE MIB"], "suffix": ".MI", "region": "Italy"},
+    "omxs30": {"name": "OMX Stockholm 30", "pages": ["OMX Stockholm 30"], "suffix": ".ST", "region": "Sweden"},
+    "omxh25": {"name": "OMX Helsinki 25", "pages": ["OMX Helsinki 25"], "suffix": ".HE", "region": "Finland"},
+    "psi": {"name": "PSI", "pages": ["PSI-20"], "suffix": ".LS", "region": "Portugal"},
 }
 PRESETS = ["sp500", "ndx"]
 WIKI = "https://en.wikipedia.org/w/api.php"
@@ -249,22 +261,46 @@ def market_members(mid: str, fetch: Callable[[str], str] = _wiki_html) -> list[d
 
 
 # ------------------------------------------------------------------ quotes and closes (Yahoo)
-def _yahoo_quotes(symbols: list[str]) -> list[dict]:
+def _yahoo_quotes(symbols: list[str]) -> dict:
     """Yahoo's quotes, a request per 100 stocks, four side by side. Each quote's currency is handed to the price
-    provider, so the closes need not look it up again stock by stock (500 lookups: ~18 s of a 500-stock planet)."""
+    provider, so the closes need not look it up again stock by stock (500 lookups: ~18 s of a 500-stock planet).
+    {"rows": quotes, "missed": stocks in batches that failed, "error": the first failure} (as the phone's yahooQuotes)."""
     from yfinance.data import YfData
     from .prices import YFinanceProvider
 
+    failed: list[tuple[int, str]] = []
+
     def batch(part: list[str]) -> list[dict]:
-        d = YfData().get_raw_json("https://query2.finance.yahoo.com/v7/finance/quote",
-                                  params={"symbols": ",".join(part), "formatted": "false"})
-        return (d.get("quoteResponse") or {}).get("result") or []
+        try:
+            d = YfData().get_raw_json("https://query2.finance.yahoo.com/v7/finance/quote",
+                                      params={"symbols": ",".join(part), "formatted": "false"})
+            return (d.get("quoteResponse") or {}).get("result") or []
+        except Exception as e:                       # one batch that fails keeps the others' quotes
+            failed.append((len(part), f"{type(e).__name__} {str(e)[:60]}"))
+            return []
     parts = [symbols[i:i + 100] for i in range(0, len(symbols), 100)]
     with ThreadPoolExecutor(min(4, max(1, len(parts)))) as ex:
         out = [q for got in ex.map(batch, parts) for q in got]
     YFinanceProvider._cur_cache.update({q["symbol"]: q["currency"] for q in out
                                         if q.get("symbol") and isinstance(q.get("currency"), str) and q["currency"]})
-    return out
+    return {"rows": out, "missed": sum(n for n, _ in failed), "error": failed[0][1] if failed else None}
+
+
+# Yahoo's sector and name of a stock no list gave one for (added stocks, holdings without a sector): memory only, a day.
+_sectors: dict[str, tuple[float, dict]] = {}
+
+
+def _sector_info(t: str) -> dict:
+    hit = _sectors.get(t)
+    if hit and time.time() - hit[0] < LIST_TTL:
+        return hit[1]
+    from .tools.yahoo import _t
+    i = _t(t).info or {}
+    got = {"sector": i.get("sector"), "shortName": i.get("shortName")}
+    if len(_sectors) >= 2000:
+        _sectors.pop(next(iter(_sectors)))
+    _sectors[t] = (time.time(), got)
+    return got
 
 
 # One year of closes per stock, kept in memory a short while: planets share most of their stocks (the NASDAQ-100 is
@@ -279,6 +315,7 @@ def _yahoo_closes(symbols: list[str], fetch=None, now: Optional[float] = None):
     """13 months of daily closes, through the app's price provider: when yfinance's bulk download fails, each
     ticker is read on the direct route. Stocks read in the last 15 minutes come from memory."""
     import pandas as pd
+    symbols = list(dict.fromkeys(symbols))                # each once (SPY can also be a member)
     now = time.time() if now is None else now
     if fetch is None:
         from .prices import YFinanceProvider
@@ -358,7 +395,7 @@ def score(q: dict, mom: Optional[float], median_mom: Optional[float], scan: Opti
     if px and ma200 and hi:
         a, b = px / ma200 - 1, px / hi - 1
         parts.append({"k": "trend", "w": 1, "s": _clip((_clip(a / 0.15) + _clip((b + 0.15) / 0.15)) / 2),
-                      "text": f"Price {_pct(a)} vs its 200-day average, {abs(b) * 100:.0f}% below its 52-week high"})
+                      "text": f"Price {_pct(a)} vs its 200-day average, " + ("at a new 52-week high" if b >= 0 else f"{abs(b) * 100:.0f}% below its 52-week high")})
     if mom is not None and median_mom is not None:
         rel = mom - median_mom
         parts.append({"k": "momentum", "w": 1, "s": _clip(rel / 0.3),
@@ -508,8 +545,9 @@ def _ts_day(x) -> Optional[str]:
 
 
 def build(spec: dict, *, holdings: list[dict], db=None, progress: Callable[[str, float], None] = lambda s, p: None,
-          members_of: Callable[[str], list[dict]] = market_members, quotes_of: Callable[[list[str]], list[dict]] = _yahoo_quotes,
+          members_of: Callable[[str], list[dict]] = market_members, quotes_of: Callable[[list[str]], Any] = _yahoo_quotes,
           closes_of=_yahoo_closes, fx_of: Callable[[set[str]], dict[str, float]] = _fx_rates,
+          sector_of: Callable[[str], dict] = _sector_info,
           today: Optional[dt.date] = None) -> dict:
     """spec: {"markets": [ids], "tickers": [T], "portfolio": bool, "sectors": [names to keep] | None}."""
     from .prices import normalize_currency
@@ -517,7 +555,7 @@ def build(spec: dict, *, holdings: list[dict], db=None, progress: Callable[[str,
     members: dict[str, dict] = {}
     errors: list[str] = []
     progress("members", 0.05)
-    for mid in [m for m in spec.get("markets") or [] if m in MARKETS]:
+    for mid in [m for m in dict.fromkeys(spec.get("markets") or []) if m in MARKETS]:
         try:
             for r in members_of(mid):
                 members.setdefault(r["t"], {**r, "mk": []})["mk"].append(mid)
@@ -529,33 +567,42 @@ def build(spec: dict, *, holdings: list[dict], db=None, progress: Callable[[str,
             m = members.setdefault(t, {"t": t, "n": h.get("name") or t, "s": sector_name(h.get("sector")), "mk": []})
             m["mk"].append("portfolio")
             m["pos"] = _num(h.get("value"))                # the user's holding, in the portfolio's base currency
-    for t in spec.get("tickers") or []:
+    for t in dict.fromkeys(spec.get("tickers") or []):
         members.setdefault(t, {"t": t, "n": t, "s": "Other", "mk": []})["mk"].append("added")
+    # a sector filter keeps stocks whose sector is not known yet ("Other"): Yahoo's sector is read below, then they are filtered
     keep = set(spec.get("sectors") or [])
     if keep:
-        members = {t: m for t, m in members.items() if m["s"] in keep}
-    syms = list(members)[:MAX_MEMBERS]
+        members = {t: m for t, m in members.items() if m["s"] in keep or m["s"] == "Other"}
+    # past the limit, the user's own stocks (holdings, added) stay and the markets' last ones go
+    syms = sorted(members, key=lambda t: 0 if {"portfolio", "added"} & set(members[t]["mk"]) else 1)[:MAX_MEMBERS]
     progress("quotes", 0.15)
     quotes: dict[str, dict] = {}
     try:
-        quotes = {q["symbol"]: q for q in quotes_of(syms) if q.get("symbol")}
+        got = quotes_of(syms)                             # a list, or {"rows", "missed", "error"} (some batches failed)
+        rows = got if isinstance(got, list) else got["rows"]
+        quotes = {q["symbol"]: q for q in rows if q.get("symbol")}
+        if isinstance(got, dict) and got.get("missed"):
+            errors.append(f"Ratings and market caps (Yahoo) did not load for {got['missed']} of {len(syms)} stocks"
+                          + (f" ({got['error']})" if got.get("error") else ""))
     except Exception as e:
         errors.append(f"Ratings and market caps (Yahoo) did not load: {type(e).__name__} {str(e)[:100]}")
     # The year of closes is the long part (a 500-stock download: ~25 s): it starts now, and the exchange rates and the
     # sectors of added stocks are read while it runs.
     progress("history", 0.35)
     bg = ThreadPoolExecutor(1)
-    closes_job = bg.submit(closes_of, syms + ["SPY"])
+    closes_job = bg.submit(closes_of, list(dict.fromkeys(syms + ["SPY"])))
     bg.shutdown(wait=False)
     fx = fx_of({normalize_currency(q["currency"], None)[0] for q in quotes.values() if q.get("currency")})   # ILA (agorot) -> ILS
     unknown = [t for t in syms if members[t]["s"] == "Other"]
     if unknown:                                           # tickers the user added: Yahoo's sector
-        from .tools.yahoo import _info
         with ThreadPoolExecutor(6) as ex:
-            for t, i in zip(unknown, ex.map(lambda t: _safe(lambda: _info(t)), unknown)):
+            for t, i in zip(unknown, ex.map(lambda t: _safe(lambda: sector_of(t)), unknown)):
                 members[t]["s"] = sector_name((i or {}).get("sector"))
                 if members[t]["n"] == t and (i or {}).get("shortName"):
                     members[t]["n"] = i["shortName"][:60]
+    if keep:
+        syms = [t for t in syms if members[t]["s"] in keep]
+        members = {t: m for t, m in members.items() if m["s"] in keep or t not in unknown}
     closes = None
     try:
         closes = closes_job.result()
@@ -635,9 +682,9 @@ class Jobs:
                 j = {**(j or {}), "running": True, "stage": "members", "p": 0.0, "at": time.time(), "error": None}
                 self.jobs[key] = j
                 if len(self.jobs) > 12:                  # memory only: the oldest planets go
-                    for k in sorted(self.jobs, key=lambda k: self.jobs[k]["at"])[:len(self.jobs) - 12]:
-                        if k != key:
-                            self.jobs.pop(k, None)
+                    idle = [k for k in self.jobs if k != key and not self.jobs[k].get("running")]   # a running build is never dropped
+                    for k in sorted(idle, key=lambda k: self.jobs[k]["at"])[:len(self.jobs) - 12]:
+                        self.jobs.pop(k, None)
                 threading.Thread(target=self._run, args=(key, spec, run), daemon=True).start()
             j = self.jobs[key]
             if j.get("data"):
@@ -649,15 +696,15 @@ class Jobs:
     def _run(self, key: str, spec: dict, run):
         def prog(stage: str, p: float):
             with self.lock:
-                self.jobs[key].update(stage=stage, p=p)
+                self.jobs.get(key, {}).update(stage=stage, p=p)
         try:
             data = run(spec, prog)
             with self.lock:
-                self.jobs[key].update(data=data, running=False, error=None)
-        except Exception as e:  # noqa: BLE001 - shown to the user, the next request retries after a minute
+                self.jobs.get(key, {}).update(data=data, running=False, error=None)
+        except Exception as e:  # noqa: BLE001 - shown to the user (as text), the next request retries after a minute
             log.warning("planet %s failed: %s", key, e)
             with self.lock:
-                self.jobs[key].update(running=False, error=html.escape(str(e)[:200]), at=time.time())
+                self.jobs.get(key, {}).update(running=False, error=str(e)[:200], at=time.time())
 
 
 JOBS = Jobs()

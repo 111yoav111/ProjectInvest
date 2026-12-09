@@ -76,7 +76,8 @@ class PlanetSpec(BaseModel):
     markets: list[Annotated[str, Field(max_length=12)]] = Field(default_factory=list, max_length=8)
     tickers: list[Ticker] = Field(default_factory=list, max_length=300)
     portfolio: bool = False
-    sectors: list[Annotated[str, Field(max_length=60)]] = Field(default_factory=list, max_length=20)
+    # no "," or "|": the planet's key joins sector names with them
+    sectors: list[Annotated[str, Field(max_length=60, pattern=r"^[^,|]*$")]] = Field(default_factory=list, max_length=20)
 
 
 class SavedPlanet(BaseModel):
@@ -686,7 +687,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     @app.get("/api/planets/markets")
     async def planet_markets():
         from . import planets
-        return {"markets": [{"id": k, "name": m["name"], "region": m["region"]} for k, m in planets.MARKETS.items()],
+        return {"markets": [{"id": k, "name": m["name"], "region": m["region"], "page": m["pages"][0]} for k, m in planets.MARKETS.items()],
                 "presets": planets.PRESETS}
 
     @app.get("/api/planets/saved")
@@ -703,7 +704,8 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     async def planet_load(spec: PlanetSpec):
         from . import planets
         sp = spec.model_dump()
-        sp["tickers"] = [_ticker(t) for t in sp["tickers"]]
+        sp["tickers"] = list(dict.fromkeys(_ticker(t) for t in sp["tickers"]))
+        sp["markets"] = list(dict.fromkeys(sp["markets"]))
         if not (sp["markets"] or sp["tickers"] or sp["portfolio"]):
             bad(ValueError("an empty planet: add a market, a stock or the portfolio"))
         bad_ids = [m for m in sp["markets"] if m not in planets.MARKETS]

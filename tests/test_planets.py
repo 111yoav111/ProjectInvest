@@ -192,6 +192,62 @@ def test_jobs_report_progress_then_the_data():
     assert jobs.get({"markets": ["sp500"]}, run)["refreshing"] is True       # a part missing: built again soon, not in 20 min
 
 
+def _build(spec, **kw):
+    args = dict(holdings=[], members_of=lambda m: [], quotes_of=lambda s: [], closes_of=lambda s: None,
+                fx_of=lambda c: {"USD": 1.0}, sector_of=lambda t: {"sector": "Technology"})
+    return planets.build(spec, **{**args, **kw})
+
+
+def test_spy_as_a_member_is_read_once():
+    asked = []
+    _build({"tickers": ["SPY", "AAPL", "AAPL"]}, closes_of=lambda s: asked.append(s))
+    assert asked == [["SPY", "AAPL"]]
+    c = _closes().rename(columns={"A": "SPY"})
+    got = planets._yahoo_closes(["SPY", "B", "SPY"], lambda syms: c[[t for t in syms if t in c.columns]], now=5.0)
+    assert list(got.columns) == ["SPY", "B"]
+
+
+def test_duplicate_tickers_and_markets_count_once():
+    d = _build({"markets": ["dow", "dow"], "tickers": ["X", "X"]}, members_of=lambda m: [{"t": "A", "n": "A Co", "s": "Energy"}])
+    assert {m["t"]: m["mk"] for m in d["members"]} == {"A": ["dow"], "X": ["added"]}
+
+
+def test_sector_filter_waits_for_the_sector_of_added_stocks():
+    secs = {"AAPL": "Technology", "XOM": "Energy"}
+    d = _build({"tickers": ["AAPL", "XOM"], "sectors": ["Technology"]}, sector_of=lambda t: {"sector": secs[t]})
+    assert [(m["t"], m["s"]) for m in d["members"]] == [("AAPL", "Technology")]
+
+
+def test_past_the_limit_the_users_own_stocks_stay(monkeypatch):
+    monkeypatch.setattr(planets, "MAX_MEMBERS", 3)
+    big = [{"t": f"M{i}", "n": f"M{i}", "s": "Energy"} for i in range(5)]
+    d = _build({"markets": ["sp500"], "tickers": ["MINE"]}, members_of=lambda m: big)
+    assert [m["t"] for m in d["members"]] == ["MINE", "M0", "M1"] and d["truncated"] is True
+
+
+def test_one_failed_quote_batch_keeps_the_others_and_says_so():
+    got = {"rows": [{"symbol": "A", "currency": "USD", "marketCap": 1e9}], "missed": 100, "error": "ReadTimeout"}
+    d = _build({"tickers": ["A", "B"]}, quotes_of=lambda s: got)
+    assert next(m for m in d["members"] if m["t"] == "A")["cap"] == 1_000_000_000
+    assert d["errors"] == ["Ratings and market caps (Yahoo) did not load for 100 of 2 stocks (ReadTimeout)"]
+
+
+def test_trend_text_at_a_new_52_week_high():
+    up = planets.score({"regularMarketPrice": 110, "twoHundredDayAverage": 100, "fiftyTwoWeekHigh": 105}, None, None)
+    assert up["parts"][0]["text"] == "Price +10% vs its 200-day average, at a new 52-week high"
+    down = planets.score({"regularMarketPrice": 90, "twoHundredDayAverage": 100, "fiftyTwoWeekHigh": 100}, None, None)
+    assert down["parts"][0]["text"] == "Price -10% vs its 200-day average, 10% below its 52-week high"
+
+
+def test_jobs_never_drop_a_running_build():
+    jobs = planets.Jobs()
+    for i in range(13):                                  # 13 builds, the first still running
+        jobs.jobs[f"k{i}"] = {"running": i == 0, "at": float(i), "data": {"as_of": time.time()}}
+    jobs.get({"markets": ["sp500"]}, lambda s, prog: {"members": [], "as_of": time.time()})
+    assert "k0" in jobs.jobs and not {"k1", "k2"} & set(jobs.jobs) and len(jobs.jobs) == 12   # the oldest idle ones went
+    jobs._run("gone", {}, lambda s, prog: prog("quotes", 0.5) or {"as_of": 0})   # a job no longer listed: no error
+
+
 @pytest.fixture
 def client(db, provider):
     return TestClient(create_app(db, provider, serve_web=False, background=False))
@@ -200,8 +256,17 @@ def client(db, provider):
 def test_planet_api_lists_markets_saves_planets_and_refuses_bad_specs(client):
     m = client.get("/api/planets/markets").json()
     assert m["presets"] == ["sp500", "ndx"] and any(x["id"] == "ta35" for x in m["markets"])
+    assert all(x["page"] for x in m["markets"]) and next(x for x in m["markets"] if x["id"] == "sp500")["page"] == "List of S&P 500 companies"
+    assert client.post("/api/planets/load", json={"markets": ["sp500"], "sectors": ["Oil, Gas"]}).status_code == 422
     mine = [{"id": "p1", "name": "My mix", "spec": {"markets": ["sp500"], "tickers": ["NVDA"], "portfolio": False, "sectors": []}}]
     assert client.put("/api/planets/saved", json=mine).status_code == 200
     assert client.get("/api/planets/saved").json() == mine
     assert client.post("/api/planets/load", json={}).status_code == 400
     assert client.post("/api/planets/load", json={"markets": ["nope"]}).status_code == 400
+
+
+def test_score_tie_rounds_to_the_even_digit():
+    # analysts 2.5 (0), trend 15% over the 200-day average at the high (+1), momentum at the median (0), losses (-0.75): 0.25 / 4
+    s = planets.score({"averageAnalystRating": "2.5", "regularMarketPrice": 115, "twoHundredDayAverage": 100, "fiftyTwoWeekHigh": 115,
+                       "epsTrailingTwelveMonths": -1, "epsForward": -1}, 0.1, 0.1)
+    assert s["score"] == 0.062
