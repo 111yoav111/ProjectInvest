@@ -16,7 +16,7 @@ const SESSION = SESSION_NAME;
 const STATE = { open: "Market open", pre: "Pre-market", post: "After hours", night: "Night session", closed: "Market closed", "24h": "Trades 24/7" } as const;
 
 export const timeOf = (t: number | null | undefined) =>
-  t ? new Date(t * 1000).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
+  t ? new Date(t * 1000).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
 
 export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onTiming }: {
   ticker: string; holding: Holding | null; base: string;
@@ -651,12 +651,12 @@ function InsidersBox({ ticker }: { ticker: string }) {
               <div className="table-wrap"><table className="compact-table ib-table">
                 <tbody>{d.notable.map((n, i) => (
                   <tr key={i}>
-                    <td className="small">{n.n > 1 && n.first !== n.date ? `${n.first.slice(5)} to ${n.date}` : n.date}</td>
+                    <td className="small">{n.n > 1 && n.first !== n.date ? `${shortDay(n.first)} to ${shortDay(n.date, true)}` : shortDay(n.date, true)}</td>
                     <td><b>{n.who}</b> <span className="muted small">{n.group === "official" ? n.role : (n.role ?? "").replace("Chief Executive Officer", "CEO").replace("Chief Financial Officer", "CFO").replace("Chief Operating Officer", "COO")}</span></td>
                     <td><span className={`side ${n.side}`}>{n.side === "buy" ? "bought" : "sold"}</span>{n.n > 1 ? <span className="muted small"> ×{n.n}</span> : null}</td>
                     <td className="small">{!n.amount ? "" : n.group === "official" && n.amount_max && n.amount_max > n.amount ? `${compactUsd(n.amount)}–${compactUsd(n.amount_max)}${n.open_ended ? "+" : ""}` : n.group === "official" ? `over ${compactUsd(n.amount)}` : compactUsd(n.amount)}</td>
                     <td className="muted small">{[n.owner ? `${n.owner}'s account` : "", n.planned ? "pre-planned" : "", n.reported ? `reported ${n.reported}` : "", n.late_days ? `${n.late_days} days late` : ""].filter(Boolean).join(" · ")}</td>
-                    <td>{n.source ? <a {...extLink(n.source)} title="The filing">↗</a> : null}</td>
+                    <td>{n.source ? <a {...extLink(n.source)} title="The filing" aria-label="Open the filing">↗</a> : null}</td>
                   </tr>))}</tbody>
               </table></div>
             </>

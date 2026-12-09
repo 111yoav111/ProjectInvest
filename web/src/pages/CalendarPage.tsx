@@ -122,7 +122,7 @@ export function CalendarPage({ holdings, onBack, onOpenStock }: { holdings: Hold
                 ) : (
                   <span className="cal-evs">
                     {evs.slice(0, 2).map((e, k) => <span key={k} className="cal-ev" style={{ borderColor: COLOR[e.kind] }}>
-                      <i style={{ background: COLOR[e.kind] }} />{e.label}</span>)}
+                      <i style={{ background: COLOR[e.kind] }} /><span className="cal-ev-t">{e.label}</span></span>)}
                     {evs.length > 2 && <span className="muted small">+{evs.length - 2}</span>}
                   </span>
                 )}

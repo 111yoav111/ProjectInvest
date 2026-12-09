@@ -86,7 +86,7 @@ a { color: var(--accent); }
 .seg button.on { background: var(--surface-3); color: var(--text); }
 
 /* ---------- table ---------- */
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; position: relative; }   /* positioned: it clips its visually-hidden header cells, which otherwise widen the page */
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th { text-align: right; color: var(--muted); font-weight: 500; font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; cursor: pointer; user-select: none; }
 td { text-align: right; padding: 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
@@ -99,6 +99,7 @@ tr:hover .row-actions { opacity: 1; }
 
 /* ---------- buttons & forms ---------- */
 .btn { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+:where(a).btn { color: var(--text); text-decoration: none; }   /* a link styled as a button: not the blue underlined link look */
 .btn:hover { background: var(--surface-3); }
 .btn.primary { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
 .btn.primary:hover { filter: brightness(1.1); }
@@ -563,7 +564,7 @@ body.phone-ui .cell-input { width: 84px; }
 .src-chip.bad { border-color: var(--down, #e5534b); color: var(--down, #e5534b); }
 .chart-marks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
 .chart-tip .mark-line { margin-top: 4px; max-width: 340px; line-height: 1.35; }
-.ib-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+.ib-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 18px; }
 .ib-row { display: grid; grid-template-columns: 70px 90px 1fr; gap: 10px; align-items: center; margin: 3px 0; }
 .ib-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
 .ib-bar .b { background: var(--up); } .ib-bar .s { background: var(--down); }
@@ -1036,6 +1037,7 @@ button.cal-day:hover, .cal-day.on { background: var(--surface-2); }
 .cal-n { font-size: 12px; font-variant-numeric: tabular-nums; }
 .cal-evs { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cal-ev { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 4px; }
+.cal-ev > .cal-ev-t { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .cal-ev i, .cal-dots i, .cal-legend i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; flex: none; }
 .cal-dots { display: flex; gap: 3px; flex-wrap: wrap; }
 .cal-legend { display: flex; gap: 14px; margin-top: 10px; }

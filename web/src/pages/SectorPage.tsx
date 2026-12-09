@@ -207,7 +207,7 @@ function CompareCard({ etf, bench }: { etf: string; bench: string }) {
           {last && <p className="sub" style={{ margin: 0 }}>Over {range}: <span className={tone(last.s)}>{etf} {pct(last.s, true, 1)}</span>
             {last.m != null && <> · <span className={tone(last.m)}>{bench} {pct(last.m, true, 1)}</span></>}</p>}
         </div>
-        <div className="seg">{RANGES.map((r) => <button key={r} className={range === r ? "on" : ""} onClick={() => setRange(r)}>{r}</button>)}</div>
+        <div className="seg">{RANGES.map((r) => <button key={r} className={range === r ? "on" : ""} aria-pressed={range === r} onClick={() => setRange(r)}>{r}</button>)}</div>
       </div>
       {err ? <div className="err">{err}</div> : data.length < 2 ? <div className="skeleton" style={{ height: 200 }} /> : (
         <div style={{ height: 200 }}>

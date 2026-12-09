@@ -10,7 +10,7 @@ const usd = (v: number) => {
 };
 const agency = (n: string) => n.replace(/^Department of (the )?/, "").replace("National Aeronautics and Space Administration", "NASA")
   .replace("General Services Administration", "GSA");
-const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" });
 
 /** ⓘ that opens one plain sentence under the heading (a tap target, no floating box to position). */
 function Why({ children, label }: { children: ReactNode; label: string }) {

@@ -9,7 +9,7 @@ import { DividendsCard } from "../components/DividendsCard";
 import { FilingsCard } from "../components/FilingsCard";
 import { RiskCard } from "../components/RiskCard";
 
-const RANGES = [["1D", "1D"], ["1W", "1W"], ["1M", "1M"], ["YTD", "YTD"], ["1Y", "1Y"], ["MAX", "All"]] as const;
+const RANGES = [["1D", "1D"], ["1W", "5D"], ["1M", "1M"], ["YTD", "YTD"], ["1Y", "1Y"], ["MAX", "MAX"]] as const;
 let lastRange = "1M";                                       // kept while the app runs: coming back shows the same range
 const cache = new Map<string, { at: number; a: Attribution }>();
 const FRESH_MS = 60_000;
@@ -88,7 +88,7 @@ export function PortfolioPage({ snap, onBack, onOpenStock }: { snap: Snapshot; o
               <span className="muted">{since}</span>
               {a.flows != null && Math.abs(a.flows) >= 0.5 && (
                 <span className="muted" title="Money put in or taken out by trades in this range: not a gain or a loss">
-                  · {a.flows > 0 ? "added" : "taken out"} {money(Math.abs(a.flows), cur)}</span>
+                  {a.flows > 0 ? "added" : "taken out"} {money(Math.abs(a.flows), cur)}</span>
               )}
             </>
           ) : <span className="muted">{a && !loading ? "Not available for this range" : " "}</span>}

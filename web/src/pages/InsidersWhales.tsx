@@ -10,7 +10,7 @@ import { num, shortDay } from "../format";
 const short = (x: number, unit: string) => `$${x >= 100 ? Math.round(x) : x.toFixed(1).replace(/\.0$/, "")}${unit}`;
 const money = (v: number | null | undefined) => v == null ? "—" : Math.abs(v) >= 1e9 ? short(v / 1e9, "B")
   : Math.abs(v) >= 1e6 ? short(v / 1e6, "M") : Math.abs(v) >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v)}`;
-const clock = (s: number) => new Date(s * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const clock = (s: number) => new Date(s * 1000).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
 /** A filing day ("YYYY-MM-DD") as "Nov 5" in a <time> element, so the exact date stays machine-readable. */
 const Day = ({ d, year = false }: { d: string | null | undefined; year?: boolean }) => (d ? <time dateTime={d}>{shortDay(d, year)}</time> : null);
 const isTicker = (t: string | null | undefined): t is string => !!t && /^[A-Z][A-Z0-9.\-]{0,6}$/.test(t);
@@ -62,8 +62,8 @@ export function Whales({ onCompany }: { onCompany: (t: string) => void }) {
       </div>
       <div className="whale-filters">
         <div className="seg">{(["all", "buy", "sell", "stake"] as Only[]).map((k) => (
-          <button key={k} className={only === k ? "on" : ""} onClick={() => setOnly(k)}>{k === "all" ? "All" : k === "buy" ? "Buys" : k === "sell" ? "Sells" : "5% filings"}</button>))}</div>
-        {only !== "stake" && <div className="seg">{SIZES.map((s) => <button key={s} className={min === s ? "on" : ""} onClick={() => setMin(s)}>${s / 1e6}M+</button>)}</div>}
+          <button key={k} className={only === k ? "on" : ""} aria-pressed={only === k} onClick={() => setOnly(k)}>{k === "all" ? "All" : k === "buy" ? "Buys" : k === "sell" ? "Sells" : "5% filings"}</button>))}</div>
+        {only !== "stake" && <div className="seg">{SIZES.map((s) => <button key={s} className={min === s ? "on" : ""} aria-pressed={min === s} onClick={() => setMin(s)}>${s / 1e6}M+</button>)}</div>}
         <button className={`chip ${star ? "on" : ""}`} aria-pressed={star} onClick={() => setStar(!star)}>★ Well-known</button>
       </div>
       {err && <div className="err">{err} <button className="btn sm" onClick={() => { setErr(null); setRetry((n) => n + 1); }}>Retry</button></div>}
@@ -212,7 +212,7 @@ export function Investor({ cik, onBack }: { cik: number; onBack: () => void }) {
           <div className="card">
             <div className="card-head"><h2>Holdings</h2>
               <div className="seg">{(["all", "new", "added", "reduced"] as Show[]).map((k) => (
-                <button key={k} className={show === k ? "on" : ""} onClick={() => setShow(k)}>{k === "all" ? "All" : k[0].toUpperCase() + k.slice(1)}</button>))}</div></div>
+                <button key={k} className={show === k ? "on" : ""} aria-pressed={show === k} onClick={() => setShow(k)}>{k === "all" ? "All" : k[0].toUpperCase() + k.slice(1)}</button>))}</div></div>
             <div className="table-wrap"><table className="compact-table">
               <thead><tr><th>Company</th><th className="hide-sm">Weight</th><th>Value</th><th>Change</th></tr></thead>
               <tbody>{list.slice(0, 80).map((h) => <HoldingRow key={h.cusip} h={h} cik={cik} />)}</tbody>
@@ -346,8 +346,8 @@ export function PersonPie({ trades, onCompany }: { trades: OfficialTrade[]; onCo
     <div className="card">
       <div className="card-head">
         <h2>{which === "buy" ? "What they bought" : "What they sold"}</h2>
-        <div className="seg"><button className={which === "buy" ? "on" : ""} onClick={() => setWhich("buy")}>Bought</button>
-          <button className={which === "sell" ? "on" : ""} onClick={() => setWhich("sell")}>Sold</button></div>
+        <div className="seg"><button className={which === "buy" ? "on" : ""} aria-pressed={which === "buy"} onClick={() => setWhich("buy")}>Bought</button>
+          <button className={which === "sell" ? "on" : ""} aria-pressed={which === "sell"} onClick={() => setWhich("sell")}>Sold</button></div>
       </div>
       {slices.length ? <Donut slices={slices} currency="USD" centerLabel="at least" onSelect={(k) => isTicker(k) && onCompany(k)} />
         : <p className="muted">No {which === "buy" ? "buys" : "sells"} in these reports.</p>}

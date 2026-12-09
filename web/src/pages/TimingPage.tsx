@@ -64,7 +64,7 @@ export function TimingPage({ ticker, holdings, onPick, onOpenStock }: {
           </div>
           <div className="seg" role="tablist" aria-label="Bar size and history">
             {VIEWS.map(([v, bar, span]) => (
-              <button key={v} className={view === v ? "on" : ""} onClick={() => setView(v)} title={`${bar} steps over the last ${span}`}>{bar} · {span}</button>
+              <button key={v} className={view === v ? "on" : ""} aria-pressed={view === v} onClick={() => setView(v)} title={`${bar} steps over the last ${span}`}>{bar} · {span}</button>
             ))}
           </div>
         </div>
@@ -426,7 +426,7 @@ function Patterns({ ticker }: { ticker: string }) {
         <div>
           <h2>Pattern history <Info>Past periods, in {ticker} and other large companies, whose price moved like {ticker}'s last stretch, and what came next.</Info></h2>
         </div>
-        <div className="seg">{WINDOWS.map((x) => <button key={x} className={win === x ? "on" : ""} onClick={() => setWin(x)}>last {x}</button>)}</div>
+        <div className="seg">{WINDOWS.map((x) => <button key={x} className={win === x ? "on" : ""} aria-pressed={win === x} onClick={() => setWin(x)}>last {x}</button>)}</div>
       </div>
       {err && <div className="err">{err}</div>}
       {!p && (

@@ -9,7 +9,7 @@ import { api, getBackend, ServerBackend, type FilingLink, type InsidersCompany, 
 import { TickerInput } from "../components/Modals";
 import { Investor, Investors, PersonPie, Whales } from "./InsidersWhales";
 import { findInvestors } from "../famousInvestors";
-import { num, pct } from "../format";
+import { num, pct, tone } from "../format";
 import { extLink } from "../safe";
 
 type View = { kind: "officials" | "companies" | "uk" | "executive" | "eu" | "whales" | "investors" } | { kind: "person"; name: string } | { kind: "company"; ticker: string }
@@ -79,13 +79,13 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk?: (q: string
             <h2>Insiders & officials <Info>{onPhone() ? "What politicians, senior officials and company insiders bought and sold, read on this phone from their disclosures." : "What politicians, company insiders and the biggest funds bought and sold, from their official disclosures."}</Info></h2>
           </div>
           <div className="seg">
-            {hasSec() && <button className={section === "whales" ? "on" : ""} onClick={() => go("/whales")}>Whales</button>}
-            <button className={section === "officials" ? "on" : ""} onClick={() => go("")}>Officials</button>
-            <button className={section === "companies" ? "on" : ""} onClick={() => go("/companies")}>Companies</button>
-            {hasSec() && <button className={section === "investors" ? "on" : ""} onClick={() => go("/investors")}>Funds</button>}
-            <button className={section === "executive" ? "on" : ""} onClick={() => go("/executive")}>Executive</button>
-            <button className={section === "uk" ? "on" : ""} onClick={() => go("/uk")}>UK MPs</button>
-            <button className={section === "eu" ? "on" : ""} onClick={() => go("/eu")}>EU</button>
+            {hasSec() && <button className={section === "whales" ? "on" : ""} aria-pressed={section === "whales"} onClick={() => go("/whales")}>Whales</button>}
+            <button className={section === "officials" ? "on" : ""} aria-pressed={section === "officials"} onClick={() => go("")}>Officials</button>
+            <button className={section === "companies" ? "on" : ""} aria-pressed={section === "companies"} onClick={() => go("/companies")}>Companies</button>
+            {hasSec() && <button className={section === "investors" ? "on" : ""} aria-pressed={section === "investors"} onClick={() => go("/investors")}>Funds</button>}
+            <button className={section === "executive" ? "on" : ""} aria-pressed={section === "executive"} onClick={() => go("/executive")}>Executive</button>
+            <button className={section === "uk" ? "on" : ""} aria-pressed={section === "uk"} onClick={() => go("/uk")}>UK MPs</button>
+            <button className={section === "eu" ? "on" : ""} aria-pressed={section === "eu"} onClick={() => go("/eu")}>EU</button>
           </div>
         </div>
         <Search onPerson={openPerson} onCompany={openCompany} />
@@ -289,8 +289,8 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
         <span className="muted small">{o?.chambers?.includes("Senate") ? "US House and Senate" : "US House of Representatives"}{w ? ` · last ${w.months} months` : " · year"}</span> <YearPick year={year} setYear={setYear} />
         {w && w.months < w.max && <button className="btn sm" disabled={more || !!o?.partial} title="Reads older reports too. It takes longer and uses more data."
           onClick={() => { setMore(true); void api.insidersMore!().finally(() => { setMore(false); setAgain((n) => n + 1); }); }}>{o?.partial ? "Reading…" : `Load ${w.step} more months`}</button>}
-        {o && <span className="muted small"> · {o.read} of {o.filings - o.scanned_paper.length} reports read{o.scanned_paper.length ? `, ${o.scanned_paper.length} scanned on paper${o.scanned_filled ? ` (${o.scanned_filled} filled in from the open dataset or the AI)` : " (linked, not read)"}` : ""}{o.senate_via_dataset ? " · Senate via the open dataset" : ""}{o.failed.length ? `, ${o.failed.length} failed to download` : ""}
-          {o.newest_report ? ` · newest report filed ${o.newest_report}` : ""}{!o.partial && o.loaded_at ? ` · checked ${new Date(o.loaded_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>}
+        {o && <span className="muted small">{o.read} of {o.filings - o.scanned_paper.length} reports read{o.scanned_paper.length ? `, ${o.scanned_paper.length} scanned on paper${o.scanned_filled ? ` (${o.scanned_filled} filled in from the open dataset or the AI)` : " (linked, not read)"}` : ""}{o.senate_via_dataset ? " · Senate via the open dataset" : ""}{o.failed.length ? `, ${o.failed.length} failed to download` : ""}
+          {o.newest_report ? ` · newest report filed ${o.newest_report}` : ""}{!o.partial && o.loaded_at ? ` · checked ${new Date(o.loaded_at * 1000).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })}` : ""}</span>}
       </div>
       {err && <div className="err">{err}</div>}
       {!o && !err && <div className="skeleton" style={{ height: 120 }} />}
@@ -315,7 +315,7 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
               <div><h2>Just reported <Info>Newest reports first: this is the order they became public. The law gives members 45 days to report a trade, so the trade itself is older.</Info></h2></div>
               <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                 <label className="check small" style={{ margin: 0 }} title="Hide bonds, funds, treasuries and other non-stock assets"><input type="checkbox" checked={stocks} onChange={(e) => setStocks(e.target.checked)} /> Stocks only</label>
-                <div className="seg">{(["all", "buy", "sell"] as const).map((k) => <button key={k} className={only === k ? "on" : ""} onClick={() => setOnly(k)}>{k === "all" ? "All" : k === "buy" ? "Buys" : "Sells"}</button>)}</div>
+                <div className="seg">{(["all", "buy", "sell"] as const).map((k) => <button key={k} className={only === k ? "on" : ""} aria-pressed={only === k} onClick={() => setOnly(k)}>{k === "all" ? "All" : k === "buy" ? "Buys" : "Sells"}</button>)}</div>
               </div>
             </div>
             <TradesTable rows={latest} onPerson={onPerson} onCompany={onCompany} limit={40} reportedFirst />
@@ -517,7 +517,7 @@ function Holders({ title, rows }: { title: string; rows: InsidersCompany["instit
         <thead><tr><th>Holder</th><th>Owns</th><th>Value</th><th>Change</th><th>Reported</th></tr></thead>
         <tbody>{rows.slice(0, 10).map((h) => (
           <tr key={h.holder}><td>{h.holder}</td><td>{h.pct != null ? pct(h.pct, false, 2) : "—"}</td><td>{usd(h.value)}</td>
-            <td className={h.change_pct == null ? "" : h.change_pct >= 0 ? "up" : "down"}>{h.change_pct != null ? pct(h.change_pct, true, 1) : "—"}</td>
+            <td className={h.change_pct == null ? "" : tone(h.change_pct)}>{h.change_pct != null ? pct(h.change_pct, true, 1) : "—"}</td>
             <td className="muted small">{h.reported}</td></tr>))}</tbody>
       </table></div>
     </>
