@@ -57,7 +57,9 @@ the quick-ask panel of the PC app, or `/invest` in a terminal).
 The Planets tab works on the phone without the PC, with no AI. A market (or your portfolio, or your own mix) is drawn
 as a planet: sectors are clusters, stocks are dots (size: market cap, colour: today's move). Tap a stock for its
 bull/bear checks (analysts' rating, trend, 12-month momentum, earnings forecast: plain math), pinch to zoom, drag a
-stock or a sector off the planet to open it, circle an area with ◌, and ▶ replays six months. The phone reads the
+stock or a sector off the planet to open it, circle an area with ◌, and ▶ replays six months. The planet's outline is
+green when it is up and red when down, with its move (cap-weighted) above it; in the replay both follow the day shown.
+**＋ Market** adds any of 19 markets as a planet. The phone reads the
 same sources as the PC (Wikipedia's index lists, Yahoo's prices) and keeps them in memory; only your list of planets
 is saved. It opens on your portfolio: a big market (the S&P 500) is a year of prices for 500 stocks, so it takes a
 minute and uses more mobile data the first time. The PC's "Ask AI" and its advisor-scan check are PC only.
