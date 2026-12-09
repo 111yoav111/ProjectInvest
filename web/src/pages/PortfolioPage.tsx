@@ -56,7 +56,13 @@ export function PortfolioPage({ snap, onBack, onOpenStock }: { snap: Snapshot; o
   const focusH = snap.holdings.find((h) => h.ticker === focus) ?? null;
   const focusRow = focus ? byTicker.get(focus) : undefined;
   const choose = (t: string) => { if (t === "Cash") return; if (pick === t) onOpenStock(t); else setPick(t); };
-  const since = !a ? "" : range === "1D" ? "since the last close" : a.from ? `since ${shortDay(a.from, true)}` : "";
+  // A range reaching back before your first record starts there: say so, so "1Y" showing three weeks is not a puzzle.
+  const wantDays: Record<string, number> = { "1W": 7, "1M": 30, "1Y": 365 };
+  const wantFrom = range === "YTD" ? `${new Date().getFullYear()}-01-01`
+    : wantDays[range] ? new Date(Date.now() - wantDays[range] * 864e5).toISOString().slice(0, 10) : null;
+  const late = !!(a?.from && wantFrom && (Date.parse(a.from) - Date.parse(wantFrom)) / 864e5 > 7);
+  const since = !a ? "" : range === "1D" ? "since the last close"
+    : a.from ? `since ${shortDay(a.from, true)}${late || range === "MAX" ? ", your first record" : ""}` : "";
 
   useEffect(() => { head.current?.focus({ preventScroll: true }); }, []);
 

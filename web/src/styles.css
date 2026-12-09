@@ -1133,6 +1133,7 @@ a.inf-award:hover { text-decoration: underline; }
 /* history chart: what moved the hovered stretch (a tiny readout inside the tooltip) */
 .hv-chart { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .hv-d { margin-left: 8px; font-weight: 600; font-size: 11px; }
+.hv-est-key { display: inline-block; width: 16px; vertical-align: middle; border-top: 2px dashed #3987e5; opacity: 0.8; margin-right: 2px; }
 .hv-moves { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; max-width: 240px; }
 .hv-chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hv-chip b { font-weight: 600; color: var(--text-2); }
