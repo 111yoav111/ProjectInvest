@@ -3,7 +3,7 @@
 // only words them. Rule for the wording: a share of days is never shown without
 // what chance alone would give, so a busy opening hour cannot pass for a cheap one.
 import { Info } from "../components/Info";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, ServerBackend, type Holding, type Overnight, type PatternPage, type Timing, type TimingView } from "../api";
 import { TickerInput } from "../components/Modals";
@@ -383,12 +383,15 @@ function Patterns({ ticker }: { ticker: string }) {
   const [loading, setLoading] = useState(false);
   const [asked, setAsked] = useState<string | null>(null);
   const key = `${ticker}|${win}`;
-  useEffect(() => { setP(null); setErr(null); }, [key]);
+  const current = useRef(key);
+  useEffect(() => { current.current = key; setP(null); setErr(null); setLoading(false); }, [key]);
   function load() {
+    const mine = key;
     setLoading(true); setErr(null); setAsked(key);
+    // An answer for a window (or stock) no longer chosen is dropped: it must not show under the new one.
     (getBackend() as ServerBackend).patterns(ticker, win)
-      .then((x) => { setP(x); setLoading(false); })
-      .catch((e) => { setErr((e as Error).message); setLoading(false); });
+      .then((x) => { if (current.current === mine) { setP(x); setLoading(false); } })
+      .catch((e) => { if (current.current === mine) { setErr((e as Error).message); setLoading(false); } });
   }
   const chart = useMemo(() => {
     if (!p) return [];
