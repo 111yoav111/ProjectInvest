@@ -150,6 +150,57 @@ const HEAT = Array.from({ length: 65 }, (_, i) => {
   return `rgb(${from.map((c, k) => Math.round(c + (to[k] - c) * a)).join(",")})`;
 });
 
+/** The whole planet's move against the previous close, weighted by value (market cap; on a portfolio planet, the holding):
+ *  the planet's total value now over its total value at the previous close, minus 1 (each stock's previous value is its
+ *  value now divided by 1 + its move). Stocks with no value or no move are left out (`n` of `of` counted); when they hold
+ *  half the value or more, there is no move (null). */
+export type PlanetMove = { pct: number | null; n: number; of: number };
+export function todayMove(ms: { cap: number | null; chg: number | null }[]): PlanetMove {
+  let now = 0, prev = 0, all = 0, n = 0, of = 0;
+  for (const m of ms) {
+    if (!(m.cap != null && m.cap > 0)) continue;
+    of++; all += m.cap;
+    if (m.chg == null || !Number.isFinite(m.chg) || m.chg <= -100) continue;
+    n++; now += m.cap; prev += m.cap / (1 + m.chg / 100);
+  }
+  return { pct: now > all * 0.5 && prev > 0 ? (now / prev - 1) * 100 : null, n, of };
+}
+
+/** The planet's move on each day of the series against the day before, by the same rule: each stock weighs its value
+ *  that day (today's value scaled by its close that day over its last close, so a constant share count). A stock counts on
+ *  a day when it has both closes. Day 0 has no day before it: null. Worked out once per series, not per frame. */
+export function dayMoves(series: { dates: string[]; c: Record<string, (number | null)[]> }, ms: { t: string; cap: number | null }[]): PlanetMove[] {
+  const ws: { cs: (number | null)[]; sh: number; cap: number }[] = [];
+  let all = 0;
+  for (const m of ms) {
+    if (!(m.cap != null && m.cap > 0)) continue;
+    all += m.cap;
+    const cs = series.c[m.t];
+    if (!cs) continue;
+    let last: number | null = null;
+    for (let i = cs.length - 1; i >= 0 && last == null; i--) if (cs[i] != null && cs[i]! > 0) last = cs[i];
+    if (last != null) ws.push({ cs, sh: m.cap / last, cap: m.cap });
+  }
+  const of = ms.filter((m) => m.cap != null && m.cap > 0).length;
+  return series.dates.map((_, i) => {
+    let now = 0, prev = 0, w = 0, n = 0;
+    if (i > 0) for (const x of ws) {
+      const a = x.cs[i - 1], b = x.cs[i];
+      if (a == null || b == null || !(a > 0)) continue;
+      now += x.sh * b; prev += x.sh * a; w += x.cap; n++;
+    }
+    return { pct: n && w > all * 0.5 ? (now / prev - 1) * 100 : null, n, of };
+  });
+}
+
+/** The planet's outline: green when it is up, red when down, stronger with a bigger move (full at 2%, never fainter than half
+ *  way, so a small move still reads as up or down). No move, or flat to two decimals: none (the planet's own colour). */
+export function edge(pct: number | null | undefined): string | null {
+  if (pct == null || !Number.isFinite(pct) || Math.abs(pct) < 0.005) return null;
+  const t = Math.sign(pct) * Math.max(0.5, Math.min(1, Math.abs(pct) / 2));
+  return HEAT[Math.round((t + 1) * 32)];
+}
+
 /** Each stock's first and last day with a close: worked out once per series, not per frame. */
 export type FrameIndex = Map<string, { first: number | null; last: number | null }>;
 export function frameIndex(series: { c: Record<string, (number | null)[]> }): FrameIndex {

@@ -7,13 +7,13 @@ import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState
 import { api, type Holding, type LookupHit } from "../api";
 import { Hint } from "../components/Hint";
 import { phoneUi } from "../device";
-import { shortDay } from "../format";
+import { localDay, shortDay } from "../format";
 import table from "../sectors.json";
 import {
   BUILT_IN, capText, lean, together, type Market, type Member, PART_NAME, type PlanetData, type PlanetLoad, planetApi, reasons,
   type Saved, spec as mkSpec, STAGE, signedPct as pct
 } from "../planets/data";
-import { frame, frameIndex, heat, inPoly, type Placed, R, sectorLayout, splitLayout } from "../planets/layout";
+import { dayMoves, edge, frame, frameIndex, heat, inPoly, type Placed, type PlanetMove, R, sectorLayout, splitLayout, todayMove } from "../planets/layout";
 import { type Rel, RelationView } from "../planets/RelationView";
 
 const StockPage = lazy(() => import("./StockPage").then((m) => ({ default: m.StockPage })));
@@ -31,6 +31,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
 }) {
   const [markets, setMarkets] = useState<Market[]>([]);
   const [saved, setSaved] = useState<Saved[]>([]);
+  const [savedReady, setSavedReady] = useState(false);      // a saved planet is looked up only once the list has come
   // the phone starts with the portfolio: a big market is a year of prices for hundreds of stocks over the phone's connection
   const first = phoneUi() ? "portfolio" : "sp500";
   const [cur, setCur] = useState<string>(() => { try { return localStorage.getItem("planet") || first; } catch { return first; } });
@@ -42,6 +43,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   const [picked, setPicked] = useState<string[] | null>(null);
   const [open, setOpen] = useState<Open>(null);
   const [building, setBuilding] = useState(false);
+  const [adding, setAdding] = useState(false);              // the market list ("＋ Market")
   const [lapse, setLapse] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [rel, setRel] = useState<Rel | null>(null);         // a link opened in the side panel
@@ -73,16 +75,21 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   useEffect(() => () => cancelAnimationFrame(camRaf.current), []);
 
   const all = useMemo(() => [...BUILT_IN, ...saved], [saved]);
-  const planet = all.find((p) => p.id === cur) ?? BUILT_IN[0];
-  useEffect(() => { try { localStorage.setItem("planet", planet.id); } catch { /* private window */ } }, [planet.id]);
+  // the last planet, once known: a saved one waits for the saved list (never a big market in its place), a lost one is the first
+  const builtIn = BUILT_IN.find((p) => p.id === cur);
+  const found = builtIn ?? saved.find((p) => p.id === cur);
+  const planet = found ?? BUILT_IN.find((p) => p.id === first)!;
+  const known = !!found || savedReady;
+  useEffect(() => { if (known) try { localStorage.setItem("planet", planet.id); } catch { /* private window */ } }, [planet.id, known]);
   useEffect(() => {
     planetApi.markets().then((m) => setMarkets(m.markets)).catch(() => undefined);
-    planetApi.saved().then(setSaved).catch(() => undefined);
+    planetApi.saved().then(setSaved).catch(() => undefined).finally(() => setSavedReady(true));
   }, []);
 
   // load the planet; poll while the server builds it
-  const specKey = JSON.stringify(planet.spec);
+  const specKey = known ? JSON.stringify(planet.spec) : "";
   useEffect(() => {
+    if (!specKey) return;
     let alive = true, timer = 0;
     setLoad(null); setSel(null); setPicked(null); setLapse(null); setPlaying(false); setOpen(null); setRel(null);
     const tick = () => planetApi.load(planet.spec).then((r) => {
@@ -107,6 +114,14 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   const series = data?.series ?? null;
   const fIdx = useMemo(() => (series ? frameIndex(series) : null), [series]);
   const fr = useMemo(() => (series && fIdx && lapse != null ? frame(series, lapse, fIdx) : null), [series, fIdx, lapse]);
+  // the whole planet's move (outline colour and the % above it): today's, or the replay day's against the day before
+  const today = useMemo(() => todayMove(sized), [sized]);
+  const days = useMemo(() => (series ? dayMoves(series, sized) : null), [series, sized]);
+  const shown: PlanetMove | null = lapse == null ? today : days?.[lapse] ?? null;
+  const lastDay = series?.dates[series.dates.length - 1];
+  const when = lapse != null && series ? `on ${shortDay(series.dates[lapse], true)}`
+    : lastDay && lastDay !== localDay() ? `on ${shortDay(lastDay, true)}` : "today";      // the market is closed: its last day
+  const rim = edge(shown?.pct);
 
   // time-lapse: one trading day every 120 ms
   useEffect(() => {
@@ -130,7 +145,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   }, [cam]);
 
   const down = (e: React.PointerEvent, kind: Drag["kind"], id = "") => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || pinch.current || touches.current.size > 1) return;
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     const p = world(e.clientX, e.clientY);
@@ -170,7 +185,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
     const out = Math.hypot(d.x, d.y) > R + 12;
     if (d.moved > 6 && out) { setOpen({ kind: d.kind, id: d.id }); return; }
     if (d.moved <= 6) {
-      if (d.kind === "stock") { setSel(d.id === sel ? null : d.id); setPicked(null); setRel(null); }
+      if (d.kind === "stock") pickStock(d.id === sel ? null : d.id);
       else setOpen({ kind: "sector", id: d.id });
     }
   };
@@ -198,6 +213,19 @@ export function Planets({ holdings, base, onReload, onAsk }: {
     return () => el.removeEventListener("wheel", on);
   }, [hasSvg]);
 
+  function pickStock(t: string | null) { setSel(t); setPicked(null); setRel(null); }
+
+  // the stock or sector drawer: Escape closes it, focus goes to it and back where it was
+  const drawerClose = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const back = document.activeElement as HTMLElement | null;
+    drawerClose.current?.focus();
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(null); };
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("keydown", key); back?.focus?.(); };
+  }, [open]);
+
   // full screen (PC): the planet, its bar and side panel fill the screen; Esc leaves
   const root = useRef<HTMLDivElement>(null);
   const [isFull, setIsFull] = useState(false);
@@ -210,7 +238,13 @@ export function Planets({ holdings, base, onReload, onAsk }: {
 
   // ------------------------------------------------------------------ saved planets
   const saveList = (list: Saved[]) => planetApi.save(list).then(setSaved).catch(() => undefined);
-  const addPlanet = (p: Saved) => { saveList([...saved, p]); setCur(p.id); setBuilding(false); };
+  const addPlanet = (p: Saved) => { const list = [...saved, p]; setSaved(list); saveList(list); setCur(p.id); setBuilding(false); setAdding(false); };
+  // a market from the list: its planet if there is one already, else a new planet of it
+  const addMarket = (m: Market) => {
+    const have = all.find((p) => p.spec.markets.length === 1 && p.spec.markets[0] === m.id && !p.spec.portfolio && !p.spec.tickers.length && !p.spec.sectors.length);
+    if (have) { setCur(have.id); setAdding(false); }
+    else addPlanet({ id: `m-${m.id}`, name: m.name, spec: mkSpec({ markets: [m.id] }) });
+  };
   const remove = (id: string) => { saveList(saved.filter((p) => p.id !== id)); if (cur === id) setCur(first); };
 
   // two fingers: zoom around the point between them (one finger keeps pan, drag-out and the lasso)
@@ -262,11 +296,14 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   downRef.current = down;
   const onDot = useCallback((e: React.PointerEvent, t: string) => downRef.current(e, "stock", t), []);
   const onHover = useCallback((e: React.PointerEvent, t: string | null) => { if (e.pointerType !== "touch") setHover(t); }, []);
+  const pickRef = useRef(pickStock);
+  pickRef.current = pickStock;
+  const onSelKey = useCallback((t: string) => pickRef.current(t), []);
   const selLinks = useMemo(() => (data && sel ? data.links.filter((l) => l[0] === sel || l[1] === sel) : []), [data, sel]);
   const dragOut = drag && (drag.kind === "stock" || drag.kind === "sector") && drag.moved > 6;
 
   return (
-    <div className="planets" ref={root}>
+    <div className={`planets${phone ? " phone" : ""}`} ref={root}>
       <div className="pl-bar">
         <div className="pl-chips" role="tablist" aria-label="Planets">
           {all.map((p) => (
@@ -275,6 +312,8 @@ export function Planets({ holdings, base, onReload, onAsk }: {
               {!BUILT_IN.some((b) => b.id === p.id) && <button type="button" className="pl-x" aria-label={`Delete ${p.name}`} onClick={() => remove(p.id)}>×</button>}
             </span>
           ))}
+          <button type="button" className="pl-chip add" onClick={() => setAdding(true)} disabled={!markets.length}
+                  title="Pick a market from the full list">＋ Market</button>
           <button type="button" className="pl-chip add" onClick={() => setBuilding(true)}>＋ New planet</button>
         </div>
         <div className="pl-modes" role="group" aria-label="View">
@@ -298,19 +337,20 @@ export function Planets({ holdings, base, onReload, onAsk }: {
                  onPointerDownCapture={touchDown} onPointerUpCapture={touchUp} onPointerCancelCapture={touchUp}
                  onPointerDown={(e) => { if (!pinch.current) down(e, "pan"); }} onPointerMove={(e) => { if (!touchMove(e) && !pinch.current) move(e); }}
                  onPointerUp={up} onPointerCancel={up}
-                 onDoubleClick={() => setCam({ x: 0, y: 0, k: 1 })}>
+                 onDoubleClick={(e) => { if (!(e.target as Element).closest?.(".pl-dot, .pl-slabel")) setCam({ x: 0, y: 0, k: 1 }); }}>
               <defs>
                 <radialGradient id="pl-body" cx="38%" cy="32%" r="75%">
                   <stop offset="0%" stopColor="#3b2f7a" /><stop offset="55%" stopColor="#21194a" /><stop offset="100%" stopColor="#120e28" />
                 </radialGradient>
-                <radialGradient id="pl-atmo"><stop offset="86%" stopColor="#7d6cf0" stopOpacity="0" /><stop offset="93%" stopColor="#7d6cf0" stopOpacity=".35" /><stop offset="100%" stopColor="#7d6cf0" stopOpacity="0" /></radialGradient>
+                <radialGradient id="pl-atmo"><stop offset="86%" stopColor={rim ?? "#7d6cf0"} stopOpacity="0" /><stop offset="93%" stopColor={rim ?? "#7d6cf0"} stopOpacity={rim ? ".5" : ".35"} /><stop offset="100%" stopColor={rim ?? "#7d6cf0"} stopOpacity="0" /></radialGradient>
                 <linearGradient id="pl-split" x1="0" x2="1"><stop offset="0%" stopColor="#e66767" stopOpacity=".16" /><stop offset="50%" stopColor="#000" stopOpacity="0" /><stop offset="100%" stopColor="#0ca30c" stopOpacity=".16" /></linearGradient>
                 <filter id="pl-glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="3.5" /></filter>
                 <clipPath id="pl-clip"><circle r={R} /></clipPath>
               </defs>
               <g transform={`translate(${cam.x.toFixed(1)},${cam.y.toFixed(1)}) scale(${cam.k.toFixed(3)})`}>
                 <circle r={R * 1.09} fill="url(#pl-atmo)" />
-                <circle r={R} fill="url(#pl-body)" className="pl-planet" />
+                <circle r={R} fill="url(#pl-body)" className={`pl-planet${rim ? " moved" : ""}`} style={rim ? { stroke: rim } : undefined} />
+                <PlanetPct move={shown} when={when} holding={byHolding} k={cam.k} />
                 {mode === "split" && (
                   <g clipPath="url(#pl-clip)" className="pl-splitbg">
                     <rect x={-R} y={-R} width={2 * R} height={2 * R} fill="url(#pl-split)" />
@@ -353,7 +393,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
                   </g> : null;
                 })}
                 <DotLayer placed={placed} byT={byT} fr={fr} mine={mine} picked={pickedSet} partners={partnerSet} sel={sel}
-                          zoom={Math.round(cam.k * 4) / 4} soft={phone} onDot={onDot} onHover={onHover} onSel={setSel} />
+                          zoom={Math.round(cam.k * 4) / 4} soft={phone} onDot={onDot} onHover={onHover} onSel={onSelKey} />
                 {mode === "sectors" && placed.clusters.map((c) => (
                   <text key={c.s} x={c.x} y={c.y - c.r - 6} className="pl-slabel" style={{ fontSize: Math.max(11, Math.min(18, c.r / 5)) / Math.sqrt(cam.k) }}
                         onPointerDown={(e) => down(e, "sector", c.s)} onPointerEnter={(e) => onHover(e, `s:${c.s}`)} onPointerLeave={(e) => onHover(e, null)}>
@@ -377,7 +417,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
         <aside className="pl-side" aria-label="Details" ref={side}>
           {rel && data ? <RelationView rel={rel} data={data} by={byT} mine={mine} onBack={() => setRel(null)} onRel={setRel}
                                        onOpenStock={(t) => setOpen({ kind: "stock", id: t })} onOpenSector={(s) => setOpen({ kind: "sector", id: s })} onAsk={onAsk} />
-            : picked ? <Picked list={picked.map((t) => byT.get(t)!).filter(Boolean)} split={mode === "split"} onPick={(t) => { setSel(t); setPicked(null); }}
+            : picked ? <Picked list={picked.map((t) => byT.get(t)!).filter(Boolean)} split={mode === "split"} onPick={(t) => pickStock(t)}
                             onMake={(name) => addPlanet({ id: `p${Date.now().toString(36)}`, name, spec: mkSpec({ tickers: picked.slice(0, 300) }) })} onClose={() => setPicked(null)} />
             : sel && byT.get(sel) ? <StockCard m={byT.get(sel)!} own={mine.has(sel)} links={selLinks} names={byT} onRel={setRel} onOpen={() => setOpen({ kind: "stock", id: sel })} onAsk={onAsk} />
             : data ? <Summary data={data} name={planet.name} onSector={(s) => setOpen({ kind: "sector", id: s })} /> : null}
@@ -389,29 +429,31 @@ export function Planets({ holdings, base, onReload, onAsk }: {
           <button type="button" className="btn sm" aria-label={playing ? "Pause" : "Play the last six months"}
                   onClick={() => { if (playing) setPlaying(false); else { if (lapse == null || lapse >= data.series!.dates.length - 1) setLapse(0); setPlaying(true); } }}>{playing ? "❚❚" : "▶"}</button>
           <input type="range" min={0} max={data.series.dates.length - 1} value={lapse ?? data.series.dates.length - 1} aria-label="Day"
+                 aria-valuetext={lapse == null ? "Today" : shortDay(data.series.dates[lapse], true)}
                  onChange={(e) => { setPlaying(false); setLapse(Number(e.target.value)); }} />
           <span className="pl-day">{lapse == null ? "Today" : shortDay(data.series.dates[lapse], true)}</span>
           {lapse != null && <button type="button" className="btn sm ghost" onClick={() => { setPlaying(false); setLapse(null); }}>Today</button>}
-          {lapse == null && <span className="muted small pl-lapse-hint">▶ replays the last 6 months · color: gain since then · size: price</span>}
+          {lapse == null && <span className="muted small pl-lapse-hint">▶ replays the last 6 months · dots: gain since then · % on top: the planet's move that day</span>}
         </div>
       )}
       {data && (data.errors.length > 0 || data.truncated) && (
         <p className="muted small pl-err">{[...data.errors, data.truncated ? "The first 900 stocks are shown." : ""].filter(Boolean).join(" · ")}</p>
       )}
-      {data && <p className="muted small pl-src">Members: {planet.spec.markets.length ? "Wikipedia lists" : "your choice"} · Prices, ratings: Yahoo Finance · Scores: the app's own checks</p>}
+      {data && <p className="muted small pl-src">Members: {planet.spec.markets.length ? <WikiLinks ids={planet.spec.markets} markets={markets} /> : "your choice"} · Prices, ratings: Yahoo Finance · Scores: the app's own checks</p>}
 
       {open && (
-        <div className="pl-drawer" role="dialog" aria-label={open.id}>
-          <button type="button" className="pl-close" aria-label="Close" onClick={() => setOpen(null)}>✕</button>
+        <div className="pl-drawer" role="dialog" aria-modal="true" aria-label={open.id}>
+          <button type="button" className="pl-close" aria-label="Close" ref={drawerClose} onClick={() => setOpen(null)}>✕</button>
           <Suspense fallback={<div className="skeleton" style={{ height: 300 }} />}>
             {open.kind === "stock"
               ? <StockPage key={open.id} ticker={open.id} holding={holdings.find((h) => h.ticker === open.id) ?? null} base={base} onBack={() => setOpen(null)} onChanged={onReload} onAsk={onAsk} />
               : <SectorView name={open.id} members={members.filter((m) => m.s === open.id)} series={series} mine={mine}
-                            onOpenStock={(t) => setOpen({ kind: "stock", id: t })} onPick={(t) => { setOpen(null); setSel(t); }} />}
+                            onOpenStock={(t) => setOpen({ kind: "stock", id: t })} onPick={(t) => { setOpen(null); pickStock(t); }} />}
           </Suspense>
         </div>
       )}
       {building && <Builder markets={markets} onCancel={() => setBuilding(false)} onSave={addPlanet} />}
+      {adding && <MarketList markets={markets} all={all} full={saved.length >= 40} onPick={addMarket} onCancel={() => setAdding(false)} />}
     </div>
   );
 }
@@ -436,7 +478,7 @@ const DotLayer = memo(function DotLayer({ placed, byT, fr, mine, picked, partner
          style={{ transform: `translate(${d.x.toFixed(1)}px,${d.y.toFixed(1)}px)` }}
          onPointerDown={(e) => onDot(e, d.t)} onPointerEnter={(e) => onHover(e, d.t)} onPointerLeave={(e) => onHover(e, null)}
          role="button" tabIndex={0} aria-label={`${d.t}, ${m.n}: ${pct(m.chg)} today, ${lean(m.score)}${own ? ", you own it" : ""}`}
-         onKeyDown={(e) => { if (e.key === "Enter") onSel(d.t); }}>
+         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSel(d.t); } }}>
         {own && (soft ? <circle r={r + 5} className="pl-glow soft" /> : <circle r={r + 5} className="pl-glow" filter="url(#pl-glow)" />)}
         {m.earn && <circle r={r + 3.2} className="pl-event"><title>{`Earnings ${shortDay(m.earn)}`}</title></circle>}
         <circle r={r} fill={heat(f ? f.pct : m.chg, f ? 15 : 3)} className="pl-body" />
@@ -445,6 +487,66 @@ const DotLayer = memo(function DotLayer({ placed, byT, fr, mine, picked, partner
     );
   })}</>;
 });
+
+/** The planet's move over it: "+0.84% today" (or the replay day's). What it is and how much of the planet it counts is in
+ *  its tooltip; with no move it says so. Its size holds on screen as the planet is zoomed. */
+function PlanetPct({ move, when, holding, k }: { move: PlanetMove | null; when: string; holding: boolean; k: number }) {
+  const v = move?.pct;
+  const what = `The whole planet's move against the previous trading day's close: its stocks weighted by ${holding ? "your holding in each" : "market cap"}` +
+    (move ? `, ${move.n} of ${move.of} stocks with a ${holding ? "value" : "market cap"} counted` : "") +
+    (v == null ? ". Not shown: under half the planet's value has a price for that day." : ".");
+  return (
+    <text className={`pl-move ${v == null ? "none" : v >= 0 ? "up" : "down"}`} y={-R - 30} textAnchor="middle" style={{ fontSize: 30 / Math.sqrt(k) }}>
+      {v == null ? `– ${when}` : `${pct(v, 2)} ${when}`}<title>{what}</title>
+    </text>
+  );
+}
+
+/** The Wikipedia articles a planet's members come from, with their licence (CC BY-SA 4.0). */
+function WikiLinks({ ids, markets }: { ids: string[]; markets: Market[] }) {
+  const ms = ids.map((id) => markets.find((m) => m.id === id)).filter((m): m is Market => !!m);
+  if (!ms.length) return <>Wikipedia lists (CC BY-SA 4.0)</>;
+  return <>{ms.map((m, i) => <span key={m.id}>{i > 0 ? ", " : ""}{m.page
+    ? <a href={`https://en.wikipedia.org/wiki/${encodeURIComponent(m.page.replace(/ /g, "_"))}`} target="_blank" rel="noreferrer noopener">{m.name} (Wikipedia)</a>
+    : `${m.name} (Wikipedia)`}</span>)} · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer noopener">CC BY-SA 4.0</a></>;
+}
+
+/** "＋ Market": every market the app can read, by region. One already on a chip opens; any other becomes a new planet. */
+function MarketList({ markets, all, full, onPick, onCancel }: { markets: Market[]; all: Saved[]; full: boolean; onPick: (m: Market) => void; onCancel: () => void }) {
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const back = document.activeElement as HTMLElement | null;
+    first.current?.focus();
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); };
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("keydown", key); back?.focus?.(); };
+  }, [onCancel]);
+  const has = (id: string) => all.some((p) => p.spec.markets.length === 1 && p.spec.markets[0] === id && !p.spec.portfolio && !p.spec.tickers.length && !p.spec.sectors.length);
+  const regions = [...new Set(markets.map((m) => m.region))];
+  let n = 0;
+  return (
+    <div className="pl-modal" role="dialog" aria-modal="true" aria-label="Add a market" onPointerDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+      <div className="pl-build pl-mlist">
+        <h3>Add a market</h3>
+        <p className="muted small">Each market is a planet of its member stocks (the list from Wikipedia). One you already have just opens.</p>
+        {regions.map((r) => (
+          <div key={r} className="pl-group"><span className="muted small">{r}</span>
+            <div className="pl-tags">
+              {markets.filter((m) => m.region === r).map((m) => {
+                const on = has(m.id);
+                return <button type="button" key={m.id} ref={n++ === 0 ? first : undefined} className={on ? "on" : ""} disabled={!on && full}
+                               title={on ? "Already a planet: opens it" : full ? "40 saved planets is the most: delete one first" : `Add ${m.name} as a planet`}
+                               onClick={() => onPick(m)}>{m.name}{on ? " ✓" : ""}</button>;
+              })}
+            </div>
+          </div>
+        ))}
+        {full && <p className="muted small">You have 40 saved planets, the most there can be: delete one to add another.</p>}
+        <div className="pl-actions"><button type="button" className="btn ghost" onClick={onCancel}>Close</button></div>
+      </div>
+    </div>
+  );
+}
 
 function Loading({ load, name }: { load: PlanetLoad | null; name: string }) {
   if (load?.state === "error") return <div className="pl-loading"><p className="err">{load.error}</p></div>;
@@ -469,6 +571,7 @@ function Legend({ lapse, split, off, links, holding }: { lapse: boolean; split: 
       <span><b className="lg-glow" />yours</span>
       <span><b className="lg-ring" />earnings soon</span>
       <span>size: {holding ? "your holding" : "market cap"}</span>
+      <span><b className="lg-edge" />planet: its move ({holding ? "by holding" : "cap-weighted"})</span>
       {split && off > 0 && <span>{off} without enough data</span>}
       {links && <span><b className="lg-link" />move together (point at a stock)</span>}
     </div>
