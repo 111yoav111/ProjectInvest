@@ -105,14 +105,21 @@ export default function App() {
   const [pull, setPull] = useState(0);            // phone: pull-to-refresh distance (px)
   const [refreshing, setRefreshing] = useState(false);
 
+  const again = useRef<boolean | null>(null);     // a load asked for while one runs (true: forced): run once it ends
   const load = useCallback(async (force = false) => {
-    if (inflight.current) return;
+    if (inflight.current) { again.current = (again.current ?? false) || force; return; }
     inflight.current = true;
     try {
-      setSnap(await api.portfolio(force));
-      setErr(null);
-    } catch (e) {
-      setErr((e as Error).message);
+      for (let f = force; ; ) {
+        try {
+          setSnap(await api.portfolio(f));
+          setErr(null);
+        } catch (e) {
+          setErr((e as Error).message);
+        }
+        if (again.current === null) break;
+        f = again.current; again.current = null;
+      }
     } finally {
       inflight.current = false;
     }
