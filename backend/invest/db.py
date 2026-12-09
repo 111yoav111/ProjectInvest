@@ -53,6 +53,15 @@ CREATE TABLE IF NOT EXISTS watchlist (
     added_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS price_alerts (
+    ticker     TEXT PRIMARY KEY,
+    below      REAL,
+    above      REAL,
+    below_hit  TEXT,
+    above_hit  TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

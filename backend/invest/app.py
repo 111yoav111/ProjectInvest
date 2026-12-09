@@ -94,6 +94,18 @@ class WatchIn(BaseModel):
     note: Optional[Note] = None
 
 
+class WatchNoteIn(BaseModel):
+    model_config = _STRICT
+    note: Optional[Note] = None
+
+
+class PriceAlertIn(BaseModel):
+    """Alert me when the price is at or under `below`, or at or over `above` (in the stock's own currency); both null: none."""
+    model_config = _STRICT
+    below: Optional[float] = Field(None, gt=0)
+    above: Optional[float] = Field(None, gt=0)
+
+
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     session_id: Optional[str] = Field(None, max_length=100, pattern=r"^[A-Za-z0-9-]+$")    # legacy, unused
@@ -765,7 +777,9 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         t = await run(pf.validate_ticker, w.ticker)
         await run(pf.ensure_asset, t)
         with db.tx() as c:
-            c.execute("INSERT OR REPLACE INTO watchlist(ticker, note) VALUES(?, ?)", (t, w.note))
+            # watching again keeps the item's note and date
+            c.execute("INSERT INTO watchlist(ticker, note) VALUES(?, ?) ON CONFLICT(ticker) DO UPDATE SET note=COALESCE(excluded.note, note)",
+                      (t, w.note))
         return {"ticker": t}
 
     @app.delete("/api/watchlist/{ticker}")
@@ -773,6 +787,37 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         with db.tx() as c:
             c.execute("DELETE FROM watchlist WHERE ticker=?", (ticker.upper(),))
         return {"ok": True}
+
+    @app.patch("/api/watchlist/{ticker}")
+    async def watch_note(w: WatchNoteIn, ticker: str = Path(max_length=64)):
+        """The watchlist item's own note (empty: none)."""
+        note = (w.note or "").strip() or None
+        with db.tx() as c:
+            if not c.execute("UPDATE watchlist SET note=? WHERE ticker=?", (note, ticker.upper())).rowcount:
+                raise HTTPException(404, f"{ticker.upper()} is not on the watchlist")
+        return {"ticker": ticker.upper(), "note": note}
+
+    @app.get("/api/price-alerts")
+    async def price_alerts():
+        """Price levels to be told about (the alert check sends each once; setting a level again re-arms it)."""
+        return db.all("SELECT ticker, below, above, below_hit, above_hit FROM price_alerts ORDER BY ticker")
+
+    @app.put("/api/price-alerts/{ticker}")
+    async def set_price_alert(a: PriceAlertIn, ticker: str = Path(max_length=64)):
+        t = _ticker(ticker)
+        if a.below is not None and a.above is not None and a.below >= a.above:
+            bad(ValueError("The 'under' price must be below the 'over' price."))
+        with db.tx() as c:
+            if a.below is None and a.above is None:
+                c.execute("DELETE FROM price_alerts WHERE ticker=?", (t,))
+                return {"ticker": t, "below": None, "above": None, "below_hit": None, "above_hit": None}
+            old = c.execute("SELECT below, above, below_hit, above_hit FROM price_alerts WHERE ticker=?", (t,)).fetchone()
+            # a level kept as it was keeps its "reached"; a new level is armed again
+            bh = old[2] if old and old[0] == a.below else None
+            ah = old[3] if old and old[1] == a.above else None
+            c.execute("INSERT OR REPLACE INTO price_alerts(ticker, below, above, below_hit, above_hit, updated_at) "
+                      "VALUES(?, ?, ?, ?, ?, datetime('now'))", (t, a.below, a.above, bh, ah))
+        return {"ticker": t, "below": a.below, "above": a.above, "below_hit": bh, "above_hit": ah}
 
     # ---------------------------------------------------------------- thesis tracker (PC: thesis.py)
     @app.get("/api/thesis/{ticker}")

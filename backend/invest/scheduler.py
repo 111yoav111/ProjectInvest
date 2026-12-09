@@ -55,7 +55,39 @@ def check_alerts(db: DB, pf: Portfolio, now: dt.datetime) -> list[int]:
         ids.append(Reports(db).add(f"Alert: {h['ticker']} {direction} {abs(cp) * 100:.1f}%", body, "alert", [h["ticker"]], "schedule"))
         sent[h["ticker"]] = h["prev_close"]
     db.set_json(STATE_KEY, {**state, "alerted_session": sent})
+    ids += check_price_levels(db, pf, now)
     ids += check_theses(db, now)
+    return ids
+
+
+def check_price_levels(db: DB, pf: Portfolio, now: dt.datetime) -> list[int]:
+    """Part of the alert check: one alert when a stock is at or under its "under" level, or at or over its "over" level
+    (Watchlist / stock page). Each level is sent once; setting it again re-arms it. Neutral wording, no advice."""
+    rows = db.all("SELECT * FROM price_alerts")
+    if not rows:
+        return []
+    qs = pf.quotes.get([r["ticker"] for r in rows])
+    ids = []
+    for r in rows:
+        q = qs.get(r["ticker"])
+        if q is None or q.price is None:
+            continue
+        for side, level, hit in (("below", r["below"], r["below_hit"]), ("above", r["above"], r["above_hit"])):
+            if level is None or hit or not (q.price <= level if side == "below" else q.price >= level):
+                continue
+            word = "at or under" if side == "below" else "at or over"
+            body = {"summary": f"{r['ticker']} is {word} your level of {level:g} {q.currency}: now {q.price:.2f}.",
+                    "tickers": [r["ticker"]],
+                    "sections": [{"title": "Price level", "signal": "n/a",
+                                  "points": [f"Your level: {word.split(' ', 2)[2]} {level:g} {q.currency}",
+                                             f"Price {q.price:.2f} {q.currency}" + (f", previous close {q.prev_close:.2f}" if q.prev_close else "")],
+                                  "sources": [{"title": "Yahoo Finance", "url": f"https://finance.yahoo.com/quote/{r['ticker']}"}]}]}
+            with db.tx() as c:
+                # only if the level is still the one read (it may have been changed meanwhile)
+                done = c.execute(f"UPDATE price_alerts SET {side}_hit=? WHERE ticker=? AND {side}=? AND {side}_hit IS NULL",
+                                 (now.isoformat(timespec="seconds"), r["ticker"], level)).rowcount
+            if done:
+                ids.append(Reports(db).add(f"Alert: {r['ticker']} {word} {level:g}", body, "alert", [r["ticker"]], "schedule"))
     return ids
 
 
