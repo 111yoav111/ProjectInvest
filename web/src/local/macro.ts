@@ -3,12 +3,13 @@
 //   - US Treasury daily par yield curve (home.treasury.gov XML feed): 2-, 10-, 30-year yields and the curve's shape;
 //   - New York Fed Markets API (markets.newyorkfed.org): the EFFR and the FOMC target range, day by day;
 //   - Federal Reserve Board FOMC calendar page (federalreserve.gov): past and upcoming meetings;
-//   - BLS Public Data API v1 (api.bls.gov, no key, 25 requests a day): CPI, payrolls, unemployment, every 12 hours.
+//   - BLS Public Data API v1 (api.bls.gov, no key, 25 requests a day per internet address, shared with the PC app):
+//     CPI, payrolls, unemployment, all three in ONE request (a POST), at most every 12 hours.
 // BLS release DATES are not shown: www.bls.gov refuses automated requests, so a number is shown with its month.
 // Fail closed: what cannot be confirmed is null, never guessed. macro.fixture.json (a copy of the PC's
 // tests/macro_fixture.json) pins this file and the Python one to the same answers.
 import type { Macro, MacroEvent } from "../api";
-import { getJson, getRaw } from "./http";
+import { getJson, getRaw, postJson } from "./http";
 import { localDay } from "../format";
 
 export const TREASURY = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml";
@@ -127,7 +128,7 @@ export function parseFomc(html: string): Meeting[] {
   return uniq;
 }
 
-type BlsAnswer = { status?: string; message?: unknown[]; Results?: { series?: { data?: Record<string, unknown>[] }[] } };
+type BlsAnswer = { status?: string; message?: unknown[]; Results?: { series?: { seriesID?: string; data?: Record<string, unknown>[] }[] } };
 /** A BLS v1 answer for one series -> [{period: "YYYY-MM", value, preliminary}] oldest first; "-" months are left out. */
 export function parseBls(data: unknown): BlsRow[] {
   const d = data as BlsAnswer;
@@ -144,6 +145,21 @@ export function parseBls(data: unknown): BlsRow[] {
     out.push({ period: `${y}-${p.slice(1)}`, value: v, preliminary: pre });
   }
   out.sort((a, b) => (a.period < b.period ? -1 : a.period > b.period ? 1 : 0));
+  return out;
+}
+
+/** One BLS v1 answer for several series (one POST) -> {key: rows}, each series read exactly as parseBls reads a
+ *  one-series answer. A series missing from the answer fails the read (never half a set). */
+export function parseBlsAll<K extends string>(data: unknown, series: Record<K, string>): Record<K, BlsRow[]> {
+  const d = data as BlsAnswer;
+  if (!d || typeof d !== "object" || d.status !== "REQUEST_SUCCEEDED") parseBls(data);     // throws with BLS's own message
+  const by = new Map((d.Results?.series ?? []).filter((s) => !!s && typeof s === "object").map((s) => [s.seriesID, s]));
+  const out = {} as Record<K, BlsRow[]>;
+  for (const k of Object.keys(series) as K[]) {
+    const s = by.get(series[k]);
+    if (!s) throw new Error(`BLS sent no ${k} numbers`);
+    out[k] = parseBls({ status: d.status, Results: { series: [s] } });
+  }
   return out;
 }
 
@@ -285,9 +301,8 @@ async function readFomc(): Promise<Meeting[]> {
 }
 
 async function readBls(): Promise<Record<keyof typeof SERIES, BlsRow[]>> {
-  const out = {} as Record<keyof typeof SERIES, BlsRow[]>;
-  for (const k of Object.keys(SERIES) as (keyof typeof SERIES)[]) out[k] = parseBls(await getJson(BLS + SERIES[k]));    // 3 per read
-  return out;
+  // all three series in one request (BLS counts requests, not series): 1 per read, at most every 12 hours
+  return parseBlsAll(await postJson(BLS, { seriesid: Object.values(SERIES) }), SERIES);
 }
 
 /** The rates strip and the calendar's macro events (same answer as the PC's /api/macro). */

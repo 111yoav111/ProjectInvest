@@ -1,8 +1,8 @@
 // The phone's rates reader (macro.ts) against the PC's samples and answer (macro.fixture.json = tests/macro_fixture.json).
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { setHttp, setHttpRaw } from "./http";
-import { BLS, FOMC, NYFED, SERIES, TREASURY, addDays, cpiYoy, fedEvents, macro, parseBls, parseEffr, parseFomc, parseYields, resetMacro, summary, yieldsSummary } from "./macro";
+import { setHttp, setHttpPost, setHttpRaw } from "./http";
+import { BLS, FOMC, NYFED, SERIES, TREASURY, addDays, cpiYoy, fedEvents, macro, parseBls, parseBlsAll, parseEffr, parseFomc, parseYields, resetMacro, summary, yieldsSummary } from "./macro";
 
 const fx = JSON.parse(readFileSync(new URL("./macro.fixture.json", import.meta.url), "utf8")) as {
   today: string; treasury_xml: string; effr: unknown; fomc_html: string; bls: Record<keyof typeof SERIES, unknown>; expected: unknown;
@@ -54,6 +54,24 @@ describe("macro (same answers as the PC's macro.py)", () => {
   });
 });
 
+/** The three one-series samples as BLS's answer to one request for all of them. */
+const blsAll = () => ({ status: "REQUEST_SUCCEEDED", message: [],
+  Results: { series: (Object.keys(SERIES) as (keyof typeof SERIES)[]).map((k) => (fx.bls[k] as { Results: { series: unknown[] } }).Results.series[0]) } });
+
+describe("one BLS request for all series", () => {
+  it("reads the same as one request per series, matched by series id", () => {
+    const each = { cpi: parseBls(fx.bls.cpi), jobs: parseBls(fx.bls.jobs), unemployment: parseBls(fx.bls.unemployment) };
+    expect(parseBlsAll(blsAll(), SERIES)).toEqual(each);
+    const rev = blsAll(); rev.Results.series.reverse();
+    expect(parseBlsAll(rev, SERIES)).toEqual(each);
+  });
+  it("fails whole when a series is missing or BLS refuses", () => {
+    const part = blsAll(); part.Results.series.pop();
+    expect(() => parseBlsAll(part, SERIES)).toThrow(/no unemployment/);
+    expect(() => parseBlsAll({ status: "REQUEST_NOT_PROCESSED", message: ["daily threshold reached"] }, SERIES)).toThrow(/daily threshold/);
+  });
+});
+
 describe("macro live read (offline fakes)", () => {
   afterEach(() => resetMacro());
   const serve = (down: Set<string>, calls: string[]) => {
@@ -62,14 +80,16 @@ describe("macro live read (offline fakes)", () => {
       if (url.startsWith(TREASURY)) { if (down.has("treasury")) throw new Error("treasury unreachable"); return fx.treasury_xml; }
       if (url.startsWith(NYFED)) return fx.effr;
       if (url.startsWith(FOMC)) return fx.fomc_html;
-      if (url.startsWith(BLS)) {
-        if (down.has("bls")) throw new Error("bls unreachable");
-        const k = (Object.keys(SERIES) as (keyof typeof SERIES)[]).find((s) => url.endsWith(SERIES[s]))!;
-        return fx.bls[k];
-      }
       throw new Error(`unexpected ${url}`);
     };
     setHttp(async (url) => ({ status: 200, data: body(url) }));
+    setHttpPost(async (url, sent) => {
+      calls.push(url);
+      expect(url).toBe(BLS);
+      expect(sent).toEqual({ seriesid: Object.values(SERIES) });
+      if (down.has("bls")) throw new Error("bls unreachable");
+      return { status: 200, data: blsAll() };
+    });
     setHttpRaw(async (url) => ({ status: 200, data: body(url), headers: {} }));
   };
 
@@ -81,9 +101,9 @@ describe("macro live read (offline fakes)", () => {
     expect(rest).toEqual(fx.expected);
     expect(Object.values(sources).every((s) => s.ok && s.error === null)).toBe(true);
     expect(as_of).toBeGreaterThan(0);
-    expect(calls.length).toBe(6);
+    expect(calls.length).toBe(4);                // treasury, nyfed, fomc, one BLS request
     await macro(fx.today);
-    expect(calls.length).toBe(6);
+    expect(calls.length).toBe(4);
   });
 
   it("leaves a failed source out instead of guessing, and does not retry it at once", async () => {
