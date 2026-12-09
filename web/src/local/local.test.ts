@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BROKEN, LocalBackend } from "./backend";
 import { setHttp } from "./http";
 import { buildPositions, historySeries, snapshot, type Tx } from "./portfolio";
@@ -428,6 +428,29 @@ describe("review findings (phone)", () => {
     expect(JSON.stringify(out)).not.toContain("PKTESTKEY1");
     await b.importData({ ...out, settings: { base_currency: "ILS" } });
     expect((await b.settings()).sources?.alpaca_secret).toBe("abcdefghij1234");
+  });
+});
+
+describe("quotes while a market is closed", () => {
+  it("are asked again every 10 minutes, not on each refresh; a forced refresh still asks", async () => {
+    const b = new LocalBackend();
+    await b.patchSettings({ refresh_seconds: 15 });
+    const start = Date.now();
+    const asked = () => calls.filter((u) => u.includes("/v8/finance/chart/XYZ.TA") && u.includes("interval=5m")).length;
+    try {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(start);
+      expect((await b.quotes(["XYZ.TA"]))["XYZ.TA"].market_state).toBe("closed");
+      expect(asked()).toBe(1);
+      vi.setSystemTime(start + 120_000);                     // past the 15 s refresh, inside the 10 minutes
+      await b.quotes(["XYZ.TA"]);
+      expect(asked()).toBe(1);
+      await b.quotes(["XYZ.TA"], true);
+      expect(asked()).toBe(2);
+      vi.setSystemTime(start + 120_000 + 601_000);
+      await b.quotes(["XYZ.TA"]);
+      expect(asked()).toBe(3);
+    } finally { vi.useRealTimers(); }
   });
 });
 

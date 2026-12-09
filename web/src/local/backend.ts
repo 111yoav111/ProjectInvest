@@ -34,6 +34,7 @@ export const UNREADABLE = "This phone's saved portfolio could not be read, so no
 /** Today's date where the user is (not UTC: an evening trade must not land on tomorrow). */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const nowSql = () => new Date().toISOString().slice(0, 19).replace("T", " ");
+const CLOSED_TTL = 600_000;
 const RANGES: Record<string, number | null> = { "1M": 31, "3M": 92, "6M": 183, YTD: null, "1Y": 366, "3Y": 1098, "5Y": 1830, MAX: 14640 };
 
 /** Best guess of a ticker's currency from its suffix (used only until Yahoo answers). */
@@ -139,7 +140,9 @@ export class LocalBackend implements Backend {
   async quotes(tickers: string[], force = false): Promise<Record<string, yahoo.Quote>> {
     const ttl = await this.ttl();
     const now = Date.now();
-    const stale = [...new Set(tickers)].filter((t) => force || !this.qcache.has(t) || now - this.qcache.get(t)!.fetched_at * 1000 > ttl);
+    // A market that is closed (no pre, after or night session either) has nothing new: asked every 10 minutes then, not each refresh.
+    const age = (q: yahoo.Quote) => (q.market_state === "closed" ? Math.max(ttl, CLOSED_TTL) : ttl);
+    const stale = [...new Set(tickers)].filter((t) => { const q = this.qcache.get(t); return force || !q || now - q.fetched_at * 1000 > age(q); });
     if (stale.length) {
       const r = await yahoo.quotes(stale);
       await this.addNight(Object.values(r.quotes));
