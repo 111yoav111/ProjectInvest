@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type WatchItem } from "../api";
+import { api, getBackend, type PriceAlert, type WatchItem } from "../api";
+import { LevelsForm, LevelsText } from "../components/PriceLevels";
 import { TickerInput } from "../components/Modals";
 import { Tick } from "../components/Tick";
 import { phoneUi } from "../device";
@@ -10,7 +11,24 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
   const [t, setT] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const load = () => api.watchlist().then(setItems).catch((e) => setErr(e.message));
+  const [alerts, setAlerts] = useState<Record<string, PriceAlert>>({});
+  const [editing, setEditing] = useState<string | null>(null);
+  const canEdit = !!getBackend().setPriceAlert;
+  const load = () => Promise.all([api.watchlist().then(setItems),
+    api.priceAlerts!().then((l) => setAlerts(Object.fromEntries(l.map((a) => [a.ticker, a])))).catch(() => undefined)]).catch((e) => setErr(e.message));
+  const saved = (t: string) => (a: PriceAlert | null, note?: string | null) => {
+    setAlerts((m) => { const n = { ...m }; if (a) n[t] = a; else delete n[t]; return n; });
+    if (note !== undefined) setItems((l) => l?.map((w) => (w.ticker === t ? { ...w, note } : w)) ?? l);
+  };
+  const extra = (w: WatchItem) => (<>
+    {w.note && <div className="watch-note muted">{w.note}</div>}
+    <LevelsText a={alerts[w.ticker]} now={w.quote?.price} currency={w.quote?.currency ?? "USD"} />
+  </>);
+  const form = (w: WatchItem) => (
+    <LevelsForm ticker={w.ticker} a={alerts[w.ticker]} currency={w.quote?.currency ?? "USD"} note={w.note ?? ""} onSaved={saved(w.ticker)} onClose={() => setEditing(null)} />);
+  const editBtn = (w: WatchItem) => canEdit && (
+    <button type="button" className="btn sm ghost" aria-expanded={editing === w.ticker} onClick={(e) => { e.stopPropagation(); setEditing(editing === w.ticker ? null : w.ticker); }}
+            aria-label={`Note and price alert for ${w.ticker}`} title="Note and price alert">✎</button>);
   useEffect(() => { load(); }, [tick]);
 
   // ✕ hides the stock at once and offers Undo for 5 s; the removal is saved when that time is up (or on leaving
@@ -79,14 +97,18 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
       {!shown ? <div className="skeleton" style={{ height: 120 }} /> : shown.length === 0 ? <p className="muted">Nothing here yet. Search a company above, or open any stock and tap ☆ Watch.</p> : phoneUi() ? (
         <div className="hold-list">
           {shown.map((w) => (
-            <div className="watch-row" key={w.ticker}>
-              <button className="hold-item" onClick={() => onOpenStock?.(w.ticker)} aria-label={`Open ${w.ticker}`}>
-                <div className="tk">{w.ticker}</div>
-                <div className="r"><Tick value={w.quote?.price}>{w.quote ? price(w.quote.price, w.quote.currency) : "—"}</Tick></div>
-                <div className="sub">{w.name ?? ""}</div>
-                <div className={`r small ${tone(w.quote?.change_pct)}`}>{pct(w.quote?.change_pct)}</div>
-              </button>
-              <button className="btn sm ghost" onClick={() => remove(w.ticker)} aria-label={`Remove ${w.ticker}`}>✕</button>
+            <div key={w.ticker}>
+              <div className="watch-row">
+                <button className="hold-item" onClick={() => onOpenStock?.(w.ticker)} aria-label={`Open ${w.ticker}`}>
+                  <div className="tk">{w.ticker}</div>
+                  <div className="r"><Tick value={w.quote?.price}>{w.quote ? price(w.quote.price, w.quote.currency) : "—"}</Tick></div>
+                  <div className="sub">{w.name ?? ""}{extra(w)}</div>
+                  <div className={`r small ${tone(w.quote?.change_pct)}`}>{pct(w.quote?.change_pct)}</div>
+                </button>
+                {editBtn(w)}
+                <button className="btn sm ghost" onClick={() => remove(w.ticker)} aria-label={`Remove ${w.ticker}`}>✕</button>
+              </div>
+              {editing === w.ticker && form(w)}
             </div>
           ))}
         </div>
@@ -95,15 +117,16 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
           <table>
             <thead><tr><th scope="col">Ticker</th><th scope="col">Price</th><th scope="col">Today</th><th scope="col">Added</th><th scope="col"><span className="visually-hidden">Remove</span></th></tr></thead>
             <tbody>
-              {shown.map((w) => (
+              {shown.map((w) => [
                 <tr key={w.ticker} className="click" onClick={() => onOpenStock?.(w.ticker)}>
-                  <td><div className="tk">{onOpenStock ? <button type="button" className="cell-link" aria-label={`Open ${w.ticker}`}>{w.ticker}</button> : w.ticker}</div><div className="tk-name">{w.name}</div></td>
+                  <td><div className="tk">{onOpenStock ? <button type="button" className="cell-link" aria-label={`Open ${w.ticker}`}>{w.ticker}</button> : w.ticker}</div><div className="tk-name">{w.name}</div>{extra(w)}</td>
                   <td><Tick value={w.quote?.price}>{w.quote ? price(w.quote.price, w.quote.currency) : "—"}</Tick></td>
                   <td className={tone(w.quote?.change_pct)}>{pct(w.quote?.change_pct)}</td>
                   <td className="muted small">{w.added_at.slice(0, 10)}</td>
-                  <td><button type="button" className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); remove(w.ticker); }} aria-label={`Remove ${w.ticker}`}>✕</button></td>
-                </tr>
-              ))}
+                  <td style={{ whiteSpace: "nowrap" }}>{editBtn(w)}<button type="button" className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); remove(w.ticker); }} aria-label={`Remove ${w.ticker}`}>✕</button></td>
+                </tr>,
+                editing === w.ticker && <tr key={`${w.ticker}-edit`}><td colSpan={5}>{form(w)}</td></tr>,
+              ])}
             </tbody>
           </table>
         </div>
