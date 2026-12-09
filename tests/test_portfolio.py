@@ -191,6 +191,22 @@ def test_history_reuses_downloaded_prices_when_switching_range(db, provider):
     assert len(calls) == 2
 
 
+def test_history_switching_actual_and_current_with_a_sold_stock_downloads_once(db, provider):
+    p = pf(db, provider)
+    p.add_trade("AAPL", "buy", 10, 100.0, date="2025-12-02")
+    p.add_trade("NVDA", "buy", 5, 300.0, date="2025-12-02")
+    p.add_trade("NVDA", "sell", 5, 310.0, date="2025-12-10")        # sold: "actual" has NVDA, "current" does not
+    asked = []
+    orig = provider.history
+    provider.history = lambda ts, start: asked.append(sorted(ts)) or orig(ts, start)
+    cur = p.history("2025-12-01", "current")
+    act = p.history("2025-12-01", "actual")
+    again = p.history("2025-12-01", "current")
+    assert len(asked) == 2 and again["points"] == cur["points"] and act["points"]
+    p.history("2025-12-01", "actual")
+    assert len(asked) == 2                                             # both sets are in memory now
+
+
 def test_today_counts_todays_buys_from_their_buy_price():
     today = "2026-03-10"
     old = [tx(1, "buy", 10, 50, "2026-01-01")]

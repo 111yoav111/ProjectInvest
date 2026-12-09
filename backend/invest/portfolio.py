@@ -405,15 +405,23 @@ class Portfolio:
     def _closes(self, cols: list[str], start: str) -> pd.DataFrame:
         """Daily closes, kept for 10 minutes: switching range (1M/1Y/MAX) or Actual/Current
         slices what is already downloaded instead of fetching it again."""
-        key = tuple(sorted(cols))
-        hit = getattr(self, "_hist_cache", {}).get(key)
-        if hit and time.time() - hit[0] < self.HISTORY_TTL and hit[1] <= start:
+        # One frame per portfolio, reused for any set of columns inside it: "current" (what is held) is a part of
+        # "actual" (every ticker ever traded), so switching between them does not download again.
+        hit = getattr(self, "_hist_cache", None)
+        if hit and time.time() - hit[0] < self.HISTORY_TTL and hit[1] <= start and set(cols) <= hit[3]:
             df = hit[2]
-            return df[df.index >= pd.Timestamp(start)].copy()
-        df = self.quotes.provider.history(cols, start)
-        if not df.empty:
-            self._hist_cache = {key: (time.time(), start, df)}       # one portfolio: keep only the latest
-        return df
+            return df.loc[df.index >= pd.Timestamp(start), [c for c in cols if c in df.columns]].copy()
+        got = self.quotes.provider.history(cols, start)
+        if got.empty:
+            return got
+        keep, have = got, set(cols)
+        if hit and time.time() - hit[0] < self.HISTORY_TTL and hit[1] <= start:      # keep the other columns too
+            more = [c for c in hit[2].columns if c not in got.columns]
+            if more:
+                keep = got.join(hit[2].loc[hit[2].index >= pd.Timestamp(start), more], how="outer")
+            have |= hit[3]
+        self._hist_cache = (time.time(), start, keep, have)
+        return got
 
     def history(self, start: str, mode: str = "actual") -> dict:
         """Daily portfolio value in base currency (holdings only, excludes cash).
