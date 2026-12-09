@@ -291,10 +291,16 @@ export function historyBuild(args: HistoryArgs): { out: History; frame: Frame | 
     vals.set(t, val);
     const col = { px, fx: dates.map((_, i) => (cur === base ? 1 : fx![i])), sh: dates.map(() => 0), cur };
     cols.set(t, col);
+    // Actual holdings: one pass over this ticker's trades in date order and a running sum (the PC's _held), not every trade per day.
+    const mine = mode === "current" ? [] : txs.filter((x) => x.ticker === t).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    let next = 0, run = 0;
     dates.forEach((d, i) => {
       let sh = 0;
       if (mode === "current") sh = pos.get(t)?.shares ?? 0;
-      else for (const x of txs) if (x.ticker === t && x.date <= d) sh += x.side === "buy" ? x.shares : -x.shares;
+      else {
+        while (next < mine.length && mine[next].date <= d) { const x = mine[next++]; run += x.side === "buy" ? x.shares : -x.shares; }
+        sh = run;
+      }
       col.sh[i] = sh;
       const rate = cur === base ? 1 : fx![i];
       if (px[i] == null || rate == null) { if (sh > EPS) { ok[i] = false; gap[i] = true; } return; }
