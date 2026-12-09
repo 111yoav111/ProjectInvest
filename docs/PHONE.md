@@ -30,7 +30,13 @@ straight from Yahoo, the same source as the PC app.
 
 Everything stays in the app's private storage: no Google cloud backup (it's switched off),
 nothing uploaded. To move to a new phone: **Settings → This phone → Copy backup** /
-**Restore from clipboard**.
+**Restore from clipboard**. A backup holds the portfolio, watchlist (with notes), settings, your planets, theses, price
+alerts and alert choices; notifications restored from a backup start switched off until you turn them on
+again on the new phone.
+
+Watchlist notes and price levels (✎ on a watchlist row, or "Price alert" on a stock page) work as on the PC,
+but a reached level is only shown in the app: the phone sends no notification for it. The Portfolio page's
+Dividends card and the value chart's "Return" view are the same as on the PC.
 
 ## 2. Data source modes (Settings → This phone)
 
