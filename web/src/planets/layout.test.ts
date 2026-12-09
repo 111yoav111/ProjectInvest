@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lean, type Member, reasons, together } from "./data";
-import { frame, heat, inPoly, R, relax, sectorIndex, sectorLayout, splitLayout } from "./layout";
+import { dayMoves, edge, frame, heat, inPoly, R, relax, sectorIndex, sectorLayout, splitLayout, todayMove } from "./layout";
 
 const SECS = ["Technology", "Healthcare", "Energy", "Financial Services", "Industrials"];
 function market(n: number): Member[] {
@@ -131,5 +131,47 @@ describe("relax with x locked", () => {
     const fast = dots.map((d) => ({ ...d }));
     relax(fast, R - 4, { gap: 1, rounds: 60, pull: 0.012, lockX: true });
     expect(fast).toEqual(plain(dots.map((d) => ({ ...d })), R - 4, 1, 60, 0.012));
+  });
+});
+
+describe("the planet's own move", () => {
+  it("today: total value now over total value at the previous close", () => {
+    // 300 now after +50% (200 before) and 100 now after 0%: 400 / 300 - 1 = +33.3%, not the plain average of +25%
+    const m = todayMove([{ cap: 300, chg: 50 }, { cap: 100, chg: 0 }]);
+    expect(m.pct).toBeCloseTo(100 / 3, 9);
+    expect(m).toMatchObject({ n: 2, of: 2 });
+    expect(todayMove([{ cap: 100, chg: -10 }]).pct).toBeCloseTo(-10, 9);
+  });
+  it("leaves out stocks with no value or no move, and gives none when they hold half the value", () => {
+    expect(todayMove([{ cap: 60, chg: 1 }, { cap: 40, chg: null }, { cap: null, chg: 9 }])).toMatchObject({ n: 1, of: 2 });
+    expect(todayMove([{ cap: 60, chg: 1 }, { cap: 40, chg: null }]).pct).toBeCloseTo(1, 9);
+    expect(todayMove([{ cap: 50, chg: 1 }, { cap: 50, chg: null }]).pct).toBeNull();
+    expect(todayMove([]).pct).toBeNull();
+    expect(todayMove([{ cap: 10, chg: -100 }]).pct).toBeNull();
+  });
+  it("each replay day against the day before, value-weighted with a constant share count", () => {
+    const series = { dates: ["a", "b", "c", "d"], c: { A: [10, 11, 11, 12], B: [20, 20, null, 18], SPY: [1, 2, 3, 4] } };
+    // A: 2 shares (cap 24 / last close 12), B: 1 share (18 / 18)
+    const ms = [{ t: "A", cap: 24 }, { t: "B", cap: 18 }];
+    const d = dayMoves(series, ms);
+    expect(d[0]).toMatchObject({ pct: null, n: 0 });
+    expect(d[1].pct).toBeCloseTo(((2 * 11 + 20) / (2 * 10 + 20) - 1) * 100, 9);
+    expect(d[2]).toMatchObject({ n: 1 });                          // B has no close that day: A alone (24 of 42 > half)
+    expect(d[2].pct).toBeCloseTo(0, 9);
+    expect(d[3]).toMatchObject({ n: 1 });                          // B has no close the day before
+    expect(d[3].pct).toBeCloseTo((12 / 11 - 1) * 100, 9);
+    // the last day matches today's move worked out from the same two closes
+    expect(todayMove([{ cap: 24, chg: (12 / 11 - 1) * 100 }]).pct).toBeCloseTo(d[3].pct!, 9);
+  });
+  it("gives none on a day when stocks without closes hold half the value", () => {
+    const d = dayMoves({ dates: ["a", "b"], c: { A: [10, 11], B: [null, 5] } }, [{ t: "A", cap: 10 }, { t: "B", cap: 10 }]);
+    expect(d[1].pct).toBeNull();
+  });
+  it("outline: green up, red down, none when flat or unknown", () => {
+    expect(edge(null)).toBeNull();
+    expect(edge(0.001)).toBeNull();
+    expect(edge(0.3)).toBe(heat(1.5));                             // a small move still shows at half strength
+    expect(edge(-5)).toBe(heat(-3));
+    expect(edge(1)).not.toBe(edge(-1));
   });
 });

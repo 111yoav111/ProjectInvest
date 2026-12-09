@@ -15,7 +15,7 @@ export type PlanetData = {
 export type PlanetLoad = PlanetData | { state: "loading"; stage: string; progress: number } | { state: "error"; error: string };
 export type Spec = { markets: string[]; tickers: string[]; portfolio: boolean; sectors: string[] };
 export type Saved = { id: string; name: string; spec: Spec };
-export type Market = { id: string; name: string; region: string };
+export type Market = { id: string; name: string; region: string; page?: string };   // page: the Wikipedia article of its members
 
 /** Through the app's own server connection (its address and token), as every other page. */
 function req<T>(method: string, path: string, body?: unknown): Promise<T> {
