@@ -129,6 +129,9 @@ as current on the day you typed it.
   table. Turn each one on or off in Settings.
 - **Return view**: the value chart's "Return" button shows your time-weighted return, what your holdings
   earned each day with your own buys and sells left out (prices and currencies only; no fees or dividends).
+  For a range reaching back before your first record (your first trade or typed holding), the earlier part is
+  dashed: today's holdings valued back, an estimate, since the app does not know what you held then. The
+  Portfolio page's ranges start at your first record and say so.
 - **Dividends**: an estimate per year and per holding, from your trades (shares held on each ex-date) and
   Yahoo's dividend history, before tax. A holding Yahoo could not answer for is named, not counted as zero.
 - **Watchlist notes and price alerts**: ✎ on a watchlist row (or "Price alert" on a stock page) sets a note
