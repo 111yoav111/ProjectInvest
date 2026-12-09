@@ -315,12 +315,33 @@ export function historyBuild(args: HistoryArgs): { out: History; frame: Frame | 
     return { out, frame: toFrame(dates.slice(f0), f0, line, cols, scale ?? null) };
   }
   const first = Math.max(0, ok.indexOf(true));        // no such day: keep them all (as the PC does)
-  const points = dates.slice(first).map((date, k) => ({ date, value: values[first + k] }));
+  const ret = twr(values.slice(first), [...cols.values()].map((c) => ({ px: c.px.slice(first), fx: c.fx.slice(first), sh: c.sh.slice(first) })));
+  const points = dates.slice(first).map((date, k) => ({ date, value: values[first + k], ret: ret[k] }));
   // Which holdings made the chart start late (same rule as the PC): held, with no price the day before the start.
   const late = first > 0 && (Date.parse(dates[first]) - Date.parse(dates[0])) / 864e5 > 7;
   const started_by = late ? [...gaps].filter(([, g]) => g[first - 1]).map(([t]) => t).sort() : [];
   return { out: { base_currency: base, mode, points: thin(points), started_by },
            frame: toFrame(dates.slice(first), first, values.slice(first), cols, null, txs, args.start) };
+}
+
+/** Your return since the line's first day, time-weighted (the PC's _twr, same numbers): each day's change of what was held
+ *  the day before, chained. Your own buys and sells move the value but not this; a day after holding nothing is no change.
+ *  Prices and exchange rates only (no fees, no dividends). */
+export function twr(line: number[], cols: { px: (number | null)[]; fx: (number | null)[]; sh: number[] }[]): number[] {
+  const n = line.length, held = new Array<number>(n).fill(0);
+  for (const c of cols) {
+    for (let i = 1; i < n; i++) {
+      const v = c.sh[i - 1] * (c.px[i] ?? NaN) * (c.fx[i] ?? NaN);
+      if (Number.isFinite(v)) held[i] += v;
+    }
+  }
+  const out = new Array<number>(n);
+  let g = 1;
+  for (let i = 0; i < n; i++) {
+    if (i > 0 && line[i - 1] > EPS && Number.isFinite(line[i - 1])) g *= held[i] / line[i - 1];
+    out[i] = g - 1;
+  }
+  return out;
 }
 
 // ---- what moved the portfolio: same math as attribute / explain / line_parts in backend/invest/portfolio.py

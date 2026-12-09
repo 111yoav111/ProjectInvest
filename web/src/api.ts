@@ -28,7 +28,7 @@ export type Snapshot = {
   ext_session?: ExtSession | null;
   price_errors?: Record<string, string>;
 };
-export type History = { base_currency: string; mode: string; points: { date: string; value: number }[];
+export type History = { base_currency: string; mode: string; points: { date: string; value: number; ret?: number }[];   // ret ("actual"): your time-weighted return since the first point
   started_by?: string[];             // ("actual" mode) holdings with no earlier prices, which made the chart start later
   joined?: { ticker: string; from: string }[];    // ("current" mode) holdings with prices only from a later day
   parts?: HistoryParts | null };                    // what moved the line, per holding (null: the parts do not add up)

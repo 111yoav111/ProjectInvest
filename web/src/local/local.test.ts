@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { LocalBackend } from "./backend";
 import { setHttp } from "./http";
-import { buildPositions, historySeries, snapshot, type Tx } from "./portfolio";
+import { buildPositions, historySeries, snapshot, twr, type Tx } from "./portfolio";
 import { memoryKV, setKV } from "./storage";
 import { normCurrency, parseQuote, previousClose, quoteWithMeta, search, sectorConfig, series, technicals, wikiAbout } from "./yahoo";
 import { guessCurrency } from "./backend";
@@ -372,19 +372,29 @@ describe("review findings (phone)", () => {
                        { ...tx(4, "buy", 1, 50, "2026-10-01"), ticker: "XYZ.TA" }];
     const assets = { "XYZ.TA": { ticker: "XYZ.TA", name: "Xyz", kind: "stock", currency: "ILS", exchange: null, sector: null, industry: null, country: null } };
     const h = historySeries({ txs, mode: "actual", base: "USD", start: "2026-11-01", closes, fxCloses: { ILS: new Map() }, assets });
-    expect(h.points).toEqual([{ date: "2026-11-02", value: 100 }, { date: "2026-11-03", value: 110 }]);
+    expect(h.points.map(({ date, value }) => ({ date, value }))).toEqual([{ date: "2026-11-02", value: 100 }, { date: "2026-11-03", value: 110 }]);
   });
   it("history: a stock listed later (not held yet) does not cut the start of the chart", () => {
     const closes = { AAPL: new Map([["2026-11-02", 100], ["2026-11-03", 110], ["2026-11-04", 120]]), NEW: new Map([["2026-11-04", 10]]) };
     const txs: Tx[] = [tx(1, "buy", 1, 100, "2026-10-01"), { ...tx(2, "buy", 1, 10, "2026-11-04"), ticker: "NEW" }];
     const h = historySeries({ txs, mode: "actual", base: "USD", start: "2026-11-01", closes, fxCloses: {}, assets: {} });
-    expect(h.points).toEqual([{ date: "2026-11-02", value: 100 }, { date: "2026-11-03", value: 110 }, { date: "2026-11-04", value: 130 }]);
+    expect(h.points.map(({ date, value }) => ({ date, value }))).toEqual([{ date: "2026-11-02", value: 100 }, { date: "2026-11-03", value: 110 }, { date: "2026-11-04", value: 130 }]);
   });
   it("history: trades stored out of date order count from their own day (actual holdings)", () => {
     const closes = { AAPL: new Map([["2026-11-02", 100], ["2026-11-03", 100], ["2026-11-04", 100], ["2026-11-05", 100]]) };
     const txs: Tx[] = [tx(3, "sell", 2, 100, "2026-11-04"), tx(1, "buy", 1, 100, "2026-10-01"), tx(2, "buy", 3, 100, "2026-11-03"), tx(4, "buy", 1, 100, "2026-11-05")];
     const h = historySeries({ txs, mode: "actual", base: "USD", start: "2026-11-01", closes, fxCloses: {}, assets: {} });
     expect(h.points.map((p) => p.value)).toEqual([100, 400, 200, 300]);
+  });
+  it("your return (time-weighted) leaves out your own buys and sells (the PC's test, same days)", () => {
+    const px = [100, 110, 110, 99, 100, 120, 130, 143], sh = [10, 10, 20, 20, 0, 0, 5, 5];
+    const ret = twr(px.map((p, i) => p * sh[i]), [{ px, fx: px.map(() => 1), sh }]);
+    [0, 0.1, 0.1, -0.01, 0, 0, 0, 0.1].forEach((r, i) => expect(ret[i]).toBeCloseTo(r, 12));
+  });
+  it("history: actual points carry your return; with no trade after the first day it is the price's own change", () => {
+    const closes = { AAPL: new Map([["2026-11-02", 100], ["2026-11-03", 110], ["2026-11-04", 121]]) };
+    const h = historySeries({ txs: [tx(1, "buy", 2, 100, "2026-10-01")], mode: "actual", base: "USD", start: "2026-11-01", closes, fxCloses: {}, assets: {} });
+    expect(h.points.map((p) => p.ret)).toEqual([0, expect.closeTo(0.1, 12), expect.closeTo(0.21, 12)]);
   });
   it("numbers that are not numbers are refused with a readable error, never stored as null", async () => {
     const b = new LocalBackend();

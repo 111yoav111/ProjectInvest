@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { Area, AreaChart, CartesianGrid, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Area, AreaChart, CartesianGrid, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type History } from "../api";
 import { axisDate, money, pct, shortDay, signedShort, spanDays, tipDate, tone } from "../format";
 import { periodMoves } from "../moves";
 import { RangePicker } from "./RangePicker";
 
 const RANGES = ["1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "MAX"];
+type View = "value" | "return";
+const VIEW_KEY = "pi.history.view";
+const readView = (): View => { try { return localStorage.getItem(VIEW_KEY) === "return" ? "return" : "value"; } catch { return "value"; } };
 
 /** `noPast`: no holding has a buy date before today (e.g. just imported), so "what you actually held"
  *  would be empty: the chart shows today's holdings over time instead, and says so. */
@@ -14,7 +17,11 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
   onChange: (range: string, mode: "actual" | "current") => void;
 }) {
   void chosen; void noPast;
-  const mode = "current" as "actual" | "current";      // one view: today's holdings, valued back in time
+  // Two views: the value of today's holdings back in time, or your return (what you actually held, your own buys and
+  // sells left out). Which one is a choice of this device.
+  const [view, setView] = useState<View>(readView);
+  const pickView = (v: View) => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } };
+  const mode = (view === "return" ? "actual" : "current") as "actual" | "current";
   const [h, setH] = useState<History | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -36,7 +43,8 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
     return () => { alive = false; };
   }, [range, mode, refreshKey]);
 
-  const pts = h?.points ?? [];
+  const ret = view === "return";
+  const pts = useMemo(() => (h?.points ?? []).map((p) => (p.ret == null ? p : { ...p, pct: p.ret * 100 })), [h]);
   const cur = h?.base_currency ?? "USD";
   const first = pts[0]?.value;
   const last = pts[pts.length - 1]?.value;
@@ -55,14 +63,19 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
     const i = Number(st?.activeTooltipIndex);
     return Number.isInteger(i) && i >= 0 && i < pts.length ? i : null;
   };
-  const span = from != null && at != null && from !== at ? [Math.min(from, at), Math.max(from, at)] as const : null;
+  const span = !ret && from != null && at != null && from !== at ? [Math.min(from, at), Math.max(from, at)] as const : null;
   const endDrag = () => { if (hold.current) window.clearTimeout(hold.current.timer); hold.current = null; setFrom(null); };
 
   return (
     <div className="card">
       <div className="card-head">
         <div>
-          <h2>Value over time</h2>
+          <h2>{ret ? "Your return" : "Value over time"}</h2>
+          {ret ? (
+          <p className="sub" style={{ margin: 0 }}>
+            What you held each day · your own buys and sells left out (time-weighted) · prices and currencies only, no fees or dividends
+            {pts.length > 1 && pts[pts.length - 1].ret != null && <> · <span className={tone(pts[pts.length - 1].ret!)}>{pct(pts[pts.length - 1].ret!)}</span> since {shortDay(pts[0].date, true)}</>}
+          </p>) : (
           <p className="sub" style={{ margin: 0 }}>
             Today's holdings, valued back in time · excludes cash
             {chg != null && <> · <span className={tone(chg)} title={mode === "actual" ? "Change in the value held, so it includes what you bought and sold in this period" : undefined}>{pct(chg)}</span> {mode === "actual" ? "value change (incl. buys and sells)" : "this period"}</>}
@@ -71,10 +84,14 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
               : mode === "actual" ? ", at your first buy" : ", the oldest prices your holdings have"}</>}
             {joined.length > 0 && <> · {joined.slice(0, 3).map((j) => `${j.ticker} from ${day(j.from).toLocaleDateString("en-US", { month: "short", year: "numeric" })}`).join(", ")}
               {joined.length > 3 ? ` and ${joined.length - 3} more` : ""}: before that the line follows your other holdings</>}
-          </p>
+          </p>)}
         </div>
         <div className="row" style={{ flex: "0 1 auto", gap: 8, minWidth: 0 }}>
-          <RangePicker ranges={RANGES} value={range} onChange={(r) => onChange(r, mode)} />
+          <div className="seg" role="group" aria-label="Chart">
+            <button type="button" className={ret ? "" : "on"} aria-pressed={!ret} onClick={() => pickView("value")} title="Today's holdings, valued back in time">Value</button>
+            <button type="button" className={ret ? "on" : ""} aria-pressed={ret} onClick={() => pickView("return")} title="What you held each day, your own buys and sells left out">Return</button>
+          </div>
+          <RangePicker ranges={RANGES} value={range} onChange={(r) => onChange(r, chosen)} />
         </div>
       </div>
       {err && <div className="err">{err}</div>}
@@ -104,11 +121,22 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
                      axisLine={{ stroke: "var(--axis)" }} minTickGap={48}
                      tickFormatter={tick} />
               <YAxis tick={{ fill: "var(--muted)", fontSize: 11 }} tickLine={false} axisLine={false} width={64}
-                     domain={["auto", "auto"]} tickFormatter={(v: number) => money(v, cur, true).replace(/\.00$/, "")} />
+                     domain={["auto", "auto"]} tickFormatter={(v: number) => (ret ? `${Math.round(v * 10) / 10}%` : money(v, cur, true).replace(/\.00$/, ""))} />
+              {ret && <ReferenceLine y={0} stroke="var(--axis)" />}
               {span && <ReferenceArea x1={pts[span[0]].date} x2={pts[span[1]].date} fill="var(--accent)" fillOpacity={0.1} stroke="none" ifOverflow="hidden" />}
               <Tooltip cursor={{ stroke: "var(--axis)" }} isAnimationActive={false} content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
                 const i = pts.findIndex((p) => p.date === payload[0].payload.date);
+                if (ret) {
+                  const r = pts[i]?.ret ?? null;
+                  return (
+                    <div className="chart-tip">
+                      <div className="t">{tipDate(payload[0].payload.date)}</div>
+                      <div className="v"><span className={tone(r)}>{pct(r)}</span> <span className="muted small">since {shortDay(pts[0].date, true)}</span></div>
+                      <div className="muted small">Value then: {money(pts[i]?.value ?? 0, cur)}</div>
+                    </div>
+                  );
+                }
                 const [a, b] = span ?? [0, i];
                 const moves = i > 0 || span ? periodMoves(h, a, b) : null;
                 const d = b > a ? pts[b].value - pts[a].value : null;
@@ -125,14 +153,14 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
                   </div>
                 );
               }} />
-              <Area type={sparse ? "linear" : "monotone"} dataKey="value" stroke="#3987e5" strokeWidth={2} fill="url(#hv)"
+              <Area type={sparse ? "linear" : "monotone"} dataKey={ret ? "pct" : "value"} stroke="#3987e5" strokeWidth={2} fill="url(#hv)"
                     dot={sparse ? { r: 3, fill: "#3987e5", strokeWidth: 0 } : false} activeDot={{ r: 4, stroke: "var(--surface)", strokeWidth: 2 }} isAnimationActive={false} />
             </AreaChart>
           </ResponsiveContainer>
         ) : (
           <div className="empty small">{loading ? "Loading history…" : mode === "actual" ? (
             <>Not enough history yet: your holdings have no earlier buy dates.<br />
-              <button className="btn sm" style={{ marginTop: 10 }} onClick={() => onChange(range, "current")}>Show today's holdings over time</button></>
+              <button className="btn sm" style={{ marginTop: 10 }} onClick={() => pickView("value")}>Show today's holdings over time</button></>
           ) : "No price history for these holdings yet."}</div>
         )}
       </div>
