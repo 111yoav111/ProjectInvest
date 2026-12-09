@@ -23,6 +23,12 @@ if [ "${CHECK_DATES:-1}" = 0 ]; then DATES=""; fi
 step "privacy check"
 "$PY" scripts/privacy_check.py
 
+# Shared web files changed on one branch only (a warning: some differ on purpose, listed in the script). Not in CI.
+if [ -z "${CI:-}" ]; then
+  step "shared files vs the phone branch (warning only)"
+  "$PY" scripts/branch_drift.py || true
+fi
+
 step "backend tests"
 "$PY" -m pytest -q tests
 for d in $DATES; do

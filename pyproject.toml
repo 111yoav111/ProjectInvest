@@ -33,4 +33,6 @@ where = ["backend"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-filterwarnings = ["ignore::DeprecationWarning"]
+filterwarnings = ["ignore::DeprecationWarning",
+                  # fastapi's TestClient (tests only) through starlette's: a notice about its http library, not about our code
+                  "ignore:Using `httpx` with `starlette.testclient` is deprecated"]
