@@ -7,27 +7,40 @@ import { localDay, shortDay } from "../format";
 import { buyNotes, DAYS, daysBefore, eightKNotes, FUND_DAYS, fundNotes, newestFirst, type FilingNote } from "../local/filings";
 import { Hint } from "./Hint";
 
-type Read = { notes: FilingNote[]; needs: string | null };
+type Read = { notes: FilingNote[]; needs: string | null; partial: boolean };
 let cached: { at: number; key: string; r: Read } | null = null;
 const CIKS = FAMOUS_INVESTORS.map((f) => f.cik);
 const US = /^[A-Z]{1,5}([-.][A-Z])?$/;                 // US listings only: the SEC has no filings for ESLT.TA or BTC-USD
+const POLL = 15_000, POLLS = 40;                       // while the famous funds' 13Fs are still being read (at most 10 minutes)
 
-async function readAll(tickers: string[]): Promise<Read> {
-  const today = localDay(), since = daysBefore(today, DAYS), fundSince = daysBefore(today, FUND_DAYS);
+/** The famous funds' notes; `partial` while their 13Fs are still being read (asking again keeps the reading going). */
+async function famousNotes(tickers: string[], fundSince: string): Promise<{ notes: FilingNote[]; partial: boolean }> {
   const notes: FilingNote[] = [];
+  let partial = false;
+  if (!getBackend().famousFunds) return { notes, partial };
+  for (const t of tickers) {
+    const f = await api.famousFunds!(t, CIKS).catch(() => null);
+    if (!f || f.needs_contact) continue;
+    partial ||= f.partial;
+    const known = f.holders.filter((h: FamousHolder) => { const x = famousByCik(h.cik); return x && filerMatches(x, h.name); });
+    notes.push(...fundNotes(t, known, fundSince, (c) => { const x = famousByCik(c); return x && shortFund(x); }));
+  }
+  return { notes, partial };
+}
+
+async function readAll(tickers: string[]): Promise<{ filings: FilingNote[]; read: Read; us: string[] }> {
+  const today = localDay(), since = daysBefore(today, DAYS);
+  const filings: FilingNote[] = [], us: string[] = [];
   let needs: string | null = null;
   for (const t of tickers) {                             // one holding at a time: the SEC asks for a gentle pace
     const d = await api.secFilings!(t).catch(() => null);
     if (d?.needs_contact) { needs = d.needs_contact; break; }
     if (!d || d.unmatched) continue;
-    notes.push(...eightKNotes(t, d.filings, since), ...buyNotes(t, d.buys, since));
-    const f = getBackend().famousFunds ? await api.famousFunds!(t, CIKS).catch(() => null) : null;
-    if (f && !f.partial && !f.needs_contact) {           // the famous funds' 13Fs are read once, in the background
-      const known = f.holders.filter((h: FamousHolder) => { const x = famousByCik(h.cik); return x && filerMatches(x, h.name); });
-      notes.push(...fundNotes(t, known, fundSince, (c) => { const x = famousByCik(c); return x && shortFund(x); }));
-    }
+    us.push(t);
+    filings.push(...eightKNotes(t, d.filings, since), ...buyNotes(t, d.buys, since));
   }
-  return { notes: newestFirst(notes), needs };
+  const fam = needs ? { notes: [], partial: false } : await famousNotes(us, daysBefore(today, FUND_DAYS));
+  return { filings, us, read: { notes: newestFirst([...filings, ...fam.notes]), needs, partial: fam.partial } };
 }
 
 export function FilingsCard({ snap, onOpenStock }: { snap: Snapshot; onOpenStock: (t: string) => void }) {
@@ -35,10 +48,24 @@ export function FilingsCard({ snap, onOpenStock }: { snap: Snapshot; onOpenStock
   const key = tickers.join(",");
   const [r, setR] = useState<Read | null>(cached?.key === key ? cached.r : null);
   useEffect(() => {
-    if (!tickers.length || (cached?.key === key && Date.now() - cached.at < 1_800_000)) return;
-    let alive = true;
-    readAll(tickers).then((x) => { cached = { at: Date.now(), key, r: x }; if (alive) setR(x); });
-    return () => { alive = false; };
+    if (!tickers.length || (cached?.key === key && !cached.r.partial && Date.now() - cached.at < 1_800_000)) return;
+    let alive = true, timer: ReturnType<typeof setTimeout> | undefined;
+    const show = (x: Read) => { cached = { at: Date.now(), key, r: x }; if (alive) setR(x); };
+    readAll(tickers).then(({ filings, us, read }) => {
+      show(read);
+      // The famous funds' 13Fs are read in the background: ask again until they are all in, then keep the full card.
+      let left = POLLS;
+      const again = () => {
+        if (!alive || !cached?.r.partial || !left--) return;
+        timer = setTimeout(() => famousNotes(us, daysBefore(localDay(), FUND_DAYS)).then((fam) => {
+          if (!alive) return;
+          show({ notes: newestFirst([...filings, ...fam.notes]), needs: null, partial: fam.partial });
+          again();
+        }), POLL);
+      };
+      again();
+    });
+    return () => { alive = false; clearTimeout(timer); };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!getBackend().secFilings || !tickers.length) return null;
   return (
