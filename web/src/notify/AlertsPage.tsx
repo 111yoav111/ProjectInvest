@@ -9,11 +9,11 @@ import { CATEGORIES, CATEGORY_LABEL, counts, dayOf, feedOf, search, summaryOf, t
 import { askExemption, clockStatus, follow, getPrefs, status, type ClockStatus, type MarketStatus } from "./client";
 import type { Alert, Status } from "./watch";
 
-const time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+const time = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 const dayLabel = (d: string, now: number) => {
   if (d === dayOf(now)) return "Today";
   if (d === dayOf(now - 86400000)) return "Yesterday";
-  return new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" });
+  return new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "short" });
 };
 /** A story or filing, in the browser: web addresses only (a feed's link is never trusted to be one). */
 export const openStory = (link: string) => {

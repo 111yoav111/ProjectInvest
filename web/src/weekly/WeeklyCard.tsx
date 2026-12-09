@@ -6,8 +6,8 @@ import { pct } from "../widget/model";
 import { inkOf } from "../widget/draw";
 import { type Look, type Recap, type WeeklyPrefs } from "./model";
 
-const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-const wday = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
+const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { day: "numeric", month: "short" });
+const wday = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { weekday: "short", day: "numeric" });
 
 function Graph({ r, look, color }: { r: Recap; look: Look; color: string }) {
   const xs = r.points.map((p) => p.value), W = 300, H = 92;

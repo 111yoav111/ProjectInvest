@@ -60,7 +60,7 @@ export function WeeklyStudio({ snap, onBack, onOpenStock }: { snap: Snapshot; on
     update({ ...p, on, notify });
   };
   const bell = async () => update({ ...p, notify: !p.notify && (await ask()) });
-  const next = new Date(nextDue(Date.now(), p.day, p.hour)).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  const next = new Date(nextDue(Date.now(), p.day, p.hour)).toLocaleDateString("en-US", { weekday: "short", day: "numeric", month: "short" });
 
   return (
     <div className="stack weekly-studio">

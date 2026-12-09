@@ -9,7 +9,7 @@ import { EXCHANGES, exchangeById } from "./universe";
 import { allow, configure, effective, getMarketPrefs, refreshUniverse, setMarketPrefs, universeInfo, type MarketPrefs, type MarketStatus,
   type UniverseInfo } from "./client";
 
-const when = (ms: number | undefined) => (!ms ? "never" : new Date(ms).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }));
+const when = (ms: number | undefined) => (!ms ? "never" : new Date(ms).toLocaleString("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit" }));
 const USD = (n: number) => (n >= 1e9 ? `$${n / 1e9}B` : n >= 1e6 ? `$${n / 1e6}M` : n >= 1e3 ? `$${n / 1e3}K` : `$${n}`);
 const SIZES = [0, 2e9, 10e9, 50e9, 200e9];
 const OFFICIAL_MIN = [[0, "any amount"], [15001, "$15K+"], [50001, "$50K+"], [250001, "$250K+"], [1000001, "$1M+"]] as const;

@@ -63,7 +63,7 @@ export const STALE_MS = 2 * 3600_000;
 const signColor = (ink: Ink, v: number | null | undefined) => (v == null ? ink.muted : v >= 0 ? ink.up : ink.down);
 export function clock(at: number, now = Date.now()): string {
   const d = new Date(at), n = new Date(now);
-  if (d.toDateString() !== n.toDateString()) return `${d.getDate()} ${d.toLocaleDateString(undefined, { month: "short" })}`;
+  if (d.toDateString() !== n.toDateString()) return `${d.getDate()} ${d.toLocaleDateString("en-US", { month: "short" })}`;
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 

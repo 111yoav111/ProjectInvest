@@ -47,7 +47,7 @@ export async function clearCache() { await store.remove(K.snap); await store.rem
 /** "As of 10:42 · offline" (a weekday too when it is not from today). */
 export function asOfText(at: number, online: boolean, today = new Date()): string {
   const d = new Date(at * 1000);
-  const t = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  const day = d.toDateString() === today.toDateString() ? "" : `${d.toLocaleDateString(undefined, { weekday: "short" })} `;
+  const t = d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+  const day = d.toDateString() === today.toDateString() ? "" : `${d.toLocaleDateString("en-US", { weekday: "short" })} `;
   return `As of ${day}${t} · ${online ? "can't reach prices" : "offline"}`;
 }

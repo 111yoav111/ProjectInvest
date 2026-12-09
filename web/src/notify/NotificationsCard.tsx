@@ -10,7 +10,7 @@ import type { Alert, Status } from "./watch";
 
 /** No smooth scrolling when the phone asks for less motion, or with Look > motion off. */
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "off";
-const when = (ms: number | undefined) => (!ms ? "never" : new Date(ms).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" }));
+const when = (ms: number | undefined) => (!ms ? "never" : new Date(ms).toLocaleString("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit" }));
 
 export function NotificationsCard() {
   const [p, setP] = useState<NotifyPrefs | null>(null);
