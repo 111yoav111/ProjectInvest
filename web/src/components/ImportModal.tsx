@@ -6,6 +6,7 @@ import { importTrades, parseImport, type ImportRow } from "../importer";
 import { decodeTransfer } from "../transfer";
 import { localDay, num, price } from "../format";
 import { Modal } from "./Modals";
+import { priceCheck } from "../priceCheck";
 
 type Row = ImportRow & { name?: string | null; state: "new" | "checking" | "ok" | "unknown" | "saving" | "saved" | "error"; error?: string; skip?: boolean };
 
@@ -48,6 +49,18 @@ export function ImportModal({ snap, onClose, onSaved, initialText = "", onQr }: 
   const source = unpacked && unpacked.from === text ? unpacked.json : /PIT1:/.test(text) ? "" : text;
   const parsed = useMemo(() => parseImport(source), [source]);
   const owned = useMemo(() => new Set(snap.holdings.map((h) => h.ticker)), [snap]);
+  // Today's prices, to check each typed buy price (a total typed as the price of one share, agorot/pence).
+  const [live, setLive] = useState<Record<string, { price: number; currency: string }>>({});
+  const priced = rows ? [...new Set(rows.filter((r) => r.kind === "holding" && !r.txs && r.avg_cost != null && r.ticker && r.state === "ok").map((r) => r.ticker))] : [];
+  const need = priced.filter((t) => !(t in live)).sort().join(",");
+  useEffect(() => {
+    if (!need || rows?.some((r) => r.state === "checking")) return;
+    let alive = true;
+    (api.livePrices?.(need.split(",")) ?? Promise.resolve({} as typeof live))
+      .then((r) => { if (alive) setLive((m) => ({ ...m, ...Object.fromEntries(need.split(",").map((t) => [t, r[t] ?? { price: 0, currency: "" }])) })); })
+      .catch(() => { /* no check, no harm */ });
+    return () => { alive = false; };
+  }, [need, rows]);
   const patch = (i: number, p: Partial<Row>) => setRows((rs) => rs && rs.map((r, j) => (j === i ? { ...r, ...p } : r)));
 
   async function readFile(f: File | undefined) {
@@ -168,7 +181,12 @@ export function ImportModal({ snap, onClose, onSaved, initialText = "", onQr }: 
                     <td className="tk-name">{r.kind === "cash" ? r.currency || snap.base_currency : r.kind === "watch" ? "Watchlist" : r.name ?? r.query ?? ""}</td>
                     <td>{r.kind !== "holding" ? "" : r.txs ? <>{r.shares ? num(r.shares) : "sold"} <span className="muted small">· {r.txs.length} {r.txs.length === 1 ? "trade" : "trades"}</span></>
                       : r.shares != null ? num(r.shares) : "by amount"}</td>
-                    <td>{r.kind === "watch" ? "" : r.kind === "cash" || (r.amount != null && r.shares == null) ? price(r.amount, r.currency || snap.base_currency) : r.avg_cost != null ? num(r.avg_cost, 4) : <span className="muted">—</span>}</td>
+                    <td>{r.kind === "watch" ? "" : r.kind === "cash" || (r.amount != null && r.shares == null) ? price(r.amount, r.currency || snap.base_currency) : r.avg_cost != null ? (() => {
+                      const h = r.state === "ok" && !r.txs ? priceCheck(r.avg_cost, r.shares, live[r.ticker]?.price, r.date || boughtOn, r.ticker) : null;
+                      return <>{num(r.avg_cost, 4)}{h && (
+                        <div className="small warn-text" style={{ whiteSpace: "normal" }}>{h.text} Today: {num(live[r.ticker].price, 2)}.
+                          {h.fix != null && !busy && r.state === "ok" && <> <button type="button" className="btn sm" onClick={() => patch(i, { avg_cost: +h.fix!.toFixed(4) })}>Use {num(h.fix, 2)}</button></>}</div>)}</>;
+                    })() : <span className="muted">—</span>}</td>
                     <td className="small">
                       {r.state === "checking" ? <span className="muted">checking…</span>
                         : r.state === "saving" ? <span className="muted">saving…</span>

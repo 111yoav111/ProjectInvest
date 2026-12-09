@@ -118,6 +118,10 @@ export class LocalBackend implements Backend {
     }));
     return splitAdjust(txs, by);
   }
+  async livePrices(tickers: string[]): Promise<Record<string, { price: number; currency: string }>> {
+    const qs = await this.quotes(tickers.slice(0, 50));
+    return Object.fromEntries(Object.values(qs).filter((q) => q.price > 0).map((q) => [q.ticker, { price: q.price, currency: q.currency }]));
+  }
   async quotes(tickers: string[], force = false): Promise<Record<string, yahoo.Quote>> {
     const ttl = await this.ttl();
     const now = Date.now();

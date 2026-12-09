@@ -42,6 +42,8 @@ export function parseNumber(raw: string, comma = false): number {
   } else if (lastDot >= 0 && lastComma >= 0) {
     const dec = lastDot > lastComma ? "." : ",";                 // the later one is the decimal mark
     s = s.split(dec === "." ? "," : ".").join("").replace(dec, ".");
+  } else if (comma && lastComma >= 0) {
+    s = s.replace(",", ".");                                      // known decimal comma: 0,500 is a half, not 500
   } else if (lastComma >= 0) {
     s = /^\d{1,3}(,\d{3})+$/.test(s) ? s.replace(/,/g, "") : s.replace(",", ".");
   } else if ((s.match(/\./g) || []).length > 1) {
