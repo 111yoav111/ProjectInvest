@@ -409,3 +409,15 @@ def test_13f_reports_kept_in_memory_are_bounded(monkeypatch):
     for i in range(6):
         whales._report(1, f"0001-26-00000{i}", "2026-11-14", "ua")
     assert 0 < len(whales._13f) <= 4 and "0001-26-000005" in whales._13f       # the newest stays
+
+
+def test_a_fund_with_no_13f_is_a_404(db, provider, monkeypatch):
+    from fastapi.testclient import TestClient
+    from invest.app import create_app
+
+    def fund(cik, settings):
+        raise KeyError(f"No 13F filed by CIK {cik}")
+    monkeypatch.setattr(whales, "fund", fund)
+    c = TestClient(create_app(db, provider, serve_web=False, background=False))
+    r = c.get("/api/insiders/fund/42")
+    assert r.status_code == 404 and r.json()["detail"] == "No 13F filed by CIK 42"

@@ -581,10 +581,19 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     @app.get("/api/insiders/fund/{cik}")
     async def insiders_fund(cik: int):
         from .disclosures import whales
+
+        class Missing(Exception):
+            pass
+
+        def one():
+            try:
+                return _sec(whales.fund, cik)
+            except KeyError as e:         # no such filer, or no 13F: a 404 (run() makes a KeyError a 400)
+                raise Missing(str(e).strip("'\"")) from e
         try:
-            return await run(_sec, whales.fund, cik)
-        except KeyError as e:
-            raise HTTPException(404, str(e).strip("'\""))
+            return await run(one)
+        except Missing as e:
+            raise HTTPException(404, str(e))
 
     @app.get("/api/insiders/fund/{cik}/history")
     async def insiders_fund_history(cik: int, cusip: str = Query(min_length=6, max_length=12, pattern=r"^[0-9A-Za-z*@#]+$")):
