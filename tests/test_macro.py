@@ -96,6 +96,28 @@ class _Resp:
         return json.loads(self.text)
 
 
+def bls_all() -> dict:
+    """The three one-series samples as BLS's answer to one request for all of them."""
+    return {"status": "REQUEST_SUCCEEDED", "message": [],
+            "Results": {"series": [FX["bls"][k]["Results"]["series"][0] for k in macro.SERIES]}}
+
+
+def test_one_bls_request_reads_the_same_as_one_per_series():
+    assert macro.parse_bls_all(bls_all(), macro.SERIES) == {k: macro.parse_bls(v) for k, v in FX["bls"].items()}
+    shuffled = bls_all()
+    shuffled["Results"]["series"].reverse()                               # matched by series id, not by order
+    assert macro.parse_bls_all(shuffled, macro.SERIES) == macro.parse_bls_all(bls_all(), macro.SERIES)
+
+
+def test_one_bls_request_fails_whole_when_a_series_is_missing_or_refused():
+    part = bls_all()
+    part["Results"]["series"].pop()
+    with pytest.raises(ValueError, match="no unemployment"):
+        macro.parse_bls_all(part, macro.SERIES)
+    with pytest.raises(ValueError, match="daily threshold"):
+        macro.parse_bls_all({"status": "REQUEST_NOT_PROCESSED", "message": ["daily threshold reached"]}, macro.SERIES)
+
+
 @pytest.fixture
 def fake_net(monkeypatch):
     """Serves the samples by URL and counts the requests; `down` makes a source fail."""
@@ -113,11 +135,18 @@ def fake_net(monkeypatch):
             return _Resp(FX["effr"])
         if url.startswith(macro.FOMC):
             return _Resp(FX["fomc_html"])
-        key = next(k for k, sid in macro.SERIES.items() if url.endswith(sid))
-        return _Resp(FX["bls"][key])
+        raise AssertionError(f"unexpected GET {url}")
+
+    def post(url, body):
+        calls.append(url)
+        assert url == macro.BLS and body == {"seriesid": list(macro.SERIES.values())}
+        if "bls" in down:
+            raise ConnectionError("bls unreachable")
+        return _Resp(json.dumps(bls_all()))
 
     macro.reset()
     monkeypatch.setattr(macro, "_get", get)
+    monkeypatch.setattr(macro, "_post", post)
     yield calls, down
     macro.reset()
 
@@ -128,7 +157,7 @@ def test_live_read_matches_the_samples_and_is_kept_in_memory(fake_net):
     assert {k: r[k] for k in FX["expected"]} == FX["expected"]
     assert all(s["ok"] and s["error"] is None for s in r["sources"].values())
     n = len(calls)
-    assert n == 6                                                          # treasury, nyfed, fomc, 3 BLS series
+    assert n == 4                                                          # treasury, nyfed, fomc, one BLS request
     macro.macro(TODAY)
     assert len(calls) == n                                                 # within the cache time: no new request
 

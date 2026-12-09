@@ -5,8 +5,8 @@ Primary, free, keyless sources only, read live and kept in memory (never on disk
   - New York Fed Markets API (markets.newyorkfed.org): the EFFR and the FOMC target range, day by day. A change in
     the range is how a Fed decision is confirmed ("Fed -0.25"); nothing is read from news.
   - Federal Reserve Board FOMC calendar page (federalreserve.gov): past and upcoming meeting dates.
-  - BLS Public Data API v1 (api.bls.gov, no key, 25 requests a day): CPI, payrolls, unemployment. Read at most every
-    12 hours. BLS release DATES are not shown: www.bls.gov refuses automated requests (its schedule pages and
+  - BLS Public Data API v1 (api.bls.gov, no key, 25 requests a day per internet address, shared with the phone app):
+    CPI, payrolls, unemployment, all three in ONE request (a POST). Read at most every 12 hours. BLS release DATES are not shown: www.bls.gov refuses automated requests (its schedule pages and
     calendar file answer "Access Denied"), so a number is shown with its month, never placed on a guessed day.
 
 Fail closed: a value that cannot be confirmed is left out (None), never guessed. Every part says how old it is.
@@ -148,6 +148,21 @@ def parse_bls(data: Any) -> list[dict]:
     return out
 
 
+def parse_bls_all(data: Any, series: dict[str, str]) -> dict[str, list[dict]]:
+    """One BLS v1 answer for several series (one POST) -> {key: rows}, each series read exactly as parse_bls reads
+    a one-series answer. A series missing from the answer fails the read (never half a set)."""
+    if not isinstance(data, dict) or data.get("status") != "REQUEST_SUCCEEDED":
+        parse_bls(data)                         # raises with BLS's own message
+    sent = [s for s in ((data.get("Results") or {}).get("series") or []) if isinstance(s, dict)]
+    by = {s.get("seriesID"): s for s in sent}
+    out = {}
+    for key, sid in series.items():
+        if sid not in by:
+            raise ValueError(f"BLS sent no {key} numbers")
+        out[key] = parse_bls({"status": data["status"], "Results": {"series": [by[sid]]}})
+    return out
+
+
 def _back(period: str, months: int) -> str:
     y, m = int(period[:4]), int(period[5:])
     k = y * 12 + (m - 1) - months
@@ -261,6 +276,13 @@ def _get(url: str, params: Optional[dict] = None) -> "Any":
     return r
 
 
+def _post(url: str, body: dict) -> "Any":
+    import httpx
+    r = httpx.post(url, json=body, headers={"User-Agent": UA, "Accept": "*/*"}, timeout=20, follow_redirects=True)
+    r.raise_for_status()
+    return r
+
+
 def _cached(name: str, read: Callable[[], Any], now: float) -> tuple[Optional[Any], Optional[float], Optional[str]]:
     """(value, when read, error): a fresh value from memory, else read again; a failed read keeps the last good value."""
     hit = _cache.get(name)
@@ -309,10 +331,8 @@ def _read_fomc() -> list[dict]:
 
 
 def _read_bls() -> dict[str, list[dict]]:
-    out = {}
-    for key, sid in SERIES.items():            # one GET per series (v1 without a key), 3 per read, every 12 hours
-        out[key] = parse_bls(json.loads(_get(BLS + sid).text))
-    return out
+    # all three series in one request (BLS counts requests, not series): 1 per read, at most every 12 hours
+    return parse_bls_all(json.loads(_post(BLS, {"seriesid": list(SERIES.values())}).text), SERIES)
 
 
 def _today() -> dt.date:
