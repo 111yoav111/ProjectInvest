@@ -28,7 +28,7 @@ export function PortfolioPage({ snap, onBack, onOpenStock }: { snap: Snapshot; o
     lastRange = range;
     const hit = cache.get(range);
     if (hit) setA(hit.a);
-    if (hit && Date.now() - hit.at < FRESH_MS) return;
+    if (hit && Date.now() - hit.at < FRESH_MS) { setLoading(false); setErr(null); return; }   // (a range left mid-load must not stay "loading")
     let alive = true;
     setLoading(true);
     api.attribution!(range)
