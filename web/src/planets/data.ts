@@ -71,3 +71,6 @@ export const capText = (v: number | null) => v == null ? "" : v >= 1e12 ? `$${(v
 
 /** How closely two stocks' extra moves went together (r: a correlation, 1 = always in step), in words. */
 export const together = (r: number) => (r >= 0.8 ? "almost in step" : r >= 0.6 ? "closely" : "often");
+
+/** A signed percent for labels: "+1.2%", "–" when missing. The value is already in percent (not a fraction). */
+export const signedPct = (v: number | null | undefined, d = 1) => (v == null ? "–" : `${v > 0 ? "+" : ""}${v.toFixed(d)}%`);

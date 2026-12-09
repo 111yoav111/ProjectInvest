@@ -5,11 +5,10 @@ import { useMemo } from "react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { shortDay } from "../format";
 import type { Member, PlanetData } from "./data";
-import { together } from "./data";
+import { together, signedPct as pct } from "./data";
 import { bridges, drivers, meaning, relation, sectorGroup, sectorReason, stockReason } from "./relate";
 
 export type Rel = { kind: "stocks" | "sectors"; a: string; b: string; r: number };
-const pct = (v: number | null | undefined, d = 1) => (v == null ? "–" : `${v > 0 ? "+" : ""}${v.toFixed(d)}%`);
 const COL = ["#9085e9", "#e8b04a"];
 
 export function RelationView({ rel, data, by, mine, onBack, onRel, onOpenStock, onOpenSector, onAsk }: {

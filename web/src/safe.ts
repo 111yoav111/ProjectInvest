@@ -53,5 +53,3 @@ export function parseJsonSafe<T = unknown>(text: string, max = MAX_IMPORT_CHARS)
   return JSON.parse(text, (k, v) => (BAD_KEYS.has(k) ? undefined : v)) as T;
 }
 
-/** Own-key check that works on any object (also ones with a "hasOwnProperty" key). */
-export const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
