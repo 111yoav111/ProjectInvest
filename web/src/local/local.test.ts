@@ -380,6 +380,12 @@ describe("review findings (phone)", () => {
     const h = historySeries({ txs, mode: "actual", base: "USD", start: "2026-11-01", closes, fxCloses: {}, assets: {} });
     expect(h.points).toEqual([{ date: "2026-11-02", value: 100 }, { date: "2026-11-03", value: 110 }, { date: "2026-11-04", value: 130 }]);
   });
+  it("history: trades stored out of date order count from their own day (actual holdings)", () => {
+    const closes = { AAPL: new Map([["2026-11-02", 100], ["2026-11-03", 100], ["2026-11-04", 100], ["2026-11-05", 100]]) };
+    const txs: Tx[] = [tx(3, "sell", 2, 100, "2026-11-04"), tx(1, "buy", 1, 100, "2026-10-01"), tx(2, "buy", 3, 100, "2026-11-03"), tx(4, "buy", 1, 100, "2026-11-05")];
+    const h = historySeries({ txs, mode: "actual", base: "USD", start: "2026-11-01", closes, fxCloses: {}, assets: {} });
+    expect(h.points.map((p) => p.value)).toEqual([100, 400, 200, 300]);
+  });
   it("numbers that are not numbers are refused with a readable error, never stored as null", async () => {
     const b = new LocalBackend();
     await expect(b.setHolding({ mode: "shares", ticker: "AAPL", shares: NaN, avg_cost: 1 })).rejects.toThrow(/shares must be a number/);
