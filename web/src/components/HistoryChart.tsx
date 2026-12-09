@@ -4,6 +4,7 @@ import { api, type History } from "../api";
 import { axisDate, money, pct, shortDay, signedShort, spanDays, tipDate, tone } from "../format";
 import { periodMoves } from "../moves";
 import { RangePicker } from "./RangePicker";
+import { returnLine } from "../returnLine";
 
 const RANGES = ["1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "MAX"];
 type View = "value" | "return";
@@ -23,6 +24,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
   const pickView = (v: View) => { setView(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } };
   const mode = (view === "return" ? "actual" : "current") as "actual" | "current";
   const [h, setH] = useState<History | null>(null);
+  const [back, setBack] = useState<History | null>(null);     // Return view: today's holdings valued back, for days before your records
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   // What moved the line: hover (or scrub) a point for the stretch since the chart's start; drag (or hold, then
@@ -36,15 +38,25 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    api.history(range, mode)
-      .then((r) => { if (alive) { setH(r); setErr(null); } })
+    // The Return view also asks for today's holdings valued back: it fills the days before your first record.
+    Promise.all([api.history(range, mode), mode === "actual" ? api.history(range, "current").catch(() => null) : null])
+      .then(([r, b]) => { if (alive) { setH(r); setBack(b); setErr(null); } })
       .catch((e) => alive && setErr(String(e.message || e)))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [range, mode, refreshKey]);
 
   const ret = view === "return";
-  const pts = useMemo(() => (h?.points ?? []).map((p) => (p.ret == null ? p : { ...p, pct: p.ret * 100 })), [h]);
+  const joinedRet = useMemo(() => (ret && h?.mode === "actual" ? returnLine(h, back) : null), [ret, h, back]);
+  const recordsFrom = joinedRet?.recordsFrom ?? null;
+  // Return view: `pct` is the line from your records, `pctEst` the estimate before them (the two meet on the first record day).
+  const pts = useMemo(() => {
+    if (!joinedRet) return (h?.points ?? []).map((p) => ({ ...p, est: false, pct: undefined as number | undefined, pctEst: undefined as number | undefined }));
+    const all = joinedRet.points;
+    return all.map((p, i) => ({ ...p, est: !!p.est, pct: p.est ? undefined : p.ret * 100,
+                                 pctEst: p.est || (i > 0 && all[i - 1].est) ? p.ret * 100 : undefined }));
+  }, [h, joinedRet]);
+  const allEst = pts.length > 0 && pts.every((p) => p.est);
   const cur = h?.base_currency ?? "USD";
   const first = pts[0]?.value;
   const last = pts[pts.length - 1]?.value;
@@ -75,6 +87,8 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
           <p className="sub" style={{ margin: 0 }}>
             What you held each day · your own buys and sells left out (time-weighted) · prices and currencies only, no fees or dividends
             {pts.length > 1 && pts[pts.length - 1].ret != null && <> · <span className={tone(pts[pts.length - 1].ret!)}>{pct(pts[pts.length - 1].ret!)}</span> since {shortDay(pts[0].date, true)}</>}
+            {recordsFrom && <> · <span className="hv-est-key" aria-hidden /> before {shortDay(recordsFrom, true)} (your first record) the app doesn't know what you held, so the dashed part is today's holdings valued back: an estimate</>}
+            {allEst && <> · <span className="hv-est-key" aria-hidden /> your records give no line for this range, so this is today's holdings valued back: an estimate</>}
           </p>) : (
           <p className="sub" style={{ margin: 0 }}>
             Today's holdings, valued back in time · excludes cash
@@ -133,7 +147,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
                     <div className="chart-tip">
                       <div className="t">{tipDate(payload[0].payload.date)}</div>
                       <div className="v"><span className={tone(r)}>{pct(r)}</span> <span className="muted small">since {shortDay(pts[0].date, true)}</span></div>
-                      <div className="muted small">Value then: {money(pts[i]?.value ?? 0, cur)}</div>
+                      <div className="muted small">{pts[i]?.est ? "Estimate: before your records, today's holdings valued back" : `Value then: ${money(pts[i]?.value ?? 0, cur)}`}</div>
                     </div>
                   );
                 }
@@ -155,6 +169,10 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
               }} />
               <Area type={sparse ? "linear" : "monotone"} dataKey={ret ? "pct" : "value"} stroke="#3987e5" strokeWidth={2} fill="url(#hv)"
                     dot={sparse ? { r: 3, fill: "#3987e5", strokeWidth: 0 } : false} activeDot={{ r: 4, stroke: "var(--surface)", strokeWidth: 2 }} isAnimationActive={false} />
+              {ret && pts.some((p) => p.est) && (
+                <Area type={sparse ? "linear" : "monotone"} dataKey="pctEst" stroke="#3987e5" strokeOpacity={0.7} strokeWidth={2} strokeDasharray="5 4"
+                      fill="url(#hv)" fillOpacity={0.5} dot={false} activeDot={{ r: 4, stroke: "var(--surface)", strokeWidth: 2 }} isAnimationActive={false} />
+              )}
             </AreaChart>
           </ResponsiveContainer>
         ) : (
