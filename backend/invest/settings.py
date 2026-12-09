@@ -6,6 +6,7 @@ themselves. The advisor reads it but never invents it.
 from __future__ import annotations
 
 import copy
+import math
 import re
 from typing import Any
 
@@ -90,7 +91,20 @@ def get_settings(db: DB) -> dict:
     return _merge(DEFAULTS, db.get_json("settings", {}))
 
 
+def _finite(v, path="settings") -> None:
+    """No NaN or Infinity anywhere (JSON readers accept them; a saved one would break every later read)."""
+    if isinstance(v, float) and not math.isfinite(v):
+        raise ValueError(f"{path} must be a finite number")
+    if isinstance(v, dict):
+        for k, x in v.items():
+            _finite(x, f"{path}.{k}")
+    elif isinstance(v, list):
+        for x in v:
+            _finite(x, path)
+
+
 def update_settings(db: DB, patch: dict) -> dict:
+    _finite(patch)
     # a key shown masked and sent back unchanged keeps the saved one
     keys = ((patch or {}).get("agent") or {}).get("keys")
     if isinstance(keys, dict):
@@ -104,7 +118,7 @@ def update_settings(db: DB, patch: dict) -> dict:
     if unknown:
         raise ValueError(f"Unknown settings: {sorted(unknown)}")
     merged = _merge(DEFAULTS, cur)
-    if not isinstance(merged["refresh_seconds"], (int, float)) or merged["refresh_seconds"] < 15:
+    if isinstance(merged["refresh_seconds"], bool) or not isinstance(merged["refresh_seconds"], (int, float)) or not merged["refresh_seconds"] >= 15:
         raise ValueError("refresh_seconds must be >= 15 (free data sources rate-limit)")
     # The scheduler reads these every minute: a bad value would make it fail silently, so refuse it here.
     scans = merged["scans"]

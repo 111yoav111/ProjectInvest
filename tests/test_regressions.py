@@ -128,11 +128,24 @@ def test_minor_units_in_price_stats_and_company(monkeypatch):
     {"scans": {"alerts": {"move_pct": "five"}}},
     {"scans": {"alerts": {"move_pct": 0}}},
     {"scans": {"alerts": {"move_pct": True}}},
+    {"refresh_seconds": float("nan")},
+    {"refresh_seconds": float("inf")},
+    {"profile": {"max_position_pct": float("nan")}},
 ])
 def test_settings_reject_bad_nested_values(db, patch):
     with pytest.raises(ValueError):
         update_settings(db, patch)
     assert get_settings(db)["scans"]["daily_report"]["time"] == "08:30"
+
+
+def test_settings_patch_with_nan_is_refused_and_settings_stay_readable(db, provider):
+    """Python's JSON reader takes NaN and Infinity: one saved used to break every later GET."""
+    from fastapi.testclient import TestClient
+    from invest.app import create_app
+    client = TestClient(create_app(db, provider, serve_web=False, background=False))
+    r = client.patch("/api/settings", content=b'{"refresh_seconds": NaN}', headers={"Content-Type": "application/json"})
+    assert r.status_code == 400
+    assert client.get("/api/settings").status_code == 200
 
 
 def test_settings_accept_good_nested_values(db):
