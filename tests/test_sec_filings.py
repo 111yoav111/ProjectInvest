@@ -45,11 +45,12 @@ def test_the_sec_gate_spaces_requests_and_never_blocks_a_filing_read_before(monk
     import time
 
     at: list[float] = []
+    release = threading.Event()
 
     class Client:
         def get(self, url, headers=None):
             at.append(time.monotonic())
-            time.sleep(0.05)
+            release.wait(10)                      # the queue is stuck until the memory read below is done
 
             class R:
                 status_code, text = 200, "x"
@@ -63,10 +64,12 @@ def test_the_sec_gate_spaces_requests_and_never_blocks_a_filing_read_before(monk
     ths = [threading.Thread(target=sec._get, args=("u", "ua", "text")) for _ in range(6)]
     for t in ths:
         t.start()
-    time.sleep(0.02)
-    t0 = time.monotonic()
-    assert sec._form4_rows(1, "0001-25-999999", "f.xml", "ua") == [{"from": "memory"}]
-    assert time.monotonic() - t0 < 0.1                   # a filing read before does not wait behind the queue
+    got: list = []
+    mem = threading.Thread(target=lambda: got.append(sec._form4_rows(1, "0001-25-999999", "f.xml", "ua")))
+    mem.start()
+    mem.join(10)
+    assert got == [[{"from": "memory"}]]                 # a filing read before does not wait behind the stuck queue
+    release.set()
     for t in ths:
         t.join()
     at.sort()

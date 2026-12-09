@@ -1,4 +1,5 @@
 import datetime as dt
+import threading
 import time
 
 import numpy as np
@@ -175,17 +176,18 @@ def test_build_keeps_one_list_failing_as_an_error():
 def test_jobs_report_progress_then_the_data():
     jobs = planets.Jobs()
 
+    gate = threading.Event()
+
     def run(spec, prog):
         prog("quotes", 0.2)
-        time.sleep(0.05)
+        gate.wait(10)
         return {"members": [], "as_of": time.time()}
     first = jobs.get({"markets": ["sp500"]}, run)
     assert first["state"] == "loading"
-    for _ in range(100):
-        r = jobs.get({"markets": ["sp500"]}, run)
-        if r["state"] == "ready":
-            break
-        time.sleep(0.02)
+    gate.set()
+    end = time.monotonic() + 10                     # a deadline for the build thread, not a sleep the result depends on
+    while (r := jobs.get({"markets": ["sp500"]}, run))["state"] != "ready" and time.monotonic() < end:
+        threading.Event().wait(0.01)
     assert r["state"] == "ready" and r["members"] == []
     key = planets.spec_key({"markets": ["sp500"]})
     jobs.jobs[key]["data"].update(errors=["S&P 500: busy"], as_of=time.time() - planets.RETRY - 1)

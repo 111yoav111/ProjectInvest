@@ -50,13 +50,15 @@ def test_sector_page_reads_its_parts_side_by_side(monkeypatch):
     idx = pd.bdate_range("2025-01-01", periods=300)
     closes = pd.DataFrame({t: 50 + np.arange(300) * (k + 1) / 100 for k, t in enumerate(names)}, index=idx)
     running, most = [0], [0]
-    lock = threading.Lock()
+    lock, crowd = threading.Lock(), threading.Event()
 
-    def slow(v):                                   # each Yahoo part takes 50 ms; count how many run at once
-        with lock:
+    def slow(v):                                   # each Yahoo part is held until 4 run at once (one after another: they
+        with lock:                                 # never are, and each waits out its 5 s: the test fails, slowly)
             running[0] += 1
             most[0] = max(most[0], running[0])
-        time.sleep(0.05)
+            if running[0] >= 4:
+                crowd.set()
+        crowd.wait(5)
         with lock:
             running[0] -= 1
         return v
@@ -64,9 +66,8 @@ def test_sector_page_reads_its_parts_side_by_side(monkeypatch):
     monkeypatch.setattr("invest.tools.yahoo._info", lambda t: slow({"shortName": f"{t} Corp", "currency": "USD"}))
     monkeypatch.setattr("invest.tools.yahoo.news", lambda t, n=6: slow({"headlines": [{"title": "Oil", "url": "https://x.test/o"}]}))
     monkeypatch.setattr("invest.stock.detail", lambda t, q: slow({"ticker": t, "news": [{"title": "Fund", "url": "https://x.test/f"}]}))
-    t0 = time.perf_counter()
     d = sector.detail("Energy", None)
-    assert time.perf_counter() - t0 < 0.05 * 4 and most[0] >= 4        # was one after another: 50 ms x (3 + 8)
+    assert most[0] >= 4                                                  # side by side (it was one after another)
     assert [m["ticker"] for m in d["members"]] == cfg["leaders"] and d["members"][0]["name"] == f"{cfg['leaders'][0]} Corp"
     assert [h["title"] for h in d["news"]] == ["Fund", "Oil"] and d["etf_detail"]["news"] == []
     assert d["benchmark"]["ret_1y"] is not None

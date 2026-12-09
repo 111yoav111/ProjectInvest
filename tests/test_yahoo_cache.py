@@ -1,6 +1,5 @@
 """tools/yahoo_cache.py: blocks of one run share Yahoo reads (offline: fake Ticker and fake download)."""
 import threading
-import time
 
 import pandas as pd
 
@@ -18,7 +17,7 @@ class FakeTicker:
     def eps_trend(self):              # yfinance: one earningsTrend read, kept on the object
         if self._trend is None:
             FakeTicker.calls.append((self.sym, "trend"))
-            time.sleep(0.05)
+            FakeTicker.hold.wait(10)              # a slow read: held until the test lets it go
             self._trend = {"t": self.sym}
         return self._trend
 
@@ -29,23 +28,22 @@ class FakeTicker:
     @property
     def news(self):
         FakeTicker.calls.append((self.sym, "news"))
-        time.sleep(0.05)
+        FakeTicker.news_read.set()
         return []
 
 
 def test_blocks_asking_for_the_same_yahoo_data_at_once_make_one_read(monkeypatch):
-    FakeTicker.calls = []
+    FakeTicker.calls, FakeTicker.hold, FakeTicker.news_read = [], threading.Event(), threading.Event()
     monkeypatch.setattr(yahoo_cache, "_make", [FakeTicker])
     ts = [threading.Thread(target=lambda a=a: getattr(yahoo_cache.ticker("AMD"), a))
           for a in ("eps_trend", "earnings_estimate", "eps_trend", "news")]
-    t0 = time.perf_counter()
     for t in ts:
         t.start()
+    assert FakeTicker.news_read.wait(10)                            # other data is not held up behind the slow read
+    FakeTicker.hold.set()
     for t in ts:
         t.join()
     assert FakeTicker.calls.count(("AMD", "trend")) == 1           # street + financials: one earnings-trend read
-    assert ("AMD", "news") in FakeTicker.calls
-    assert time.perf_counter() - t0 < 0.5                           # other data is not held up behind it
     assert yahoo_cache.ticker("AMD")._t is yahoo_cache.ticker("AMD")._t
 
 
@@ -64,11 +62,17 @@ def test_closes_download_each_symbol_once_even_when_asked_side_by_side(monkeypat
 
     monkeypatch.setattr(yahoo_cache, "_download", [bulk])
     out: dict = {}
-    ts = [threading.Thread(target=lambda k=k, x=x: out.__setitem__(k, yahoo_cache.closes(x)))
+    together = threading.Barrier(4)                  # the three asks start together (each symbol is still downloaded
+                                                     # once whichever comes first: the asserts do not need the timing)
+
+    def ask(k, x):
+        together.wait()
+        out[k] = yahoo_cache.closes(x)
+    ts = [threading.Thread(target=ask, args=(k, x))
           for k, x in (("tape", ["AMD", "SPY", "XLK"]), ("price", ["AMD", "SPY"]), ("peers", ["AMD", "NVDA", "INTC"]))]
     for t in ts:
         t.start()
-    time.sleep(0.1)
+    together.wait()
     gate.set()
     for t in ts:
         t.join()

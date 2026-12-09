@@ -1,4 +1,5 @@
 """Officials' trade reports: the House PDF text parser and the summaries, offline."""
+import threading
 import time
 
 import pytest
@@ -147,16 +148,13 @@ def test_feed_streams_rows_and_keeps_old_rows_during_a_refresh():
         gate.wait(5)
         feed.add([{"n": 2}])
     f.start(reader)
-    for _ in range(100):
-        if f.status()["done"] == 1:
-            break
-        time.sleep(0.01)
+    assert _until(lambda: f.status()["done"] == 1)                                  # the reader is held at the gate
     assert f.snapshot()[0] == [{"n": 1}] and f.status()["state"] == "loading"      # the first report is visible before the rest
     gate.set(); f.wait()
     assert len(f.snapshot()[0]) == 2 and f.status()["state"] == "ready"
     gate.clear()
-    f.start(reader)                                                                  # a refresh
-    time.sleep(0.05)
+    f.start(reader)                                                                  # a refresh, held after its first report
+    assert _until(lambda: f.status()["done"] == 1 and f.status()["state"] == "loading")
     assert len(f.snapshot()[0]) == 2                                                 # old rows stay on screen meanwhile
     gate.set(); f.wait()
     assert len(f.snapshot()[0]) == 2
@@ -323,19 +321,33 @@ def test_two_senators_with_one_surname_stay_two_people(monkeypatch):
     assert len(kept) == 2 and dup == 0 and len({service._who(t) for t in rows}) == 2
 
 
+def _until(ok, limit=10.0) -> bool:
+    """Waits for a state another thread sets (a deadline, not a sleep the result depends on)."""
+    end = time.monotonic() + limit
+    while not ok():
+        if time.monotonic() > end:
+            return False
+        threading.Event().wait(0.005)
+    return True
+
+
 def test_settings_swap_is_atomic_and_uk_is_read_once(monkeypatch):
     service.use_settings({"sources": {"senate_terms_accepted": True}})
     assert service.senate.accepted(service._settings)
     service.use_settings(None)
     assert service._settings == {}
-    calls = []
+    calls, gate, started = [], threading.Event(), []
+    real = threading.Thread
+    monkeypatch.setattr(service.threading, "Thread", lambda *a, **k: started.append(real(*a, **k)) or started[-1])
     monkeypatch.setattr(service.uk, "cached", lambda: None)
-    monkeypatch.setattr(service.uk, "shareholdings", lambda: (calls.append(1), time.sleep(0.2), [])[2])
+    monkeypatch.setattr(service.uk, "shareholdings", lambda: (calls.append(1), gate.wait(10), [])[2])
     monkeypatch.setitem(service._uk, "busy", False)
     monkeypatch.setitem(service._uk, "failed_at", 0.0)
-    assert service.warm_uk() and service.warm_uk() and service.warm_uk()      # three page refreshes ...
-    time.sleep(0.4)
-    assert calls == [1]                                                       # ... one download
+    assert service.warm_uk() and service.warm_uk() and service.warm_uk()      # three page refreshes while it reads ...
+    gate.set()
+    for t in started:
+        t.join()
+    assert calls == [1] and len(started) == 1                                # ... one download
 
 
 def test_eu_part_letters_and_sec_plan_flag():
