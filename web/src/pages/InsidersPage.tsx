@@ -328,7 +328,7 @@ function Officials({ year, setYear, onPerson, onCompany }: { year: number; setYe
                   <thead><tr><th>Member</th><th>Trades</th><th>Buys</th><th>Sells</th><th className="wide-only">At least</th><th className="wide-only">Most traded</th></tr></thead>
                   <tbody>{o.members.slice(0, 25).map((m) => (
                     <tr key={m.name + m.district} className="click" onClick={() => onPerson(m.name)}>
-                      <td><b>{m.name}</b> <span className="muted small">{m.district}</span></td><td>{m.trades}</td>
+                      <td><button type="button" className="cell-link" aria-label={`Open ${m.name}'s trades`}><b>{m.name}</b></button> <span className="muted small">{m.district}</span></td><td>{m.trades}</td>
                       <td className="up">{m.buys}</td><td className="down">{m.sells}</td><td className="wide-only">{usd(m.min_total)}</td>
                       <td className="small wide-only">{m.tickers.slice(0, 4).join(" · ")}</td>
                     </tr>))}</tbody>
@@ -393,7 +393,7 @@ function Person({ name, year, setYear, onCompany, onAsk, onBack }: {
                 <thead><tr><th>Stock</th><th>Buys</th><th>Sells</th><th>At least</th></tr></thead>
                 <tbody>{p.by_stock.slice(0, 30).map((b) => (
                   <tr key={b.stock} className={/^[A-Z.\-]{1,7}$/.test(b.stock) ? "click" : ""} onClick={() => /^[A-Z.\-]{1,7}$/.test(b.stock) && onCompany(b.stock)}>
-                    <td className="tk">{b.stock}</td><td className="up">{b.buys}</td><td className="down">{b.sells}</td><td>{usd(b.min_total)}</td></tr>))}</tbody>
+                    <td className="tk">{/^[A-Z.\-]{1,7}$/.test(b.stock) ? <button type="button" className="cell-link" aria-label={`Open ${b.stock}`}>{b.stock}</button> : b.stock}</td><td className="up">{b.buys}</td><td className="down">{b.sells}</td><td>{usd(b.min_total)}</td></tr>))}</tbody>
               </table></div>
             </div>
           </div>

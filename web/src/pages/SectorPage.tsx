@@ -86,7 +86,7 @@ export function SectorPage({ name, holdings, total, base, onBack, onOpenStock, o
               <tbody>
                 {[...d.members].sort((a, b) => (b.ret_1y ?? -9) - (a.ret_1y ?? -9)).map((m) => (
                   <tr key={m.ticker} className="click" onClick={() => onOpenStock(m.ticker)}>
-                    <td><div className="tk">{m.ticker}{mine.some((h) => h.ticker === m.ticker) && <span className="own">yours</span>}</div>
+                    <td><div className="tk"><button type="button" className="cell-link" aria-label={`Open ${m.ticker}`}>{m.ticker}</button>{mine.some((h) => h.ticker === m.ticker) && <span className="own">yours</span>}</div>
                       <div className="tk-name">{m.name}</div></td>
                     <td className={tone(m.change_pct)}>{pct(m.change_pct, true, 1)}</td>
                     <td className={tone(m.ret_3m)}>{pct(m.ret_3m, true, 0)}</td>
