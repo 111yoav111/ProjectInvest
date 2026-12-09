@@ -411,9 +411,14 @@ class YFinanceProvider:
         return cur
 
     def splits(self, ticker: str) -> list[tuple[str, float]]:
-        """Stock splits as (date, ratio): ("2024-06-10", 10.0) = each share became 10. Raises on a failed lookup."""
+        """Stock splits as (date, ratio): ("2024-06-10", 10.0) = each share became 10. Raises on a failed lookup.
+        yfinance's `.splits` answers a failed read with no splits (it hides the error), which would be kept for a day
+        as "never split": the history is read with raise_errors, and one with no prices at all counts as failed."""
         import yfinance as yf
-        sp = yf.Ticker(ticker).splits
+        h = yf.Ticker(ticker).history(period="max", interval="1d", actions=True, auto_adjust=False, raise_errors=True)
+        if h is None or h.empty or "Stock Splits" not in h.columns:
+            raise LookupError(f"no price history for {ticker}")
+        sp = h["Stock Splits"]
         return [(pd.Timestamp(d).strftime("%Y-%m-%d"), float(r)) for d, r in sp.items() if r and float(r) > 0 and float(r) != 1.0]
 
     def search(self, query: str) -> list[dict]:

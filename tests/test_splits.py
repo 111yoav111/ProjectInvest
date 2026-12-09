@@ -1,5 +1,6 @@
 """Stock splits: trades entered before a split are counted in today's share units."""
 import datetime as dt
+import pytest
 
 from invest.portfolio import Portfolio, split_adjust, split_factor
 from invest.prices import QuoteCache
@@ -91,3 +92,29 @@ def test_history_goes_back_past_a_recent_ipo(db, provider):
     c, d_ = after[0], after[1]                                                      # both held: the whole portfolio's change
     whole = (2 * df["AAPL"][d_] + 3 * df["NVDA"][d_]) / (2 * df["AAPL"][c] + 3 * df["NVDA"][c])
     assert abs(pts[d_.strftime("%Y-%m-%d")] / pts[c.strftime("%Y-%m-%d")] - whole) < 1e-9
+
+
+def test_a_failed_split_lookup_raises_so_it_is_retried_soon(monkeypatch):
+    """yfinance's .splits hides a failed read as "no splits"; that must not be kept for a day."""
+    import pandas as pd
+    import yfinance as yf
+    from invest.prices import YFinanceProvider
+
+    class Tk:
+        def __init__(self, t):
+            self.t = t
+
+        def history(self, **kw):
+            assert kw.get("raise_errors") is True and kw.get("actions") is True
+            if self.t == "DOWN":
+                raise ConnectionError("chart request failed")
+            if self.t == "EMPTY":
+                return pd.DataFrame()
+            ix = pd.to_datetime(["2024-06-07", "2024-06-10", "2024-06-11"]).tz_localize("America/New_York")
+            return pd.DataFrame({"Close": [1200.0, 121.0, 122.0], "Stock Splits": [0.0, 10.0, 0.0]}, index=ix)
+    monkeypatch.setattr(yf, "Ticker", Tk)
+    p = YFinanceProvider()
+    assert p.splits("NVDA") == [("2024-06-10", 10.0)]
+    for t in ("DOWN", "EMPTY"):
+        with pytest.raises(Exception):
+            p.splits(t)
