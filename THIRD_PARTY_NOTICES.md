@@ -8,6 +8,7 @@ ProjectInvest's own code is described in the README. The PC web app also bundles
 | fancy-canvas (by TradingView) | 2.1.0 | MIT | a dependency of the above |
 | tslib parts (Microsoft Corporation), inside Lightweight Charts | | 0BSD | a dependency of the above |
 | QR Code Generator for JavaScript (qrcode-generator), Copyright (c) 2009 Kazuhiko Arase | 2.0.4 | MIT | the QR code that moves your portfolio to the phone (Settings) |
+| PDF.js (pdfjs-dist, Mozilla) | 6.5.438 | Apache-2.0 | reading official disclosure PDFs in the browser (Insiders, shared with the phone) |
 
 TradingView Lightweight Charts™, Copyright (c) 2026 TradingView, Inc., https://www.tradingview.com/.
 The library's attribution logo stays on the chart. ProjectInvest is not made or endorsed by TradingView.

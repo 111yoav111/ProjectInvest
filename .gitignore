@@ -29,7 +29,6 @@ dist/
 
 # ---- node / web ----
 node_modules/
-web/dist/
 
 # ---- editors / OS ----
 .idea/

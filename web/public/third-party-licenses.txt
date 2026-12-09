@@ -27,6 +27,11 @@ Licensed under the MIT License (text below). Used for the QR code that moves you
 The word 'QR Code' is a registered trademark of DENSO WAVE INCORPORATED.
 
 
+4. PDF.js (pdfjs-dist) 6.5.438, by Mozilla (https://github.com/mozilla/pdf.js)
+-----------------------------------------------------------------------------
+Licensed under the Apache License, Version 2.0 (full text below). Reads official disclosure PDFs in the Insiders tab.
+
+
 Apache License 2.0
 ------------------
                                  Apache License

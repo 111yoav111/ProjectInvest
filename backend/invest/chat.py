@@ -3,7 +3,7 @@ subscription (no API key, no per-call cost); Settings can pick another provider 
 CLI, Gemini CLI, Ollama, or an API key).
 
 Runs `claude -p ... --output-format stream-json` in the repo folder, so the
-/invest skill and CLAUDE.md load, and streams simplified events to the browser:
+/invest skill (and a local CLAUDE.md, if there is one) load, and streams simplified events to the browser:
   {"type": "session", "session_id"}  {"type": "text", "text"}  {"type": "tool", "label"}
   {"type": "report", "id"}  {"type": "done"}  {"type": "error", "message"}
 """

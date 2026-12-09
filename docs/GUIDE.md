@@ -203,7 +203,7 @@ window, *and* holds on the newest days it was not chosen on. Anything weaker is 
 
 The same page answers a second question, **close or next morning?** (buy near the close or at the next
 open), and has a day-by-day heat map where a real habit shows up as a column of L's. Details:
-[packages/intraday_timing](packages/intraday_timing/README.md).
+[packages/intraday_timing](../packages/intraday_timing/README.md).
 
 On the PC the page also has **Pattern history**: past periods whose price moved like the stock's recent
 stretch, what followed, and whether that differs from any random period.
