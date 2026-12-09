@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { api, type Holding, type LookupHit, type Snapshot, type Trade } from "../api";
 import { money, shares } from "../format";
 import { parseNumber } from "../importer";
+import { priceCheck } from "../priceCheck";
 
 /** A native modal <dialog> opened with showModal(): the browser makes the page inert, keeps focus inside, closes it
  *  on Esc / the back gesture and puts focus back on the button that opened it. Its full-screen box is the dimmed
@@ -174,7 +175,22 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [totalPaid, setTotalPaid] = useState(false);       // Log a trade: the price box holds what all the shares cost
+  const [live, setLive] = useState<{ t: string; price: number; currency: string } | null>(null);
   const f = useId();      // ids that tie each visible label to its box
+
+  // The stock's price now, to check a typed buy price against (a total typed as the price of one share, agorot/pence).
+  const tk = ticker.trim().toUpperCase();
+  useEffect(() => {
+    if (!tk || mode === "amount") return;
+    let alive = true;
+    const h = window.setTimeout(() => {
+      (api.livePrices?.([tk]) ?? Promise.resolve({} as Record<string, { price: number; currency: string }>))
+        .then((r) => { if (alive && r[tk]) setLive({ t: tk, ...r[tk] }); }).catch(() => { /* no check, no harm */ });
+    }, 500);
+    return () => { alive = false; window.clearTimeout(h); };
+  }, [tk, mode]);
+  const liveNow = live && live.t === tk ? live : null;
 
   // Typed numbers: "150,25" (decimal comma) and "1,500.5" both work; anything else is a readable error, not NaN.
   const n = (s: string) => {
@@ -183,6 +199,13 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
     if (!isFinite(v)) throw new Error(`"${s.trim()}" is not a number.`);
     return v;
   };
+  const maybe = (s: string) => { try { return n(s); } catch { return undefined; } };
+  const tradeShares = maybe(shares);
+  const tradeEach = (() => { const p = maybe(price); return p == null ? undefined : totalPaid ? (tradeShares ? p / tradeShares : undefined) : p; })();
+  const typed = mode === "trade" ? tradeEach : mode === "shares" ? maybe(cost) : undefined;
+  const hint = mode === "amount" ? null : priceCheck(typed, mode === "trade" ? tradeShares : maybe(shares), liveNow?.price, date, tk);
+  const useFix = (v: number) => { const s4 = String(+v.toFixed(4)); if (mode === "trade") { setTotalPaid(false); setPrice(s4); } else setCost(s4); };
+  const unit = liveNow?.currency ? ` (${liveNow.currency})` : "";
 
   async function save() {
     setErr(null);
@@ -194,7 +217,9 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
       } else if (mode === "amount") {
         await api.setHolding({ mode, ticker, amount: n(amount), currency: base, cost_basis: n(basis), date: date || undefined });
       } else {
-        await api.addTrade({ ticker, side, shares: n(shares), price: n(price), fee: n(fee) ?? 0, date: date || undefined, note: note.trim() || undefined });
+        if (totalPaid && !(n(shares)! > 0)) throw new Error("Enter the shares first: the price per share is the total divided by them.");
+        const px = totalPaid ? n(price)! / n(shares)! : n(price);
+        await api.addTrade({ ticker, side, shares: n(shares), price: px, fee: n(fee) ?? 0, date: date || undefined, note: note.trim() || undefined });
       }
       onSaved();
       onClose();
@@ -223,7 +248,7 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
           <>
             <div className="row">
               <div className="field"><label htmlFor={`${f}-sh`}>Shares</label><input id={`${f}-sh`} inputMode="decimal" autoComplete="off" value={shares} onChange={(e) => setShares(e.target.value)} /></div>
-              <div className="field"><label htmlFor={`${f}-cost`}>Avg buy price (optional)</label><input id={`${f}-cost`} inputMode="decimal" autoComplete="off" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="in the stock's currency" /></div>
+              <div className="field"><label htmlFor={`${f}-cost`}>Avg buy price per share{unit} (optional)</label><input id={`${f}-cost`} inputMode="decimal" autoComplete="off" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="in the stock's currency" /></div>
             </div>
             <p className="hint small muted">Sets your position to exactly this. Without a buy price, profit/loss shows “—”.</p>
           </>
@@ -246,13 +271,25 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
               <div className="field"><label htmlFor={`${f}-tsh`}>Shares</label><input id={`${f}-tsh`} inputMode="decimal" autoComplete="off" value={shares} onChange={(e) => setShares(e.target.value)} /></div>
             </div>
             <div className="row">
-              <div className="field"><label htmlFor={`${f}-px`}>Price per share</label><input id={`${f}-px`} inputMode="decimal" autoComplete="off" value={price} onChange={(e) => setPrice(e.target.value)} /></div>
+              <div className="field"><label htmlFor={`${f}-px`}>{totalPaid ? `Total ${side === "buy" ? "paid" : "received"}, before fee${unit}` : `Price per share${unit}`}</label>
+                <input id={`${f}-px`} inputMode="decimal" autoComplete="off" value={price} onChange={(e) => setPrice(e.target.value)} />
+                <div className="seg" role="group" aria-label="The price is" style={{ marginTop: 6 }}>
+                  <button type="button" className={totalPaid ? "" : "on"} aria-pressed={!totalPaid} onClick={() => setTotalPaid(false)}>Per share</button>
+                  <button type="button" className={totalPaid ? "on" : ""} aria-pressed={totalPaid} onClick={() => setTotalPaid(true)}>Total</button>
+                </div>
+                {totalPaid && tradeEach != null && <span className="small muted">= {+tradeEach.toFixed(4)} per share</span>}</div>
               <div className="field"><label htmlFor={`${f}-fee`}>Fee</label><input id={`${f}-fee`} inputMode="decimal" autoComplete="off" value={fee} onChange={(e) => setFee(e.target.value)} placeholder="0" /></div>
             </div>
             <div className="field"><label htmlFor={`${f}-note`}>{side === "buy" ? "Why I bought (optional)" : "Why I sold (optional)"}</label>
               <input id={`${f}-note`} name="note" maxLength={500} autoComplete="off" value={note} onChange={(e) => setNote(e.target.value)} /></div>
             <p className="hint small muted">Adds to your trade history (average-cost method). Switching a holding to Shares/Money mode replaces its trades.</p>
           </>
+        )}
+        {hint && (
+          <div className="note small" role="status" style={{ marginBottom: 10 }}>
+            {hint.text} Today's price is {+liveNow!.price.toFixed(4)}{unit}.
+            {hint.fix != null && <> <button type="button" className="btn sm" onClick={() => useFix(hint.fix!)}>Use {+hint.fix.toFixed(4)} per share</button></>}
+          </div>
         )}
         <div className="field"><label htmlFor={`${f}-date`}>Date (optional, default today)</label><input id={`${f}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
         <div className="modal-foot">

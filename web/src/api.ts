@@ -361,6 +361,8 @@ export interface Backend {
   attribution?(range: string): Promise<Attribution>;
   /** Dividend income per holding and year, estimated from the trades. */
   dividends?(): Promise<Dividends>;
+  /** Price now and its currency, per ticker (a typed buy price is checked against it). Missing tickers are left out. */
+  livePrices?(tickers: string[]): Promise<Record<string, { price: number; currency: string }>>;
   setHolding(h: Record<string, unknown>): Promise<unknown>;
   deleteHolding(t: string): Promise<unknown>;
   trades(t?: string): Promise<Trade[]>;
@@ -457,6 +459,10 @@ export class ServerBackend implements Backend {
   history = (range: string, mode: string) => this.req<History>("GET", `/api/history?range=${range}&mode=${mode}`);
   attribution = (range: string) => this.req<Attribution>("GET", `/api/attribution?range=${encodeURIComponent(range)}`);
   dividends = () => this.req<Dividends>("GET", "/api/dividends");
+  livePrices = async (tickers: string[]) => {
+    const r = await this.req<Record<string, { price: number | null; currency: string }>>("GET", `/api/quotes?tickers=${encodeURIComponent(tickers.slice(0, 50).join(","))}`);
+    return Object.fromEntries(Object.entries(r).filter(([, q]) => q.price != null && q.price > 0).map(([t, q]) => [t, { price: q.price!, currency: q.currency }]));
+  };
   setHolding = (h: Record<string, unknown>) => this.req("POST", "/api/holdings", h);
   deleteHolding = (t: string) => this.req("DELETE", `/api/holdings/${encodeURIComponent(t)}`);
   trades = (t?: string) => this.req<Trade[]>("GET", `/api/transactions${t ? `?ticker=${encodeURIComponent(t)}` : ""}`);
@@ -527,6 +533,7 @@ export const api: Omit<Backend, "kind"> = {
   history: (r, m) => active.history(r, m),
   attribution: (r) => active.attribution ? active.attribution(r) : Promise.reject(new Error("Not available here")),
   dividends: () => active.dividends ? active.dividends() : Promise.reject(new Error("Not available here")),
+  livePrices: (ts) => (active.livePrices && ts.length ? active.livePrices(ts) : Promise.resolve({})),
   setHolding: (h) => active.setHolding(h),
   deleteHolding: (t) => active.deleteHolding(t),
   trades: (t) => active.trades(t),

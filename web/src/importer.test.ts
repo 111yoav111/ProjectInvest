@@ -225,3 +225,16 @@ describe("export from the PC (review findings)", () => {
     } finally { setBackend(new ServerBackend()); }
   });
 });
+
+describe("decimal comma", () => {
+  it("reads a comma as the decimal mark when the line is known to use one", () => {
+    expect(parseNumber("0,500", true)).toBe(0.5);
+    expect(parseNumber("120,50", true)).toBe(120.5);
+    expect(parseNumber("1.234,5", true)).toBe(1234.5);
+    expect(parseNumber("1,250")).toBe(1250);           // without the flag a 3-digit group stays thousands
+  });
+  it("imports a European line as written (0,500 shares is half a share)", () => {
+    const [r] = parseImport("SAP 0,500 120,50").rows;
+    expect([r.shares, r.avg_cost]).toEqual([0.5, 120.5]);
+  });
+});
