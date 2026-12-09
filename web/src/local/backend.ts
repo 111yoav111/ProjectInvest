@@ -23,6 +23,13 @@ export type Data = {
 };
 
 export const emptyData = (): Data => ({ v: 1, next_id: 1, txs: [], cash: {}, assets: {}, watchlist: [], settings: {} });
+/** Only the document's own fields (a backup from elsewhere may carry more: they are never stored). */
+const FIELDS = ["v", "next_id", "txs", "cash", "assets", "watchlist", "settings"] as const;
+export const pick = (d: Partial<Data>): Partial<Data> =>
+  Object.fromEntries(FIELDS.filter((k) => d[k] !== undefined).map((k) => [k, d[k]])) as Partial<Data>;
+export const BROKEN = "pi.data.v1.unreadable";       // a saved portfolio the app could not read, kept as it was
+export const UNREADABLE = "This phone's saved portfolio could not be read, so nothing was changed and a copy was kept. "
+  + "Restore a backup in Settings → This phone to carry on.";
 
 /** Today's date where the user is (not UTC: an evening trade must not land on tomorrow). */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -61,15 +68,21 @@ export class LocalBackend implements Backend {
   // ---------------------------------------------------------------- persistence
   async load(): Promise<Data> {
     if (this.data) return this.data;
-    const got = await store.getJson<Partial<Data>>(KEY, {});
+    const got = await store.readJson<Partial<Data>>(KEY);
+    if (got.state === "bad" || (got.state === "ok" && (typeof got.value !== "object" || got.value === null || Array.isArray(got.value)))) {
+      // Never replace a saved portfolio the app cannot read with an empty one: keep a copy and stop writing.
+      const raw = got.state === "bad" ? got.raw : JSON.stringify(got.value);
+      if (!(await store.get(BROKEN))) await store.set(BROKEN, raw);
+      throw new Error(UNREADABLE);
+    }
     // Two first reads can overlap (settings and prices load together): never let a late one replace a newer write.
-    if (!this.data) this.data = { ...emptyData(), ...got } as Data;
+    if (!this.data) this.data = { ...emptyData(), ...pick(got.state === "ok" ? got.value : {}) } as Data;
     return this.data;
   }
   /** Serialize writes: read-modify-write under one queue. */
-  private mutate<T>(fn: (d: Data) => T | Promise<T>): Promise<T> {
+  private mutate<T>(fn: (d: Data) => T | Promise<T>, replace = false): Promise<T> {
     const run = this.chain.then(async () => {
-      const d = await this.load();
+      const d = replace ? emptyData() : await this.load();
       const draft: Data = JSON.parse(JSON.stringify(d));
       const res = await fn(draft);
       await store.setJson(KEY, draft);
@@ -89,6 +102,8 @@ export class LocalBackend implements Backend {
     if (d?.v !== 1 || !Array.isArray(d.txs)) throw new Error("Not a ProjectInvest phone backup");
     stripUnsafeKeys(d);                       // a file from outside: Object.assign with a "__proto__" key would swap the prototype
     // A code from the PC carries no phone settings (`settings: {}`): keep this phone's own then.
+    // A restore may replace a saved portfolio this app could not read (that copy stays under BROKEN).
+    const readable = await this.load().then(() => true, () => false);
     await this.mutate((cur) => {
       const settings = d.settings && Object.keys(d.settings).length ? d.settings : cur.settings;
       const mine = (cur.settings as { sources?: Record<string, unknown> }).sources;
@@ -96,8 +111,8 @@ export class LocalBackend implements Backend {
         const s = settings as { sources?: Record<string, unknown> };
         s.sources = { ...(s.sources ?? {}), alpaca_key_id: mine.alpaca_key_id, alpaca_secret: mine.alpaca_secret };
       }
-      Object.assign(cur, emptyData(), d, { settings, assets: { ...cur.assets, ...(d.assets ?? {}) } });
-    });
+      Object.assign(cur, emptyData(), pick(d), { settings, assets: { ...cur.assets, ...(d.assets ?? {}) } });
+    }, !readable);
   }
 
   // ---------------------------------------------------------------- prices

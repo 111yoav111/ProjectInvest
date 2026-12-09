@@ -43,5 +43,11 @@ export const store = {
     if (!v) return dflt;
     try { return JSON.parse(v) as T; } catch { return dflt; }
   },
+  /** Like getJson, but says whether the value was missing or could not be read (so it is never overwritten by mistake). */
+  async readJson<T>(k: string): Promise<{ state: "missing" } | { state: "ok"; value: T } | { state: "bad"; raw: string }> {
+    const v = await kv.get(k);
+    if (!v) return { state: "missing" };
+    try { return { state: "ok", value: JSON.parse(v) as T }; } catch { return { state: "bad", raw: v }; }
+  },
   setJson: (k: string, v: unknown) => kv.set(k, JSON.stringify(v)),
 };
