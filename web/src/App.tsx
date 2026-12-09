@@ -93,8 +93,9 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [offlineAt, setOfflineAt] = useState<number | null>(null);   // phone: showing the saved snapshot from then
+  const again = useRef<boolean | null>(null);     // a load asked for while one runs (true: forced): run once it ends
   const load = useCallback(async (force = false) => {
-    if (inflight.current) return;
+    if (inflight.current) { again.current = (again.current ?? false) || force; return; }
     inflight.current = true;
     const showCached = async (fresh?: Snapshot) => {
       const c = await offline.loadSnap();
@@ -104,17 +105,23 @@ export default function App() {
       return true;
     };
     try {
-      const s = await api.portfolio(force);
-      // phone: no price came back at all (no network, data source down): the last good snapshot, marked "as of"
-      if (!(phoneUi() && offline.pricesDead(s) && await showCached(s))) {
-        setSnap(s);
-        setOfflineAt(null);
-        if (phoneUi()) offline.saveSnap(s).catch(() => undefined);
+      for (let f = force; ; ) {
+        try {
+          const s = await api.portfolio(f);
+          // phone: no price came back at all (no network, data source down): the last good snapshot, marked "as of"
+          if (!(phoneUi() && offline.pricesDead(s) && await showCached(s))) {
+            setSnap(s);
+            setOfflineAt(null);
+            if (phoneUi()) offline.saveSnap(s).catch(() => undefined);
+          }
+          setErr(null);
+        } catch (e) {
+          if (phoneUi() && offline.isNetworkError(e) && await showCached()) setErr(null);
+          else setErr((e as Error).message);
+        }
+        if (again.current === null) break;
+        f = again.current; again.current = null;
       }
-      setErr(null);
-    } catch (e) {
-      if (phoneUi() && offline.isNetworkError(e) && await showCached()) setErr(null);
-      else setErr((e as Error).message);
     } finally {
       inflight.current = false;
     }
