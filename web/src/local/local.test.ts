@@ -499,6 +499,35 @@ describe("dividends on the phone", () => {
   });
 });
 
+describe("watchlist notes and price alerts on the phone (the PC's test_price_alerts)", () => {
+  it("keeps a note when watched again, and checks the levels", async () => {
+    const b = new LocalBackend();
+    await b.watch("NVDA");
+    await b.watchNote("NVDA", "  wait for earnings  ");
+    await b.watch("NVDA");
+    expect((await b.watchlist())[0].note).toBe("wait for earnings");
+    await b.watchNote("NVDA", "");
+    expect((await b.watchlist())[0].note).toBeNull();
+    await expect(b.watchNote("AAPL", "x")).rejects.toThrow(/not on the watchlist/);
+    expect((await b.setPriceAlert("aapl", 210, 300)).ticker).toBe("AAPL");
+    await expect(b.setPriceAlert("NVDA", 120, 110)).rejects.toThrow(/under/);
+    await expect(b.setPriceAlert("NVDA", -1, null)).rejects.toThrow(/above 0/);
+    await expect(b.setPriceAlert("NVDA", null, NaN)).rejects.toThrow(/must be a number/);
+    expect((await b.priceAlerts()).map((a) => a.ticker)).toEqual(["AAPL"]);
+    await b.setPriceAlert("AAPL", null, null);
+    expect(await b.priceAlerts()).toEqual([]);
+  });
+  it("a backup carries the price alerts", async () => {
+    const b = new LocalBackend();
+    await b.setPriceAlert("AAPL", 150, null);
+    const x = await readExtras();
+    setKV(memoryKV());
+    expect(await writeExtras(JSON.parse(JSON.stringify({ ...x, "pi.price-alerts": { ...(x["pi.price-alerts"] as object), "bad ticker": { below: 1 }, NVDA: { below: -5 } } }))))
+      .toContain("price alerts");
+    expect((await new LocalBackend().priceAlerts()).map((a) => [a.ticker, a.below, a.above])).toEqual([["AAPL", 150, null]]);
+  });
+});
+
 describe("a saved portfolio that cannot be read", () => {
   it("is never replaced by an empty one: a copy is kept and writes are refused", async () => {
     const kv = memoryKV(); setKV(kv);

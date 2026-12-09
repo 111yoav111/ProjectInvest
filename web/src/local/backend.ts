@@ -1,6 +1,6 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
-import type { Attribution, Dividends, LobbyingAnswer, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, StockInsiders, ThesisCheck, ThesisCondition, ThesisInfo, Trade, WatchItem } from "../api";
+import type { Attribution, Dividends, LobbyingAnswer, PriceAlert, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, StockInsiders, ThesisCheck, ThesisCondition, ThesisInfo, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
 import { asOf, closedToday, dividendIncome, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
@@ -15,6 +15,7 @@ import { stripUnsafeKeys } from "../safe";
 const KEY = "pi.data.v1";
 const THESES = "pi.theses.v1";            // the thesis tracker: the user's own text, on the phone only
 const PLANETS = "pi.planets";          // the user's own planets: names and what they hold
+const ALERTS = "pi.price-alerts";      // price levels per ticker (the phone's own)
 
 export type Data = {
   v: 1; next_id: number;
@@ -389,6 +390,34 @@ export class LocalBackend implements Backend {
 
   async lookup(q: string): Promise<LookupHit[]> { return yahoo.search(q); }
 
+  /** The watchlist item's own note (empty: none). */
+  async watchNote(ticker: string, note: string) {
+    const t = validTicker(ticker), n = note.trim().slice(0, 1000) || null;
+    return this.mutate((d) => {
+      const w = d.watchlist.find((x) => x.ticker === t);
+      if (!w) throw new Error(`${t} is not on the watchlist`);
+      w.note = n;
+      return { ticker: t, note: n };
+    });
+  }
+  /** Price levels (the phone's own, beside the portfolio document). The phone sends no notification for them: the
+   *  screens mark a level reached from the price shown. */
+  async priceAlerts(): Promise<PriceAlert[]> {
+    const all = await store.getJson<Record<string, PriceAlert>>(ALERTS, {});
+    return Object.values(all).filter((a) => a && typeof a.ticker === "string").sort((a, b) => (a.ticker < b.ticker ? -1 : 1));
+  }
+  async setPriceAlert(ticker: string, below: number | null, above: number | null): Promise<PriceAlert> {
+    const t = validTicker(ticker);
+    const b = below == null ? null : finite(below, "the 'under' price"), o = above == null ? null : finite(above, "the 'over' price");
+    if ((b != null && b <= 0) || (o != null && o <= 0)) throw new Error("Prices must be above 0.");
+    if (b != null && o != null && b >= o) throw new Error("The 'under' price must be below the 'over' price.");
+    const all = await store.getJson<Record<string, PriceAlert>>(ALERTS, {});
+    const a: PriceAlert = { ticker: t, below: b, above: o, below_hit: null, above_hit: null };
+    if (b == null && o == null) delete all[t]; else all[t] = a;
+    await store.setJson(ALERTS, all);
+    return a;
+  }
+
   async watchlist(): Promise<WatchItem[]> {
     const d = await this.load();
     const qs = await this.quotes(d.watchlist.map((w) => w.ticker));
@@ -399,7 +428,9 @@ export class LocalBackend implements Backend {
     await this.priceOrNull(t);
     return this.mutate(async (d) => {
       await this.ensureAsset(d, t);
-      d.watchlist = [{ ticker: t, note: null, added_at: nowSql() }, ...d.watchlist.filter((w) => w.ticker !== t)];
+      const was = d.watchlist.find((w) => w.ticker === t);
+      if (was) return { ticker: t };                          // watching again keeps the item's note and date
+      d.watchlist = [{ ticker: t, note: null, added_at: nowSql() }, ...d.watchlist];
       return { ticker: t };
     });
   }

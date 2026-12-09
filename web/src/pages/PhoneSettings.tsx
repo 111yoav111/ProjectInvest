@@ -76,7 +76,7 @@ export function PhoneSettings({ onSourceChanged }: { onSourceChanged: (done?: st
     const full = { ...(await (await localBackend()).exportData()), extras: await readExtras() };
     const text = await encodeTransfer(full);
     if (isNative()) await Clipboard.write({ string: text }); else await navigator.clipboard.writeText(text);
-    note("bk", "Backup copied as a transfer code: the portfolio plus theses, planets, alert choices and the weekly recap. Keep it somewhere private; it also imports on the PC (Portfolio → Import, portfolio only).");
+    note("bk", "Backup copied as a transfer code: the portfolio plus theses, planets, alert choices, price alerts and the weekly recap. Keep it somewhere private; it also imports on the PC (Portfolio → Import, portfolio only).");
   }
   async function restore() {
     try {
