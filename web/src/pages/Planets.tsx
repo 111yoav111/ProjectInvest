@@ -11,7 +11,7 @@ import { shortDay } from "../format";
 import table from "../sectors.json";
 import {
   BUILT_IN, capText, lean, together, type Market, type Member, PART_NAME, type PlanetData, type PlanetLoad, planetApi, reasons,
-  type Saved, spec as mkSpec, STAGE,
+  type Saved, spec as mkSpec, STAGE, signedPct as pct
 } from "../planets/data";
 import { frame, frameIndex, heat, inPoly, type Placed, R, sectorLayout, splitLayout } from "../planets/layout";
 import { type Rel, RelationView } from "../planets/RelationView";
@@ -25,7 +25,6 @@ type Cam = { x: number; y: number; k: number };
 type Open = { kind: "stock" | "sector"; id: string } | null;
 const SECTOR_NAMES = Object.keys((table as { sectors: Record<string, unknown> }).sectors);
 const VIEW = R + 70;
-const pct = (v: number | null | undefined, d = 1) => (v == null ? "–" : `${v > 0 ? "+" : ""}${v.toFixed(d)}%`);
 
 export function Planets({ holdings, base, onReload, onAsk }: {
   holdings: Holding[]; base: string; onReload: () => void; onAsk?: (q: string) => void;

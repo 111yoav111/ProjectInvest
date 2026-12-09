@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, ServerBackend, STOCK_RANGES, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries, type ThesisCheck, type ThesisCondition, type ThesisInfo } from "../api";
 import { confirmDeleteHolding, HoldingModal, Modal, TradesModal } from "../components/Modals";
-import { axisDate, money, pct, price, seriesChange, SESSION_NAME, shares, signedMoney, signedPrice, tipDate, tone } from "../format";
+import { axisDate, money, pct, price, seriesChange, SESSION_NAME, shares, signedMoney, signedPrice, tipDate, tone, shortDay } from "../format";
 import { RangePicker } from "../components/RangePicker";
 import { FamousFunds } from "../components/FamousFunds";
 import { YearlyFigures } from "../components/YearlyFigures";
@@ -380,7 +380,6 @@ export function KV({ k, v, t }: { k: string; v: string; t?: string }) {
   return <div className="kv-item"><div className="muted small">{k}</div><div className={t}>{v}</div></div>;
 }
 
-const shortDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 /** The next earnings day and the dividend, as two small tiles (loaded after the page: it never waits for them). */
 function CalendarTiles({ ticker, cur }: { ticker: string; cur: string }) {
   const [c, setC] = useState<StockCalendar | null>(null);

@@ -6,10 +6,9 @@ import { api, type SectorDetail } from "../api";
 import { shortDay } from "../format";
 import table from "../sectors.json";
 import type { Member, Series } from "./data";
-import { capText, lean } from "./data";
+import { capText, lean, signedPct as pct } from "./data";
 import { sectorIndex } from "./layout";
 
-const pct = (v: number | null | undefined) => (v == null ? "–" : `${v > 0 ? "+" : ""}${v.toFixed(1)}%`);
 
 export function SectorView({ name, members, series, mine, onOpenStock, onPick }: {
   name: string; members: Member[]; series: Series | null; mine: Set<string>;
