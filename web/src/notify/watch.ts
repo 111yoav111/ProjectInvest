@@ -75,7 +75,7 @@ export const RUN_MS = 28000;
 export const MIN_GAP_MS = 8 * 60000;               // scheduled checks closer than this to the last one are skipped                       // the whole run (my stocks, then the market) starts nothing new after this
 export const LEASE_MS = 2 * 60000;                 // a check younger than this is still running: another one skips
 export const MAIN_EVERY = 12 * HOUR;               // without GitHub's version answer, the dataset is downloaded this often
-const MAX_ALERTS = 150, MAX_NOTES = 3;           // the Alerts tab lists these (with the whole market's)
+const MAX_ALERTS = 150;                         // the Alerts tab lists these (with the whole market's)
 
 // ---------------------------------------------------------------- state
 const emptyState = (): State => ({ v: 2, seen: {}, joined: {}, base: {}, newsCursor: 0, status: { at: 0, ok: {}, err: {} }, alerts: [] });
@@ -482,15 +482,6 @@ function rssFound(s: State, tickers: string[], names: Record<string, string>, te
 }
 
 // ---------------------------------------------------------------- one run
-/** Notifications for new alerts: each on its own when there are a few, one summary when there are many. */
-export function notesFor(alerts: Alert[]): Note[] {
-  if (alerts.length <= MAX_NOTES) return alerts.map((a) => ({ id: noteId(a.id), title: a.title, body: a.body }));
-  const by = new Map<string, number>();
-  for (const a of alerts) by.set(a.ticker, (by.get(a.ticker) ?? 0) + 1);
-  const what = [...by].map(([t, n]) => `${t} ${n}`).join(", ");
-  return [{ id: noteId(`summary:${alerts.map((a) => a.id).join("|")}`), title: `${alerts.length} new alerts for your stocks`, body: `${what}. Open ProjectInvest to see them.` }];
-}
-
 /**
  * One check: the officials (downloaded only if the dataset changed) and the news of a few stocks in turn, then the
  * whole-market part (market.ts; not on "Check now", which must stay short). One source failing does not stop the

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MIN_GAP_MS, YRSS, flushNotes, queueNotes, quietNews, sameStory, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
-  normTicker, notesFor, officialItems, saveConfig, sideOf, stockLike, thousands, type Alert, type Config, type Env, type Note, type State } from "./watch";
+  normTicker, officialItems, saveConfig, sideOf, stockLike, thousands, type Alert, type Config, type Env, type Note, type State } from "./watch";
 
 const T0 = Date.UTC(2026, 2, 10, 15);                   // a fixed day: nothing here reads the clock
 const DAY = 86400000, MIN = 60000, HOUR = 3600000;
@@ -475,13 +475,7 @@ describe("a run", () => {
     saveConfig(f.env, cfg({ tickers: ["nvda"], names: { nvda: "NVIDIA" } }));
     expect(JSON.parse(f.kv.get("config")!)).toMatchObject({ tickers: ["NVDA"], names: { NVDA: "NVIDIA" } });
   });
-  it("many alerts at once become one summary notification; each is still listed", () => {
-    const a = (i: number, t = "NVDA"): Alert => ({ id: `x${i}`, at: T0, ticker: t, kind: "news", title: `t${i}`, body: "" });
-    expect(notesFor([a(1), a(2)]).length).toBe(2);
-    const n = notesFor([a(1), a(2), a(3, "AAPL"), a(4)]);
-    expect(n.length).toBe(1);
-    expect(n[0].title).toBe("4 new alerts for your stocks");
-    expect(n[0].body).toContain("NVDA 3, AAPL 1");
+  it("a notification's id is stable and fits Android's int", () => {
     expect(noteId("a")).toBe(noteId("a"));
     expect(noteId("a")).toBeGreaterThan(0);
     expect(noteId("a")).toBeLessThan(2 ** 31);

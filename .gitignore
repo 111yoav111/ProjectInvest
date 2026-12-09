@@ -29,10 +29,7 @@ dist/
 
 # ---- node / web ----
 node_modules/
-web/dist/
 
-# ---- rust ----
-packages/pattern_engine/rust_kernel/target/
 
 # ---- editors / OS ----
 .idea/

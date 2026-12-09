@@ -117,9 +117,3 @@ export function summarize(h: History, week: { from: string; to: string }, moves:
     alerts,
   };
 }
-/** A series' change from its first to its last point (%). */
-export function seriesPct(points: { p: number; ext?: boolean }[]): number | null {
-  const ps = points.filter((x) => !x.ext && Number.isFinite(x.p));
-  if (ps.length < 2 || ps[0].p === 0) return null;
-  return ((ps[ps.length - 1].p - ps[0].p) / ps[0].p) * 100;
-}

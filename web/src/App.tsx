@@ -50,7 +50,7 @@ const RELOCK_AFTER_MS = 60_000;
 /** Stock alerts (phone): loaded after the app is up, so they never slow its start. */
 const alerts = () => import("./notify/client");
 
-type Route = { tab: Tab; stock: string | null; sector: string | null; q: string | null; report?: number | null; search?: boolean; timing?: string | null; insiders?: string;
+type Route = { tab: Tab; stock: string | null; sector: string | null; search?: boolean; timing?: string | null; insiders?: string;
                studio?: "widget" | "weekly"; calendar?: boolean; breakdown?: boolean };
 /** decodeURIComponent that never throws: a stray "%" in a typed or pasted address keeps the raw text. */
 function decode(s: string): string {
@@ -60,20 +60,18 @@ function decode(s: string): string {
 /** #/portfolio · #/stock/NVDA · #/insiders · #/settings */
 function parseHash(tabs: [Tab, string][]): Route {
   const h = window.location.hash.replace(/^#\/?/, "");
-  const [path, query] = h.split("?");
-  const params = new URLSearchParams(query || "");
-  const q = params.get("q");
-  if (path.startsWith("stock/")) return { tab: "portfolio", stock: decode(path.slice(6)).toUpperCase() || null, sector: null, q: null };
+  const [path] = h.split("?");
+  if (path.startsWith("stock/")) return { tab: "portfolio", stock: decode(path.slice(6)).toUpperCase() || null, sector: null };
   if ((path === "insiders" || path.startsWith("insiders/")) && tabs.some(([t]) => t === "insiders"))
-    return { tab: "insiders", stock: null, sector: null, q: null, insiders: path.slice("insiders".length) };
-  if (path.startsWith("timing/")) return { tab: "timing", stock: null, sector: null, q: null, timing: decode(path.slice(7)).toUpperCase() || null };
-  if (path === "calendar") return { tab: "portfolio", stock: null, sector: null, q: null, calendar: true };
-  if (path === "portfolio/breakdown") return { tab: "portfolio", stock: null, sector: null, q: null, breakdown: true };
-  if (path === "search") return { tab: "portfolio", stock: null, sector: null, q: null, search: true };
-  if (path === "widget" || path === "weekly") return { tab: "settings", stock: null, sector: null, q: null, studio: path };
-  if (path.startsWith("sector/")) return { tab: "portfolio", stock: null, sector: decode(path.slice(7)) || null, q: null };
+    return { tab: "insiders", stock: null, sector: null, insiders: path.slice("insiders".length) };
+  if (path.startsWith("timing/")) return { tab: "timing", stock: null, sector: null, timing: decode(path.slice(7)).toUpperCase() || null };
+  if (path === "calendar") return { tab: "portfolio", stock: null, sector: null, calendar: true };
+  if (path === "portfolio/breakdown") return { tab: "portfolio", stock: null, sector: null, breakdown: true };
+  if (path === "search") return { tab: "portfolio", stock: null, sector: null, search: true };
+  if (path === "widget" || path === "weekly") return { tab: "settings", stock: null, sector: null, studio: path };
+  if (path.startsWith("sector/")) return { tab: "portfolio", stock: null, sector: decode(path.slice(7)) || null };
   const tab = tabs.some(([t]) => t === path) ? (path as Tab) : "portfolio";
-  return { tab, stock: null, sector: null, q, report: params.get("report") ? Number(params.get("report")) : null };
+  return { tab, stock: null, sector: null };
 }
 
 export default function App() {
@@ -369,7 +367,7 @@ export default function App() {
   }
 
   return (
-    // One page width on every tab (it used to shrink on the Advisor tab and the logo and tabs jumped),
+    // One page width on every tab (so the logo and tabs never jump),
     // and room at the bottom when the floating Ask button is shown, so it covers nothing.
     <div className={`app ${phone ? "phone" : ""}`}>
       <header className="topbar">
