@@ -127,6 +127,17 @@ as current on the day you typed it.
   settings and is never in a backup or transfer code.
 - **Views**: donut by holding, sector or type, a second donut, value over time and a sortable holdings
   table. Turn each one on or off in Settings.
+- **Return view**: the value chart's "Return" button shows your time-weighted return, what your holdings
+  earned each day with your own buys and sells left out (prices and currencies only; no fees or dividends).
+- **Dividends**: an estimate per year and per holding, from your trades (shares held on each ex-date) and
+  Yahoo's dividend history, before tax. A holding Yahoo could not answer for is named, not counted as zero.
+- **Watchlist notes and price alerts**: ✎ on a watchlist row (or "Price alert" on a stock page) sets a note
+  and an "under" and/or "over" price. Each level is sent once as an alert when reached (Settings > Alerts
+  must be on); change the price to be told again. On the phone a reached level is shown, with no
+  notification.
+- **Filings card**: besides company insiders and famous funds, it lists officials' reported buys and sales
+  of your holdings (House, Senate, executive branch) once the Insiders tab has read those reports.
+  Amounts are the reported ranges, and a spouse's or joint account says so.
 
 ### Any stock, one page
 
