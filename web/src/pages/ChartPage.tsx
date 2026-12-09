@@ -117,9 +117,12 @@ function aiInside(d: AiDraw, times: number[], daily: boolean): boolean {
   }
 }
 
-export function ChartPage({ ticker, holding, holdings = [], onBack, onAsk }: {
+export function ChartPage({ ticker, holding: given, holdings = [], onBack, onAsk }: {
   ticker: string; holding: Holding | null; holdings?: Holding[]; onBack: () => void; onAsk?: (question: string) => void;
 }) {
+  // The holding arrives as a new object with every price refresh: keep one while the parts the chart uses are the same,
+  // or the chart would be rebuilt (and its trades asked again) on every refresh.
+  const holding = useMemo(() => given, [given?.ticker, given?.shares, given?.avg_cost, given?.first_date, given?.currency]); // eslint-disable-line react-hooks/exhaustive-deps
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const set = useCallback((p: Partial<Prefs>) => setPrefs((v) => ({ ...v, ...p })), []);
   useEffect(() => { savePrefs(prefs); }, [prefs]);                    // saved once per change (an updater must stay pure)
