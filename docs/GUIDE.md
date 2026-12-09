@@ -106,6 +106,10 @@ There are three ways to enter a holding, and you can mix them per stock:
 | Money amount | `$5,000 in AAPL`, optional total paid | Converted to shares at today's price |
 | Trade log | every buy/sell with date, price, fee | Average-cost method, realized P/L |
 
+A typed buy price is checked against today's price: a total typed as the price of one share ("$5" for a
+fractional share), or a Tel Aviv/London price in agorot/pence, gets a warning with a one-tap fix, in the
+forms and in the Import preview. Log a trade also takes the total paid instead of the price per share.
+
 **Stock splits are handled for you.** Enter trades as they were on the day (10 shares at $400). If the
 stock splits later (10-for-1), the totals count them as 100 shares at $40. The trade list still shows
 what you typed, with a small "= 100 after the split" note. A holding typed as "I own N shares" is taken
