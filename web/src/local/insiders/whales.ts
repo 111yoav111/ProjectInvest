@@ -248,7 +248,9 @@ export function whales(contact: string, n = 2, now = new Date()): WhalesAnswer {
   const base = { min_value: MIN_VALUE, source: "https://www.sec.gov/edgar/search/" };
   if (!contact) return { rows: [], partial: false, progress: { state: "off", done: 0, total: 0, error: null, loaded_at: 0 }, ...base, needs_contact: NEEDS };
   asked = Date.now();
-  if (feed.state === "idle" || feed.state === "error" || (feed.state === "ready" && Date.now() - feed.loadedAt > REFRESH)) start(contact, n, now);
+  // after a failure: tried again in 5 minutes, not on every poll of the page (the SEC refusing or no network)
+  if (feed.state === "idle" || (feed.state === "error" && Date.now() - feed.loadedAt > 300_000) ||
+    (feed.state === "ready" && Date.now() - feed.loadedAt > REFRESH)) start(contact, n, now);
   const rows = merged(feed.rows).sort((a, b) => (a.filed === b.filed ? (b.value ?? 0) - (a.value ?? 0) : a.filed < b.filed ? 1 : -1));
   return { rows, partial: feed.state === "loading", ...base,
     progress: { state: feed.state, done: feed.done, total: feed.total, error: feed.error, loaded_at: feed.loadedAt / 1000, failed: feed.failed } };
