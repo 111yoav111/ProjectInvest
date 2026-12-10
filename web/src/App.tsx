@@ -87,7 +87,7 @@ export default function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const [, forceRender] = useState(0);
+  const [polls, forceRender] = useState(0);
   const inflight = useRef(false);
   const [pull, setPull] = useState(0);            // phone: pull-to-refresh distance (px)
   const [refreshing, setRefreshing] = useState(false);
@@ -448,7 +448,7 @@ export default function App() {
         <Dashboard snap={snap} settings={settings} tick={tick} asOf={offlineAt} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector}
                    onOpenCalendar={openCalendar} onOpenPortfolio={openBreakdown} />
       ) : tab === "watchlist" ? (
-        <Watchlist tick={tick} onOpenStock={openStock} />
+        <Watchlist tick={tick} poll={polls} onOpenStock={openStock} />
       ) : tab === "timing" ? (
         <TimingPage ticker={route.timing ?? null} holdings={snap.holdings} onPick={openTiming} onOpenStock={openStock} />
       ) : tab === "insiders" ? (

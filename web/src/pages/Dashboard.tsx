@@ -1,11 +1,12 @@
 import { Info } from "../components/Info";
-import React, { lazy, Suspense, useId, useState, type ReactNode } from "react";
+import React, { lazy, memo, Suspense, useCallback, useId, useMemo, useState, type ReactNode } from "react";
 import { api, type Holding, type Settings, type Snapshot } from "../api";
 import type { Slice } from "../components/Donut";
 
 // The chart library is the biggest part of the app: load it beside the numbers, not before them.
 const Donut = lazy(() => import("../components/Donut").then((m) => ({ default: m.Donut })));
-const HistoryChart = lazy(() => import("../components/HistoryChart").then((m) => ({ default: m.HistoryChart })));
+// memo: the app's price poll re-renders this page; the history chart redraws only when its own inputs change
+const HistoryChart = lazy(() => import("../components/HistoryChart").then((m) => ({ default: memo(m.HistoryChart) })));
 // import and export (with their file parsers) load when first opened
 const ExportModal = lazy(() => import("../components/ExportModal").then((m) => ({ default: m.ExportModal })));
 const ImportModal = lazy(() => import("../components/ImportModal").then((m) => ({ default: m.ImportModal })));
@@ -40,14 +41,15 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
   const sortedOrder = [...order.entries()].sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]));
   const rank = new Map(sortedOrder.map(([t], i) => [t, i]));
 
-  const bySlices: Record<string, Slice[]> = {
+  const bySlices: Record<string, Slice[]> = useMemo(() => ({
     holdings: [
       ...snap.holdings.map((h) => ({ key: h.ticker, label: h.ticker, sub: h.name, value: h.value, order: rank.get(h.ticker) })),
       ...(snap.cash_value > 0 ? [{ key: "Cash", label: "Cash", value: snap.cash_value }] : []),
     ],
     sector: snap.by_sector.map((g, i) => ({ key: g.name, label: g.name, value: g.value, order: i })),
     kind: snap.by_kind.map((g, i) => ({ key: g.name, label: kindLabel(g.name), value: g.value, order: i })),
-  };
+  }), [snap]);   // (a new array each render would undo the donuts' own memo)
+  const historyPicked = useCallback((r: string, m: string) => onSettings({ layout: { history_range: r, history_mode: m } }), [onSettings]);
   const titles: Record<string, string> = { holdings: "By holding", sector: "By sector", kind: "By asset type" };
   const second = L.main_chart === "sector" ? "holdings" : "sector";
 
@@ -174,7 +176,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
           {L.show_history && (
             <div className="sec-history"><Suspense fallback={<ChartSlot h={330} />}><HistoryChart range={L.history_range} mode={L.history_mode} refreshKey={tick}
                           noPast={snap.holdings.length > 0 && snap.holdings.every((h) => !h.first_date || h.first_date >= localDay())}
-                          onChange={(r, m) => onSettings({ layout: { history_range: r, history_mode: m } })} /></Suspense></div>
+                          onChange={historyPicked} /></Suspense></div>
           )}
 
           {L.show_table && snap.holdings.length > 0 && (

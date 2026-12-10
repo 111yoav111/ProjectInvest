@@ -41,7 +41,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
     // The Return view also asks for today's holdings valued back: it fills the days before your first record.
     Promise.all([api.history(range, mode), mode === "actual" ? api.history(range, "current").catch(() => null) : null])
       .then(([r, b]) => { if (alive) { setH(r); setBack(b); setErr(null); } })
-      .catch((e) => alive && setErr(String(e.message || e)))
+      .catch((e) => { if (alive) { setErr(String(e.message || e)); setH(null); setBack(null); } })   // never the old range's line under the new one
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [range, mode, refreshKey]);

@@ -1,6 +1,6 @@
 // The portfolio page's risk card: what the portfolio leans on, what moves as one, and how far today's mix fell in
 // the last year. A few short lines; the math is in local/risk.ts (shared by the PC and the phone).
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, type History, type Snapshot } from "../api";
 import { pct, shortDay, tone } from "../format";
 import { riskOf, TOGETHER } from "../local/risk";
@@ -13,6 +13,8 @@ export function RiskCard({ snap, onOpenStock }: { snap: Snapshot; onOpenStock: (
   const [hist, setHist] = useState<History | null>(cached?.key === key ? cached.h : null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    // other holdings than the data on screen: their own (cached, else none until it loads), never the old ones
+    setHist(cached?.key === key ? cached.h : null); setFailed(false);
     if (cached?.key === key && Date.now() - cached.at < 600_000) return;
     let alive = true;
     api.history("1Y", "current")
@@ -20,8 +22,8 @@ export function RiskCard({ snap, onOpenStock }: { snap: Snapshot; onOpenStock: (
       .catch(() => alive && setFailed(true));
     return () => { alive = false; };
   }, [key]);
+  const r = useMemo(() => riskOf(snap, hist), [snap, hist]);     // pairwise correlations: not on every hover above
   if (snap.holdings.length < 2) return null;
-  const r = riskOf(snap, hist);
   const loading = !hist && !failed;
   const tk = (t: string) => <button type="button" className="risk-tk" onClick={() => onOpenStock(t)}>{t}</button>;
   return (

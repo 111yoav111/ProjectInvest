@@ -13,6 +13,7 @@ export function DividendsCard({ snap, onOpenStock }: { snap: Snapshot; onOpenSto
   const [failed, setFailed] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   useEffect(() => {
+    setD(cached?.key === key ? cached.d : null); setFailed(null);   // other holdings: never the old ones' dividends
     if (!getBackend().dividends || (cached?.key === key && Date.now() - cached.at < 600_000)) return;
     let alive = true;
     api.dividends!()

@@ -8,10 +8,14 @@ const saveRecent = (t: string) => {
   try { localStorage.setItem(RECENT_KEY, JSON.stringify([t, ...loadRecent().filter((x) => x !== t)].slice(0, 8))); } catch { /* private mode */ }
 };
 
+const symbolLike = (x: string) => /^[A-Z0-9.\-=^]{1,15}$/i.test(x);
+
 /** `tab`: shown as a main section (phone bottom bar), so no Back button. */
 export function SearchPage({ holdings, onOpen, onBack, tab = false }: { holdings: Holding[]; onOpen: (t: string) => void; onBack: () => void; tab?: boolean }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<LookupHit[]>([]);
+  const [hitsFor, setHitsFor] = useState("");                 // the term these hits answer (they lag behind typing)
+  const enterWaits = useRef(false);                           // Enter pressed before this term's hits came: open the first
   const [state, setState] = useState<"idle" | "searching" | "done" | "error">("idle");
   const [err, setErr] = useState<string | null>(null);
   const [recent, setRecent] = useState<string[]>(loadRecent);
@@ -22,25 +26,35 @@ export function SearchPage({ holdings, onOpen, onBack, tab = false }: { holdings
     const term = q.trim();
     if (!term) { setHits([]); setState("idle"); return; }
     const my = ++seq.current;
+    enterWaits.current = false;
     const id = window.setTimeout(() => {
       setState("searching");
       api.lookup(term)
-        .then((h) => { if (my === seq.current) { setHits(h); setState("done"); setErr(null); } })
-        .catch((e) => { if (my === seq.current) { setHits([]); setState("error"); setErr((e as Error).message); } });
+        .then((h) => {
+          if (my !== seq.current) return;
+          setHits(h); setHitsFor(term); setState("done"); setErr(null);
+          if (enterWaits.current) { enterWaits.current = false; const t = h[0]?.ticker ?? (symbolLike(term) ? term.toUpperCase() : null); if (t) open(t); }
+        })
+        .catch((e) => { if (my === seq.current) { setHits([]); setHitsFor(term); setState("error"); setErr((e as Error).message); enterWaits.current = false; } });
     }, 300);
     return () => window.clearTimeout(id);
   }, [q]);
 
   const open = (t: string) => { saveRecent(t); setRecent(loadRecent()); onOpen(t); };
   const typed = q.trim().toUpperCase();
-  const showTyped = /^[A-Z0-9.\-=^]{1,15}$/.test(typed) && !hits.some((h) => h.ticker === typed);
+  const fresh = hitsFor === q.trim();
+  const showTyped = symbolLike(typed) && !(fresh && hits.some((h) => h.ticker === typed));
+  function enter() {
+    if (fresh) { const t = hits[0]?.ticker ?? (showTyped ? typed : null); if (t) open(t); }
+    else if (q.trim()) enterWaits.current = true;              // the results of what was typed are still coming
+  }
 
   return (
     <div className="stock-page">
       <div className="stock-head">
         {!tab && <button className="btn sm" onClick={onBack} aria-label="Back">← Back</button>}
         <input className="search-input" autoFocus={!tab} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search: Apple, NVDA, Toyota, bitcoin…"
-               onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) { const t = hits[0]?.ticker ?? (showTyped ? typed : null); if (t) open(t); } }}
+               onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) enter(); }}
                autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" enterKeyHint="search" aria-label="Search stocks" />
       </div>
       <div className="card">

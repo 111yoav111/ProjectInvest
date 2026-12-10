@@ -8,7 +8,7 @@ import { phoneUi } from "../device";
 import * as offline from "../offline";
 import { pct, price, tone } from "../format";
 
-export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (t: string) => void }) {
+export function Watchlist({ tick, poll = 0, onOpenStock }: { tick: number; poll?: number; onOpenStock?: (t: string) => void }) {
   const [items, setItems] = useState<WatchItem[] | null>(null);
   const [t, setT] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -45,6 +45,8 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
     if (c) { setItems(c.data); setCachedAt(c.at); } else setErr(e.message);
   }); };
   useEffect(() => { load(); }, [tick]);
+  // the app's price poll (every refresh interval, only while it is on screen): the prices here stay live too
+  useEffect(() => { if (poll && !document.hidden) api.watchlist().then(setItems).catch(() => undefined); }, [poll]);
 
   // ✕ hides the stock at once and offers Undo for 5 s; the removal is saved when that time is up (or on leaving
   // the page, or on the next ✕). Undo simply cancels it, so the stock keeps its place and its "added" date.

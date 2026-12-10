@@ -1,6 +1,6 @@
 // One stock: price (incl. pre-market / after-hours), chart, your position,
 // key numbers and news. Opened by tapping a holding (pie, legend, list) or a watchlist row.
-import { useEffect, useId, useMemo, useState } from "react";
+import { memo, useEffect, useId, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, ServerBackend, STOCK_RANGES, type PriceAlert, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries, type ThesisCheck, type ThesisCondition, type ThesisInfo } from "../api";
 import { confirmDeleteHolding, HoldingModal, Modal, TradesModal } from "../components/Modals";
@@ -154,7 +154,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
           <RangePicker ranges={STOCK_RANGES} value={range} onChange={setRange} />
           {series && series.range === range && <ChartReadout s={series} range={range} hover={hover} />}
         </div>
-        {serr ? <div className="err">{serr}</div> : <PriceChart s={series} range={range} marks={shown} onHover={setHover} />}
+        {serr ? <div className="err">{serr}</div> : <PriceChart s={series && series.range === range ? series : null} range={range} marks={shown} onHover={setHover} />}
         {canMark && (
           <div className="chart-marks">
             <span className="muted small">Show on the chart:</span>
@@ -477,7 +477,9 @@ function MarkShape({ cx, cy, side, group, n }: { cx?: number; cy?: number; side:
   return <polygon points={pts} fill={group === "officials" ? col : "var(--surface)"} stroke={col} strokeWidth={1.5} opacity={0.95} />;
 }
 
-export function PriceChart({ s, range, marks = [], onHover }: { s: StockSeries | null; range: string; marks?: ChartMark[];
+const NO_MARKS: ChartMark[] = [];
+// memo: moving over the chart updates the page (the readout), never this chart itself
+export const PriceChart = memo(function PriceChart({ s, range, marks = NO_MARKS, onHover }: { s: StockSeries | null; range: string; marks?: ChartMark[];
                                                                  onHover?: (h: Hover | null) => void }) {
   const data = useMemo(() => {
     const rows: Row[] = (s?.points ?? []).map((x) => ({ t: x.t, reg: x.ext ? null : x.p, ext: x.ext ? x.p : null as number | null, p: x.p }));
@@ -587,7 +589,7 @@ export function PriceChart({ s, range, marks = [], onHover }: { s: StockSeries |
     {log && <div className="muted small" style={{ marginTop: 6 }}>Log scale · the price moved {Math.round(pmax / pmin).toLocaleString("en-US")}x in this range (adjusted for splits)</div>}
     </>
   );
-}
+});
 
 // ---------------------------------------------------------------- insiders & officials on this stock (PC server, and the phone itself)
 const compactUsd = (v: number) => v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v)}`;
