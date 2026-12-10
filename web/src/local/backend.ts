@@ -7,7 +7,7 @@ import { asOf, closedToday, explain, historyBuild, historySeries, liveFrame, ope
 import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as alpaca from "./alpaca";
 import * as yahoo from "./yahoo";
-import { spanDays } from "../format";
+import { localDay, spanDays } from "../format";
 import { stripUnsafeKeys } from "../safe";
 
 const KEY = "pi.data.v1";
@@ -235,7 +235,9 @@ export class LocalBackend implements Backend {
     const days = r in RANGES ? RANGES[r] : spanDays(r);
     if (r !== "YTD" && days == null) throw new Error(`range must be one of ${Object.keys(RANGES).join(", ")} or a span like 90D, 6W, 18M, 2Y`);
     const now = new Date();
-    const start = r === "YTD" ? `${now.getFullYear()}-01-01` : new Date(now.getTime() - days! * 86400000).toISOString().slice(0, 10);
+    // on the user's own calendar, as the PC (ranges.start_date): the UTC day is a day off in the evening west of UTC
+    const back = new Date(now); back.setDate(back.getDate() - days!);
+    const start = r === "YTD" ? `${now.getFullYear()}-01-01` : localDay(back);
     const m = mode === "current" ? "current" : "actual";
     const txs = await this.adjusted(d.txs);
     const tickers = m === "actual" ? [...new Set(txs.map((t) => t.ticker))] : [...openPositions(txs).keys()];
