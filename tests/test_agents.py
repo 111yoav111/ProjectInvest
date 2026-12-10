@@ -105,6 +105,8 @@ def test_a_chat_through_a_fake_codex(db, tmp_path, monkeypatch):
     evs = asyncio.run(go())
     assert {"type": "session", "session_id": "codex:t-1"} in evs and {"type": "text", "text": "Hello from ChatGPT"} in evs
     assert evs[-1] == {"type": "done"}
+    by = [e["label"] for e in evs if e["type"] == "by"]
+    assert len(by) == 1 and by[0].startswith(agents.PROVIDERS["codex"]["name"])     # the answer says which AI wrote it
 
 
 def test_a_missing_provider_says_how_to_connect(db, monkeypatch):

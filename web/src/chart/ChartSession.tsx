@@ -5,8 +5,9 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { getBackend, ServerBackend } from "../api";
 import { followUps, parseAnswer, questionOf, type Layer, type Sent } from "./session";
+import { byLine } from "../chatStore";
 
-type Msg = { role: "user" | "assistant" | "tool"; text: string };
+type Msg = { role: "user" | "assistant" | "tool"; text: string; by?: string | null };
 const keyOf = (t: string) => `pi_chart_session_${t}`;
 const load = (t: string) => { try { return localStorage.getItem(keyOf(t)); } catch { return null; } };
 const save = (t: string, id: string | null) => { try { if (id) localStorage.setItem(keyOf(t), id); else localStorage.removeItem(keyOf(t)); } catch { /* private mode */ } };
@@ -108,7 +109,7 @@ export function ChartSession(props: {
           if (!p.startsWith("data: ")) continue;
           const ev = JSON.parse(p.slice(6));
           if (ev.type === "chat") { chatId.current = ev.chat_id; save(ticker, ev.chat_id); }
-          else if (ev.type === "text") { setMsgs((m) => [...m, { role: "assistant", text: ev.text }]); onAnswer(ev.text, false); }
+          else if (ev.type === "text") { setMsgs((m) => [...m, { role: "assistant", text: ev.text, by: ev.by ?? null }]); onAnswer(ev.text, false); }
           else if (ev.type === "tool") setMsgs((m) => [...m, { role: "tool", text: ev.label }]);
           else if (ev.type === "error") setMsgs((m) => [...m, { role: "assistant", text: `Error: ${ev.message}` }]);
         }
@@ -148,7 +149,8 @@ export function ChartSession(props: {
         {!msgs.length && <p className="muted small">Ask about the chart on screen. The advisor answers here and draws on the chart. Point at a bar, select a span, or draw your own lines, then ask about them. Right-click a candle (or press and hold) to explain its move.</p>}
         {shown.map((m, i) => m.role === "tool" ? <div key={i} className="msg tool">· {m.text}</div>
           : m.role === "user" ? <div key={i} className="msg user">{questionOf(m.text)}</div>
-          : <div key={i} className="msg assistant">{rich(parseAnswer(m.text).text, onHighlight)}</div>)}
+          : <Fragment key={i}><div className="msg assistant">{rich(parseAnswer(m.text).text, onHighlight)}</div>
+            {(b => b && <div className="small muted" style={{ margin: "-4px 0 8px 4px" }}>{b}</div>)(byLine(shown, i))}</Fragment>)}
         {busy && <div className="msg tool working"><span className="spinner" /> thinking · <Elapsed since={since} /></div>}
         {[...starters, ...offered].length > 0 && (
           <div className="chips">{[...starters, ...offered].map((s) => <button key={s} className="chip" disabled={off || busy} onClick={() => send(s)}>{s}</button>)}</div>

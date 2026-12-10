@@ -2,7 +2,7 @@
 // Advisor tab and compact in the quick-ask panel.
 import { AiConnect } from "./AiConnect";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { bootChats, checkChatStatus, newChat, sendChat, stopChat, useChat, type ChatMode } from "../chatStore";
+import { bootChats, byLine, checkChatStatus, newChat, sendChat, stopChat, useChat, type ChatMode } from "../chatStore";
 import { parseAnswer, questionOf } from "../chart/session";
 
 /** Minimal formatting for replies: **bold** and `code`. Everything else stays plain text. */
@@ -56,7 +56,8 @@ export function ChatBox({ mode, context, chips, initial = "", placeholder, compa
               ? <button className="link" onClick={() => onOpenReport(m.report!)}>▸ Report saved: open it</button>
               : <>· {m.text}</>}
           </div>
-        ) : <div key={i} className={`msg ${m.role}`}>{m.role === "assistant" ? rich(parseAnswer(m.text).text || m.text) : questionOf(m.text)}</div>)}
+        ) : <Fragment key={i}><div className={`msg ${m.role}`}>{m.role === "assistant" ? rich(parseAnswer(m.text).text || m.text) : questionOf(m.text)}</div>
+          {(b => b && <div className="small muted" style={{ margin: "-4px 0 8px 4px" }}>{b}</div>)(byLine(chat.msgs, i))}</Fragment>)}
         {offerFull && <div className="chips"><button type="button" className="chip" disabled={off} onClick={() => send("full scan")}>Full scan</button></div>}
         {chat.busy && <div className="msg tool working"><span className="spinner" /> working{chat.started && <span aria-hidden> · <Elapsed since={chat.started} /></span>}</div>}
       </div>

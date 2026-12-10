@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     role       TEXT NOT NULL,                      -- user | assistant | tool
     text       TEXT NOT NULL,
     report_id  INTEGER,
+    author     TEXT,                               -- which AI wrote an answer: "Ollama · qwen3:14b"
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages(chat_id, id);
@@ -129,6 +130,9 @@ class DB:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
+        # columns added after a table's first version (CREATE TABLE IF NOT EXISTS leaves an older table as it was)
+        if "author" not in {r[1] for r in self._conn.execute("PRAGMA table_info(chat_messages)")}:
+            self._conn.execute("ALTER TABLE chat_messages ADD COLUMN author TEXT")
         self._conn.commit()
 
     @contextmanager

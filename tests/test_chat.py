@@ -18,6 +18,8 @@ from invest.settings import update_settings
 def test_parse_stream_json():
     init = json.dumps({"type": "system", "subtype": "init", "session_id": "abc-1"})
     assert chat.parse_line(init) == [{"type": "session", "session_id": "abc-1"}]
+    named = json.dumps({"type": "system", "subtype": "init", "session_id": "abc-1", "model": "claude-x"})
+    assert chat.parse_line(named) == [{"type": "by", "label": "Claude Code · claude-x"}, {"type": "session", "session_id": "abc-1"}]
     msg = json.dumps({"type": "assistant", "message": {"content": [
         {"type": "text", "text": " Hello "},
         {"type": "tool_use", "name": "Bash", "input": {"command": "python -m invest.tools brief NVDA"}},
@@ -43,7 +45,7 @@ def test_edit_tools_only_when_allowed(monkeypatch):
 
 FAKE_CLAUDE = textwrap.dedent("""
     import json, os, sqlite3, sys
-    print(json.dumps({"type": "system", "subtype": "init", "session_id": "s-42"}), flush=True)
+    print(json.dumps({"type": "system", "subtype": "init", "session_id": "s-42", "model": "claude-test-1"}), flush=True)
     print(json.dumps({"type": "assistant", "message": {"content": [
         {"type": "tool_use", "name": "Bash", "input": {"command": "python -m invest.tools portfolio"}}]}}), flush=True)
     db = sqlite3.connect(os.path.join(os.environ["INVEST_DATA_DIR"], "invest.db"))
@@ -75,7 +77,8 @@ def test_chat_endpoint_streams_and_finds_new_report(fake_claude, provider):
         events = [json.loads(line[6:]) for line in r.iter_lines() if line.startswith("data: ")]
     types = [e["type"] for e in events]
     assert types[0] == "chat" and "tool" in types and types[-1] == "done"
-    assert {"type": "text", "text": "Echo: analyze AAPL"} in events
+    # each answer says which AI wrote it: the model Claude Code reported when it started
+    assert {"type": "text", "text": "Echo: analyze AAPL", "by": "Claude Code · claude-test-1"} in events
     mine = [e["id"] for e in events if e["type"] == "report"]
     titles = {r["id"]: r["title"] for r in db.all("SELECT id, title FROM reports")}
     assert [titles[i] for i in mine] == ["From fake claude"]          # the alert saved meanwhile is not this chat's
@@ -85,10 +88,12 @@ def test_chat_endpoint_streams_and_finds_new_report(fake_claude, provider):
     assert listed[0]["id"] == cid and listed[0]["title"] == "analyze AAPL" and listed[0]["status"] == "idle" and listed[0]["preview"].startswith("Echo")
     saved = c.get(f"/api/chats/{cid}").json()
     assert [m["role"] for m in saved["messages"]][0] == "user" and any(m["report"] for m in saved["messages"]) and "session_id" not in saved
+    assert {m["by"] for m in saved["messages"] if m["role"] == "assistant"} == {"Claude Code · claude-test-1"}
+    assert {m["by"] for m in saved["messages"] if m["role"] == "user"} == {None}
     assert db.one("SELECT session_id FROM chats WHERE id=?", (cid,))["session_id"] == "s-42"
     with c.stream("POST", "/api/chat", json={"message": "and MSFT?", "chat_id": cid}) as r:
         more = [json.loads(line[6:]) for line in r.iter_lines() if line.startswith("data: ")]
-    assert more[0] == {"type": "chat", "chat_id": cid} and {"type": "text", "text": "Echo: and MSFT?"} in more
+    assert more[0] == {"type": "chat", "chat_id": cid} and {"type": "text", "text": "Echo: and MSFT?", "by": "Claude Code · claude-test-1"} in more
     assert len(c.get("/api/chats").json()) == 1 and "Echo: and MSFT?" in [m["text"] for m in c.get(f"/api/chats/{cid}").json()["messages"]]
     assert c.post("/api/chat", json={"message": "x", "chat_id": "abc123"}).status_code == 404
     assert c.delete(f"/api/chats/{cid}").json() == {"ok": True} and c.get("/api/chats").json() == []
@@ -189,3 +194,22 @@ def test_claude_is_started_the_right_way_on_each_system(tmp_path, monkeypatch):
     assert chat.claude_argv() == ["C:/node/node.exe", str(js)]
     js.unlink()                                                    # no cli.js next to the shim: the .cmd itself
     assert chat.claude_argv() == [str(shim)]
+
+
+def test_a_chat_saved_before_answers_named_their_ai_still_opens(tmp_path):
+    import sqlite3
+    from invest.db import DB
+    old = sqlite3.connect(tmp_path / "old.db")
+    old.executescript("""CREATE TABLE chats (id TEXT PRIMARY KEY, title TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'full',
+        status TEXT NOT NULL DEFAULT 'idle', session_id TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+      CREATE TABLE chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        role TEXT NOT NULL, text TEXT NOT NULL, report_id INTEGER, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+      INSERT INTO chats(id, title) VALUES ('c1', 'hi');
+      INSERT INTO chat_messages(chat_id, role, text) VALUES ('c1', 'assistant', 'old answer');""")
+    old.commit()
+    old.close()
+    chats = chat.Chats(DB(tmp_path / "old.db"))
+    assert [(m["text"], m["by"]) for m in chats.get("c1")["messages"]] == [("old answer", None)]
+    chats.add("c1", "assistant", "new answer", author="Ollama · qwen3:14b")
+    assert chats.get("c1")["messages"][-1]["by"] == "Ollama · qwen3:14b"

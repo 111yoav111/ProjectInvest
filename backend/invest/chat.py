@@ -4,7 +4,7 @@ CLI, Gemini CLI, Ollama, or an API key).
 
 Runs `claude -p ... --output-format stream-json` in the repo folder, so the
 /invest skill (and a local CLAUDE.md, if there is one) load, and streams simplified events to the browser:
-  {"type": "session", "session_id"}  {"type": "text", "text"}  {"type": "tool", "label"}
+  {"type": "session", "session_id"}  {"type": "text", "text", "by"}  {"type": "tool", "label"}
   {"type": "report", "id"}  {"type": "done"}  {"type": "error", "message"}
 """
 from __future__ import annotations
@@ -424,6 +424,8 @@ def parse_line(line: str, state: Optional[dict] = None) -> list[dict]:
             if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("tool_use_id") in state:
                 out.append({"type": "evidence", "text": _result_text(block), "cmd": state.pop(block["tool_use_id"])})
         return out
+    if t == "system" and ev.get("subtype") == "init" and isinstance(ev.get("model"), str) and ev["model"]:
+        out.append({"type": "by", "label": f"Claude Code · {ev['model'][:80]}"})       # the model Claude Code really runs
     if t == "system" and ev.get("subtype") == "init" and ev.get("session_id"):
         out.append({"type": "session", "session_id": ev["session_id"]})
     elif t == "assistant":
@@ -477,11 +479,11 @@ class Chats:
             c.execute("INSERT INTO chats(id, title, mode) VALUES(?,?,?)", (cid, title, mode))
         return cid
 
-    def add(self, cid: str, role: str, text: str, report_id: Optional[int] = None) -> None:
+    def add(self, cid: str, role: str, text: str, report_id: Optional[int] = None, author: Optional[str] = None) -> None:
         with self.db.tx() as c:
             # A chat deleted while its run was going (the run is cancelled after the delete) gets nothing.
-            c.execute("INSERT INTO chat_messages(chat_id, role, text, report_id) SELECT ?,?,?,? "
-                      "WHERE EXISTS (SELECT 1 FROM chats WHERE id=?)", (cid, role, text, report_id, cid))
+            c.execute("INSERT INTO chat_messages(chat_id, role, text, report_id, author) SELECT ?,?,?,?,? "
+                      "WHERE EXISTS (SELECT 1 FROM chats WHERE id=?)", (cid, role, text, report_id, author, cid))
             c.execute("UPDATE chats SET updated_at=datetime('now') WHERE id=?", (cid,))
 
     def set(self, cid: str, **fields) -> None:
@@ -505,7 +507,7 @@ class Chats:
         r = self.row(cid)
         if r:
             r.pop("session_id", None)
-            r["messages"] = self.db.all("SELECT id, role, text, report_id AS report, created_at FROM chat_messages WHERE chat_id=? ORDER BY id", (cid,))
+            r["messages"] = self.db.all("SELECT id, role, text, report_id AS report, author AS \"by\", created_at FROM chat_messages WHERE chat_id=? ORDER BY id", (cid,))
         return r
 
     def delete(self, cid: str) -> None:
@@ -567,14 +569,19 @@ class ChatRunner:
         self._evidence[cid] = evidence                         # newest last; the 40 most recent chats are kept
         for old in list(self._evidence)[:-40]:
             self._evidence.pop(old, None)
+        by: Optional[str] = None          # which AI (and model) is answering: shown under each answer
         try:
             async for ev in self.run(message, session, mode, context, history=history, evidence=evidence):
                 t = ev["type"]
+                if t == "by":
+                    by = ev["label"]
+                    continue
                 if t == "session":
                     self.chats.set(cid, session_id=ev["session_id"])
                     continue
                 if t == "text":
-                    self.chats.add(cid, "assistant", ev["text"])
+                    self.chats.add(cid, "assistant", ev["text"], author=by)
+                    ev = {**ev, "by": by}
                 elif t == "tool":
                     self.chats.add(cid, "tool", ev["label"])
                 elif t == "report":
@@ -712,6 +719,7 @@ class ChatRunner:
             before, run = self._max_report(), secrets.token_hex(8)
             policy = settings["agent"]["allow_portfolio_edits"]
             model = agents.model_for("claude", settings, agents.model_mode(message, mode))
+            yield {"type": "by", "label": f"Claude Code · {model}" if model else "Claude Code"}   # until its init names the model
             flags: list[dict] = []
             names: dict = {}
             proc = await asyncio.create_subprocess_exec(
@@ -770,6 +778,7 @@ class ChatRunner:
             return
         brief = system_prompt(settings["agent"]["allow_portfolio_edits"] if not unattended else "never", mode, context, unattended)
         model = agents.model_for(pid, settings, agents.model_mode(message, mode))
+        yield {"type": "by", "label": f"{st['name']} · {model}" if model else st["name"]}
         message = stamp(message, mode, context)
         # sessions are stored as "provider:id", so a chat moved to another provider starts a new session there
         own = session_id.split(":", 1)[1] if session_id and session_id.startswith(pid + ":") else None

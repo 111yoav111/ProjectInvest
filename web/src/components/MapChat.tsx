@@ -8,8 +8,9 @@ import { getBackend, ServerBackend, type Report, type ReportBody } from "../api"
 import type { MapHandle } from "./ReportMap";
 import type { MapNode } from "./reportGraph";
 import { knownOf, mapContext, mapQuestionOf, mapState, parseMapAnswer, type MapCmd, type Sent } from "./mapSession";
+import { byLine } from "../chatStore";
 
-type Msg = { role: "user" | "assistant" | "tool"; text: string };
+type Msg = { role: "user" | "assistant" | "tool"; text: string; by?: string | null };
 const keyOf = (id: number) => `pi_map_session_${id}`;
 const load = (id: number) => { try { return localStorage.getItem(keyOf(id)); } catch { return null; } };
 const save = (id: number, v: string | null) => { try { if (v) localStorage.setItem(keyOf(id), v); else localStorage.removeItem(keyOf(id)); } catch { /* private mode */ } };
@@ -153,7 +154,7 @@ export function MapChat({ report, map, selected, askNow, onBody }: {
           const ev = JSON.parse(p.slice(6));
           if (ev.type === "chat") { chatId.current = ev.chat_id; save(report.id, ev.chat_id); }
           else if (ev.type === "text") {
-            setMsgs((m) => [...m, { role: "assistant", text: ev.text }]);
+            setMsgs((m) => [...m, { role: "assistant", text: ev.text, by: ev.by ?? null }]);
             const cur = map.current;
             if (cur) await apply(parseMapAnswer(ev.text, knownOf(cur.graph())).cmds);
           } else if (ev.type === "tool") note(ev.label);
@@ -193,7 +194,8 @@ export function MapChat({ report, map, selected, askNow, onBody }: {
         {!msgs.length && <p className="muted small">Ask about this map. The advisor answers from it, lights what it means, and can dig in and add sourced facts.</p>}
         {shown.map((m, i) => m.role === "tool" ? <div key={i} className="msg tool">· {m.text}</div>
           : m.role === "user" ? <div key={i} className="msg user">{mapQuestionOf(m.text)}</div>
-          : <div key={i} className="msg assistant">{rich(parseMapAnswer(m.text, known).text)}</div>)}
+          : <Fragment key={i}><div className="msg assistant">{rich(parseMapAnswer(m.text, known).text)}</div>
+            {(b => b && <div className="small muted" style={{ margin: "-4px 0 8px 4px" }}>{b}</div>)(byLine(shown, i))}</Fragment>)}
         {busy && <div className="msg tool working"><span className="spinner" /> thinking</div>}
         {!busy && added.length > 0 && (
           <button type="button" className="btn sm mapchat-keep" onClick={keepAdded}

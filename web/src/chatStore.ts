@@ -5,7 +5,15 @@ import { useSyncExternalStore } from "react";
 import { getBackend, ServerBackend } from "./api";
 import { sqlTime } from "./format";
 
-export type Msg = { role: "user" | "assistant" | "tool"; text: string; report?: number | null };
+export type Msg = { role: "user" | "assistant" | "tool"; text: string; report?: number | null; by?: string | null };
+
+/** Which AI wrote answer i ("Ollama · qwen3:14b"), shown once under the last answer of a run of answers by the same AI. */
+export function byLine(msgs: { role: string; by?: string | null }[], i: number): string | null {
+  const m = msgs[i];
+  if (m?.role !== "assistant" || !m.by) return null;
+  const next = msgs.slice(i + 1).find((x) => x.role !== "tool");
+  return next?.role === "assistant" && next.by === m.by ? null : m.by;
+}
 export type ChatMode = "quick" | "full";
 export type ChatMeta = { id: string; title: string; mode: ChatMode; status: "idle" | "running"; created_at: string; updated_at: string; messages: number; preview: string | null };
 export type ChatState = {
@@ -134,7 +142,7 @@ export async function sendChat(text: string, mode: ChatMode, context?: string) {
         if (ev.type === "done") finished = true;
         if (!mine()) continue;                    // the user opened another chat: this one keeps running on the server
         if (ev.type === "chat") { set({ chatId: ev.chat_id }); remember(ev.chat_id); loadChats(); }
-        else if (ev.type === "text") push({ role: "assistant", text: ev.text });
+        else if (ev.type === "text") push({ role: "assistant", text: ev.text, by: ev.by ?? null });
         else if (ev.type === "tool") push({ role: "tool", text: ev.label });
         else if (ev.type === "report") push({ role: "tool", text: "Report saved", report: ev.id });
         else if (ev.type === "error") { push({ role: "assistant", text: `Error: ${ev.message}` }); if (ev.auth) void checkChatStatus(); }   // a sign-in that expired: the Connect card
