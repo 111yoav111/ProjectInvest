@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, getBackend, type Report, type ReportMeta, type Settings } from "../api";
 import { deleteChat, loadChats, newChat, onChatReport, openChat, useChat } from "../chatStore";
 import { ChatBox } from "../components/ChatBox";
@@ -26,8 +26,10 @@ export function Advisor({ settings, initialQuestion = "", openReport = null }: {
   const [building, setBuilding] = useState(false);
   const [mapErr, setMapErr] = useState<string | null>(null);
   const loadList = useCallback(() => api.reports().then(setList).catch(() => {}), []);
+  const opening = useRef(0);                   // the last report asked for: a slower earlier answer never replaces it
   const open = useCallback(async (id: number) => {
-    try { setSel(await api.report(id)); setView("report"); } catch { /* deleted meanwhile */ }
+    const my = ++opening.current;
+    try { const r = await api.report(id); if (my === opening.current) { setSel(r); setView("report"); } } catch { /* deleted meanwhile */ }
   }, []);
   useEffect(() => { loadList(); }, [loadList]);
   const portfolioMap = async () => {

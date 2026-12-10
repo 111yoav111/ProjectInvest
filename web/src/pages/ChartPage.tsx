@@ -130,7 +130,7 @@ export function ChartPage({ ticker, holding: given, holdings = [], onBack, onAsk
   const [data, setData] = useState<Ohlc | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [compares, setCompares] = useState<{ t: string; d: Ohlc | null; err?: string }[]>([]);
+  const [compares, setCompares] = useState<{ t: string; d: Ohlc | null; err?: string; for?: string }[]>([]);   // for: "iv|range" of d
   const [cmpText, setCmpText] = useState("");
   const [symText, setSymText] = useState(ticker);
   const [picker, setPicker] = useState(false);
@@ -192,10 +192,12 @@ export function ChartPage({ ticker, holding: given, holdings = [], onBack, onAsk
   useEffect(() => {
     if (!server) return;
     let alive = true;
-    for (const c of compares) {
+    const want = `${iv}|${prefs.range}`;
+    // only what is not loaded for this interval and range yet: adding one compare never downloads the others again
+    for (const c of compares.filter((x) => x.for !== want)) {
       server.ohlc(c.t, iv, prefs.range)
-        .then((d) => alive && setCompares((v) => v.map((x) => (x.t === c.t ? { ...x, d, err: undefined } : x))))
-        .catch((e) => alive && setCompares((v) => v.map((x) => (x.t === c.t ? { ...x, err: (e as Error).message } : x))));
+        .then((d) => alive && setCompares((v) => v.map((x) => (x.t === c.t ? { ...x, d, err: undefined, for: want } : x))))
+        .catch((e) => alive && setCompares((v) => v.map((x) => (x.t === c.t ? { ...x, err: (e as Error).message, for: want } : x))));
     }
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
