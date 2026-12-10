@@ -12,9 +12,8 @@ import time
 from typing import Any, Optional
 
 HOSTS = ("https://query2.finance.yahoo.com", "https://query1.finance.yahoo.com")
-# Yahoo answers 429 to a full browser string without a browser's cookies, but serves the short form.
-# Both are tried, on both servers, before giving up.
-UAS = ("Mozilla/5.0", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36")
+# One plain User-Agent, never a browser's: a refusal is taken as a refusal (no second try dressed as Chrome).
+UAS = ("Mozilla/5.0",)
 TIMEOUT = 8.0
 
 
@@ -25,7 +24,7 @@ class YahooUnavailable(ConnectionError):
 def _get(path: str, params: dict) -> dict:
     import httpx
     last: Optional[Exception] = None
-    down: set[str] = set()                      # servers that did not answer at all: another User-Agent will not help
+    down: set[str] = set()                      # servers that did not answer at all
     for host, ua in ((h, u) for u in UAS for h in HOSTS):
         if host in down:
             continue
