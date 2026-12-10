@@ -453,7 +453,11 @@ class Portfolio:
         px = self._closes(tickers + fx_cols, start)
         if px.empty:
             return {"base_currency": base, "mode": mode, "points": []}, None
-        px = px.sort_index().ffill()
+        # days some stock traded (as on the phone): a stock-market holiday where only the exchange rate moved is no point
+        traded = px[[t for t in tickers if t in px.columns]].notna().any(axis=1)
+        px = px.sort_index().ffill()[traded.reindex(px.sort_index().index, fill_value=False)]
+        if px.empty:
+            return {"base_currency": base, "mode": mode, "points": []}, None
         if mode == "actual":        # nothing is held before the first trade: those days are not shown
             px = px[px.index >= pd.Timestamp(min(r["date"] for r in txs))]
             if px.empty:

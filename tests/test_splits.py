@@ -78,8 +78,9 @@ def test_history_goes_back_past_a_recent_ipo(db, provider):
     pf.set_shares("NVDA", 3, avg_cost=100.0)
     h = pf.history((pd.Timestamp.today() - pd.Timedelta(days=60)).strftime("%Y-%m-%d"), mode="current")
     # Expected values from the test's own data (the fake has no stock prices on weekends, so dates depend on today).
-    df = seen["df"].sort_index().ffill()
-    first_any = df[["AAPL", "NVDA"]].notna().any(axis=1).idxmax()
+    raw = seen["df"].sort_index()
+    df = raw.ffill()[raw[["AAPL", "NVDA"]].notna().any(axis=1)]       # days a stock traded (no weekend points)
+    first_any = df.index[0]
     listed = df["NVDA"].first_valid_index()
     pts = {p["date"]: p["value"] for p in h["points"]}
     assert h["points"][0]["date"] == first_any.strftime("%Y-%m-%d")              # not cut at NVDA's listing
