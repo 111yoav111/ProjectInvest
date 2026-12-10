@@ -146,6 +146,7 @@ export function saveUniverse(env: Env, part: string, list: Listed[]): void {
   env.kv.set("universe", JSON.stringify({ at: { ...u.at, [part]: env.now() }, list: [...u.list.filter((x) => !mine(x[2]) && x[2] !== "tase"), ...list] }));
 }
 function tidy(m: MState, cfg: MarketConfig, now: number): void {
+  if (m.since !== cfg.since) { m.held = []; m.pending = []; }   // turned off and on, or other filters: nothing old comes later
   m.since = cfg.since;                             // new settings apply from now on; the day cursors go on (no day is left unread)
   for (const k of Object.keys(m.seen)) if (m.seen[k] < now - (k.startsWith("f4:") ? KEEP_F4 : KEEP_SEEN)) delete m.seen[k];
   for (const k of Object.keys(m.repeat)) if (!Array.isArray(m.repeat[k]) || m.repeat[k][0] < now - REPEAT) delete m.repeat[k];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MIN_GAP_MS, YRSS, flushNotes, inQuiet, queueNotes, quietNews, sameStory, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
+import { MIN_GAP_MS, YRSS, flushNotes, inQuiet, toYTx, queueNotes, quietNews, sameStory, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
   normTicker, officialItems, saveConfig, sideOf, stockLike, thousands, type Alert, type Config, type Env, type Note, type State } from "./watch";
 
 const T0 = Date.UTC(2026, 2, 10, 15);                   // a fixed day: nothing here reads the clock
@@ -136,6 +136,34 @@ const yTx = (name: string, text: string, date: string, rel = "Chief Executive Of
   ({ filerName: name, filerRelation: rel, transactionText: text, startDate: { fmt: date }, shares: { raw: 1000 }, value: { raw: 150000 } });
 
 describe("company insiders (read by the app, handed over)", () => {
+  it("the app's own insider rows (local/insiders) alert: each keeps its date, shares and value", async () => {
+    const f = fakeEnv(() => undefined);
+    saveConfig(f.env, cfg({ officials: false, insiders: true }));
+    expect(ingestInsiders(f.env, "NVDA", toYTx([]))).toBe(0);                 // first look
+    f.advance(3 * HOUR);
+    const rows = toYTx([{ kind: "buy", name: "JANE ROE", role: "Director", date: day(T0), shares: 2000, value: 300000 },
+      { kind: "award", name: "JOHN DOE", date: day(T0) }]);
+    expect(rows).toEqual([{ filerName: "JANE ROE", filerRelation: "Director", transactionText: "Purchase", startDate: { fmt: day(T0) },
+      shares: { raw: 2000 }, value: { raw: 300000 } }]);
+    expect(ingestInsiders(f.env, "NVDA", rows)).toBe(1);
+    // read by the app in quiet hours, and only insiders are on: the next background check tells it once they end
+    saveConfig(f.env, cfg({ officials: false, news: false, insiders: true, quiet: [22, 7], tz: 0 }));
+    f.advance(Date.UTC(2026, 2, 10, 23) - f.env.now());
+    expect(ingestInsiders(f.env, "NVDA", toYTx([{ kind: "sell", name: "JIM POE", date: day(T0), shares: 10, value: 1500 }]))).toBe(1);
+    expect(flushNotes(f.env)).toBeNull();
+    f.advance(8 * HOUR + 30 * MIN);                                          // 07:30
+    await check(f.env);
+    expect(f.notes.length).toBe(1);
+  });
+  it("what was queued just before quiet hours began is told when they end, not dropped as old", () => {
+    const f = fakeEnv(() => undefined, Date.UTC(2026, 2, 10, 21, 59));
+    saveConfig(f.env, cfg({ quiet: [22, 7], tz: 0 }));
+    queueNotes(f.env, [{ id: 1, title: "NVDA: Jane Doe bought", body: "" }]);
+    f.advance(2 * MIN);                                                      // the check ends at 22:01
+    expect(flushNotes(f.env)).toBeNull();
+    f.advance(9 * HOUR);                                                     // 07:01, 9 hours later
+    expect(flushNotes(f.env)?.title).toBe("NVDA: Jane Doe bought");
+  });
   it("first look silent, then new open-market buys and sells alert once", () => {
     const f = fakeEnv(() => undefined);
     saveConfig(f.env, cfg({ officials: false, insiders: true }));

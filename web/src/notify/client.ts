@@ -12,7 +12,7 @@ import { store } from "../local/storage";
 import { DEFAULT_MARKET, isUs, marketsOf, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
 import { contactOf } from "../local/insiders/sec";
 import { REFRESH_MS, buildExchange, buildUs } from "./universe";
-import type { Alert, CheckResult, Config, Status } from "./watch";
+import { toYTx, type Alert, type CheckResult, type Config, type Status } from "./watch";
 
 export const LABEL = "com.projectinvest.app.alerts";       // capacitor.config.ts BackgroundRunner.label
 export type NotifyPrefs = { enabled: boolean; holdings: boolean; watchlist: boolean; officials: boolean; insiders: boolean; news: boolean; follow: string[];
@@ -27,9 +27,11 @@ const OPEN_DELAY_MS = 5000;                                  // after the app op
 
 export async function getPrefs(): Promise<NotifyPrefs> {
   const p = { ...DEFAULT_PREFS, ...(await store.getJson<Partial<NotifyPrefs>>(KEY, {})) };
-  if (p.quiet === undefined) {                               // before quiet hours covered everything: the market alerts' own choice
+  if (p.quiet === undefined) {
+    // before quiet hours covered every alert they were the market alerts' own (on only when those were on): kept, once
     const m = await store.getJson<Partial<MarketPrefs>>(MKEY, {});
-    p.quiet = m.preset === "custom" && m.quiet !== undefined ? m.quiet : DEFAULT_MARKET.quiet;
+    p.quiet = !m.on ? null : m.preset === "custom" && m.quiet !== undefined ? m.quiet : DEFAULT_MARKET.quiet;
+    await store.setJson(KEY, p);
   }
   return p;
 }
@@ -125,6 +127,7 @@ async function secContact(): Promise<string> {
 /** The phone's next daylight-saving change (the background has no time zone data): found by the hour, a year ahead. */
 export function nextZoneChange(now: number): { at: number; tz: number } | undefined {
   const off = (t: number) => -new Date(t).getTimezoneOffset(), H = 3600000, here = off(now);
+  now = Math.floor(now / H) * H;                             // on the hour: the change is found at its hour, not up to 59 min late
   for (let d = 1; d <= 366; d++) {
     const t = now + d * 24 * H;
     if (off(t) === here) continue;
@@ -240,11 +243,7 @@ async function ingestHere(prefs: NotifyPrefs): Promise<void> {
   for (const t of due) {
     try {
       const c = await companyInsiders(t, contact);
-      // the same fields Yahoo sends, so the background's rules and memory apply unchanged
-      const transactions = c.insider_trades.filter((x) => x.kind === "buy" || x.kind === "sell").map((x) => ({ filerName: x.name,
-        filerRelation: x.role ?? undefined, transactionText: x.text ?? (x.kind === "buy" ? "Purchase" : "Sale"),   // SEC rows have no text: the kind says it startDate: { fmt: x.date }, shares: { raw: x.shares ?? 0 },
-        value: { raw: x.value ?? 0 } }));
-      await send("ingest", { ticker: t, transactions });
+      await send("ingest", { ticker: t, transactions: toYTx(c.insider_trades) });
       last[t] = Date.now();
     } catch { /* this stock again next time */ }
   }

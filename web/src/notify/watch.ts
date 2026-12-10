@@ -208,7 +208,7 @@ export function quietNews(found: Alert[], earlier: Alert[], names: Record<string
 // or the first one and "+N more" (a tap opens the Alerts page). A check cut short leaves the outbox for the next one.
 type Queued = Note & { at?: number; held?: boolean };
 const STALE_MS = 6 * 3600000;                      // a notification never shows up hours after its news
-const HELD_MS = 24 * 3600000;                      // except what waited for quiet hours to end: told that morning
+const HELD_MS = 36 * 3600000;                      // except what waited for quiet hours to end: told that morning
 /** Inside quiet hours (the phone's local time; `tz`/`tzNext` as sent by the app)? */
 export function inQuiet(now: number, cfg: { quiet?: [number, number] | null; tz?: number; tzNext?: { at: number; tz: number } } | null): boolean {
   if (!cfg?.quiet) return false;
@@ -226,7 +226,11 @@ export function queueNotes(env: Env, notes: Note[]): void {
 export const clearOutbox = (env: Env) => env.kv.set("outbox", "[]");
 export function flushNotes(env: Env): Note | null {
   const now = env.now();
-  if (inQuiet(now, loadConfig(env))) return null;  // quiet hours: the outbox waits; the first check after them tells it
+  if (inQuiet(now, loadConfig(env))) {             // quiet hours: the outbox waits; the first check after them tells it
+    const q = loadOutbox(env);                     // (and what was queued just before they began is kept for it too)
+    if (q.some((x) => !x.held)) env.kv.set("outbox", JSON.stringify(q.map((x) => ({ ...x, held: true }))));
+    return null;
+  }
   const q = loadOutbox(env).filter((x) => !x.at || now - x.at < (x.held ? HELD_MS : STALE_MS)).map(({ at: _at, held: _h, ...n }) => n as Note);
   if (!q.length) { if (env.kv.get("outbox") && env.kv.get("outbox") !== "[]") clearOutbox(env); return null; }
   const more = q.length - 1;
@@ -347,6 +351,12 @@ async function officials(env: Env, s: State, cfg: Config, now: number, run: Offi
 // ---------------------------------------------------------------- company insiders (Form 4, read by the app)
 export type YTx = { shares?: { raw?: number }; value?: { raw?: number }; transactionText?: string; filerName?: string; filerRelation?: string;
   startDate?: { raw?: number; fmt?: string } };
+/** The app's insider rows (local/insiders) in the fields Yahoo sends, so the background's rules and memory apply unchanged. */
+export function toYTx(rows: { kind: string; name: string; role?: string | null; text?: string | null; date: string; shares?: number | null; value?: number | null }[]): YTx[] {
+  return rows.filter((x) => x.kind === "buy" || x.kind === "sell").map((x) => ({ filerName: x.name, filerRelation: x.role ?? undefined,
+    transactionText: x.text ?? (x.kind === "buy" ? "Purchase" : "Sale"),     // SEC rows have no text: the kind says it
+    startDate: { fmt: x.date }, shares: { raw: x.shares ?? 0 }, value: { raw: x.value ?? 0 } }));
+}
 export const titleCase = (x: string) => x.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 /** Open-market buys and sells only (awards, option exercises, gifts and tax withholding are pay or paperwork). */
 export function sideOf(text: string): "bought" | "sold" | null {
@@ -505,7 +515,10 @@ export async function check(env: Env, opts: { budgetMs?: number; perRun?: number
   const cfg = loadConfig(env), mcfg = loadMarketConfig(env);
   const mine = !!cfg && cfg.enabled && cfg.tickers.length > 0 && (cfg.officials || cfg.news);
   const market = opts.market !== false && !!mcfg?.on && mcfg.markets.length > 0;
-  if (!mine && !market) return { ...loadState(env).status, alerts: 0 };          // "Check now" with only the market on: nothing to do
+  if (!mine && !market) {                          // "Check now" with only the market on, or only insiders: nothing to read,
+    flushNotes(env);                               // but what the app's insiders queued in quiet hours is told now
+    return { ...loadState(env).status, alerts: 0 };
+  }
   const start = env.now(), lease = Number(env.kv.get("lease") ?? 0), last = Number(env.kv.get("lastRun") ?? 0);
   if (lease > 0 && start >= lease && start - lease < LEASE_MS) return { ...loadState(env).status, alerts: 0, busy: true };
   // the alarm's check and the hourly backup: one check, not two in a row (and never two notifications minutes apart)
