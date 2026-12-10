@@ -3,6 +3,10 @@ import { categoryOf, feedOf, lineOf, search, summaryOf } from "./feed";
 import type { MAlert } from "./market";
 import type { Alert } from "./watch";
 
+// "today" in these tests is a fixed UTC day; the phone uses its own zone (dayOf), so the run must not depend on
+// the machine's (at 15:00 UTC it is already tomorrow in Tokyo). Node reads TZ again when it is set.
+process.env.TZ = "UTC";
+
 const T = Date.UTC(2026, 10, 23, 15);
 const mine: Alert[] = [
   { id: "n:1", at: T, ticker: "NVDA", kind: "news", title: "NVDA: Nvidia reinstates Jensen Huang as CEO", body: "Reuters · leadership", url: "https://n/1", topic: "leadership" },

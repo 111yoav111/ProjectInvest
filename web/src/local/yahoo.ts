@@ -307,7 +307,8 @@ export async function splits(ticker: string): Promise<[string, number][]> {
   const res = await chart(ticker, "range=max&interval=3mo&events=split");
   return Object.values(res.events?.splits ?? {})
     .filter((s) => s.numerator > 0 && s.denominator > 0 && s.numerator !== s.denominator)
-    .map((s): [string, number] => [new Date(s.date * 1000).toISOString().slice(0, 10), s.numerator / s.denominator])
+    // the exchange's own day (as the PC's yfinance gives it): Sydney's or Auckland's morning is still yesterday in UTC
+    .map((s): [string, number] => [new Date((s.date + (res.meta.gmtoffset ?? 0)) * 1000).toISOString().slice(0, 10), s.numerator / s.denominator])
     .sort((a, b) => (a[0] < b[0] ? -1 : 1));
 }
 
@@ -318,7 +319,7 @@ export async function dividends(ticker: string): Promise<[string, [string, numbe
   const cur = normCurrency(res.meta.currency, null)[0];
   const list = Object.values(res.events?.dividends ?? {})
     .filter((d) => d.amount > 0 && Number.isFinite(d.amount))
-    .map((d): [string, number] => [new Date(d.date * 1000).toISOString().slice(0, 10), normCurrency(res.meta.currency, d.amount)[1]!])
+    .map((d): [string, number] => [new Date((d.date + (res.meta.gmtoffset ?? 0)) * 1000).toISOString().slice(0, 10), normCurrency(res.meta.currency, d.amount)[1]!])
     .sort((a, b) => (a[0] < b[0] ? -1 : 1));
   return [cur, list];
 }
