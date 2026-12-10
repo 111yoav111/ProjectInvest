@@ -167,16 +167,64 @@ def test_other_keys_stay_away_from_a_cli_and_ollama_host_forms():
     assert agents._ollama_url("0.0.0.0:11434") == "http://127.0.0.1:11434"
     assert agents._ollama_url("https://box:1/") == "https://box:1" and agents._ollama_url(None) == "http://127.0.0.1:11434"
 
-def test_ollama_status_lists_the_models_already_there_and_one_of_them_connects(db, monkeypatch):
-    monkeypatch.setattr(agents, "_ollama_models", lambda timeout=1.5: ["llama3.1:8b", "mistral-nemo:latest"])
+def test_ollama_is_used_as_it_is_and_nothing_is_downloaded(db, monkeypatch):
+    from invest import ai_setup
+    monkeypatch.setattr(agents, "_ollama_models", lambda base, timeout=1.5: ["llama3.1:8b", "richardyoung/qwen3-14b-abliterated:latest"])
     st = agents.provider_status("ollama", get_settings(db))
-    assert st["running"] and not st["ready"] and st["models"] == ["llama3.1:8b", "mistral-nemo:latest"]
-    assert st["connect"] == "ollama pull qwen3"                 # the default is not there yet
-    update_settings(db, {"agent": {"models": {"ollama": "llama3.1:8b"}}})
-    assert agents.provider_status("ollama", get_settings(db))["ready"]
+    assert st["running"] and not st["ready"] and st["connect"] is None and st["model"] == ""
+    assert st["models"] == ["llama3.1:8b", "richardyoung/qwen3-14b-abliterated:latest"]
+    assert ai_setup.connect(db, "ollama") == {"state": "pick"} and not ai_setup._jobs      # no download job
+    update_settings(db, {"agent": {"models": {"ollama": "richardyoung/qwen3-14b-abliterated:latest"}}})
+    st = agents.provider_status("ollama", get_settings(db))
+    assert st["ready"] and st["model"] == "richardyoung/qwen3-14b-abliterated:latest"
 
 
-def test_ollama_not_running_has_no_models(db, monkeypatch):
-    monkeypatch.setattr(agents, "_ollama_models", lambda timeout=1.5: None)
+def test_ollama_with_one_model_uses_it_and_one_that_does_not_answer_says_so(db, monkeypatch):
+    from invest import ai_setup
+    monkeypatch.setattr(agents, "_ollama_models", lambda base, timeout=1.5: ["mistral-nemo:latest"])
+    assert ai_setup.connect(db, "ollama") == {"state": "ready"}
+    assert agents.model_of("ollama", get_settings(db)) == "mistral-nemo:latest"
+    monkeypatch.setattr(agents, "_ollama_models", lambda base, timeout=1.5: None)
     st = agents.provider_status("ollama", get_settings(db))
-    assert not st["running"] and st["models"] == []
+    assert not st["running"] and not st["ready"] and st["models"] == [] and "does not answer" in st["reason"]
+    assert ai_setup.connect(db, "ollama")["state"] == "offline"
+
+
+def test_ollama_address_from_settings(db, monkeypatch):
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    assert agents.ollama_base(get_settings(db)) == "http://127.0.0.1:11434"
+    update_settings(db, {"agent": {"ollama_url": "other-pc.local:11434"}})
+    assert agents.ollama_base(get_settings(db)) == "http://other-pc.local:11434"
+    import pytest
+    for bad in ("http://x:1/; rm -rf ~", "ftp://box:1", "a b:1"):
+        with pytest.raises(ValueError):
+            update_settings(db, {"agent": {"ollama_url": bad}})
+
+
+def test_a_missing_cli_is_never_installed_only_its_command_shown(db, monkeypatch):
+    from invest import ai_setup
+    monkeypatch.setattr(agents, "cli_bin", lambda pid: None)
+    r = ai_setup.connect(db, "gemini")
+    assert r["state"] == "manual" and r["command"].startswith("npm install -g") and "gemini" not in ai_setup._jobs
+
+
+def test_ollama_chat_uses_its_own_api_with_thinking_off_and_retries_without_it(db):
+    update_settings(db, {"agent": {"provider": "ollama", "models": {"ollama": "llama3.1:8b"}}})
+    s = get_settings(db)
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        seen.append((req.url.path, body.get("think", "-"), body["stream"]))
+        if body.get("think") is not None:
+            return httpx.Response(400, json={"error": "\"llama3.1:8b\" does not support thinking"})
+        if len([x for x in seen if x[1] == "-"]) == 1:
+            return httpx.Response(200, json={"message": {"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "read_file", "arguments": {"path": "README.md"}}}]}})
+        return httpx.Response(200, json={"message": {"role": "assistant", "content": "Done."}})
+
+    async def go():
+        return [e async for e in agents.loop("ollama", s, "BRIEF", [], "hi", {}, transport=httpx.MockTransport(handler))]
+    evs = asyncio.run(go())
+    assert evs == [{"type": "tool", "label": "Reading a file"}, {"type": "text", "text": "Done."}]
+    assert seen[0] == ("/api/chat", False, False) and seen[1] == ("/api/chat", "-", False) and seen[2][1] == "-"

@@ -58,7 +58,8 @@ You need:
 - **Git** from [git-scm.com](https://git-scm.com/download/win), to clone the project. It also brings Git Bash,
   which Claude Code uses on Windows for the advisor's tools.
 - For the advisor: an AI to run it. `start.py` offers to connect one the first time (Claude Code, ChatGPT,
-  Gemini, Ollama or an API key) and does the install and sign-in for you.
+  Gemini, Ollama or an API key) and does the sign-in for you. It never installs anything: a program that is
+  missing gets the command to install it yourself.
 
 `start.bat --dev` adds the Vite dev server with hot reload. No PowerShell scripts are involved, so no execution
 policy gets in the way. Everything else works as on Linux: the data folder is `data\` in the project (or `%INVEST_DATA_DIR%`), and the
@@ -333,14 +334,17 @@ claude            # in this folder, then:  /invest analyze NVDA
 | Claude (default) | Claude Code CLI | your Claude subscription, no API key | yes |
 | ChatGPT | OpenAI Codex CLI | your ChatGPT subscription, no API key | when the CLI offers it |
 | Gemini | Gemini CLI | your Google account, no API key | yes |
-| Ollama | a model on your PC | none, free and private | no |
+| Ollama | your running Ollama (this PC or another) | none, free and private | no |
 | OpenAI / Gemini / Anthropic API | the app's own tool loop | an API key (pay per use; Gemini has a free tier) | no |
 
-Connecting takes one step. The first time you run `start.py`, it asks which one to use and installs it and signs
-you in right in the terminal: a browser page for ChatGPT, the CLI's own sign-in for Claude and Gemini, a model
-download for Ollama, or a hidden prompt for a key. Or later, on the Advisor page or in Settings > Advisor, press a
-tile: ChatGPT's sign-in opens in the browser by itself, and Ollama's model downloads. Claude and Gemini show the one
-command to run, and the API choices show their key link and a paste box. Every choice gets the same advisor
+Connecting takes one step. The first time you run `start.py`, it asks which one to use and signs you in right in
+the terminal: a browser page for ChatGPT, the CLI's own sign-in for Claude and Gemini, a list of Ollama's models, or
+a hidden prompt for a key. Or later, on the Advisor page or in Settings > Advisor, press a tile: ChatGPT's sign-in
+opens in the browser by itself, Claude and Gemini show the one command to run, and the API choices show their key
+link and a paste box. The app never installs or downloads anything: a missing program gets the command to run
+yourself. Ollama is used as it is: the one running on this PC, or on another PC at the address you set under it
+(that Ollama must listen on the network, `OLLAMA_HOST=0.0.0.0`, and allow port 11434), with one of the models it
+already has, picked from its list; "Thinking" lets the model think before it answers (off = `--think=false`). Every choice gets the same advisor
 instructions and data tools. Claude Code is limited by its permission list. Codex and Gemini run in their own sandbox
 in the project folder. The tool loop can only run the data tools, read the advisor's files, write report drafts and
 open https pages. API keys are kept in your data folder (or read from `OPENAI_API_KEY` / `GEMINI_API_KEY` /

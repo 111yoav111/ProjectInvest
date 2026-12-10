@@ -39,10 +39,8 @@ PROVIDERS: dict[str, dict[str, Any]] = {
               "install": "npm install -g @openai/codex", "login": "codex login", "web": True, "signup": "https://chatgpt.com"},
     "gemini": {"name": "Gemini", "via": "Gemini CLI (your Google account)", "kind": "cli", "bin": "gemini",
                "install": "npm install -g @google/gemini-cli", "login": "gemini", "web": True, "signup": "https://gemini.google.com"},
-    "ollama": {"name": "Ollama", "via": "Ollama on this PC (free, private, local)", "kind": "loop", "web": False,
-               "install": {"linux": "curl -fsSL https://ollama.com/install.sh | sh", "darwin": "brew install ollama",
-                           "win32": "winget install Ollama.Ollama"},
-               "login": "ollama pull {model}", "signup": "https://ollama.com/download", "model": "qwen3"},
+    "ollama": {"name": "Ollama", "via": "Your running Ollama (free, private, local)", "kind": "loop", "web": False,
+               "signup": "https://ollama.com/download", "model": "qwen3"},      # used as it is: nothing is installed or downloaded
     "openai_api": {"name": "OpenAI API", "via": "OpenAI API key (pay per use)", "kind": "loop", "web": False,
                    "env": "OPENAI_API_KEY", "base": "https://api.openai.com/v1", "model": "gpt-5-mini",
                    "signup": "https://platform.openai.com/api-keys"},
@@ -64,7 +62,10 @@ def _ollama_url(v: Optional[str]) -> str:
     return v.replace("://0.0.0.0", "://127.0.0.1").rstrip("/")
 
 
-OLLAMA = _ollama_url(os.environ.get("OLLAMA_HOST"))
+def ollama_base(settings: Optional[dict] = None) -> str:
+    """Where Ollama answers: the address set in Settings (Ollama on another PC), else OLLAMA_HOST, else this PC."""
+    saved = str(((settings or {}).get("agent") or {}).get("ollama_url") or "").strip()
+    return _ollama_url(saved or os.environ.get("OLLAMA_HOST"))
 
 
 def _windows() -> bool:
@@ -100,11 +101,11 @@ def _key(pid: str, settings: dict) -> str:
     return (os.environ.get(p.get("env", "")) or "").strip() or str((settings.get("agent", {}).get("keys") or {}).get(pid) or "").strip()
 
 
-def _ollama_models(timeout: float = 1.5) -> Optional[list[str]]:
-    """Models installed in Ollama, or None when Ollama is not running."""
+def _ollama_models(base: str, timeout: float = 1.5) -> Optional[list[str]]:
+    """Models Ollama already has, or None when it does not answer. The app never downloads one: it uses what is there."""
     import httpx
     try:
-        r = httpx.get(f"{OLLAMA}/api/tags", timeout=timeout)
+        r = httpx.get(f"{base}/api/tags", timeout=timeout)
         return [m.get("name", "") for m in (r.json().get("models") or [])] if r.status_code == 200 else None
     except Exception:
         return None
@@ -220,7 +221,6 @@ def model_for(pid: str, settings: dict, mode: str) -> str:
 def provider_status(pid: str, settings: dict, quick: bool = False) -> dict:
     """Is this provider ready? With what to run (or open) to connect it when not."""
     p = PROVIDERS[pid]
-    plat = "win32" if _windows() else sys.platform if sys.platform in ("darwin",) else "linux"
     out: dict[str, Any] = {"id": pid, "name": p["name"], "via": p["via"], "web_search": p["web"], "signup": p.get("signup"),
                            "mode_models": {m: model_for(pid, settings, m) for m in MODES},
                            "mode_defaults": {m: MODE_MODELS.get(pid, {}).get(m) or "" for m in MODES}}
@@ -232,14 +232,15 @@ def provider_status(pid: str, settings: dict, quick: bool = False) -> dict:
                    **({"reason": "sign-in expired"} if found and signed is False else {}),
                    then=LOGIN_HINT.get(pid))
     elif pid == "ollama":
-        models = _ollama_models()
+        # Uses the Ollama that is already running (here or at the address in Settings) and a model it already has.
+        base = ollama_base(settings)
+        models = _ollama_models(base)
         m = model_of(pid, settings)
-        has = models is not None and any(x == m or x.split(":")[0] == m.split(":")[0] for x in models)
-        inst = p["install"][plat]
-        out.update(installed=models is not None or bool(shutil.which("ollama")), running=models is not None, model=m,
-                   models=sorted(models or []),        # already on this PC: one can be used instead of downloading the default
-                   ready=bool(has), connect=None if has else (f"ollama pull {m}" if models is not None or shutil.which("ollama")
-                                                             else f"{inst} && ollama pull {m}"))
+        has = models is not None and any(x == m or x == f"{m}:latest" for x in models)
+        out.update(installed=models is not None, running=models is not None, model=m if has else "",
+                   models=sorted(models or []), address=base, think=bool(settings["agent"].get("ollama_think")),
+                   ready=bool(has), connect=None,
+                   **({} if models is not None else {"reason": f"Ollama does not answer at {base}"}))
     else:
         has = bool(_key(pid, settings))
         out.update(installed=True, ready=has, model=model_of(pid, settings), key_env=p["env"],
@@ -625,7 +626,7 @@ async def loop(pid: str, settings: dict, brief: str, history: list[dict], messag
     """A plain tool-calling loop over an OpenAI-compatible chat API (Ollama's, OpenAI's, Gemini's and Anthropic's)."""
     import httpx
     p = PROVIDERS[pid]
-    base = f"{OLLAMA}/v1" if pid == "ollama" else p["base"]
+    base = ollama_base(settings) if pid == "ollama" else p["base"]
     key = "ollama" if pid == "ollama" else _key(pid, settings)
     if not key:
         yield {"type": "error", "message": f"No {p['name']} key: set {p.get('env')} or paste it in Settings > Advisor."}
@@ -637,14 +638,23 @@ async def loop(pid: str, settings: dict, brief: str, history: list[dict], messag
             yield ev
         return
     msgs: list[dict] = [{"role": "system", "content": brief + LOOP_NOTE}, *history, {"role": "user", "content": message}]
+    # Ollama: its own chat API, which takes "think" (thinking on or off, as `ollama run --think=false`); a model that
+    # cannot think refuses the field, so it is then sent without it.
+    think: Optional[bool] = bool(settings["agent"].get("ollama_think")) if pid == "ollama" else None
     async with httpx.AsyncClient(timeout=300, transport=transport) as client:
         for _ in range(max_steps):
-            r = await client.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key}"},
-                                  json={"model": model or model_of(pid, settings), "messages": msgs, "tools": TOOLS})
+            body = {"model": model or model_of(pid, settings), "messages": msgs, "tools": TOOLS}
+            if pid == "ollama":
+                r = await client.post(f"{base}/api/chat", json={**body, "stream": False, **({} if think is None else {"think": think})})
+                if r.status_code == 400 and think is not None and "think" in r.text.lower():
+                    think = None
+                    r = await client.post(f"{base}/api/chat", json={**body, "stream": False})
+            else:
+                r = await client.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=body)
             if r.status_code != 200:
                 yield {"type": "error", "message": f"{p['name']}: HTTP {r.status_code} {r.text[:240]}"}
                 return
-            m = ((r.json().get("choices") or [{}])[0]).get("message") or {}
+            m = (r.json().get("message") or {}) if pid == "ollama" else (((r.json().get("choices") or [{}])[0]).get("message") or {})
             calls = m.get("tool_calls") or []
             text = str(m.get("content") or "").strip()
             text = re.sub(r"<think>[\s\S]*?</think>", "", text).strip()       # local reasoning models' thinking
@@ -662,7 +672,8 @@ async def loop(pid: str, settings: dict, brief: str, history: list[dict], messag
                 evs, res = await _call(fn.get("name", ""), args, env, edits, unattended)
                 for ev in evs:
                     yield ev
-                msgs.append({"role": "tool", "tool_call_id": c.get("id") or fn.get("name"), "content": res})
+                msgs.append({"role": "tool", "tool_call_id": c.get("id") or fn.get("name"), "content": res,
+                             **({"tool_name": fn.get("name", "")} if pid == "ollama" else {})})
     yield {"type": "error", "message": f"Stopped after {max_steps} steps."}
 
 

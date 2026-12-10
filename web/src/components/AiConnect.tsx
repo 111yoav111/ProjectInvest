@@ -1,6 +1,7 @@
-// The advisor's AI (PC): pick one and connect it with one click. A ChatGPT sign-in opens the browser by itself and an
-// Ollama model downloads; Claude Code and Gemini CLI sign in inside their own screen, so they get the one command to
-// run; an API key gets its link and a box to paste it. Shown on the Advisor page while nothing is connected, and in
+// The advisor's AI (PC): pick one and connect it with one click. A ChatGPT sign-in opens the browser by itself; Claude
+// Code and Gemini CLI sign in inside their own screen, so they get the one command to run; an API key gets its link and
+// a box to paste it; Ollama is used as it is (running here or at another address, with a model it already has). The app
+// never installs or downloads anything: a missing program gets the command to run yourself. Shown on the Advisor page while nothing is connected, and in
 // Settings to switch.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { getBackend, ServerBackend } from "../api";
@@ -9,10 +10,10 @@ import { extLink } from "../safe";
 
 type Mode = "quick" | "chart" | "map" | "full";
 type Prov = { id: string; name: string; via: string; ready: boolean; reason?: string; installed?: boolean; web_search: boolean; model?: string; signup?: string;
-  models?: string[];                 // Ollama: the models already on this PC
+  models?: string[]; address?: string; think?: boolean;      // Ollama: the models it has, where it answers, thinking on/off
   mode_models?: Record<Mode, string>; mode_defaults?: Record<Mode, string> };
 const MODES: [Mode, string][] = [["quick", "Quick ask"], ["chart", "Chart"], ["map", "Map"], ["full", "Full scan"]];
-type Conn = { state: "ready" | "running" | "done" | "failed" | "terminal" | "manual" | "key" | "none"; command?: string; link?: string; log?: string; then?: string | null };
+type Conn = { state: "ready" | "running" | "done" | "failed" | "terminal" | "manual" | "key" | "none" | "pick" | "offline"; command?: string; link?: string; log?: string; then?: string | null; reason?: string };
 const srv = () => getBackend() as ServerBackend;
 
 function Copy({ text }: { text: string }) {
@@ -59,12 +60,6 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
       else { await load(); checkChatStatus(); }
     }, missed ? 3000 : 1500);
   }, [load]);
-  const pickModel = async (m: string) => {
-    window.clearTimeout(timer.current);
-    await srv().req("PATCH", "/api/settings", { agent: { models: { [active]: m } } });
-    setConn(null); setModel(m);
-    await load(); checkChatStatus();
-  };
 
   const connect = async (pid: string) => {
     window.clearTimeout(timer.current);
@@ -87,9 +82,6 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
   if (!list) return null;
   const cur = list.find((p) => p.id === active);
   const link = conn?.log?.match(/https:\/\/\S+/)?.[0];
-  // The last line the command printed (Ollama: "pulling 5a6f…: 42% … 2.1 GB/5.2 GB"), as progress while it runs.
-  const progress = conn?.state === "running" ? (conn.log ?? "").split(/[\r\n]+/).map((l) => l.trim()).filter((l) => l && !l.startsWith("$ ")).pop()?.replace(/[▕▏█▉▊▋▌▍▎ ]{4,}/g, " ").slice(0, 110) : undefined;
-  const own = cur?.id === "ollama" && !cur.ready ? (cur.models ?? []) : [];
 
   return (
     <div className={`ai-connect ${compact ? "compact" : ""}`}>
@@ -105,18 +97,19 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
       </div>
       {cur && (
         <div className="ai-state" aria-live="polite">
-          {cur.ready && (!conn || conn.state === "ready" || conn.state === "done") ? (
+          {cur.id === "ollama" ? (
+            <OllamaPanel p={cur} offline={conn?.state === "offline"} onChanged={async () => { setConn(null); await load(); checkChatStatus(); }} />
+          ) : cur.ready && (!conn || conn.state === "ready" || conn.state === "done") ? (
             <span className="up">{cur.name} is connected{cur.web_search ? "" : " (no web search: data tools and pages it opens)"}.</span>
           ) : cur.reason && !conn ? (
             <span className="down">{cur.name}: {cur.reason}. <button type="button" className="link" onClick={() => connect(cur.id)}>Reconnect</button></span>
           ) : conn?.state === "running" ? (
-            <span><span className="spinner" /> {cur.id === "ollama" ? `Downloading ${cur.model || "the model"} (several GB: this can take a while)…` : `Connecting ${cur.name}…`}
-              {link && <> <a {...extLink(link)}>Open the sign-in page</a></>}
-              {progress && <span className="small muted" style={{ display: "block", marginTop: 4, fontFamily: "ui-monospace, monospace", overflowWrap: "anywhere" }}>{progress}</span>}</span>
+            <span><span className="spinner" /> Connecting {cur.name}…{link && <> <a {...extLink(link)}>Open the sign-in page</a></>}</span>
           ) : conn?.state === "terminal" ? (
             <>Run this once in a terminal{conn.then ? <>, then <b>{conn.then}</b></> : ""}, and come back:<Copy text={conn.command ?? ""} /></>
           ) : conn?.state === "manual" ? (
-            <>Install it: <a {...extLink(conn.link)}>{conn.link}</a>{conn.command && <Copy text={conn.command} />}</>
+            <>{cur.name} is not installed. The app does not install programs: if you want it, install it yourself (it needs
+              Node.js, <a {...extLink(conn.link)}>{conn.link}</a>) with this command, then click {cur.name} again:{conn.command && <Copy text={conn.command} />}</>
           ) : conn?.state === "key" || (!cur.ready && cur.id.endsWith("_api")) ? (
             <div className="ai-keyrow">
               <a className="btn sm" {...extLink(conn?.link ?? cur.signup)}>Get a key ↗</a>
@@ -130,15 +123,8 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
           ) : (
             <button type="button" className="btn primary" onClick={() => connect(cur.id)}>Connect {cur.name}</button>
           )}
-          {own.length > 0 && (
-            <div className="small" style={{ marginTop: 8 }}>
-              <span className="muted">Or use a model already on this PC (it needs tool use, e.g. qwen3, llama3.1, mistral-nemo):</span>
-              <div className="chips" style={{ marginTop: 6 }}>{own.slice(0, 12).map((m) => (
-                <button key={m} type="button" className="chip" onClick={() => pickModel(m)}>{m}</button>))}</div>
-            </div>
-          )}
-          {!compact && cur.mode_models && <ModeModels key={cur.id} p={cur} onSaved={load} />}
-          {cur.model != null && cur.model !== "" && !compact && (
+          {!compact && cur.mode_models && cur.id !== "ollama" && <ModeModels key={cur.id} p={cur} onSaved={load} />}
+          {cur.model != null && cur.model !== "" && !compact && cur.id !== "ollama" && (
             <div className="row" style={{ marginTop: 8 }}>
               <label htmlFor={modelId} className="small muted" style={{ alignSelf: "center" }}>Model</label>
               <input id={modelId} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={model} onChange={(e) => setModel(e.target.value)} onBlur={saveModel} style={{ maxWidth: 220 }} />
@@ -182,4 +168,49 @@ function saved(p: Prov): Partial<Record<Mode, string>> {
     if (cur && cur !== (p.mode_defaults?.[m] ?? "")) out[m] = cur;
   }
   return out;
+}
+
+/** Ollama, used as it is: where it answers (this PC, or another PC's address), which of its models answers, and whether
+ *  the model thinks first (off = like `ollama run --think=false`). Nothing is downloaded: the list is what Ollama has. */
+function OllamaPanel({ p, offline, onChanged }: { p: Prov; offline: boolean; onChanged: () => Promise<void> }) {
+  const id = useId();
+  const [addr, setAddr] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [think, setThink] = useState(!!p.think);             // shown at once; the saved value follows
+  useEffect(() => setThink(!!p.think), [p.think]);
+  const save = async (agent: Record<string, unknown>) => {
+    setErr(null);
+    try { await srv().req("PATCH", "/api/settings", { agent }); await onChanged(); }
+    catch (e) { setErr((e as Error).message); }
+  };
+  const models = p.models ?? [];
+  const running = !!p.installed && !offline;       // installed = Ollama answered at its address
+  return (
+    <div className="ai-ollama">
+      {p.ready ? <span className="up">Ollama is connected: {p.model} (no web search: data tools and pages it opens).</span>
+        : !running ? <span className="down">Ollama does not answer at {p.address}. Start Ollama there, or set the address of one on another PC below.</span>
+        : !models.length ? <span className="down">Ollama at {p.address} has no models. Add one with Ollama yourself, then click Ollama again.</span>
+        : <span>Pick one of Ollama's models (one that can use tools, e.g. qwen3, llama3.1, mistral-nemo):</span>}
+      {models.length > 0 && (
+        <div className="row" style={{ marginTop: 8, alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+          <label htmlFor={`${id}-m`} className="small muted">Model</label>
+          <select id={`${id}-m`} value={p.model ?? ""} onChange={(e) => e.target.value && save({ models: { ollama: e.target.value } })} style={{ maxWidth: 360 }}>
+            {!p.model && <option value="">Choose…</option>}
+            {models.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+          <label className="check small" style={{ margin: 0 }} title="Let the model think before it answers: better on hard questions, slower. Off = like ollama run --think=false">
+            <input type="checkbox" checked={think} onChange={(e) => { setThink(e.target.checked); void save({ ollama_think: e.target.checked }); }} /> Thinking</label>
+        </div>
+      )}
+      <div className="row" style={{ marginTop: 8, alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+        <label htmlFor={`${id}-a`} className="small muted">Address</label>
+        <input id={`${id}-a`} value={addr} placeholder={p.address ?? "http://127.0.0.1:11434"} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+               inputMode="url" onChange={(e) => setAddr(e.target.value)} style={{ maxWidth: 260 }} />
+        <button type="button" className="btn sm" disabled={!addr.trim()} onClick={() => save({ ollama_url: addr.trim() }).then(() => setAddr(""))}>Use</button>
+        <button type="button" className="btn sm ghost" onClick={() => save({ ollama_url: "" })} title="Back to Ollama on this PC">This PC</button>
+      </div>
+      <p className="small muted" style={{ margin: "6px 0 0" }}>Another PC: its Ollama must listen on the network (OLLAMA_HOST=0.0.0.0) and its firewall allow port 11434 from this PC.</p>
+      {err && <p className="small down" role="alert">{err}</p>}
+    </div>
+  );
 }

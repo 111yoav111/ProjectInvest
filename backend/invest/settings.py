@@ -48,6 +48,8 @@ DEFAULTS: dict[str, Any] = {
         "models": {},
         "mode_models": {},                 # {provider: {quick, chart, map, full}}; empty = the defaults in agents.MODE_MODELS
         "keys": {},
+        "ollama_url": "",                  # Ollama's address; "" = OLLAMA_HOST or this PC (127.0.0.1:11434). Another PC: http://host:11434
+        "ollama_think": False,             # let an Ollama model think before answering (slower); off = like `ollama run --think=false`
         "setup_skipped": False,            # "don't ask again" in start.py's AI setup
     },
     # Insiders tab. Both are the user's own choice; nothing is filled in for them.
@@ -137,6 +139,11 @@ def update_settings(db: DB, patch: dict) -> dict:
                                                                       or (x and not re.match(r"^[\w.:/-]{1,80}$", x))
                                                                       for k, x in v.items()) for v in mm.values()):
         raise ValueError("agent.mode_models: {provider: {quick|chart|map|full: model name}} (letters, digits and . : / - _)")
+    ou = merged["agent"].get("ollama_url")
+    if not isinstance(ou, str) or (ou.strip() and not re.match(r"^(https?://)?[A-Za-z0-9.\-]{1,253}(:\d{1,5})?/?$", ou.strip())):
+        raise ValueError("Ollama address: a host and port, e.g. my-pc:11434 or http://my-pc.local:11434")
+    if not isinstance(merged["agent"].get("ollama_think"), bool):
+        raise ValueError("agent.ollama_think must be true or false")
     email = str(merged["sources"].get("sec_contact_email") or "").strip()
     if email and not re.match(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$", email):
         raise ValueError("SEC contact email does not look like an email address")
