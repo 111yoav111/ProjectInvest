@@ -191,7 +191,7 @@ def test_quote_tool_is_live_and_flags_missing(cli):
     code, res = cli("quote", "aapl", "NOPE")
     assert code == 0 and res["quotes"]["AAPL"]["price"] == 200.0 and res["missing"] == ["NOPE"]
     code, res = cli("now")
-    assert res["today"] and res["us_market"] in ("open", "pre", "post", "closed")
+    assert res["today"] and res["us_market"] in ("open", "pre", "post", "night", "closed")
 
 
 def test_freshness_flags_old_quarters_and_past_earnings():
