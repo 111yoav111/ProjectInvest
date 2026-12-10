@@ -32,7 +32,7 @@ a { color: var(--accent); }
 .topbar { display: flex; align-items: center; gap: 24px; height: 60px; border-bottom: 1px solid var(--border); margin-bottom: 24px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: 0.2px; }
 .brand-mark { width: 22px; height: 22px; }
-.tabs { display: flex; gap: 4px; }
+.tabs { display: flex; gap: 4px; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }   /* a narrow window scrolls the tabs, not the page */
 .tab { background: none; border: 0; padding: 8px 14px; border-radius: 8px; color: var(--text-2); cursor: pointer; }
 .tab:hover { background: var(--surface); color: var(--text); }
 .tab.active { background: var(--surface-2); color: var(--text); }
@@ -597,7 +597,7 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 .pro { display: flex; flex-direction: column; height: calc(100vh - 108px); height: calc(100dvh - 108px); min-height: 520px; background: var(--page); }
 .pro:fullscreen { height: 100vh; height: 100dvh; padding: 8px; }
 .pro-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 8px; }
-.pro-bar > * { flex: 0 0 auto; }
+.pro-bar > * { flex: 0 1 auto; min-width: 0; max-width: 100%; }   /* a narrow window wraps the toolbar, never the page */
 .pro-bar .range-pick { margin: 0; width: auto; }
 .pro-bar select { width: auto; }
 .pro-bar .spacer { flex: 1 1 auto; }
@@ -1542,7 +1542,7 @@ tr:focus-within .row-actions { opacity: 1; }
 .pl-chip.add { padding: 6px 12px; cursor: pointer; color: var(--accent); }
 .pl-x { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 10px 0 0; font-size: 15px; }
 .pl-x:hover { color: var(--text); }
-.pl-modes { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 3px; gap: 2px; }
+.pl-modes { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 3px; gap: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .pl-modes button { background: none; border: 0; padding: 6px 12px; border-radius: 7px; color: var(--text-2); cursor: pointer; }
 .pl-modes button.on { background: var(--surface-3); color: var(--text); }
 .pl-main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }

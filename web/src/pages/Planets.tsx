@@ -104,7 +104,9 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   const data = load?.state === "ready" ? load : null;
   const members = useMemo(() => data?.members ?? [], [data]);
   const byT = useMemo(() => new Map(members.map((m) => [m.t, m])), [members]);
-  const mine = useMemo(() => new Set(holdings.map((h) => h.ticker)), [holdings]);
+  const mineKey = holdings.map((h) => h.ticker).join(",");
+  // keyed on the tickers: each price poll brings a new holdings array, and the dot layer must not redraw for it
+  const mine = useMemo(() => new Set(mineKey ? mineKey.split(",") : []), [mineKey]);
   // the portfolio on its own: dots sized by what the user holds (as on the Allocation pie); any other planet: market cap
   const byHolding = planet.spec.portfolio && !planet.spec.markets.length && !planet.spec.tickers.length;
   const sized = useMemo(() => (byHolding ? members.map((m) => ({ ...m, cap: m.pos ?? 0 })) : members), [members, byHolding]);

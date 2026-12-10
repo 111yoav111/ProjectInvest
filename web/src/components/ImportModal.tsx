@@ -48,7 +48,7 @@ export function ImportModal({ snap, onClose, onSaved, initialText = "", onQr }: 
   }, [text]);
   const source = unpacked && unpacked.from === text ? unpacked.json : /PIT1:/.test(text) ? "" : text;
   const parsed = useMemo(() => parseImport(source), [source]);
-  const owned = useMemo(() => new Set(snap.holdings.map((h) => h.ticker)), [snap]);
+  const owned = useMemo(() => new Set([...snap.holdings.map((h) => h.ticker), ...(snap.missing_quotes ?? [])]), [snap]);   // with those whose price did not load
   // Today's prices, to check each typed buy price (a total typed as the price of one share, agorot/pence).
   const [live, setLive] = useState<Record<string, { price: number; currency: string }>>({});
   const priced = rows ? [...new Set(rows.filter((r) => r.kind === "holding" && !r.txs && r.avg_cost != null && r.ticker && r.state === "ok").map((r) => r.ticker))] : [];
@@ -102,7 +102,8 @@ export function ImportModal({ snap, onClose, onSaved, initialText = "", onQr }: 
     const todo = rows.map((r, i) => [r, i] as const).filter(([r]) => !r.skip && r.state !== "saved" && (r.kind === "cash" || r.ticker));
     if (replaceAll) {
       const keep = new Set(todo.filter(([r]) => r.kind === "holding").map(([r]) => r.ticker));
-      for (const h of snap.holdings) if (!keep.has(h.ticker)) await api.deleteHolding(h.ticker).catch(() => undefined);
+      // also those whose price did not load (listed apart from the holdings, but held all the same)
+      for (const t of owned) if (!keep.has(t)) await api.deleteHolding(t).catch(() => undefined);
     }
     await pool(todo, 3, async ([r, i]) => {
       patch(i, { state: "saving", error: undefined });
@@ -208,7 +209,7 @@ export function ImportModal({ snap, onClose, onSaved, initialText = "", onQr }: 
               <span className="hint" id={`${f}-onhint`}>Leave empty if you don't know: they count from today, and “Value over time” shows today's holdings instead.</span>
             </div>
           )}
-          {!done && snap.holdings.length > 0 && (
+          {!done && owned.size > 0 && (
             <label className="check small" style={{ marginTop: 12 }}>
               <input type="checkbox" checked={replaceAll} onChange={(e) => setReplaceAll(e.target.checked)} />
               This is my whole portfolio: remove holdings that are not in this list

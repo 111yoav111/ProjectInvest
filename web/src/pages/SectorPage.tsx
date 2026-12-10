@@ -188,17 +188,20 @@ function CompareCard({ etf, bench }: { etf: string; bench: string }) {
     return () => { alive = false; };
   }, [etf, bench, range]);
   const data = useMemo(() => {
-    if (!a) return [];
+    if (!a || a.range !== range || (b && b.range !== range)) return [];   // never one range's line under another's label
     const day = (t: number) => Math.floor(t / 86400);
     const bMap = new Map((b?.points ?? []).map((p) => [day(p.t), p.p]));
-    const a0 = a.points[0]?.p, b0 = b?.points.find((p) => bMap.has(day(p.t)))?.p;
+    // both from the first day both have (the same period): a fund younger than the benchmark starts both later
+    const first = b ? a.points.findIndex((p) => bMap.has(day(p.t))) : 0;
+    if (first < 0) return [];
+    const a0 = a.points[first]?.p, b0 = b ? bMap.get(day(a.points[first].t)) : undefined;
     let lastB: number | null = null;
-    return a.points.map((p) => {
+    return a.points.slice(first).map((p) => {
       const bp = bMap.get(day(p.t));
       if (bp != null && b0) lastB = bp / b0 - 1;
       return { t: p.t, s: a0 ? p.p / a0 - 1 : null, m: lastB };
     });
-  }, [a, b]);
+  }, [a, b, range]);
   const last = data[data.length - 1];
   const span = data.length > 1 ? (last.t - data[0].t) / 86400 : 0;   // days shown: picks the axis label
   return (

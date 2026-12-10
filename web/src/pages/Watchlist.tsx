@@ -6,7 +6,7 @@ import { Tick } from "../components/Tick";
 import { phoneUi } from "../device";
 import { pct, price, tone } from "../format";
 
-export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (t: string) => void }) {
+export function Watchlist({ tick, poll = 0, onOpenStock }: { tick: number; poll?: number; onOpenStock?: (t: string) => void }) {
   const [items, setItems] = useState<WatchItem[] | null>(null);
   const [t, setT] = useState("");
   const [err, setErr] = useState<string | null>(null);
@@ -30,6 +30,8 @@ export function Watchlist({ tick, onOpenStock }: { tick: number; onOpenStock?: (
     <button type="button" className="btn sm ghost" aria-expanded={editing === w.ticker} onClick={(e) => { e.stopPropagation(); setEditing(editing === w.ticker ? null : w.ticker); }}
             aria-label={`Note and price alert for ${w.ticker}`} title="Note and price alert">✎</button>);
   useEffect(() => { load(); }, [tick]);
+  // the app's price poll (every refresh interval, only while it is on screen): the prices here stay live too
+  useEffect(() => { if (poll && !document.hidden) api.watchlist().then(setItems).catch(() => undefined); }, [poll]);
 
   // ✕ hides the stock at once and offers Undo for 5 s; the removal is saved when that time is up (or on leaving
   // the page, or on the next ✕). Undo simply cancels it, so the stock keeps its place and its "added" date.
