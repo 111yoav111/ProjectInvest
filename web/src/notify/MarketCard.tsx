@@ -133,10 +133,6 @@ export function MarketCard({ market, onChange }: { market?: MarketStatus; onChan
           <div className="field"><label htmlFor={`${id}-sum`}>Daily summary</label>
             <select id={`${id}-sum`} value={f.summaryHour} onChange={(e) => own({ summaryHour: Number(e.target.value) })}>
               <option value={-1}>none (the list only)</option>{hours.map((h) => <option key={h} value={h}>at {hh(h)}</option>)}</select></div>
-          <label className="check"><input type="checkbox" checked={!!f.quiet} onChange={(e) => own({ quiet: e.target.checked ? [22, 7] : null })} /> Quiet hours
-            {f.quiet && <> <select value={f.quiet[0]} aria-label="Quiet from" onChange={(e) => own({ quiet: [Number(e.target.value), f.quiet![1]] })}>{hours.map((h) => <option key={h} value={h}>{hh(h)}</option>)}</select>
-              to <select value={f.quiet[1]} aria-label="Quiet until" onChange={(e) => own({ quiet: [f.quiet![0], Number(e.target.value)] })}>{hours.map((h) => <option key={h} value={h}>{hh(h)}</option>)}</select></>}
-          </label>
           <div className="info-line"><Info>Changing what alerts starts again from now: only reports after the change alert, so a wider filter never floods you.</Info></div>
         </div>}
         <div className="muted small" style={{ marginTop: 6 }}>

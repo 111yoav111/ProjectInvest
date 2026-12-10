@@ -3,13 +3,15 @@
 // every 30 minutes; company insiders when the app opens (notify/client.ts).
 import { Info } from "../components/Info";
 import { useEffect, useRef, useState } from "react";
-import { allow, askExemption, checkNow, clockStatus, configure, getPrefs, onAppOpen, setPrefs, status, testNote, type ClockStatus, type NotifyPrefs } from "./client";
+import { allow, askExemption, checkNow, clockStatus, configure, getMarketPrefs, getPrefs, onAppOpen, setPrefs, status, testNote, type ClockStatus, type NotifyPrefs } from "./client";
 import { MarketCard } from "./MarketCard";
 import type { MarketStatus } from "./client";
 import type { Alert, Status } from "./watch";
 
 /** No smooth scrolling when the phone asks for less motion, or with Look > motion off. */
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "off";
+const hours = Array.from({ length: 24 }, (_, h) => h);
+const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
 const when = (ms: number | undefined) => (!ms ? "never" : new Date(ms).toLocaleString("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit" }));
 
 export function NotificationsCard() {
@@ -18,11 +20,12 @@ export function NotificationsCard() {
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [clock, setClock] = useState<ClockStatus | null>(null);
+  const [marketOn, setMarketOn] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const refresh = () => status().then(setSt);
 
   useEffect(() => {
-    getPrefs().then(setP); refresh(); clockStatus().then(setClock);
+    getPrefs().then(setP); refresh(); clockStatus().then(setClock); getMarketPrefs().then((m) => setMarketOn(m.on));
     const vis = () => { if (document.visibilityState === "visible") clockStatus().then(setClock); };   // back from Android's question
     document.addEventListener("visibilitychange", vis);
     return () => document.removeEventListener("visibilitychange", vis);
@@ -94,9 +97,15 @@ export function NotificationsCard() {
           <button className="btn sm ghost" onClick={() => testNote().then(() => setMsg("Sent a test notification.")).catch((e) => setMsg((e as Error).message))}>Test notification</button>
         </div>
       </>}
+      {(p.enabled || marketOn) && (
+        <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={!!p.quiet} onChange={(e) => change({ quiet: e.target.checked ? [22, 7] : null })} /> Quiet hours
+          {p.quiet && <> <select value={p.quiet[0]} aria-label="Quiet from" onChange={(e) => change({ quiet: [Number(e.target.value), p.quiet![1]] })}>{hours.map((h) => <option key={h} value={h}>{hh(h)}</option>)}</select>
+            {" "}to <select value={p.quiet[1]} aria-label="Quiet until" onChange={(e) => change({ quiet: [p.quiet![0], Number(e.target.value)] })}>{hours.map((h) => <option key={h} value={h}>{hh(h)}</option>)}</select></>}
+          <span className="muted small"> (every alert: what comes in then arrives as one notification when they end)</span>
+        </label>)}
       {msg && <p className="note small" style={{ marginTop: 8 }}>{msg}</p>}
       {(p.enabled || st?.market) && <p className="small" style={{ marginTop: 10 }}><a href="#/alerts">See your alerts in the Alerts tab →</a></p>}
-      <MarketCard market={st?.market} onChange={() => { getPrefs().then(setP); refresh(); }} />
+      <MarketCard market={st?.market} onChange={() => { getPrefs().then(setP); getMarketPrefs().then((m) => setMarketOn(m.on)); refresh(); }} />
     </div>
   );
 }

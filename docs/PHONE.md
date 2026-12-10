@@ -140,13 +140,16 @@ Built not to spam:
 
 - **"Only the big things" (the default).** Companies over $10B. Only urgent news notifies right away (a move of 10% or
   more in a day, with the headline behind it; a CEO leaving, coming or coming back, from headlines and 8-K filings;
-  bankruptcy, a debt default, a restatement, a cyber attack, criminal charges), at most 3 a day, never from 10 pm to 7 am. The
+  bankruptcy, a debt default, a restatement, a cyber attack, criminal charges), at most 3 a day, never in quiet hours. The
   notable rest (officials' trades over $50K, insider buys over $250K, 3 or more of a company's own people buying
   it, probes, regulators, deals, CEO/CFO changes) comes in one summary at 6 pm. Everything is listed in Settings.
 - **"My own choice".** Pick the size, which news topics (lawsuits, investigations, regulators, bankruptcy,
   delisting, restatements, cyber incidents, deals, leadership, outlook cuts, sanctions…), all officials or only
-  some by name, insider buys and/or sells and their amounts, what notifies right away, a daily cap, the summary
-  hour and quiet hours.
+  some by name, insider buys and/or sells and their amounts, what notifies right away, a daily cap and the summary
+  hour.
+- **Quiet hours** (Settings > Notifications, 10 pm to 7 am unless you change them) cover every alert: your own
+  stocks, followed officials and the whole market. What comes in then waits and arrives as one notification when
+  they end.
 - **Calm by design.** The same company with the same kind of news (or the same person trading it) within 7 days is
   listed but not told again, unless it is more serious (a probe, a fine and a lawsuit are one kind; the same story
   from several sites is taken once). A summary notification names each company once, with counts ("NVDA 14"). An official's report with dozens of trades is one alert.

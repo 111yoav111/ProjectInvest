@@ -21,7 +21,7 @@
 // chosen markets and size (at most 20 a run, most runs read a handful); company events are also looked at during the
 // day every 2 hours; the Justice Department's feed every 2 hours; headlines 3 small requests a run. A run's market work
 // stops at its time limit and the next run continues where it stopped.
-import { DATASET, DAY, lawAd, sameStory, subjectIn, topicGroup, FRESH_MS, GENERIC, OWNER, clearOutbox, flushNotes, loadConfig as loadConfigOf, queueNotes, datasetAt, dayStart, esc, iso, majorWhy, money, normTicker, noteId, stockLike, thousands, titleCase, who, type Env, type Note,
+import { DATASET, DAY, lawAd, sameStory, subjectIn, topicGroup, FRESH_MS, GENERIC, OWNER, clearOutbox, flushNotes, inQuiet, loadConfig as loadConfigOf, queueNotes, datasetAt, dayStart, esc, iso, majorWhy, money, normTicker, noteId, stockLike, thousands, titleCase, who, type Env, type Note,
   type Raw } from "./watch";
 
 // A market: the two US ones built in (full sources), or an exchange you add (universe.ts EXCHANGES: headlines). NYSE
@@ -511,11 +511,7 @@ export function newsAlerts(items: RssItem[], chunk: Listed[], cfg: MarketConfig,
 const zone = (now: number, cfg: Pick<MarketConfig, "tz" | "tzNext">) => (cfg.tzNext && now >= cfg.tzNext.at ? cfg.tzNext.tz : cfg.tz);
 const local = (now: number, cfg: Pick<MarketConfig, "tz" | "tzNext">) => new Date(now + zone(now, cfg) * 60000);
 const localDay = (now: number, cfg: Pick<MarketConfig, "tz" | "tzNext">) => local(now, cfg).toISOString().slice(0, 10);
-export function inQuiet(now: number, cfg: MarketConfig): boolean {
-  if (!cfg.quiet) return false;
-  const h = local(now, cfg).getUTCHours(), [a, b] = cfg.quiet;
-  return a === b ? false : a < b ? h >= a && h < b : h >= a || h < b;
-}
+export { inQuiet };                                // one rule for every notification (watch.ts)
 const loud = (cfg: MarketConfig, t: Tier) => cfg.now === "all" || (cfg.now === "notable" && t !== "info") || (cfg.now === "urgent" && t === "urgent");
 const brief = (a: MAlert): Brief => ({ id: a.id, ticker: a.ticker, title: a.title, tier: a.tier });
 /** Many alerts in one notification: the most important one per company (three companies at most), then how many each

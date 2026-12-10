@@ -17,6 +17,7 @@ import type { Alert, CheckResult, Config, Status } from "./watch";
 export const LABEL = "com.projectinvest.app.alerts";       // capacitor.config.ts BackgroundRunner.label
 export type NotifyPrefs = { enabled: boolean; holdings: boolean; watchlist: boolean; officials: boolean; insiders: boolean; news: boolean; follow: string[];
   fast?: boolean;                                            // breaking-news mode: every 10 minutes during US market hours
+  quiet?: [number, number] | null;                           // quiet hours for every notification (local hours), null = off
   followNames?: Record<string, string> };
 export const DEFAULT_PREFS: NotifyPrefs = { enabled: false, holdings: true, watchlist: true, officials: true, insiders: true, news: true, follow: [] };
 const KEY = "pi.notify", INGESTED = "pi.notify.ingested";
@@ -24,7 +25,14 @@ const INGEST_MS = 2 * 3600000;                               // the app reads a 
 const INGEST_PER_OPEN = 25;                                  // and at most this many stocks each time it opens
 const OPEN_DELAY_MS = 5000;                                  // after the app opened, so it never slows the start
 
-export async function getPrefs(): Promise<NotifyPrefs> { return { ...DEFAULT_PREFS, ...(await store.getJson<Partial<NotifyPrefs>>(KEY, {})) }; }
+export async function getPrefs(): Promise<NotifyPrefs> {
+  const p = { ...DEFAULT_PREFS, ...(await store.getJson<Partial<NotifyPrefs>>(KEY, {})) };
+  if (p.quiet === undefined) {                               // before quiet hours covered everything: the market alerts' own choice
+    const m = await store.getJson<Partial<MarketPrefs>>(MKEY, {});
+    p.quiet = m.preset === "custom" && m.quiet !== undefined ? m.quiet : DEFAULT_MARKET.quiet;
+  }
+  return p;
+}
 export async function setPrefs(p: Partial<NotifyPrefs>): Promise<NotifyPrefs> {
   const n = { ...(await getPrefs()), ...p };
   await store.setJson(KEY, n);
@@ -80,7 +88,8 @@ export async function configure(p?: NotifyPrefs): Promise<void> {
   await syncClock().catch(() => undefined);                  // first: nothing below may keep the check alarm from being set
   const prefs = p ?? await getPrefs();
   const w = prefs.enabled ? await watched(prefs) : { tickers: [], names: {} };
-  const cfg: Config = { enabled: prefs.enabled, ...w, officials: prefs.officials, insiders: prefs.insiders, news: prefs.news };
+  const cfg: Config = { enabled: prefs.enabled, ...w, officials: prefs.officials, insiders: prefs.insiders, news: prefs.news,
+    quiet: prefs.quiet ?? null, tz: -new Date().getTimezoneOffset(), tzNext: nextZoneChange(Date.now()) };
   const json = JSON.stringify(cfg);
   if (json !== sent) {
     await send("configure", cfg as unknown as Record<string, unknown>);
@@ -134,7 +143,7 @@ async function configureMarket(prefs: NotifyPrefs, mine: string[]): Promise<void
   const was = await store.getJson<{ key: string; at: number } | null>(SINCE, null);
   const since = was?.key === key ? was.at : Date.now();
   if (was?.key !== key) await store.setJson(SINCE, { key, at: since });
-  const cfg: MarketConfig = { ...f, tz: -new Date().getTimezoneOffset(), tzNext: nextZoneChange(Date.now()), sec: await secContact(), since, skip: prefs.enabled ? mine : [] };
+  const cfg: MarketConfig = { ...f, quiet: prefs.quiet ?? null, tz: -new Date().getTimezoneOffset(), tzNext: nextZoneChange(Date.now()), sec: await secContact(), since, skip: prefs.enabled ? mine : [] };
   const json = JSON.stringify(cfg);
   if (json === msent) return;
   await send("mconfigure", cfg as unknown as Record<string, unknown>);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MIN_GAP_MS, YRSS, flushNotes, queueNotes, quietNews, sameStory, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
+import { MIN_GAP_MS, YRSS, flushNotes, inQuiet, queueNotes, quietNews, sameStory, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
   normTicker, officialItems, saveConfig, sideOf, stockLike, thousands, type Alert, type Config, type Env, type Note, type State } from "./watch";
 
 const T0 = Date.UTC(2026, 2, 10, 15);                   // a fixed day: nothing here reads the clock
@@ -356,6 +356,29 @@ describe("a run", () => {
     queueNotes(f.env, [{ id: 8, title: "x", body: "" }]);
     saveConfig(f.env, cfg({ enabled: false }));
     expect(flushNotes(f.env)).toBeNull();                                    // turned off: nothing queued shows up later
+  });
+  it("quiet hours hold every notification until they end, then tell it as one, even after a long night", () => {
+    const f = fakeEnv(() => undefined, Date.UTC(2026, 2, 10, 23));          // 23:00 at UTC+0
+    saveConfig(f.env, cfg({ quiet: [22, 7], tz: 0 }));
+    expect(inQuiet(f.env.now(), cfg({ quiet: [22, 7], tz: 0 }))).toBe(true);
+    queueNotes(f.env, [{ id: 1, title: "NVDA: Jane Doe bought", body: "" }]);
+    f.advance(HOUR);
+    queueNotes(f.env, [{ id: 2, title: "NVDA: 8-K", body: "" }]);
+    expect(flushNotes(f.env)).toBeNull();                                    // 00:00: quiet, nothing shown, nothing lost
+    expect(f.notes).toEqual([]);
+    f.advance(6 * HOUR + 30 * MIN);                                          // 06:30: still quiet
+    expect(flushNotes(f.env)).toBeNull();
+    f.advance(HOUR);                                                         // 07:30: over, 8.5 hours after the first item
+    expect(flushNotes(f.env)?.title).toBe("NVDA: Jane Doe bought · +1 more");
+    expect(f.notes.length).toBe(1);
+    // off: told at once, at night too; the phone's own time zone counts (23:00 at UTC+3 is 20:00 UTC)
+    saveConfig(f.env, cfg({ quiet: null, tz: 0 }));
+    f.advance(15 * HOUR);
+    queueNotes(f.env, [{ id: 3, title: "late", body: "" }]);
+    expect(flushNotes(f.env)?.title).toBe("late");
+    expect(inQuiet(Date.UTC(2026, 2, 10, 20), { quiet: [22, 7], tz: 180 })).toBe(true);
+    expect(inQuiet(Date.UTC(2026, 2, 10, 20), { quiet: [22, 7], tz: 0, tzNext: { at: Date.UTC(2026, 2, 10), tz: 180 } })).toBe(true);
+    expect(inQuiet(Date.UTC(2026, 2, 10, 20), { quiet: [22, 22], tz: 180 })).toBe(false);
   });
   it("old news is listed, not pushed; a story is pushed once; a new development of the same kind is pushed", async () => {
     const item = (t: string, g: string, pub: number) => `<item><title>${t}</title><link>https://n/${g}</link><guid>${g}</guid><pubDate>${new Date(pub).toUTCString()}</pubDate></item>`;

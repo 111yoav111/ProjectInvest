@@ -37,6 +37,10 @@ export type Config = {
   tickers: string[];                               // the user's holdings and/or watchlist (as chosen in Settings)
   names: Record<string, string>;                   // ticker -> company name (for headlines that name the company)
   officials: boolean; insiders: boolean; news: boolean;
+  // quiet hours, for every notification (your stocks and the whole market): what comes in then waits for the morning
+  quiet?: [number, number] | null;                 // local hours [from, until), null = off
+  tz?: number;                                     // the phone's minutes east of UTC when saved (the app re-sends it)
+  tzNext?: { at: number; tz: number };             // the next daylight-saving change: from `at` on, `tz` is this
 };
 export type Source = "officials" | "insiders" | "news" | "market";
 export type Status = {
@@ -202,18 +206,28 @@ export function quietNews(found: Alert[], earlier: Alert[], names: Record<string
 // Every step of a check (officials, each group of news, the whole market) queues what it found here, saved with its
 // memory; when the check ends, one notification is shown: the item itself when there is one (a tap opens its story),
 // or the first one and "+N more" (a tap opens the Alerts page). A check cut short leaves the outbox for the next one.
-type Queued = Note & { at?: number };
+type Queued = Note & { at?: number; held?: boolean };
 const STALE_MS = 6 * 3600000;                      // a notification never shows up hours after its news
+const HELD_MS = 24 * 3600000;                      // except what waited for quiet hours to end: told that morning
+/** Inside quiet hours (the phone's local time; `tz`/`tzNext` as sent by the app)? */
+export function inQuiet(now: number, cfg: { quiet?: [number, number] | null; tz?: number; tzNext?: { at: number; tz: number } } | null): boolean {
+  if (!cfg?.quiet) return false;
+  const tz = cfg.tzNext && now >= cfg.tzNext.at ? cfg.tzNext.tz : (cfg.tz ?? 0);
+  const h = new Date(now + tz * 60000).getUTCHours(), [a, b] = cfg.quiet;
+  return a === b ? false : a < b ? h >= a && h < b : h >= a || h < b;
+}
 const loadOutbox = (env: Env): Queued[] => { try { return JSON.parse(env.kv.get("outbox") ?? "[]") as Queued[]; } catch { return []; } };
 export function queueNotes(env: Env, notes: Note[]): void {
   if (!notes.length) return;
-  const q = loadOutbox(env), at = env.now();
-  for (const n of notes) if (!q.some((x) => x.id === n.id)) q.push({ ...n, at });
+  const q = loadOutbox(env), at = env.now(), held = inQuiet(at, loadConfig(env));
+  for (const n of notes) if (!q.some((x) => x.id === n.id)) q.push({ ...n, at, ...(held ? { held } : {}) });
   env.kv.set("outbox", JSON.stringify(q.slice(-50)));
 }
 export const clearOutbox = (env: Env) => env.kv.set("outbox", "[]");
 export function flushNotes(env: Env): Note | null {
-  const now = env.now(), q = loadOutbox(env).filter((x) => !x.at || now - x.at < STALE_MS).map(({ at: _at, ...n }) => n as Note);
+  const now = env.now();
+  if (inQuiet(now, loadConfig(env))) return null;  // quiet hours: the outbox waits; the first check after them tells it
+  const q = loadOutbox(env).filter((x) => !x.at || now - x.at < (x.held ? HELD_MS : STALE_MS)).map(({ at: _at, held: _h, ...n }) => n as Note);
   if (!q.length) { if (env.kv.get("outbox") && env.kv.get("outbox") !== "[]") clearOutbox(env); return null; }
   const more = q.length - 1;
   // a batch replaces the day's earlier batch in the notification shade instead of piling up under it
