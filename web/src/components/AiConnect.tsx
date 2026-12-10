@@ -9,6 +9,7 @@ import { extLink } from "../safe";
 
 type Mode = "quick" | "chart" | "map" | "full";
 type Prov = { id: string; name: string; via: string; ready: boolean; reason?: string; installed?: boolean; web_search: boolean; model?: string; signup?: string;
+  models?: string[];                 // Ollama: the models already on this PC
   mode_models?: Record<Mode, string>; mode_defaults?: Record<Mode, string> };
 const MODES: [Mode, string][] = [["quick", "Quick ask"], ["chart", "Chart"], ["map", "Map"], ["full", "Full scan"]];
 type Conn = { state: "ready" | "running" | "done" | "failed" | "terminal" | "manual" | "key" | "none"; command?: string; link?: string; log?: string; then?: string | null };
@@ -42,15 +43,28 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
   }, []);
   useEffect(() => { load().catch(() => undefined); return () => window.clearTimeout(timer.current); }, [load]);
 
-  const poll = useCallback((pid: string) => {
+  // Asks how the connection is going until it ends. A check that gets no answer (the server busy for a moment) is
+  // asked again, not the end of it: one missed answer used to leave "Connecting…" spinning for good.
+  const poll = useCallback((pid: string, missed = 0) => {
     timer.current = window.setTimeout(async () => {
       const j = await srv().req<Conn>("GET", `/api/agents/${pid}/connect`).catch(() => null);
-      if (!j) return;
+      if (!j) {
+        if (missed < 40) return poll(pid, missed + 1);
+        setConn({ state: "failed", log: "The app's server stopped answering. Restart it (start.py) and connect again." });
+        return;
+      }
+      if (j.state === "none") { setConn(null); await load(); return; }      // the server restarted: show the plain state again
       setConn(j);
       if (j.state === "running") poll(pid);
       else { await load(); checkChatStatus(); }
-    }, 1500);
+    }, missed ? 3000 : 1500);
   }, [load]);
+  const pickModel = async (m: string) => {
+    window.clearTimeout(timer.current);
+    await srv().req("PATCH", "/api/settings", { agent: { models: { [active]: m } } });
+    setConn(null); setModel(m);
+    await load(); checkChatStatus();
+  };
 
   const connect = async (pid: string) => {
     window.clearTimeout(timer.current);
@@ -73,6 +87,9 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
   if (!list) return null;
   const cur = list.find((p) => p.id === active);
   const link = conn?.log?.match(/https:\/\/\S+/)?.[0];
+  // The last line the command printed (Ollama: "pulling 5a6f…: 42% … 2.1 GB/5.2 GB"), as progress while it runs.
+  const progress = conn?.state === "running" ? (conn.log ?? "").split(/[\r\n]+/).map((l) => l.trim()).filter((l) => l && !l.startsWith("$ ")).pop()?.replace(/[▕▏█▉▊▋▌▍▎ ]{4,}/g, " ").slice(0, 110) : undefined;
+  const own = cur?.id === "ollama" && !cur.ready ? (cur.models ?? []) : [];
 
   return (
     <div className={`ai-connect ${compact ? "compact" : ""}`}>
@@ -93,7 +110,9 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
           ) : cur.reason && !conn ? (
             <span className="down">{cur.name}: {cur.reason}. <button type="button" className="link" onClick={() => connect(cur.id)}>Reconnect</button></span>
           ) : conn?.state === "running" ? (
-            <span><span className="spinner" /> Connecting {cur.name}…{link && <> <a {...extLink(link)}>Open the sign-in page</a></>}</span>
+            <span><span className="spinner" /> {cur.id === "ollama" ? `Downloading ${cur.model || "the model"} (several GB: this can take a while)…` : `Connecting ${cur.name}…`}
+              {link && <> <a {...extLink(link)}>Open the sign-in page</a></>}
+              {progress && <span className="small muted" style={{ display: "block", marginTop: 4, fontFamily: "ui-monospace, monospace", overflowWrap: "anywhere" }}>{progress}</span>}</span>
           ) : conn?.state === "terminal" ? (
             <>Run this once in a terminal{conn.then ? <>, then <b>{conn.then}</b></> : ""}, and come back:<Copy text={conn.command ?? ""} /></>
           ) : conn?.state === "manual" ? (
@@ -110,6 +129,13 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
               {conn.log && <pre className="small ai-log">{conn.log.slice(-600)}</pre>}</span>
           ) : (
             <button type="button" className="btn primary" onClick={() => connect(cur.id)}>Connect {cur.name}</button>
+          )}
+          {own.length > 0 && (
+            <div className="small" style={{ marginTop: 8 }}>
+              <span className="muted">Or use a model already on this PC (it needs tool use, e.g. qwen3, llama3.1, mistral-nemo):</span>
+              <div className="chips" style={{ marginTop: 6 }}>{own.slice(0, 12).map((m) => (
+                <button key={m} type="button" className="chip" onClick={() => pickModel(m)}>{m}</button>))}</div>
+            </div>
           )}
           {!compact && cur.mode_models && <ModeModels key={cur.id} p={cur} onSaved={load} />}
           {cur.model != null && cur.model !== "" && !compact && (

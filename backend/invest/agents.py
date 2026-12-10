@@ -237,6 +237,7 @@ def provider_status(pid: str, settings: dict, quick: bool = False) -> dict:
         has = models is not None and any(x == m or x.split(":")[0] == m.split(":")[0] for x in models)
         inst = p["install"][plat]
         out.update(installed=models is not None or bool(shutil.which("ollama")), running=models is not None, model=m,
+                   models=sorted(models or []),        # already on this PC: one can be used instead of downloading the default
                    ready=bool(has), connect=None if has else (f"ollama pull {m}" if models is not None or shutil.which("ollama")
                                                              else f"{inst} && ollama pull {m}"))
     else:

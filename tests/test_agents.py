@@ -166,3 +166,17 @@ def test_other_keys_stay_away_from_a_cli_and_ollama_host_forms():
     assert agents.cli_env("codex", env) == {"OPENAI_API_KEY": "a", "PATH": "/bin"}
     assert agents._ollama_url("0.0.0.0:11434") == "http://127.0.0.1:11434"
     assert agents._ollama_url("https://box:1/") == "https://box:1" and agents._ollama_url(None) == "http://127.0.0.1:11434"
+
+def test_ollama_status_lists_the_models_already_there_and_one_of_them_connects(db, monkeypatch):
+    monkeypatch.setattr(agents, "_ollama_models", lambda timeout=1.5: ["llama3.1:8b", "mistral-nemo:latest"])
+    st = agents.provider_status("ollama", get_settings(db))
+    assert st["running"] and not st["ready"] and st["models"] == ["llama3.1:8b", "mistral-nemo:latest"]
+    assert st["connect"] == "ollama pull qwen3"                 # the default is not there yet
+    update_settings(db, {"agent": {"models": {"ollama": "llama3.1:8b"}}})
+    assert agents.provider_status("ollama", get_settings(db))["ready"]
+
+
+def test_ollama_not_running_has_no_models(db, monkeypatch):
+    monkeypatch.setattr(agents, "_ollama_models", lambda timeout=1.5: None)
+    st = agents.provider_status("ollama", get_settings(db))
+    assert not st["running"] and st["models"] == []
