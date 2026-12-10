@@ -82,3 +82,24 @@ def test_provider_dividends_in_the_major_unit(monkeypatch):
     assert p.dividends("KO") == ("USD", [("2025-06-05", 4.5)])
     with pytest.raises(Exception):
         p.dividends("DOWN")
+
+
+def test_splits_and_dividends_share_one_history_read(monkeypatch):
+    import pandas as pd
+    import yfinance as yf
+    from invest.prices import YFinanceProvider
+    reads = []
+
+    class Tk:
+        def __init__(self, t):
+            self.t, self.history_metadata = t, {"currency": "USD"}
+
+        def history(self, **kw):
+            reads.append(self.t)
+            ix = pd.to_datetime(["2024-06-10", "2025-06-05"])
+            return pd.DataFrame({"Close": [1.0, 2.0], "Stock Splits": [10.0, 0.0], "Dividends": [0.0, 0.25]}, index=ix)
+    monkeypatch.setattr(yf, "Ticker", Tk)
+    p = YFinanceProvider()
+    assert p.splits("NVDA") == [("2024-06-10", 10.0)]
+    assert p.dividends("NVDA") == ("USD", [("2025-06-05", 0.25)])
+    assert reads == ["NVDA"]

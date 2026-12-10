@@ -1,5 +1,6 @@
 """Stock splits: trades entered before a split are counted in today's share units."""
 import datetime as dt
+import time
 import pytest
 
 from invest.portfolio import Portfolio, split_adjust, split_factor
@@ -118,3 +119,21 @@ def test_a_failed_split_lookup_raises_so_it_is_retried_soon(monkeypatch):
     for t in ("DOWN", "EMPTY"):
         with pytest.raises(Exception):
             p.splits(t)
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="the process time zone can only be changed this way on Unix")
+def test_a_typed_holding_is_dated_by_the_local_clock(db, provider, monkeypatch):
+    """At 01:00 local time in a zone ahead of UTC (still yesterday in UTC), the count is today's: a split that takes
+    effect today must not multiply it. SQLite's own clock is UTC; the row is written with the local time."""
+    import time_machine
+    pf = _pf(db, provider, {})
+    with time_machine.travel(dt.datetime(2026, 6, 10, 1, 0, tzinfo=dt.timezone(dt.timedelta(hours=3))), tick=False):
+        monkeypatch.setenv("TZ", "Asia/Jerusalem")
+        time.tzset()
+        try:
+            pf.set_shares("AAPL", 100, avg_cost=40.0)
+            row = db.one("SELECT created_at FROM transactions WHERE ticker='AAPL'")
+        finally:
+            monkeypatch.undo()                                  # the original TZ (or none) back, then re-read
+            time.tzset()
+    assert row["created_at"].startswith("2026-06-10 01:00")

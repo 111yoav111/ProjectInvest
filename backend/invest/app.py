@@ -281,6 +281,25 @@ def _is_network(e: BaseException) -> bool:
     return False
 
 
+def _source_of(e: BaseException) -> str:
+    """Which data source failed, for the message: the host a request went to (httpx / requests), else Yahoo Finance
+    (yfinance's own connection), so an SEC or BLS failure is not blamed on Yahoo."""
+    names = {"sec.gov": "The SEC", "bls.gov": "The BLS", "federalreserve.gov": "The Federal Reserve", "treasury.gov": "The US Treasury",
+             "stlouisfed.org": "FRED", "yahoo.com": "Yahoo Finance", "wikipedia.org": "Wikipedia"}
+    seen = 0
+    while e is not None and seen < 6:
+        try:                                           # (httpx raises when an error has no request set)
+            req = getattr(e, "_request", None) or getattr(e, "request", None)
+            url = str(getattr(req, "url", "") or "")
+        except Exception:
+            url = ""
+        host = url.split("//", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower() if url else ""
+        if host:
+            return next((v for k, v in names.items() if host == k or host.endswith("." + k)), host)
+        e, seen = e.__cause__ or e.__context__, seen + 1
+    return "Yahoo Finance"
+
+
 def _dumps(obj) -> bytes:
     """Compact JSON for large answers: orjson (a Rust encoder, ~6x faster) when installed, else the standard library."""
     try:
@@ -393,8 +412,9 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         except Exception as e:
             if _is_network(e):      # Yahoo unreachable: a clear 503 the page can show, not a crash and a traceback
                 log.warning("%s: data source unreachable: %s", getattr(fn, "__name__", "request"), e)
-                raise HTTPException(503, "Yahoo Finance is not answering right now (your connection or a Yahoo outage). "
-                                         "This part will load when Yahoo answers again.")
+                who = _source_of(e)
+                raise HTTPException(503, f"{who} is not answering right now (your connection or an outage there). "
+                                         "This part will load when it answers again.")
             raise
 
     # ---------------------------------------------------------------- portfolio
@@ -744,8 +764,9 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         bad_ids = [m for m in sp["markets"] if m not in planets.MARKETS]
         if bad_ids:
             bad(ValueError(f"unknown market {bad_ids[0]!r}"))
-        holdings = (await run(pf.snapshot))["holdings"] if sp["portfolio"] else []
-        res = planets.JOBS.get(sp, lambda s, prog: planets.build(s, holdings=holdings, db=db, progress=prog))
+        # the holdings are read only when a build starts (in its thread), not on each progress poll
+        res = planets.JOBS.get(sp, lambda s, prog: planets.build(
+            s, holdings=pf.snapshot()["holdings"] if s["portfolio"] else [], db=db, progress=prog))
         return Response(_dumps(res), media_type="application/json")
 
     @app.get("/api/sector/{name}")

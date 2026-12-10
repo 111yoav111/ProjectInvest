@@ -390,7 +390,7 @@ def cmd_edit(a) -> dict:
         t = p.validate_ticker(a.ticker)
         p.ensure_asset(t)
         with db.tx() as c:
-            c.execute("INSERT OR REPLACE INTO watchlist(ticker) VALUES(?)", (t,))
+            c.execute("INSERT INTO watchlist(ticker) VALUES(?) ON CONFLICT(ticker) DO NOTHING", (t,))   # keeps its note
     elif a.what == "remove":
         return {"ok": True, "deleted_transactions": p.delete_holding(a.ticker)}
     return {"ok": True}

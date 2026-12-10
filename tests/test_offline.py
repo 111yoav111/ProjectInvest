@@ -83,6 +83,25 @@ def test_yfinance_is_paused_after_it_keeps_failing(monkeypatch):
     assert len(calls) == 4
 
 
+def test_unknown_symbols_never_pause_yfinance(monkeypatch):
+    """A typo or a delisted stock fails on both routes: that is the symbol, not yfinance, so it keeps being asked."""
+    import yfinance as yf
+
+    class Broken:
+        @property
+        def fast_info(self):
+            raise KeyError("currency")
+    monkeypatch.setattr(yf, "Ticker", lambda t: Broken())
+
+    def no_such(t):
+        raise KeyError(t)
+    monkeypatch.setattr(yahoo_direct, "quote", no_such)
+    p = prices.YFinanceProvider(workers=1)
+    for t in ["TYPO1", "TYPO2", "TYPO3", "TYPO4"]:
+        assert p.quotes([t]) == {}
+    assert prices.YF.ok()
+
+
 def test_search_falls_back_to_the_direct_route(monkeypatch):
     import yfinance as yf
 
@@ -124,3 +143,17 @@ def test_unreachable_yahoo_is_a_readable_503_not_a_crash(db, provider, monkeypat
     c = TestClient(create_app(db=db, provider=provider, serve_web=False, background=False), raise_server_exceptions=False)
     r = c.get("/api/stock/GD")
     assert r.status_code == 503 and "not answering" in r.json()["detail"]
+
+
+def test_a_failed_source_is_named_not_blamed_on_yahoo():
+    import httpx
+    import requests
+    from invest.app import _source_of
+    sec = httpx.ConnectError("boom", request=httpx.Request("GET", "https://efts.sec.gov/LATEST/search-index"))
+    assert _source_of(sec) == "The SEC"
+    wrapped = RuntimeError("read failed")
+    wrapped.__cause__ = httpx.ReadTimeout("slow", request=httpx.Request("GET", "https://api.bls.gov/publicAPI/v2/timeseries/data/"))
+    assert _source_of(wrapped) == "The BLS"
+    assert _source_of(httpx.ConnectError("no request set")) == "Yahoo Finance"          # nothing to name: yfinance's own
+    r = requests.exceptions.ConnectionError("x", request=requests.Request("GET", "https://example.org/a").prepare())
+    assert _source_of(r) == "example.org"

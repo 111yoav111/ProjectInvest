@@ -654,11 +654,15 @@ class ChatRunner:
         if not flags:
             return
         for r in self._own(before, run):
-            body = json.loads(r["body"])
-            have = body.get("injection_flags") if isinstance(body.get("injection_flags"), list) else []
-            body["injection_flags"] = (have + [f for f in flags if f not in have])[:20]
-            with self.db.tx() as c:
-                c.execute("UPDATE reports SET body=? WHERE id=?", (json.dumps(body), r["id"]))
+            with self.db.atomic():                     # read again under the lock: a change made meanwhile is kept
+                row = self.db.one("SELECT body FROM reports WHERE id=?", (r["id"],))
+                if not row:
+                    continue
+                body = json.loads(row["body"])
+                have = body.get("injection_flags") if isinstance(body.get("injection_flags"), list) else []
+                body["injection_flags"] = (have + [f for f in flags if f not in have])[:20]
+                with self.db.tx() as c:
+                    c.execute("UPDATE reports SET body=? WHERE id=?", (json.dumps(body), r["id"]))
 
     @staticmethod
     def _flags_of(pid: str, raw: str, names: dict, flags: list[dict]) -> None:

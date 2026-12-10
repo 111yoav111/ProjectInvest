@@ -135,6 +135,11 @@ class DB:
             self._conn.execute("ALTER TABLE chat_messages ADD COLUMN author TEXT")
         self._conn.commit()
 
+    def atomic(self) -> threading.RLock:
+        """Held across a read and the write that follows it (read, change, write back), so two writers never lose
+        each other's change. Re-entrant: tx(), all() and one() work inside it."""
+        return self._lock
+
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
         with self._lock:

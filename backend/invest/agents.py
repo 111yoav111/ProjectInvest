@@ -526,7 +526,12 @@ async def _run_tool(name: str, args: dict, env: dict, edits: bool, unattended: b
                 return f"Not allowed: {parts[:1]}. Allowed: {', '.join(sorted(TOOL_CMDS | (EDIT_CMDS if edits else set())))}"
             proc = await asyncio.create_subprocess_exec(sys.executable, "-m", "invest.tools", *parts, cwd=str(config.REPO_ROOT),
                                                         env=tool_env(env), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
-            out, _ = await asyncio.wait_for(proc.communicate(), timeout=240)
+            try:
+                out, _ = await asyncio.wait_for(proc.communicate(), timeout=240)
+            finally:                                   # a timeout or Stop: the tool stops too (no late edit, no stray scan)
+                if proc.returncode is None:
+                    proc.kill()
+                    await proc.wait()
             return _data("invest_tool", out.decode("utf-8", "replace")[-24000:])
         if name == "read_file":
             p = _inside(str(args.get("path") or ""))

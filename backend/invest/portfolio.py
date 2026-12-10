@@ -241,8 +241,11 @@ class Portfolio:
         self.ensure_asset(ticker)
         with self.db.tx() as c:
             c.execute("DELETE FROM transactions WHERE ticker=?", (ticker,))
-            c.execute("INSERT INTO transactions(ticker,side,shares,price,fee,date,cost_known,source)"
-                      " VALUES(?, 'buy', ?, ?, 0, ?, ?, ?)", (ticker, shares, price, _date(date), int(known), source))
+            # created_at in local time, as on the phone: a typed count is true on the local day it was typed
+            # (SQLite's datetime('now') is UTC: a count typed after 8 pm in New York would be a day late for a split)
+            c.execute("INSERT INTO transactions(ticker,side,shares,price,fee,date,cost_known,source,created_at)"
+                      " VALUES(?, 'buy', ?, ?, 0, ?, ?, ?, ?)", (ticker, shares, price, _date(date), int(known), source,
+                                                              dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
 
     def delete_holding(self, ticker: str) -> int:
         with self.db.tx() as c:

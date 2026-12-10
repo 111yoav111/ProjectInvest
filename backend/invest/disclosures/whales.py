@@ -308,7 +308,9 @@ def merged(rows: list[dict]) -> list[dict]:
 def whales(settings: dict, days: int = 2) -> dict:
     """The latest whale filings (read in the background; rows arrive as they are found)."""
     ua = sec.user_agent(settings)
-    stale = _feed.state in ("idle", "error") or (_feed.state == "ready" and time.time() - _feed.loaded_at > REFRESH)
+    # after a failure: tried again in 5 minutes, not on every poll of the page (the SEC refusing or no network)
+    stale = _feed.state == "idle" or (_feed.state == "error" and time.time() - _feed.loaded_at > 300) or \
+        (_feed.state == "ready" and time.time() - _feed.loaded_at > REFRESH)
     if stale:
         _feed.start(lambda f: _read(f, ua, business_days(ny_today(), days)))
     with _feed.lock:

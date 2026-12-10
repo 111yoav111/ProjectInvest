@@ -170,15 +170,15 @@ class Reports:
             return int(cur.lastrowid)
 
     def list(self, limit: int = 50, ticker: Optional[str] = None) -> list[dict]:
-        sql = "SELECT id, created_at, title, kind, tickers, source, body FROM reports"
+        # the summary only: a body (up to 512 KB) is not parsed for a list
+        sql = "SELECT id, created_at, title, kind, tickers, source, json_extract(body, '$.summary') AS summary FROM reports"
         args: tuple = ()
         if ticker:
             sql += " WHERE ',' || tickers || ',' LIKE ?"
             args = (f"%,{ticker.upper()},%",)
         rows = self.db.all(sql + " ORDER BY id DESC LIMIT ?", args + (int(limit),))
         for r in rows:
-            body = json.loads(r.pop("body"))
-            r["summary"] = body.get("summary", "")
+            r["summary"] = r["summary"] if isinstance(r["summary"], str) else ""
             r["tickers"] = [t for t in (r["tickers"] or "").split(",") if t]
         return rows
 
@@ -194,6 +194,10 @@ class Reports:
             c.execute("UPDATE reports SET body=? WHERE id=?", (json.dumps(body), rid))
 
     def add_chat_points(self, rid: int, section: str, points: list, links: Optional[list] = None) -> dict:
+        with self.db.atomic():                       # read, change, write back: one at a time
+            return self._add_chat_points(rid, section, points, links)
+
+    def _add_chat_points(self, rid: int, section: str, points: list, links: Optional[list] = None) -> dict:
         """Adds facts from a map chat to one section (it must exist), then any links between ids on the map.
         All or nothing. Returns {"ids": the new point ids, "body": the updated body}."""
         r = self.get(rid)
@@ -223,6 +227,10 @@ class Reports:
         return {"ids": ids, "body": body}
 
     def remove_chat_point(self, rid: int, node_id: str) -> dict:
+        with self.db.atomic():                       # read, change, write back: one at a time
+            return self._remove_chat_point(rid, node_id)
+
+    def _remove_chat_point(self, rid: int, node_id: str) -> dict:
         """Removes a fact a map chat added (never one the advisor's report had), and the links to it. Later chat facts
         of that section move up one number; links follow them."""
         r = self.get(rid)
@@ -274,6 +282,10 @@ class Reports:
         return p
 
     def keep_chat_point(self, rid: int, node_id: str, keep: bool) -> dict:
+        with self.db.atomic():                       # read, change, write back: one at a time
+            return self._keep_chat_point(rid, node_id, keep)
+
+    def _keep_chat_point(self, rid: int, node_id: str, keep: bool) -> dict:
         """Marks a fact a map chat added as kept (or not): the next scan of that stock checks it against its source and,
         when the source confirms it, writes it as a normal point (`kept_facts`, `brief`'s "keep")."""
         r = self.get(rid)

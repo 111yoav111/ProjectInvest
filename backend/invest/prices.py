@@ -271,6 +271,8 @@ class YFinanceProvider:
     name = "yfinance"
 
     def __init__(self, workers: int = 8):
+        self._act_cache: dict[str, tuple] = {}     # ticker -> (read at, splits/dividends columns, currency): _actions
+        self._act_lock = threading.Lock()
         self.workers = workers
         self.errors: dict[str, str] = {}       # last failure per symbol, cleared when it works again
 
@@ -279,8 +281,15 @@ class YFinanceProvider:
         if YF.ok():
             q = self._yf_one(t)
             if isinstance(q, Quote):
+                YF.worked()
                 return q
             first = q
+            d = self._direct_one(t, first)
+            # yfinance's route counts as failing only when the other route did find the symbol: a typo or a delisted
+            # stock fails on both and must not pause yfinance for everyone (that pause also stops search)
+            if d is not None:
+                YF.failed()
+            return d
         return self._direct_one(t, first)
 
     def _yf_one(self, t: str) -> "Quote | str":
@@ -308,10 +317,8 @@ class YFinanceProvider:
             except Exception:
                 when = None
             self.errors.pop(t, None)
-            YF.worked()
             return Quote(t, float(price), float(prev) if prev else None, cur, time.time(), trade_time=when)
         except Exception as e:  # network, rate limit, or yfinance's "possibly delisted" for a failed download
-            YF.failed()
             return f"{type(e).__name__}: {str(e)[:100]}"
 
     def _direct_one(self, t: str, first: str) -> Optional[Quote]:
@@ -410,13 +417,33 @@ class YFinanceProvider:
         self._cur_cache[t] = cur
         return cur
 
+    def _actions(self, ticker: str) -> tuple[pd.DataFrame, Optional[str]]:
+        """A stock's whole daily history with its splits and dividends, and its currency as Yahoo names it: read once
+        for both (splits and dividends are asked for together), kept 10 minutes. Raises on a failed read."""
+        import yfinance as yf
+        key = ticker.upper()
+        with self._act_lock:
+            hit = self._act_cache.get(key)
+            if hit and time.time() - hit[0] < 600:
+                return hit[1], hit[2]
+        tk = yf.Ticker(ticker)
+        h = tk.history(period="max", interval="1d", actions=True, auto_adjust=False, raise_errors=True)
+        if h is None or h.empty:
+            raise LookupError(f"no price history for {ticker}")
+        raw = (getattr(tk, "history_metadata", None) or {}).get("currency")
+        h = h[[c for c in ("Stock Splits", "Dividends") if c in h.columns]]     # only what is used: not decades of bars
+        with self._act_lock:
+            self._act_cache[key] = (time.time(), h, raw)
+            for k in list(self._act_cache)[:-64]:
+                self._act_cache.pop(k, None)
+        return h, raw
+
     def splits(self, ticker: str) -> list[tuple[str, float]]:
         """Stock splits as (date, ratio): ("2024-06-10", 10.0) = each share became 10. Raises on a failed lookup.
         yfinance's `.splits` answers a failed read with no splits (it hides the error), which would be kept for a day
         as "never split": the history is read with raise_errors, and one with no prices at all counts as failed."""
-        import yfinance as yf
-        h = yf.Ticker(ticker).history(period="max", interval="1d", actions=True, auto_adjust=False, raise_errors=True)
-        if h is None or h.empty or "Stock Splits" not in h.columns:
+        h, _ = self._actions(ticker)
+        if "Stock Splits" not in h.columns:
             raise LookupError(f"no price history for {ticker}")
         sp = h["Stock Splits"]
         return [(pd.Timestamp(d).strftime("%Y-%m-%d"), float(r)) for d, r in sp.items() if r and float(r) > 0 and float(r) != 1.0]
@@ -424,12 +451,7 @@ class YFinanceProvider:
     def dividends(self, ticker: str) -> tuple[str, list[tuple[str, float]]]:
         """Dividends per share as (ex-date, amount) in the major currency unit, and that currency. Raises on a failed
         lookup (none found is an empty list). Amounts are per today's share (the source adjusts them for splits)."""
-        import yfinance as yf
-        tk = yf.Ticker(ticker)
-        h = tk.history(period="max", interval="1d", actions=True, auto_adjust=False, raise_errors=True)
-        if h is None or h.empty:
-            raise LookupError(f"no price history for {ticker}")
-        raw = (getattr(tk, "history_metadata", None) or {}).get("currency")
+        h, raw = self._actions(ticker)
         cur = normalize_currency(raw, None)[0]
         if "Dividends" not in h.columns:
             return cur, []
