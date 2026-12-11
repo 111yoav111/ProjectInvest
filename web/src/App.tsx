@@ -390,7 +390,7 @@ export default function App() {
         {!phone && (
           <nav className="tabs">
             {TABS.map(([t, l]) => (
-              <button key={t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => go(t)}>{l}</button>
+              <button key={t} className={`tab ${tab === t ? "active" : ""}`} aria-current={tab === t ? "page" : undefined} onClick={() => go(t)}>{l}</button>
             ))}
           </nav>
         )}
