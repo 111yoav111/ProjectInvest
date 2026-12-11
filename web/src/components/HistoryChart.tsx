@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type History } from "../api";
-import { axisDate, money, pct, shortDay, signedShort, spanDays, tipDate, tone } from "../format";
+import { axisDate, money, pct, SERIES, shortDay, signedShort, spanDays, tipDate, tone } from "../format";
 import { periodMoves } from "../moves";
 import { RangePicker } from "./RangePicker";
-import { returnLine } from "../returnLine";
+import { benchLine, returnLine, spanSince } from "../returnLine";
 
 const RANGES = ["1M", "3M", "6M", "YTD", "1Y", "3Y", "5Y", "MAX"];
 type View = "value" | "return";
 const VIEW_KEY = "pi.history.view";
 const readView = (): View => { try { return localStorage.getItem(VIEW_KEY) === "return" ? "return" : "value"; } catch { return "value"; } };
+// Return view: an index (or any ticker) drawn on the same chart, its own price change. Off until the user adds it.
+const BENCH_KEY = "pi.history.bench";
+const BENCHES: [string, string][] = [["^GSPC", "S&P 500"], ["^NDX", "Nasdaq 100"], ["^DJI", "Dow Jones"], ["^RUT", "Russell 2000"], ["^TA125.TA", "TA-125"]];
+const BENCH_COLOR = SERIES[6];
+const benchName = (t: string) => BENCHES.find(([k]) => k === t)?.[1] ?? t;
+const readBench = (): string | null => { try { return localStorage.getItem(BENCH_KEY) || null; } catch { return null; } };
 
 /** `noPast`: no holding has a buy date before today (e.g. just imported), so "what you actually held"
  *  would be empty: the chart shows today's holdings over time instead, and says so. */
@@ -34,6 +40,13 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
   const hold = useRef<{ timer: number; x: number; armed: boolean } | null>(null);
   const atNow = useRef<number | null>(null);
   atNow.current = at;
+  const [bench, setBenchState] = useState<string | null>(readBench);
+  const [other, setOther] = useState<string | null>(null);      // the "Other ticker" box, while typing
+  const [benchBars, setBenchBars] = useState<{ key: string; bars: { t: number; p: number }[] | null; err?: string } | null>(null);
+  const setBench = (t: string | null) => {
+    setBenchState(t); setOther(null);
+    try { if (t) localStorage.setItem(BENCH_KEY, t); else localStorage.removeItem(BENCH_KEY); } catch { /* private mode */ }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -57,6 +70,21 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
                                  pctEst: p.est || (i > 0 && all[i - 1].est) ? p.ret * 100 : undefined }));
   }, [h, joinedRet]);
   const allEst = pts.length > 0 && pts.every((p) => p.est);
+  const start = pts[0]?.date;
+  const benchKey = ret && bench && start ? `${bench}|${start}|${refreshKey}` : null;
+  useEffect(() => {
+    if (!benchKey || !bench || !start || benchBars?.key === benchKey) return;
+    let alive = true;
+    api.stockSeries(bench, spanSince(start))
+      .then((s) => { if (alive) setBenchBars({ key: benchKey, bars: s.points.filter((x) => !x.ext) }); })
+      .catch((e) => { if (alive) setBenchBars({ key: benchKey, bars: null, err: String((e as Error).message || e) }); });
+    return () => { alive = false; };
+  }, [benchKey, bench, start, benchBars?.key]);
+  const benchPts = useMemo(() => (benchKey && benchBars?.key === benchKey && benchBars.bars ? benchLine(pts.map((p) => p.date), benchBars.bars) : null),
+                               [benchKey, benchBars, pts]);
+  const data = useMemo(() => (benchPts ? pts.map((p, i) => ({ ...p, bench: benchPts[i] == null ? undefined : benchPts[i]! * 100 })) : pts), [pts, benchPts]);
+  const benchEnd = benchPts?.[benchPts.length - 1] ?? null;
+  const benchErr = benchKey && benchBars?.key === benchKey ? benchBars.err : undefined;
   const cur = h?.base_currency ?? "USD";
   const first = pts[0]?.value;
   const last = pts[pts.length - 1]?.value;
@@ -89,6 +117,8 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
             {pts.length > 1 && pts[pts.length - 1].ret != null && <> · <span className={tone(pts[pts.length - 1].ret!)}>{pct(pts[pts.length - 1].ret!)}</span> since {shortDay(pts[0].date, true)}</>}
             {recordsFrom && <> · <span className="hv-est-key" aria-hidden /> before {shortDay(recordsFrom, true)} (your first record) the app doesn't know what you held, so the dashed part is today's holdings valued back: an estimate</>}
             {allEst && <> · <span className="hv-est-key" aria-hidden /> your records give no line for this range, so this is today's holdings valued back: an estimate</>}
+            {bench && benchEnd != null && <> · <span className="hv-bench-key" style={{ background: BENCH_COLOR }} aria-hidden /> {benchName(bench)} <span className={tone(benchEnd)}>{pct(benchEnd)}</span> (its own price, in its own currency, no dividends)</>}
+            {bench && benchErr && <> · {benchName(bench)} could not be loaded: {benchErr}</>}
           </p>) : (
           <p className="sub" style={{ margin: 0 }}>
             Today's holdings, valued back in time · excludes cash
@@ -105,6 +135,22 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
             <button type="button" className={ret ? "" : "on"} aria-pressed={!ret} onClick={() => pickView("value")} title="Today's holdings, valued back in time">Value</button>
             <button type="button" className={ret ? "on" : ""} aria-pressed={ret} onClick={() => pickView("return")} title="What you held each day, your own buys and sells left out">Return</button>
           </div>
+          {ret && (bench == null && other == null
+            ? <button type="button" className="btn sm" onClick={() => setBench(BENCHES[0][0])} title="Draw an index or any ticker on the same chart">+ Compare</button>
+            : other != null
+              ? <form className="bench-pick" onSubmit={(e) => { e.preventDefault(); const t = other.trim().toUpperCase(); if (/^[A-Z0-9.\-=^]{1,24}$/.test(t)) setBench(t); }}>
+                  <input aria-label="Ticker to compare with" value={other} onChange={(e) => setOther(e.target.value)} placeholder="e.g. QQQ" autoFocus
+                         onKeyDown={(e) => { if (e.key === "Escape") setOther(null); }} />
+                  <button type="submit" className="btn sm">Add</button>
+                </form>
+              : <span className="bench-pick">
+                  <select aria-label="Compare with" value={bench ?? ""} onChange={(e) => (e.target.value === "?" ? setOther("") : setBench(e.target.value))}>
+                    {BENCHES.map(([t, n]) => <option key={t} value={t}>vs {n}</option>)}
+                    {bench && !BENCHES.some(([t]) => t === bench) && <option value={bench}>vs {bench}</option>}
+                    <option value="?">Other ticker…</option>
+                  </select>
+                  <button type="button" className="btn sm ghost" onClick={() => setBench(null)} aria-label="Stop comparing" title="Stop comparing">✕</button>
+                </span>)}
           <RangePicker ranges={RANGES} value={range} onChange={(r) => onChange(r, chosen)} />
         </div>
       </div>
@@ -120,7 +166,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
            onMouseDown={(e) => e.preventDefault()}>{/* a drag must not focus the chart (focus jumps its tooltip to the first point) */}
         {pts.length > 1 ? (
           <ResponsiveContainer>
-            <AreaChart data={pts} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
+            <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
                        onMouseDown={(st) => setFrom(idxOf(st))} onMouseUp={() => setFrom(null)}
                        onMouseMove={(st) => setAt(idxOf(st))} onTouchMove={(st) => { const i = idxOf(st); setAt(i); if (hold.current?.armed && from == null) setFrom(i); }}
                        onMouseLeave={() => { setFrom(null); setAt(null); }}>
@@ -147,6 +193,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
                     <div className="chart-tip">
                       <div className="t">{tipDate(payload[0].payload.date)}</div>
                       <div className="v"><span className={tone(r)}>{pct(r)}</span> <span className="muted small">since {shortDay(pts[0].date, true)}</span></div>
+                      {bench && benchPts?.[i] != null && <div className="small"><span style={{ color: BENCH_COLOR }}>{benchName(bench)}</span> <span className={tone(benchPts[i]!)}>{pct(benchPts[i]!)}</span></div>}
                       <div className="muted small">{pts[i]?.est ? "Estimate: before your records, today's holdings valued back" : `Value then: ${money(pts[i]?.value ?? 0, cur)}`}</div>
                     </div>
                   );
@@ -172,6 +219,10 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
               {ret && pts.some((p) => p.est) && (
                 <Area type={sparse ? "linear" : "monotone"} dataKey="pctEst" stroke="#3987e5" strokeOpacity={0.7} strokeWidth={2} strokeDasharray="5 4"
                       fill="url(#hv)" fillOpacity={0.5} dot={false} activeDot={{ r: 4, stroke: "var(--surface)", strokeWidth: 2 }} isAnimationActive={false} />
+              )}
+              {ret && benchPts && (
+                <Area type={sparse ? "linear" : "monotone"} dataKey="bench" stroke={BENCH_COLOR} strokeWidth={1.5} fill="none" dot={false}
+                      activeDot={{ r: 3, stroke: "var(--surface)", strokeWidth: 2 }} isAnimationActive={false} connectNulls />
               )}
             </AreaChart>
           </ResponsiveContainer>

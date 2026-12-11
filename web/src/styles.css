@@ -1139,6 +1139,7 @@ a.inf-award:hover { text-decoration: underline; }
 .hv-chart { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .hv-d { margin-left: 8px; font-weight: 600; font-size: 11px; }
 .hv-est-key { display: inline-block; width: 16px; vertical-align: middle; border-top: 2px dashed #3987e5; opacity: 0.8; margin-right: 2px; }
+.hv-bench-key { display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: 2px; }
 .hv-moves { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; max-width: 240px; }
 .hv-chip { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hv-chip b { font-weight: 600; color: var(--text-2); }
@@ -1445,3 +1446,7 @@ tr:focus-within .row-actions { opacity: 1; }
 .levels-how { flex-basis: 100%; margin: 0; }
 .watch-note { font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
 .stock-levels { margin: -4px 0 12px; }
+/* Return view: the benchmark picker sits beside the view switch, as small as its buttons. */
+.bench-pick { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.bench-pick select, .bench-pick input { width: auto; font-size: 12px; padding: 4px 6px; min-height: 0; height: auto; }
+.bench-pick input { width: 90px; }
