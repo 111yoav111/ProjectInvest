@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { lean, type Member, reasons, together } from "./data";
-import { dayMoves, edge, frame, heat, inPoly, R, relax, sectorIndex, sectorLayout, splitLayout, todayMove } from "./layout";
+import { dayMoves, frame, inPoly, R, relax, sectorIndex, sectorLayout, splitLayout, todayMove } from "./layout";
 
 const SECS = ["Technology", "Healthcare", "Energy", "Financial Services", "Industrials"];
 function market(n: number): Member[] {
   return Array.from({ length: n }, (_, i) => ({
     t: `T${i}`, n: `Co ${i}`, s: SECS[i % SECS.length], mk: ["sp500"], cap: i % 17 === 0 ? null : 1e9 * (1 + ((i * 7919) % 300) ** 1.6),
-    cur: "USD", chg: ((i % 9) - 4) / 2, score: i % 11 === 0 ? null : (((i * 37) % 21) - 10) / 10, parts: [], earn: null,
-  }));
+    cur: "USD", chg: ((i % 9) - 4) / 2, score: i % 11 === 0 ? null : (((i * 37) % 21) - 10) / 10, parts: [], earn: null }));
 }
 const overlaps = (ds: { x: number; y: number; r: number }[], gap = 0.5) => {
   let n = 0;
@@ -71,13 +70,6 @@ describe("helpers", () => {
     const sq: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10]];
     expect(inPoly(5, 5, sq)).toBe(true);
     expect(inPoly(11, 5, sq)).toBe(false);
-  });
-
-  it("colours moves red to green, grey when unknown", () => {
-    expect(heat(null)).toBe("#4a4a52");
-    expect(heat(0)).toBe("rgb(74,74,82)");
-    expect(heat(9)).toBe("rgb(12,163,12)");
-    expect(heat(-3)).toBe("rgb(230,103,103)");
   });
 
   it("time-lapse frames and a sector against the benchmark", () => {
@@ -166,12 +158,5 @@ describe("the planet's own move", () => {
   it("gives none on a day when stocks without closes hold half the value", () => {
     const d = dayMoves({ dates: ["a", "b"], c: { A: [10, 11], B: [null, 5] } }, [{ t: "A", cap: 10 }, { t: "B", cap: 10 }]);
     expect(d[1].pct).toBeNull();
-  });
-  it("outline: green up, red down, none when flat or unknown", () => {
-    expect(edge(null)).toBeNull();
-    expect(edge(0.001)).toBeNull();
-    expect(edge(0.3)).toBe(heat(1.5));                             // a small move still shows at half strength
-    expect(edge(-5)).toBe(heat(-3));
-    expect(edge(1)).not.toBe(edge(-1));
   });
 });

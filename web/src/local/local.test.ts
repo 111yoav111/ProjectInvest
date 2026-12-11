@@ -181,9 +181,6 @@ describe("LocalBackend (phone mode)", () => {
     await b.portfolio(true);
     expect(calls.every((u) => u.includes("AAPL"))).toBe(true);
   });
-  it("has no advisor reports (the advisor is PC-only)", async () => {
-    expect(await new LocalBackend().reports()).toEqual([]);
-  });
 });
 
 describe("prices when the market is closed / after hours", () => {

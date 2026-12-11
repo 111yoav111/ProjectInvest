@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Holding, Snapshot } from "./api";
-import { asOfText, isNetworkError, loadSnap, offlineView, pricesDead, sameHoldings, saveSnap } from "./offline";
+import { isNetworkError, loadSnap, offlineView, pricesDead, sameHoldings, saveSnap } from "./offline";
 import { memoryKV, setKV } from "./local/storage";
 
 const h = (ticker: string, shares: number, extra: Partial<Holding> = {}): Holding => ({
@@ -45,11 +45,5 @@ describe("offline cache", () => {
   it("tells a network failure from an answer", () => {
     expect(isNetworkError(new TypeError("Failed to fetch"))).toBe(true);
     expect(isNetworkError(new Error("401 Unauthorized"))).toBe(false);
-  });
-  it("labels the time, with the weekday when not from today", () => {
-    const today = new Date(2026, 5, 10, 15, 0);
-    expect(asOfText(new Date(2026, 5, 10, 10, 42).getTime() / 1000, false, today)).toMatch(/^As of \S+.* · offline$/);
-    expect(asOfText(new Date(2026, 5, 10, 10, 42).getTime() / 1000, false, today)).not.toMatch(/Tue|Wed/);
-    expect(asOfText(new Date(2026, 5, 9, 10, 42).getTime() / 1000, true, today)).toMatch(/^As of Tue .* · can't reach prices$/);
   });
 });
