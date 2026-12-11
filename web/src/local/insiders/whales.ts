@@ -324,6 +324,8 @@ const searches = new Map<string, { at: number; res: FundSearch }>();
 /** 13F filers whose reports mention the name (the SEC's full-text search), grouped by filer. */
 export async function fundSearch(q: string, contact: string): Promise<FundSearch> {
   if (!contact) return { query: q, matches: [], suggest: SUGGEST, needs_contact: NEEDS };
+  if (/^\d+$/.test(q.trim()))            // a filer number (CIK): that filer, opened directly
+    return { query: q, matches: [{ cik: Number(q.trim()), name: `CIK ${Number(q.trim())}`, last_filed: undefined }], suggest: SUGGEST };
   const key = q.trim().toLowerCase(), hit = searches.get(key);
   if (hit && Date.now() - hit.at < SEARCH_TTL) return hit.res;
   const [, hs] = hits(await secJson<Search>(`${EFTS}?q=${encodeURIComponent(`"${q.trim()}"`)}&forms=13F-HR`, contact));
@@ -335,7 +337,11 @@ export async function fundSearch(q: string, contact: string): Promise<FundSearch
     if (cik && !out.has(cik)) out.set(cik, { cik, name: niceName(name), last_filed: h._source?.file_date });
   }
   const ws = key.split(/\s+/), all = (n: string) => ws.every((w) => n.toLowerCase().includes(w));
-  const matches = [...out.values()].sort((a, b) => Number(!all(a.name)) - Number(!all(b.name)) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).slice(0, 12);
+  // The search reads the reports' text, which includes the companies a fund holds: filers named like the query come
+  // first, and when there are any, filers that only hold a company of that name are left out.
+  let sorted = [...out.values()].sort((a, b) => Number(!all(a.name)) - Number(!all(b.name)) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  if (sorted.some((r) => all(r.name))) sorted = sorted.filter((r) => all(r.name));
+  const matches = sorted.slice(0, 12);
   const res = { query: q, matches, suggest: SUGGEST };
   if (searches.size > 50) searches.clear();
   searches.set(key, { at: Date.now(), res });
@@ -395,17 +401,22 @@ async function quarter(cik: number, filings: Filing[], period: string, contact: 
   const mine = filings.filter((f) => f[3] === period).sort((a, b) => (a[2] < b[2] ? -1 : a[2] > b[2] ? 1 : 0));
   const base = mine.filter((f) => f[0] === "13F-HR").slice(-1);
   if (!base.length) return [[], [], []];
-  let rows: Raw[] = [];
-  const applied: string[] = [], warn: string[] = [];
+  let rows: Raw[] = [], filingWarn: string[] = [];
+  const applied: string[] = [], notes: string[] = [];
   for (const [form, adsh, filed] of [...base, ...mine.filter((f) => f[0] === "13F-HR/A" && f[2] >= base[0][2])]) {
-    const rep = await report(cik, adsh, filed, contact);
-    warn.push(...rep.warnings);
-    if (form === "13F-HR") rows = rep.rows;
-    else if (rep.type.startsWith("RESTATEMENT")) { rows = rep.rows; applied.push(`${filed} (restatement)`); }
-    else if (rep.type.startsWith("NEW HOLDINGS")) { rows = merge(rows, rep.rows); applied.push(`${filed} (new holdings)`); }
-    else warn.push(`an amendment filed ${filed} could not be applied: check the filing`);
+    let rep: Report;
+    try { rep = await report(cik, adsh, filed, contact); } catch (e) {
+      const why = (e as Error).message;          // the report unreadable: no holdings for this quarter; an amendment: shown
+      if (form === "13F-HR") throw new Error(`the ${period} 13F (filed ${filed}) could not be read: ${why}`, { cause: e });
+      notes.push(`an amendment filed ${filed} could not be read (${why}): check the filing`);
+      continue;
+    }
+    if (form === "13F-HR") { rows = rep.rows; filingWarn = [...rep.warnings]; }
+    else if (rep.type.startsWith("RESTATEMENT")) { rows = rep.rows; filingWarn = [...rep.warnings]; applied.push(`${filed} (restatement)`); }  // the replaced filing's warnings go with it
+    else if (rep.type.startsWith("NEW HOLDINGS")) { rows = merge(rows, rep.rows); filingWarn.push(...rep.warnings); applied.push(`${filed} (new holdings)`); }
+    else notes.push(`an amendment filed ${filed} could not be applied: check the filing`);
   }
-  return [rows, applied, warn];
+  return [rows, applied, [...filingWarn, ...notes]];
 }
 
 type Recent = { form: string[]; accessionNumber: string[]; filingDate: string[]; reportDate: string[] };
@@ -440,9 +451,13 @@ export async function fund(cik: number, contact: string): Promise<FundAnswer> {
   const name = niceName(sub.name ?? "");
   const periods = [...new Set(filings.filter((f) => f[0] === "13F-HR").map((f) => f[3]))].sort().reverse();
   if (!periods.length) throw new Error(`${name || cik} has no 13F holdings report`);
-  const [[now, applied, warnings], before] = await Promise.all([quarter(cik, filings, periods[0], contact),
-    periods[1] ? quarter(cik, filings, periods[1], contact).then((q) => q[0]) : Promise.resolve([] as Raw[])]);
-  const [rows, gone] = changes(now, before);
+  let beforeErr = "";
+  const [[now, applied, warnings0], before] = await Promise.all([quarter(cik, filings, periods[0], contact),
+    periods[1] ? quarter(cik, filings, periods[1], contact).then((q) => q[0], (e: Error) => { beforeErr = e.message; return null; })   // changes unknown
+      : Promise.resolve([] as Raw[])]);
+  const warnings = before ? warnings0 : [...warnings0, `the quarter before could not be read (${beforeErr}), so the changes are not shown`];
+  const [rows, gone]: [FundHolding[], FundHolding[]] = before ? changes(now, before)
+    : [now.map((r) => ({ ...r, change: null, shares_before: null, split: null, change_pct: null })), []];
   const total = rows.filter((x) => !x.put_call).reduce((a, x) => a + x.value, 0);
   for (const x of rows) x.weight = total && !x.put_call ? Math.round((x.value / total) * 1e4) / 100 : null;
   rows.sort((a, b) => Number(a.put_call != null) - Number(b.put_call != null) || b.value - a.value);

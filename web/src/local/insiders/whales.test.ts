@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { setHttp, setHttpRaw } from "../http";
 import { secGate } from "./sec";
-import { businessDays, changes, cusipFor, famous, famousHolders, fund, fundHistory, hits, issuerKey, merged, niceName, parse13f, positionHistory, tableRows, resetWhales, kept, stakeRow, subjectCik, whaleRows, whales } from "./whales";
+import { businessDays, changes, cusipFor, famous, famousHolders, fund, fundHistory, fundSearch, hits, issuerKey, merged, niceName, parse13f, positionHistory, tableRows, resetWhales, kept, stakeRow, subjectCik, whaleRows, whales } from "./whales";
 
 // no real 1/8 s between the SEC answers here (the gate's spacing is not what these tests check): fast, no timing margin
 beforeAll(() => { secGate.gap = 0; });
@@ -354,5 +354,34 @@ describe("a position over the quarters (as on the PC)", () => {
     setHttp(async (url) => { asked++; return { status: 200, data: url.includes("company_tickers") ? { 0: { cik_str: 1318605, ticker: "TSLA", title: "Tesla, Inc." } } : {} }; });
     expect((await famousHolders("BTC-USD", [1, 2, 3], CONTACT)).progress.total).toBe(0);    // not a US filer: no fund is read
     expect(asked).toBe(0);                     // the company list was read already (kept for the app session)
+  });
+});
+
+describe("a fund page with a filing that cannot be read (the PC's tests)", () => {
+  const sub = { name: "SOME FUND", filings: { recent: { form: ["13F-HR/A", "13F-HR/A", "13F-HR", "13F-HR"], accessionNumber: ["n-3", "n-2", "n-1", "o-1"],
+    filingDate: ["2026-11-25", "2026-11-20", "2026-11-14", "2026-08-14"], reportDate: ["2026-09-30", "2026-09-30", "2026-09-30", "2026-06-30"] } } };
+  const serve = (files: Record<string, [string, string] | null>) => {
+    const acc = (url: string) => Object.keys(files).find((k) => k.replace(/-/g, "") === url.split("/").slice(-2)[0])!;
+    setHttp(async (url) => url.includes("submissions") ? { status: 200, data: sub }
+      : files[acc(url)] ? { status: 200, data: { directory: { item: [{ name: "t.xml" }, { name: "primary_doc.xml" }] } } } : { status: 404, data: {} });
+    setHttpRaw(async (url) => ({ status: 200, data: url.endsWith("primary_doc.xml") ? files[acc(url)]![0] : files[acc(url)]![1], headers: {} }));
+  };
+  it("a restatement drops the replaced filing's warnings; an unreadable amendment is shown; changes unknown without the quarter before", async () => {
+    resetWhales();
+    serve({ "n-1": [cover("", 1, 999_999), table(row("APPLE INC", "037833100", 1_000, 10))],          // stated total off
+            "n-2": [cover("RESTATEMENT", 1, 2_000), table(row("APPLE INC", "037833100", 2_000, 10))],
+            "n-3": null, "o-1": null });
+    const d = await fund(1, CONTACT);
+    expect(d.holdings.map((h) => [h.value, h.change])).toEqual([[2_000, null]]);
+    expect(d.amended_since).toEqual(["2026-11-20 (restatement)"]);
+    expect(d.warnings!.length).toBe(2);
+    expect(d.warnings![0]).toContain("2026-11-25 could not be read");
+    expect(d.warnings![1]).toContain("quarter before could not be read");
+  });
+  it("the latest report unreadable is said plainly; a filer number opens that filer", async () => {
+    resetWhales();
+    serve({ "n-1": null, "n-2": null, "n-3": null, "o-1": [cover("", 1, 1_000), table(row("APPLE INC", "037833100", 1_000, 10))] });
+    await expect(fund(1, CONTACT)).rejects.toThrow(/2026-09-30 13F \(filed 2026-11-14\) could not be read/);
+    expect((await fundSearch(" 1067983 ", CONTACT)).matches).toEqual([{ cik: 1067983, name: "CIK 1067983", last_filed: undefined }]);
   });
 });
