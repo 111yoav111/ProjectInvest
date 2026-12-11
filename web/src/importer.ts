@@ -16,7 +16,6 @@ export type ImportRow = {
   line: number;
   label?: string;                 // company name from a backup
   txs?: Tx[];                     // backup / transfer code: this stock's whole trade history (imported trade by trade)
-  broker?: boolean;               // txs from a broker's trade history: its symbol is still checked like a typed one
 };
 export type Parsed = {
   format: "backup" | "table" | "text" | "empty";
@@ -155,13 +154,15 @@ function parseTable(lines: string[], headerAt: number, delim: string, cols: Cols
       const act = (cells[cols.action!] ?? "").toLowerCase();
       // "Sell Short" / "Buy to Cover" open and close a short position: not owned shares, so not a sell or a buy here.
       if (/\bshort\b|\bcover/.test(act)) { out.skipped.push({ line: i + 1, text, why: `a short sale or cover ("${act}"): the app tracks shares you own` }); continue; }
-      const side = /\b(buy|bought|purchase|reinvest)/.test(act) ? "buy" : /\b(sell|sold|sale)/.test(act) ? "sell" : null;
+      // A broker's "Stock Split" row adds the new shares: a buy at no cost keeps the position's total cost.
+      const split = /\bsplit/.test(act) && shares > 0;
+      const side = split || /\b(buy|bought|purchase|reinvest)/.test(act) ? "buy" : /\b(sell|sold|sale)/.test(act) ? "sell" : null;
       if (!side) { out.skipped.push({ line: i + 1, text, why: `not a buy or sell ("${act || "blank"}")` }); continue; }
       const qty = Math.abs(shares);
       const ticker = cleanSymbol(rawT);
       if (!(qty > 0)) { out.skipped.push({ line: i + 1, text, why: "no share count" }); continue; }
       if (!ticker) { out.skipped.push({ line: i + 1, text, why: "no symbol" }); continue; }
-      const px = Math.abs(cols.price !== undefined ? num(cells[cols.price]) : cols.avg !== undefined ? num(cells[cols.avg]) : NaN);
+      const px = split ? 0 : Math.abs(cols.price !== undefined ? num(cells[cols.price]) : cols.avg !== undefined ? num(cells[cols.avg]) : NaN);
       const fee = cols.fee !== undefined ? Math.abs(num(cells[cols.fee])) : 0;
       txs.push({ id: i, ticker, side, shares: qty, price: isFinite(px) ? px : 0, fee: isFinite(fee) ? fee : 0, date: (cols.date !== undefined && isoDate(cells[cols.date])) || "1970-01-01",
                  cost_known: isFinite(px) ? 1 : 0, source: "trade", note: null });
@@ -188,12 +189,10 @@ function parseTable(lines: string[], headerAt: number, delim: string, cols: Cols
         out.skipped.push({ line: 0, text: ticker, why: `trade history does not add up: ${(e as Error).message}` });
         continue;
       }
-      // Every trade dated and priced: import them one by one (fees, sales and realized P/L kept), like a backup.
-      const whole = list.every((t) => t.date !== "1970-01-01" && t.cost_known);
-      const open = p.shares > 1e-9;
-      if (!open && !whole) { out.skipped.push({ line: 0, text: p.ticker, why: "sold out: no shares left" }); continue; }
-      out.rows.push({ kind: "holding", ticker: p.ticker, shares: open ? +p.shares.toFixed(8) : 0, avg_cost: open && p.cost_known ? p.cost / p.shares : null,
-                      date: p.first_date === "1970-01-01" ? null : p.first_date, line: 0, ...(whole ? { txs: list, broker: true } : {}) });
+      // One holding per stock, set in one step (a failed lookup never leaves a stock half imported); fees are in its cost.
+      if (p.shares <= 1e-9) { out.skipped.push({ line: 0, text: p.ticker, why: "sold out: no shares left" }); continue; }
+      out.rows.push({ kind: "holding", ticker: p.ticker, shares: +p.shares.toFixed(8), avg_cost: p.cost_known ? p.cost / p.shares : null,
+                      date: p.first_date === "1970-01-01" ? null : p.first_date, line: 0 });
     }
   }
 }

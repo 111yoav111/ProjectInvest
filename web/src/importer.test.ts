@@ -103,7 +103,7 @@ describe("import never turns numbers into the wrong thing (review findings)", ()
   const rows = (t: string) => parseImport(t).rows.map((r) => [r.ticker || r.query, r.shares, r.avg_cost == null ? null : +r.avg_cost.toFixed(4), r.date ?? null]);
   it("a trade history is replayed, sells subtract", () => {
     expect(rows("Date,Action,Symbol,Quantity,Price\n01/05/2024,Buy,AAPL,10,150\n02/05/2024,Sell,AAPL,10,170\n03/01/2024,Buy,MSFT,4,400\n03/02/2024,Buy,MSFT,4,500\n03/09/2024,Sell,MSFT,2,450"))
-      .toEqual([["AAPL", 0, null, "2024-01-05"], ["MSFT", 6, 450, "2024-03-01"]]);   // sold out: kept for its realized P/L
+      .toEqual([["MSFT", 6, 450, "2024-03-01"]]);
     const p = parseImport("Date,Action,Symbol,Quantity,Price\n01/05/2024,Sell,AAPL,10,150");
     expect(p.rows).toEqual([]);
     expect(p.skipped[0].why).toMatch(/does not add up/);
@@ -239,21 +239,18 @@ describe("decimal comma", () => {
   });
 });
 
-describe("broker trade histories keep each trade, its fee and no short sales", () => {
-  it("every trade goes in one by one, with its fee", () => {
+describe("broker trade histories: fees, splits and short sales", () => {
+  it("the fee is part of the cost, and the stock goes in as one holding", () => {
     const p = parseImport("Date,Action,Symbol,Quantity,Price,Fees & Comm\n01/05/2024,Buy,AAPL,10,150,1.50\n02/05/2024,Sell,AAPL,4,170,1.00");
     expect(p.skipped).toEqual([]);
     const r = p.rows[0];
-    expect([r.ticker, r.shares, r.broker]).toEqual(["AAPL", 6, true]);
-    expect(r.txs!.map((t) => [t.side, t.shares, t.price, t.fee, t.date])).toEqual([["buy", 10, 150, 1.5, "2024-01-05"], ["sell", 4, 170, 1, "2024-02-05"]]);
+    expect([r.ticker, r.shares, r.txs]).toEqual(["AAPL", 6, undefined]);
     expect(r.avg_cost).toBeCloseTo(150.15, 4);                  // (10*150 + 1.50) / 10: the buy fee is part of the cost
   });
-  it("a trade without a date or a price keeps the old way: one holding, no trades", () => {
-    const r = parseImport("Action,Symbol,Quantity,Price\nBuy,AAPL,10,150\nBuy,AAPL,5,").rows[0];
-    expect([r.ticker, r.shares, r.txs, r.broker]).toEqual(["AAPL", 15, undefined, undefined]);
-    const sold = parseImport("Action,Symbol,Quantity,Price\nBuy,AAPL,10,150\nSell,AAPL,10,160");
-    expect(sold.rows).toEqual([]);
-    expect(sold.skipped[0].why).toMatch(/sold out/);
+  it("a Stock Split row adds its shares at no cost, so a later sale adds up", () => {
+    const r = parseImport("Date,Action,Symbol,Quantity,Price\n01/05/2024,Buy,NVDA,10,500\n06/10/2024,Stock Split,NVDA,90,\n07/01/2024,Sell,NVDA,50,120").rows[0];
+    expect([r.ticker, r.shares]).toEqual(["NVDA", 50]);
+    expect(r.avg_cost).toBeCloseTo(50, 4);                      // 5000 paid for 100 shares after the split
   });
   it("Sell Short and Buy to Cover are skipped with a reason, not read as a sale and a buy", () => {
     const p = parseImport("Date,Action,Symbol,Quantity,Price\n01/05/2024,Buy,AAPL,10,150\n01/06/2024,Sell Short,TSLA,3,200\n01/09/2024,Buy to Cover,TSLA,3,190");

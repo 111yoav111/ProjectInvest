@@ -72,8 +72,7 @@ export function ImportModal({ snap, onClose, onSaved, initialText = "", onQr }: 
   /** Step 2: confirm every symbol exists and turn company names into symbols. */
   async function review() {
     // Backup rows keep their symbol as it is (its trades are filed under it): no lookup needed.
-    // A broker's trade history is checked like typed symbols (its trades go in under the checked one).
-    const look = (r: ImportRow) => r.kind === "holding" && (!r.txs || !!r.broker);
+    const look = (r: ImportRow) => r.kind === "holding" && !r.txs;
     const start: Row[] = parsed.rows.map((r) => ({ ...r, name: r.label, state: look(r) ? "checking" : "ok" }));
     setRows(start);
     await pool(start, 4, async (r, i) => {
