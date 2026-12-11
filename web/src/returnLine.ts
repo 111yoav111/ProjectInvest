@@ -22,3 +22,21 @@ export function returnLine(actual: History | null, current: History | null): { p
   const k = at[at.length - 1].value / c0;
   return { points: [...est, ...real.map((p) => ({ ...p, ret: k * (1 + p.ret) - 1 }))], recordsFrom: d1 };
 }
+
+/** The benchmark's own price change since the line's first day, on each of its dates (null before its first close).
+ *  Each day takes the benchmark's last close on or before it (holidays differ between markets); the start is its
+ *  close on or before the first day, or its first close after it. Bars are read as calendar days in UTC. */
+export function benchLine(dates: string[], bars: { t: number; p: number }[]): (number | null)[] {
+  const b = bars.filter((x) => Number.isFinite(x.p) && x.p > 0).map((x) => ({ d: new Date(x.t * 1000).toISOString().slice(0, 10), p: x.p }));
+  if (!dates.length || !b.length) return dates.map(() => null);
+  let j = -1;
+  const at = dates.map((d) => { while (j + 1 < b.length && b[j + 1].d <= d) j++; return j >= 0 ? b[j].p : null; });
+  const base = at[0] ?? b[0].p;
+  return at.map((p, i) => (p == null ? (i === 0 ? 0 : null) : p / base - 1));
+}
+
+/** A range the stock-series API reads that covers `from` to today (spans past 999 days in weeks, then years). */
+export function spanSince(from: string, today = new Date()): string {
+  const d = Math.max(1, Math.ceil((today.getTime() - Date.parse(`${from}T00:00:00Z`)) / 864e5) + 3);
+  return d <= 999 ? `${d}D` : d <= 999 * 7 ? `${Math.ceil(d / 7)}W` : `${Math.min(50, Math.ceil(d / 365))}Y`;
+}

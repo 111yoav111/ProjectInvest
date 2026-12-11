@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { History } from "./api";
-import { returnLine } from "./returnLine";
+import { benchLine, returnLine, spanSince } from "./returnLine";
 
 const h = (mode: string, pts: [string, number, number?][]): History =>
   ({ base_currency: "USD", mode, points: pts.map(([date, value, ret]) => (ret == null ? { date, value } : { date, value, ret })) });
@@ -33,5 +33,28 @@ describe("returnLine", () => {
   it("copes with missing histories", () => {
     expect(returnLine(null, null)).toEqual({ points: [], recordsFrom: null });
     expect(returnLine(h("actual", [["2025-03-01", 50, 0]]), null).points).toHaveLength(1);
+  });
+});
+
+describe("benchmark line", () => {
+  const bar = (d: string, p: number) => ({ t: Date.parse(`${d}T14:30:00Z`) / 1000, p });
+  it("each day takes the last close on or before it, as a change since the first day", () => {
+    const out = benchLine(["2024-01-02", "2024-01-03", "2024-01-06", "2024-01-08"],
+      [bar("2024-01-02", 100), bar("2024-01-03", 110), bar("2024-01-05", 120), bar("2024-01-08", 90)]);
+    expect(out.map((x) => (x == null ? null : +x.toFixed(4)))).toEqual([0, 0.1, 0.2, -0.1]);
+  });
+  it("a first day before the benchmark's first close starts at its first close", () => {
+    const out = benchLine(["2024-01-01", "2024-01-03"], [bar("2024-01-02", 50), bar("2024-01-03", 55)]);
+    expect(out.map((x) => (x == null ? null : +x.toFixed(4)))).toEqual([0, 0.1]);
+  });
+  it("no bars, no line; bad prices are left out", () => {
+    expect(benchLine(["2024-01-02"], [])).toEqual([null]);
+    expect(benchLine(["2024-01-02", "2024-01-03"], [bar("2024-01-02", 10), bar("2024-01-03", NaN)])).toEqual([0, 0]);
+  });
+  it("the range asked for covers the first day, in a form the API reads", () => {
+    const now = new Date("2026-12-11T12:00:00Z");
+    expect(spanSince("2026-11-11", now)).toBe("34D");
+    expect(spanSince("2023-12-11", now)).toBe("158W");
+    expect(spanSince("2000-01-01", now)).toBe("27Y");
   });
 });
