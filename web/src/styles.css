@@ -447,7 +447,9 @@ body.phone-ui .sec-ext { order: 2; }
 body.phone-ui .sec-table { order: 3; }
 body.phone-ui .sec-second { order: 4; }
 body.phone-ui .sec-history { order: 5; }
-body.phone-ui .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; align-items: start; }
+body.phone-ui .hero { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
+body.phone-ui .hero > * { min-width: 0; }
+body.phone-ui .hero .tile .value { overflow-wrap: anywhere; }
 body.phone-ui .hero-total, body.phone-ui .hero-actions { grid-column: 1 / -1; }
 body.phone-ui .hero .tile { background: var(--glass-2, rgba(255, 255, 255, 0.04)); border: 1px solid var(--glass-border, var(--border)); border-radius: 14px; padding: 10px 12px; }
 body.phone-ui .hero-actions { display: grid; grid-template-columns: repeat(3, 1fr); }

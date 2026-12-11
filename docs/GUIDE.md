@@ -191,7 +191,7 @@ the chart drop small markers on the trade days: officials' trades and company in
 
 ### Full chart (PC)
 
-<img src="readme/f-chart.webp" alt="Full chart page: a made-up stock's daily candles with support and resistance zones, a 50-day EMA, volume and RSI, and what the chart shows on the side" width="100%">
+<img src="readme/f-chart.webp" alt="Full chart page: a made-up stock's daily candles with 50- and 200-day averages, support and resistance zones, volume and RSI, officials' trades marked, and what the chart shows on the side" width="100%">
 
 **Full chart** next to a stock's chart opens a large charting page:
 
@@ -240,7 +240,7 @@ Settings and drawings stay in your browser; prices are read live and never saved
 
 ## Timing
 
-<img src="readme/f-timing.webp" alt="Timing page: on 66% of days the low came between 12:00 and 13:30, against 20% by chance alone, labelled a real tendency" width="100%">
+<img src="readme/f-timing.webp" alt="Timing page: on 57% of days the low came between 12:30 and 14:30, against 19% by chance alone, labelled a real tendency" width="100%">
 
 **"At what time of day is this stock usually at its lowest?"** Pick any symbol and get an answer like
 *"On 66% of days the low came between 12:00 and 13:30"*, with charts that compare the days.
@@ -265,7 +265,7 @@ stretch, what followed, and whether that differs from any random period.
 
 <img src="readme/insiders.webp" alt="Insiders tab sources: US House, US Senate, OGE 278-T, SEC Form 4, 13F funds, EU Parliament, UK MPs, and an open dataset for scanned reports" width="100%">
 
-<img src="readme/f-insiders.webp" alt="Insiders tab: totals for the year, what stands out, largest stock trades and the newest reports" width="100%">
+<img src="readme/f-insiders.webp" alt="Insiders tab: totals for the year and the newest reports, each with how late it was filed" width="100%">
 
 Who with power or inside knowledge bought or sold what, from official disclosures:
 
@@ -321,7 +321,7 @@ while the app runs.
 
 ## Planets (PC and phone)
 
-<img src="readme/f-planets.webp" alt="Planets: a made-up market of 160 fictional stocks as dots grouped by sector, one stock selected with its bearish-to-bullish checks" width="100%">
+<img src="readme/f-planets.webp" alt="Planets: a made-up market of 180 fictional stocks as dots grouped by sector, with each sector's move today" width="100%">
 
 A market as a planet: **sectors are clusters, stocks are dots** (size: market cap, colour: today's move). Your
 holdings glow, a dashed ring marks earnings in the next three weeks, and hovering a stock draws lines to the stocks
@@ -351,7 +351,7 @@ The phone app has Planets too (no AI there: no Ask AI and no advisor-scan check)
 
 ## The advisor
 
-<img src="readme/advisor.webp" alt="An advisor report: a summary, one signal per section; the AI opinion is behind a Show AI opinion button" width="100%">
+<img src="readme/advisor.webp" alt="An advisor report shown as a map: the stance, the bull and bear share, and each area's facts around the stock" width="100%">
 
 <sub>Illustration: the signals shown are examples of the format, not a call on any stock.</sub>
 

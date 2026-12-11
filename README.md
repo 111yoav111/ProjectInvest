@@ -59,7 +59,7 @@ When in the day a stock tends to make its low or high, always shown next to what
 What officials, company insiders and big funds bought or sold, read live from the official filings.
 </td>
 <td width="50%" valign="top">
-<img src="docs/readme/card-advisor.webp" alt="The advisor's eight areas" width="100%"><br>
+<img src="docs/readme/card-advisor.webp" alt="An advisor report shown as a map of its eight areas" width="100%"><br>
 <b>Advisor</b><br>
 Ask about a stock or your portfolio. It gathers the facts from eight angles, each with its source, and talks it through with you.
 </td>
