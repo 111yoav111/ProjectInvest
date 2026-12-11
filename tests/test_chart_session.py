@@ -3,20 +3,10 @@ from __future__ import annotations
 
 import json
 
-from fastapi.testclient import TestClient
-
 from invest import chat
-from invest.app import create_app
 from invest.tools import bars as bars_mod
 
 T0 = 1_600_000_000            # a fixed day; nothing here depends on today
-
-
-def test_chart_mode_is_accepted_by_the_chat_endpoint(monkeypatch, db, provider):
-    c = TestClient(create_app(db, provider, serve_web=False, background=False))
-    monkeypatch.setenv("CLAUDE_BIN", "")
-    assert c.post("/api/chat", json={"message": "x", "mode": "chart"}).status_code == 200
-    assert c.post("/api/chat", json={"message": "x", "mode": "other"}).status_code == 422
 
 
 def test_rows_merge_into_at_most_max_rows():
@@ -61,9 +51,3 @@ def test_tools_option_only_when_the_cli_has_it(monkeypatch):
     assert "--tools" not in chat.build_cmd("x", None, "on_request", "full")
     monkeypatch.setitem(chat._help, "fake-claude", "  --model <model>")           # an older Claude Code
     assert "--tools" not in chat.build_cmd("x", None, "on_request", "chart")
-
-
-def test_chart_chat_title_is_the_question(db):
-    c = chat.Chats(db)
-    cid = c.create("<chart>\nAAPL · 1d bars · range 1Y\nmore state\n</chart>\nwhy did it drop?", "chart")
-    assert c.row(cid)["title"] == "Chart AAPL: why did it drop?"

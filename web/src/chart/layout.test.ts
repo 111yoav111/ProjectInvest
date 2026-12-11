@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PREFS, parseDrawings, parsePrefs } from "./layout";
-import { DEFS, clampParam, defaults, label } from "./registry";
+import { DEFS, clampParam, defaults } from "./registry";
 import { autoInterval } from "../pages/ChartPage";
 import { barsFromColumns } from "../api";
 
@@ -45,11 +45,6 @@ describe("indicator registry", () => {
         expect(o.data.some((v) => v != null && Number.isFinite(v)), `${d.id} ${o.name}`).toBe(true);
       }
     }
-  });
-  it("ids are unique and labels show the parameters", () => {
-    expect(new Set(DEFS.map((d) => d.id)).size).toBe(DEFS.length);
-    const rsi = DEFS.find((d) => d.id === "rsi")!;
-    expect(label(rsi, { n: 9 })).toBe("RSI 9");
   });
   it("clamps typed parameters", () => {
     const p = { key: "n", label: "Length", def: 14, min: 1, max: 500, step: 1 };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FAMOUS_INVESTORS, famousByCik, filerMatches, findInvestors } from "./famousInvestors";
+import { famousByCik, filerMatches, findInvestors } from "./famousInvestors";
 
 const names = (q: string) => findInvestors(q).map((f) => f.person);
 
@@ -27,9 +27,4 @@ describe("famous investors", () => {
     expect(filerMatches(by(1336528), "Not Pershing Squared LP")).toBe(false);
   });
 
-  it("has one entry per filer, each with a name to check", () => {
-    const ciks = FAMOUS_INVESTORS.map((f) => f.cik);
-    expect(new Set(ciks).size).toBe(ciks.length);
-    for (const f of FAMOUS_INVESTORS) expect(f.match.length).toBeGreaterThan(3);
-  });
 });

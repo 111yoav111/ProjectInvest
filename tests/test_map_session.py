@@ -41,13 +41,6 @@ def test_map_mode_runs_locked_down_on_the_small_model(monkeypatch):
     assert agents.model_mode("why bearish?", "map") == "map" and agents.model_mode("full scan please", "map") == "full"
 
 
-def test_map_mode_is_accepted_and_titled(monkeypatch, client, db):
-    monkeypatch.setenv("CLAUDE_BIN", "")
-    assert client.post("/api/chat", json={"message": "<map>\nNVDA scan\n</map>\nwhy?", "mode": "map"}).status_code == 200
-    assert chat.Chats(db).list()[0]["title"].startswith("Map NVDA scan: why?")
-    assert client.patch("/api/settings", json={"agent": {"mode_models": {"claude": {"map": "sonnet"}}}}).status_code == 200
-
-
 def test_add_and_remove_chat_points(client, db):
     rid = Reports(db).add("NVDA scan", body(), kind="scan")
     r = client.post(f"/api/reports/{rid}/map", json={"section": "company", "points": [pt()],

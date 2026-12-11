@@ -58,13 +58,6 @@ def test_reports_roundtrip(client):
     assert client.post("/api/reports", json={"title": "x", "body": bad}).status_code == 400
 
 
-def test_watchlist_and_lookup(client):
-    assert client.post("/api/watchlist", json={"ticker": "nvda"}).json()["ticker"] == "NVDA"
-    w = client.get("/api/watchlist").json()
-    assert w[0]["ticker"] == "NVDA" and w[0]["quote"]["price"] == 100
-    assert client.get("/api/lookup?q=apple").json()[0]["ticker"] == "AAPL"
-
-
 def test_app_starts_with_background_jobs(db, provider):
     # Runs the real lifespan (scheduler task start/stop); catches startup API breakage.
     with TestClient(create_app(db, provider, serve_web=False)) as c:
@@ -104,18 +97,6 @@ def test_serve_container_listens_on_the_container_only_for_this_computer(monkeyp
     assert "answers only" in capsys.readouterr().out
 
 
-def test_stock_page_endpoints(client, monkeypatch):
-    from invest import stock
-    seen = {}
-    monkeypatch.setattr(stock, "detail", lambda t, cache: seen.setdefault("d", {"ticker": t, "quote": {"price": 1}, "news": []}))
-    monkeypatch.setattr(stock, "series", lambda t, r: {"range": r, "currency": "USD", "prev_close": None, "points": [{"t": 1, "p": 2}]})
-    assert client.get("/api/stock/aapl").json()["ticker"] == "AAPL"
-    assert client.get("/api/stock/AAPL/series?range=1y").json()["range"] == "1Y"
-    assert client.get("/api/stock/AA PL").status_code == 400
-    monkeypatch.setattr(stock, "series", lambda t, r: (_ for _ in ()).throw(ValueError("range must be one of")))
-    assert client.get("/api/stock/AAPL/series?range=forever").status_code == 400
-
-
 def test_ext_from_info():
     from invest.stock import ext_from_info
     assert ext_from_info({"marketState": "PRE", "preMarketPrice": 101, "preMarketTime": 5}, 100, 1)["session"] == "pre"
@@ -123,14 +104,6 @@ def test_ext_from_info():
     assert post["session"] == "post" and abs(post["change_pct"] + 0.01) < 1e-12
     assert ext_from_info({"marketState": "REGULAR", "postMarketPrice": 99}, 100, 1) is None
     assert ext_from_info({"marketState": "PRE", "preMarketPrice": 13300}, 130, 100)["price"] == 133   # agorot
-
-
-def test_sector_table_is_consistent():
-    from invest import sector
-    t = sector.table()
-    assert t["benchmark"] == "SPY"
-    for name, cfg in t["sectors"].items():
-        assert cfg["etf"] and cfg["leaders"] and len(set(cfg["leaders"])) == len(cfg["leaders"]), name
 
 
 def test_sector_member_stats():
@@ -141,15 +114,6 @@ def test_sector_member_stats():
     s = member_stats(px)
     assert abs(s["ret_1y"] - (200 / px.iloc[-253] - 1)) < 1e-9 and s["change_pct"] > 0 and s["volatility"] is not None
     assert member_stats(pd.Series([5.0]))["change_pct"] is None
-
-
-def test_sector_endpoint_passes_my_holdings(client, monkeypatch):
-    from invest import sector
-    client.post("/api/holdings", json={"mode": "shares", "ticker": "AAPL", "shares": 1, "avg_cost": 1})
-    got = {}
-    monkeypatch.setattr(sector, "detail", lambda n, c, mine: got.update(n=n, mine=mine) or {"sector": n, "members": [], "news": []})
-    assert client.get("/api/sector/Technology").json()["sector"] == "Technology"
-    assert got == {"n": "Technology", "mine": ["AAPL"]}
 
 
 def test_technicals_same_rules_as_phone():

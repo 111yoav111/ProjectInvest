@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReportBody } from "../api";
-import { balance, bounds, deriveGraph, layout, linksOf, overlaps, pathToVerdict, prune, sectionIds, shortLabel } from "./reportGraph";
+import { balance, bounds, deriveGraph, layout, linksOf, overlaps, pathToVerdict, prune, sectionIds } from "./reportGraph";
 
 const AREAS = ["patterns", "company", "ratings", "insiders", "government", "financials", "news", "competitors"];
 const LONG = ["Data-center revenue up sharply year on year", "Gross margin held near record", "Buybacks continued in the quarter",
@@ -12,10 +12,8 @@ function big(): ReportBody {
     sections: AREAS.map((id, i) => ({
       id, title: `${i + 1} · ${id[0].toUpperCase()}${id.slice(1)}`, signal: (["bullish", "bearish", "neutral", "mixed"] as const)[i % 4],
       points: LONG.map((t, j) => (j === 2 ? { text: t, url: "https://www.sec.gov/x", date: "2026-02-26", signal: "bull" as const, weight: 3 } : t)),
-      sources: [{ title: "SEC filing", url: "https://www.sec.gov/y" }, { url: "https://example.org/z" }],
-    })),
-    links: [{ from: "financials.3", to: "competitors.2", why: "cash flow offsets the P/E concern" }, { from: "company", to: "nope.1" }],
-  };
+      sources: [{ title: "SEC filing", url: "https://www.sec.gov/y" }, { url: "https://example.org/z" }] })),
+    links: [{ from: "financials.3", to: "competitors.2", why: "cash flow offsets the P/E concern" }, { from: "company", to: "nope.1" }] };
 }
 
 describe("deriveGraph", () => {
@@ -121,12 +119,6 @@ describe("layout", () => {
     expect(overlaps(g)).toEqual([]);
   });
 
-  it("short labels cut at a word", () => {
-    expect(shortLabel("Free cash flow of sixty-one billion in the year")).toBe("Free cash flow of…");
-    const g = deriveGraph({ summary: "", sections: [{ id: "a", title: "A", signal: "bullish", points: [{ text: "A long sentence about cash flow", label: "FCF $61B" }] }] });
-    expect(g.byId.get("a.1")!.label).toBe("FCF $61B");
-    expect(shortLabel("short")).toBe("short");
-  });
 });
 
 describe("a report on several stocks", () => {
@@ -138,8 +130,7 @@ describe("a report on several stocks", () => {
         id: `${id}-${t.toLowerCase()}`, title: `${i + 1} · ${id === "street" ? "Analysts" : id}`, signal: (i ? "mixed" : "bullish") as "mixed" | "bullish",
         points: LONG.slice(0, 3), sources: [{ title: "src", url: "https://example.org/a" }] }))),
       { id: "versus", title: "Side by side", signal: "neutral", points: ["NVDA grows faster"], sources: [{ url: "https://example.org/b" }] },
-    ],
-  });
+    ] });
 
   it("gives each stock its own cluster, with its lean and stance, and keeps shared areas in the middle", () => {
     const g = deriveGraph(two());

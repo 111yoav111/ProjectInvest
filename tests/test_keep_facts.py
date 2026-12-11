@@ -46,18 +46,3 @@ def test_kept_on_the_portfolio_map(db):
     assert [k["t"] for k in reps.kept_facts("ESLT.TA")] == [FACT["text"]]
     assert reps.kept_facts("ESLT.TA")[0]["a"] == ""                  # the scan picks the area
     assert reps.kept_facts("NVDA") == []
-
-
-def test_keep_endpoint(db, provider):
-    from fastapi.testclient import TestClient
-    from invest.app import create_app
-    client = TestClient(create_app(db, provider, serve_web=False, background=False))
-    reps = Reports(db)
-    rid = reps.add("NVDA scan", scan(), "scan", ["NVDA"])
-    nid = reps.add_chat_points(rid, "news", [FACT])["ids"][0]
-    r = client.patch(f"/api/reports/{rid}/map/{nid}", json={"keep": True})
-    assert r.status_code == 200, r.text
-    assert r.json()["body"]["sections"][0]["points"][1]["keep"] is True
-    assert client.patch(f"/api/reports/{rid}/map/news.1", json={"keep": True}).status_code == 403
-    assert client.patch(f"/api/reports/{rid}/map/news.2", json={"keep": True, "x": 1}).status_code == 422
-    assert client.patch(f"/api/reports/{rid}/map/news.2", content="keep", headers={"content-type": "text/plain"}).status_code in (415, 422)

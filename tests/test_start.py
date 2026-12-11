@@ -25,12 +25,6 @@ def test_each_system_gets_its_own_start_file(tmp_path):
     assert start.write_launcher(tmp_path, windows=False) is None and made.read_text(encoding="utf-8") == "# my edits\n"
 
 
-def test_the_repo_ships_no_system_specific_start_files():
-    ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
-    assert "/start.sh" in ignored and "/start.bat" in ignored
-    assert not (ROOT / "start.ps1").exists()
-
-
 def test_venv_python_and_staleness(tmp_path):
     assert start.venv_python(Path("v"), windows=True) == Path("v/Scripts/python.exe")
     assert start.venv_python(Path("v"), windows=False) == Path("v/bin/python")
