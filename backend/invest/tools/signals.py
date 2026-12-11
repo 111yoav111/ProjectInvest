@@ -110,7 +110,6 @@ def dilution(shares: list[tuple[str, float]], mna_years: Iterable[str] = (), aso
     return sig(BULL if cagr <= -0.02 else BEAR if cagr >= 0.03 else NONE, k, asof or e1)
 
 
-PIOTROSKI_KEYS = ("ni", "assets", "cfo", "ltd", "ca", "cl", "shares", "rev", "gp")
 
 
 def piotroski(cur: dict, prev: dict, financial: bool = False, asof: Any = None) -> dict:

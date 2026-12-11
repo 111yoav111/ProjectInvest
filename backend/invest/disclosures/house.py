@@ -24,7 +24,6 @@ log = logging.getLogger("invest.disclosures.house")
 
 BASE = "https://disclosures-clerk.house.gov/public_disc"
 UA = "ProjectInvest/1.0 (open-source personal portfolio app)"      # says what it is: no browser disguise
-FIRST_YEAR = 2013            # electronic PTRs exist from 2013 on
 INDEX_TTL = 3 * 3600
 
 TX = {"P": "buy", "S": "sell", "S (partial)": "sell (partial)", "E": "exchange"}

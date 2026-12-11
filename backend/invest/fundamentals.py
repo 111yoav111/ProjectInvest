@@ -22,7 +22,6 @@ from typing import Any, Optional
 TTL = 24 * 3600
 YEARS = 10
 ANNUAL_FORMS = ("10-K", "10-K/A", "10-KT", "20-F", "20-F/A", "40-F", "40-F/A")
-NAMESPACES = ("us-gaap", "ifrs-full")
 
 # figure -> (label, kind, candidate tags in order of preference). kind: "flow" (a year's total), "stock" (at year end),
 # "per_share" (a year's per-share amount), "shares" (a year's diluted average share count).

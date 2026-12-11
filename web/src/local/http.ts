@@ -87,18 +87,3 @@ export async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>
   }));
   return out;
 }
-
-/** Raw probe for the "Test connection" button: status, time and a short body sample. */
-export async function probe(url: string): Promise<{ ok: boolean; status: number; ms: number; note: string }> {
-  const t0 = Date.now();
-  try {
-    const r = await impl(url, { Accept: "application/json" });
-    const body = typeof r.data === "string" ? r.data : JSON.stringify(r.data);
-    return { ok: r.status >= 200 && r.status < 300, status: r.status, ms: Date.now() - t0, note: (body || "").slice(0, 90) };
-  } catch (e) {
-    return { ok: false, status: 0, ms: Date.now() - t0, note: (e as Error).message || "no connection" };
-  }
-}
-
-export const userAgentInUse = () => (isNativeHttp() ? (webviewUA ?? "default") : "browser");
-function isNativeHttp() { return impl === native; }

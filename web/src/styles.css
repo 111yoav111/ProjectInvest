@@ -216,8 +216,6 @@ body.phone-ui .row-actions { opacity: 1; }
 .bottom-nav button .ico { width: 22px; height: 22px; }
 .bottom-nav button.on { color: var(--text); }
 .bottom-nav button.on .ico { color: var(--accent); }
-.lock-screen { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; }
-.big-mark { width: 64px; height: 64px; }
 
 /* holdings as a list on narrow screens (no sideways scrolling) */
 .hold-list { display: flex; flex-direction: column; }

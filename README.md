@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/readme/hero-pc.webp" alt="ProjectInvest: your own investing terminal, with every number you need and an AI advisor to talk it through" width="100%">
+<img src="docs/readme/hero-pc.webp" alt="ProjectInvest on the PC and on a phone" width="100%">
 
 <br>
 
@@ -19,20 +19,21 @@
 
 <b>Your own investing terminal: every number you need, and an AI advisor to talk it through.</b><br>
 Your portfolio, charts, insider and fund trades and the economy's calendar in one place, on your own computer.<br>
-No account, no subscription, no data on anyone's server.
+No account and no API keys. The advisor uses an AI you already have, or a local Ollama model.
 
 </div>
 
-<br>
+> [!NOTE]
+> ProjectInvest shows data and where it came from. It is not financial advice: every decision is yours.
 
-## What you get
+## Features
 
 <table>
 <tr>
 <td width="50%" valign="top">
 <img src="docs/readme/card-portfolio.webp" alt="Portfolio page" width="100%"><br>
 <b>Portfolio</b><br>
-Live value, profit and loss, and every holding as its own slice. Your data stays on your disk.
+Value, profit and loss, and every holding as its own slice, against the S&P 500 or any index you pick.
 </td>
 <td width="50%" valign="top">
 <img src="docs/readme/card-chart.webp" alt="Full chart with support and resistance zones" width="100%"><br>
@@ -61,22 +62,25 @@ What officials, company insiders and big funds bought or sold, read live from th
 <td width="50%" valign="top">
 <img src="docs/readme/card-advisor.webp" alt="An advisor report shown as a map of its eight areas" width="100%"><br>
 <b>Advisor</b><br>
-Ask about a stock or your portfolio. It gathers the facts from eight angles, each with its source, and talks it through with you.
+Ask about a stock or your portfolio. It checks eight areas (company, analysts, price, insiders, government, finances, news, competitors) and links each fact to its source.
 </td>
 </tr>
 </table>
 
 <sub>All pictures use made-up companies and simulated prices.</sub>
 
-**Also inside:** a watchlist with notes and price alerts · a page for any stock (analysts, financials, filings, officials'
-trades) · a calendar with interest rates, inflation, jobs and your holdings' earnings and dividends this week · your
-return against the S&P 500 or any index · dividend income · import from your broker's CSV · alerts for big moves and price levels.
+Also:
+- a page for any stock: analysts, financials, filings and officials' trades
+- a watchlist with notes and price alerts
+- a calendar with rates, inflation, jobs, and your holdings' earnings and dividends
+- dividend income per year and per holding
+- import from your broker's CSV file
 
 ## On your phone too
 
 <img src="docs/readme/phones-1.webp" alt="The Android app: portfolio donut, holdings list, a stock page, and the same portfolio with money amounts hidden" width="100%">
 
-Portfolio, Planets, Timing and Insiders on Android, with no server: the portfolio lives on the phone. Move it across with one code.
+Portfolio, Planets, Timing and Insiders on Android. The phone needs no server: your portfolio is stored on it, and you can move it from the PC with a QR code.
 Get it from the [`ProjectInvest-Phone`](../../tree/ProjectInvest-Phone) branch.
 
 ## Quick start
@@ -85,7 +89,7 @@ Get it from the [`ProjectInvest-Phone`](../../tree/ProjectInvest-Phone) branch.
 python3 start.py
 ```
 
-On Windows: `py start.py`. It installs everything and opens **http://127.0.0.1:8765**.
+On Windows: `py start.py`. It sets up its own Python environment, builds the web app and opens **http://127.0.0.1:8765**.
 You need Python 3.10+ and Node.js 20+. The first run offers to connect an AI for the advisor (optional).
 
 ### With Docker
@@ -99,27 +103,20 @@ Then open **http://127.0.0.1:8765**. Your data stays in the `projectinvest-data`
 In Docker the advisor uses Ollama on your computer ([setup](docs/GUIDE.md#with-docker)); Claude Code and the other
 AI programs need `start.py`.
 
-## Private by design
+## Privacy
 
-- Runs on `127.0.0.1`: nothing leaves your computer unless you ask.
+- The server listens on `127.0.0.1` only. It fetches prices from Yahoo and filings from official sites; your portfolio is never uploaded.
+- Advisor questions go to the AI you picked, and only when you ask one.
 - Your portfolio, settings and reports live in `data/`, which is never committed.
 - Insider filings are read live and kept in memory only.
 
-## Learn more
+## Documentation
 
 The **[full guide](docs/GUIDE.md)** covers every page, the advisor's AI choices and data tools, the phone app,
 and how to work on the code.
 
 ## License
 
-ProjectInvest is free software under the [GNU Affero General Public License v3.0 or later](LICENSE).
-You may use, change and share it; if you share a changed version, or run one for others over a network,
-you must make its source available under the same licence.
+[AGPL-3.0-or-later](LICENSE).
 
 <sub>Third-party software and notices: <a href="THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</sub>
-
-<br>
-
-<div align="center">
-<sub>ProjectInvest shows data and sources. It does not give financial advice, and you make every decision.</sub>
-</div>

@@ -19,7 +19,6 @@ import requests
 log = logging.getLogger(__name__)
 NY = ZoneInfo("America/New_York")
 URL = "https://data.alpaca.markets/v2/stocks/snapshots"
-SOURCE = "Alpaca"
 MAX_SPREAD = 0.05                 # a bid/ask wider than 5% of its middle says nothing useful about the price
 
 
