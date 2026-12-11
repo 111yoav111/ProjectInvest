@@ -51,6 +51,47 @@ index 655ed6e..170d9a7 100644
          try {
              val label = this.inputData.getString("label") ?: ""
              val src = this.inputData.getString("src") ?: ""
+diff --git a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/KV.kt b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/KV.kt
+index 9dfaf18..3072c00 100644
+--- a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/KV.kt
++++ b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/KV.kt
+@@ -6,22 +6,36 @@ import io.ionic.android_js_engine.capacitor_api.KVAPI
+ 
+ class KV (context: android.content.Context, label: String) : KVAPI {
+     private val prefs: SharedPreferences
++    // ProjectInvest patch: the market's stock lists ("universe", a few hundred KB) live in a file of their own.
++    // Android rewrites a whole preferences file on every save, and the alerts' small state is saved several times
++    // a run: with the lists in the same file, each of those saves wrote them out again.
++    private val lists: SharedPreferences
+ 
+     init {
+         this.prefs = context.getSharedPreferences(label, Context.MODE_PRIVATE)
++        this.lists = context.getSharedPreferences("$label.lists", Context.MODE_PRIVATE)
+     }
+ 
++    private fun big(key: String): Boolean = key == "universe"
++
+     override fun set(key: String, value: String) {
++        if (big(key)) {
++            lists.edit().putString(key, value).apply()
++            if (prefs.contains(key)) prefs.edit().remove(key).apply()     // moved out of the main file (older builds)
++            return
++        }
+         val editor: SharedPreferences.Editor = prefs.edit()
+         editor.putString(key, value)
+         editor.apply()
+     }
+ 
+     override fun get(key: String): String? {
++        if (big(key)) return lists.getString(key, null) ?: prefs.getString(key, null)   // an older build kept it here
+         return prefs.getString(key, null)
+     }
+ 
+     override fun remove(key: String) {
++        if (big(key)) lists.edit().remove(key).apply()
+         val editor: SharedPreferences.Editor = prefs.edit()
+         editor.remove(key)
+         editor.apply()
 diff --git a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt
 index 9eb28f3..dccef01 100644
 --- a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt

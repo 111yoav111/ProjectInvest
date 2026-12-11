@@ -581,3 +581,27 @@ describe("the markets' lists", () => {
     expect(setCookieOf({ "content-type": "text/html" })).toBe("");
   });
 });
+
+describe("the stored stock lists", () => {
+  it("are kept as plain lines: the same rows back, much smaller in Android's store, and an older JSON list still reads", async () => {
+    const { decodeUniverse, encodeUniverse, loadUniverse, saveUniverse } = await import("./market");
+    const list: Listed[] = Array.from({ length: 6000 }, (_, i) => [`T${i}`, `Company ${i} Holdings Inc.`, "nasdaq", 1e9 + i * 1234567,
+      ...(i % 3 ? [320193 + i] : i % 50 === 0 ? [undefined] : []), ...(i % 50 === 0 ? [[`T${i}.B`, `T${i}.C`]] : [])] as Listed);
+    list.push(["ODD", "Tab\there\nnewline", "nyse", 0]);
+    const u = { at: { us: 5 }, list };
+    const back = decodeUniverse(encodeUniverse(u));
+    expect(back.list.slice(0, -1)).toEqual(list.slice(0, -1).map((x) => [x[0], x[1], x[2], Math.round(x[3]), ...x.slice(4)]));
+    expect(back.list.at(-1)).toEqual(["ODD", "Tab here newline", "nyse", 0]);
+    expect(back.at).toEqual({ us: 5 });
+    // Android stores a string in XML: a quote takes 6 characters there
+    const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").length;
+    expect(xml(encodeUniverse(u))).toBeLessThan(xml(JSON.stringify(u)) * 0.65);         // about 40% smaller
+    // a list saved as JSON by the build before reads the same, and the next save writes lines
+    const kv = new Map<string, string>([["universe", JSON.stringify({ at: { us: 1 }, list: list.slice(0, 2) })]]);
+    const env = { kv: { get: (k: string) => kv.get(k) ?? null, set: (k: string, v: string) => void kv.set(k, v) }, now: () => 9 } as unknown as Env;
+    expect(loadUniverse(env).list).toEqual(JSON.parse(JSON.stringify(list.slice(0, 2))));
+    saveUniverse(env, "lse", [["VOD.L", "Vodafone", "lse", 2e10]]);
+    expect(kv.get("universe")!.startsWith("U2\n")).toBe(true);
+    expect(loadUniverse(env).list.map((x) => x[0])).toEqual(["T0", "T1", "VOD.L"]);
+  });
+});

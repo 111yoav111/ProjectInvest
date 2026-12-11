@@ -137,13 +137,41 @@ export function saveMarketConfig(env: Env, c: MarketConfig): void {
   env.kv.set("mconfig", JSON.stringify({ ...c, skip: [...new Set((c.skip ?? []).map(normTicker))], officialNames: (c.officialNames ?? []).map((n) => n.trim()).filter(Boolean) }));
 }
 export function loadUniverse(env: Env): Universe {
-  try { return (JSON.parse(env.kv.get("universe") ?? "null") as Universe | null) ?? { at: {}, list: [] }; } catch { return { at: {}, list: [] }; }
+  const raw = env.kv.get("universe") ?? "";
+  try {
+    if (raw.startsWith(UNI_V)) return decodeUniverse(raw);
+    return (JSON.parse(raw || "null") as Universe | null) ?? { at: {}, list: [] };     // saved by an older build
+  } catch { return { at: {}, list: [] }; }
+}
+// The stock lists are kept as plain lines, not JSON. Android keeps the background's memory in one file that it rewrites
+// whole on every save (the alerts' state, several times a run): in JSON every field's quotes are stored as &quot;, which
+// made the lists about twice their size. One stock a line: ticker, name, market, size, SEC CIK, other classes (a,b).
+const UNI_V = "U2\n";
+const clean = (v: string) => v.replace(/[\t\n\r]+/g, " ");
+export function encodeUniverse(u: Universe): string {
+  const rows = u.list.map((x) => [clean(x[0]), clean(x[1]), x[2], String(Math.round(x[3] || 0)), x[4] ? String(x[4]) : "",
+    (x[5] ?? []).map(clean).join(",")].join("\t"));
+  return UNI_V + JSON.stringify(u.at) + "\n" + rows.join("\n");
+}
+export function decodeUniverse(raw: string): Universe {
+  const lines = raw.slice(UNI_V.length).split("\n");
+  const at = JSON.parse(lines[0] || "{}") as Record<string, number>;
+  const list: Listed[] = [];
+  for (const line of lines.slice(1)) {
+    if (!line) continue;
+    const [t, name, mkt, cap, cik, more] = line.split("\t");
+    const row: Listed = [t, name ?? "", mkt as Market, Number(cap) || 0];
+    if (cik || more) row.push(cik ? Number(cik) : undefined);
+    if (more) row.push(more.split(","));
+    list.push(row);
+  }
+  return { at, list };
 }
 /** The app's list of one market (or the US markets) replaces that part of the stored one. */
 export function saveUniverse(env: Env, part: string, list: Listed[]): void {
   const u = loadUniverse(env), mine = (m: Market) => (part === "us" ? isUs(m) : m === part);
   // (the old built-in Tel Aviv list, "tase", goes with the next save)
-  env.kv.set("universe", JSON.stringify({ at: { ...u.at, [part]: env.now() }, list: [...u.list.filter((x) => !mine(x[2]) && x[2] !== "tase"), ...list] }));
+  env.kv.set("universe", encodeUniverse({ at: { ...u.at, [part]: env.now() }, list: [...u.list.filter((x) => !mine(x[2]) && x[2] !== "tase"), ...list] }));
 }
 function tidy(m: MState, cfg: MarketConfig, now: number): void {
   if (m.since !== cfg.since) { m.held = []; m.pending = []; m.dropped = 0; }   // turned off and on, or other filters: nothing old comes later
