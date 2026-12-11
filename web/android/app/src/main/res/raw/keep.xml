@@ -2,4 +2,4 @@
 <!-- The release build leaves out unused resources; these are looked up by name at run time (Capacitor's config,
      the notification icon the background runner names, the splash screen), so they always stay. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@xml/config,@xml/file_paths,@drawable/ic_stat_alert,@drawable/splash,@drawable/ic_launcher_background,@drawable/ic_pi_foreground,@mipmap/*,@string/*,@layout/widget_portfolio,@drawable/widget_placeholder,@xml/portfolio_widget_info" />
+    tools:keep="@xml/config,@xml/file_paths,@drawable/ic_stat_alert,@drawable/splash,@drawable/ic_pi_foreground,@mipmap/*,@string/*,@layout/widget_portfolio,@drawable/widget_placeholder,@xml/portfolio_widget_info" />

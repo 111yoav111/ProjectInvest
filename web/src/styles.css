@@ -144,34 +144,19 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .chart-tip .t { color: var(--muted); }
 .chart-tip .v { font-weight: 600; font-variant-numeric: tabular-nums; }
 
-/* ---------- advisor / reports ---------- */
+/* ---------- signals and report sections ---------- */
 .signal { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
 .signal::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .signal.bullish::before { background: var(--up); }
 .signal.bearish::before { background: var(--down); }
 .signal.mixed::before { background: var(--warn); }
 .signal.neutral::before { background: var(--text-2); }
-.report-list { display: flex; flex-direction: column; gap: 4px; }
-.report-item { text-align: left; background: none; border: 1px solid transparent; border-radius: 8px; padding: 10px 12px; cursor: pointer; }
-.report-item:hover { background: var(--surface-2); }
-.report-item.on { background: var(--surface-2); border-color: var(--border); }
-.report-item .ttl { font-weight: 600; }
-.report-item .meta { color: var(--muted); font-size: 12px; }
 .section { border-top: 1px solid var(--grid); padding: 16px 0; }
 .section h3 { margin: 0; font-size: 14px; display: flex; gap: 10px; align-items: center; }
 .section ul { margin: 10px 0 0; padding-left: 18px; }
 .section li { margin-bottom: 4px; }
 .sources { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; }
-.opinion { background: var(--page); border: 1px dashed var(--border); border-radius: 10px; padding: 14px 16px; margin-top: 12px; }
 .summary { font-size: 15px; white-space: pre-wrap; }
-.chat { display: flex; flex-direction: column; min-height: 420px; }
-.chat-log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 0 12px; max-height: 60vh; }
-.msg { padding: 10px 12px; border-radius: 10px; max-width: 90%; white-space: pre-wrap; word-wrap: break-word; }
-.msg.user { align-self: flex-end; background: var(--surface-3); }
-.msg.assistant { align-self: flex-start; background: var(--page); border: 1px solid var(--border); }
-.msg.tool { align-self: flex-start; color: var(--muted); font-size: 12px; padding: 2px 12px; }
-.chat-input { display: flex; gap: 8px; }
-.chat-input textarea { resize: none; height: 44px; }
 
 /* ---------- responsive ---------- */
 .card { container-type: inline-size; min-width: 0; }
@@ -399,18 +384,10 @@ body.phone-ui .topbar { position: sticky; top: 0; z-index: 30; margin: 0 -12px 1
 .ask-fab { position: fixed; right: 20px; bottom: 20px; z-index: 40; border: 1px solid var(--border); background: var(--accent); color: #fff; font-weight: 600;
   border-radius: 999px; padding: 11px 18px; cursor: pointer; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); }
 .ask-fab:hover { filter: brightness(1.1); }
-.chat.compact { min-height: 0; }
-.chat.compact .msg { max-width: 96%; padding: 8px 10px; font-size: 13px; }
-.chat.compact .chips { flex-direction: column; align-items: stretch; }
-.chat.compact .chip { text-align: left; border-radius: 10px; padding: 8px 12px; }
-.chat .chip:disabled { opacity: 0.5; cursor: default; }
-.msg code { background: var(--surface-2); border-radius: 4px; padding: 0 4px; font-size: 0.92em; }
-.msg.tool.working { display: flex; align-items: center; gap: 8px; }
 .spinner { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--surface-3); border-top-color: var(--accent); animation: spin 0.8s linear infinite; display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-align: left; }
 .link.muted { color: var(--muted); text-decoration: underline; }
-.chat-input textarea { min-height: 44px; }
 
 /* ---------- import ---------- */
 .modal.wide { max-width: 820px; }
@@ -502,15 +479,6 @@ body.phone-ui .timing-facts .tile:first-child { grid-column: 1 / -1; }
 body.phone-ui .dg-cell { height: 15px; font-size: 9px; }
 .bottom-nav button span { white-space: nowrap; }
 
-/* ---------- saved chats ---------- */
-.chat-list { max-height: 46vh; overflow-y: auto; }
-.reports-scroll { max-height: 40vh; overflow-y: auto; }   /* Advisor: a long report list scrolls, the chat keeps its size */
-.chat-item { display: flex; align-items: center; gap: 2px; padding: 0; }
-.chat-open { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 10px 12px; cursor: pointer; color: inherit; }
-.chat-item .ttl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chat-item > .btn { opacity: 0; }
-.chat-item:hover > .btn, .chat-item > .btn:focus-visible { opacity: 1; }
-.working-tag { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
 .card-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .transfer-code { min-height: 92px; font-size: 11px; word-break: break-all; color: var(--text-2); }
 .ok-note { background: rgba(12, 163, 12, 0.10); border: 1px solid rgba(12, 163, 12, 0.35); color: #9be39b; padding: 10px 12px; border-radius: 8px; font-size: 13px; }
@@ -877,7 +845,6 @@ h1, h2, h3, .timing-answer { text-wrap: balance; }
 p, .about-text, .summary, .section li, .opinion, .note { text-wrap: pretty; }
 
 /* scroll areas keep the wheel/swipe to themselves at their ends; side-scrollers don't trigger "back" */
-.chat-log, .chat-list, .reports-scroll, .import-table, .pro-picker, .pro-side, .pro-session-log, .pro-ainotes, .ai-log, .ins-mep-list, .ins-scroll,
 .overlay { overscroll-behavior: contain; }
 .table-wrap, .tabs, .ai-cmd code { overscroll-behavior-x: contain; }
 .overlay { overflow-y: auto; }                         /* a dialog taller than the screen scrolls instead of being cut off */
@@ -1124,7 +1091,7 @@ a.inf-award:hover { text-decoration: underline; }
 .inf-overlap { margin-top: 10px; display: grid; gap: 3px; }
 .inf-foot { margin-top: 8px; overflow-wrap: anywhere; }
 
-/* feature: advisor-a */
+/* thesis */
 .thesis .card-head { display: flex; justify-content: space-between; align-items: center; }
 .thesis-why { margin: 4px 0 10px; }
 .thesis-review { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }

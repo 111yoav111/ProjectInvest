@@ -1,14 +1,8 @@
 # ---- private: never commit ----
 data/
-*.db
-*.db-journal
-*.db-wal
-*.db-shm
 .env
 .env.*
 !.env.example
-*.npz
-*.meta.json
 secrets/
 .inbox/
 *.pem
@@ -17,13 +11,9 @@ secrets/
 *.keystore
 *.jks.b64
 
-# ---- python ----
+# ---- python (scripts/) ----
 __pycache__/
 *.py[cod]
-*.egg-info/
-.venv/
-venv/
-.pytest_cache/
 build/
 dist/
 
