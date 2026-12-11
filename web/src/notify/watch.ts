@@ -41,7 +41,11 @@ export type Config = {
   quiet?: [number, number] | null;                 // local hours [from, until), null = off
   tz?: number;                                     // the phone's minutes east of UTC when saved (the app re-sends it)
   tzNext?: { at: number; tz: number };             // the next daylight-saving change: from `at` on, `tz` is this
+  hide?: boolean;                                  // lock screen: the alert's text hidden until unlocked (default on)
 };
+/** Android's channel for an alert: the private one hides its text on a secure lock screen ("Contents hidden") whatever
+ *  the phone's own setting; Android only honours that for a channel made private when it was created (AlertClock.java). */
+export const channelFor = (cfg: Config | null): string => (cfg?.hide === false ? "pi-alerts" : "pi-alerts-private");
 export type Source = "officials" | "insiders" | "news" | "market";
 export type Status = {
   at: number;                                      // last background check (ms), 0 = never

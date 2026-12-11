@@ -103,6 +103,10 @@ export function NotificationsCard() {
             {" "}to <select value={p.quiet[1]} aria-label="Quiet until" onChange={(e) => change({ quiet: [p.quiet![0], Number(e.target.value)] })}>{hours.map((h) => <option key={h} value={h}>{hh(h)}</option>)}</select></>}
           <span className="muted small"> (every alert: what comes in then arrives as one notification when they end)</span>
         </label>)}
+      {(p.enabled || marketOn) && (
+        <label className="check" style={{ marginTop: 8 }}><input type="checkbox" checked={p.hideOnLock !== false} onChange={(e) => change({ hideOnLock: e.target.checked })} /> Hide alert text on the lock screen
+          <span className="muted small"> (it shows "Contents hidden" until you unlock: your stocks are not shown to whoever sees the phone)</span>
+        </label>)}
       {msg && <p className="note small" style={{ marginTop: 8 }}>{msg}</p>}
       {(p.enabled || st?.market) && <p className="small" style={{ marginTop: 10 }}><a href="#/alerts">See your alerts in the Alerts tab →</a></p>}
       <MarketCard market={st?.market} onChange={() => { getPrefs().then(setP); getMarketPrefs().then((m) => setMarketOn(m.on)); refresh(); }} />

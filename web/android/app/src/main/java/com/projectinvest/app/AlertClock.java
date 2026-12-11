@@ -55,6 +55,9 @@ public final class AlertClock {
     static final String PREFS = "pi_alert_clock";
     static final String ACTION = "com.projectinvest.app.ALERT_CHECK";
     static final String CHANNEL = "pi-alerts";
+    // the same alerts with their text hidden on a secure lock screen ("Contents hidden" until unlocked). Android only
+    // honours a lock-screen setting given when a channel is made, so this is its own channel (watch.ts channelFor).
+    static final String CHANNEL_PRIVATE = "pi-alerts-private";
     // capacitor.config.ts > BackgroundRunner
     static final String LABEL = "com.projectinvest.app.alerts", SRC = "runners/background.js", EVENT = "check";
     static final String WORK = LABEL + ".clock";
@@ -68,16 +71,23 @@ public final class AlertClock {
         return pm != null && pm.isIgnoringBatteryOptimizations(c.getPackageName());
     }
 
-    /** The alerts' own channel: shown at once (heads-up) with the normal notification sound, not the alarm one. */
+    /** The alerts' own channels: shown at once (heads-up) with the normal notification sound, not the alarm one. */
     static void ensureChannel(Context c) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        if (nm == null || nm.getNotificationChannel(CHANNEL) != null) return;
-        NotificationChannel ch = new NotificationChannel(CHANNEL, "Stock alerts", NotificationManager.IMPORTANCE_HIGH);
+        if (nm == null) return;
+        if (nm.getNotificationChannel(CHANNEL) == null) nm.createNotificationChannel(alertChannel(CHANNEL, "Stock alerts", false));
+        if (nm.getNotificationChannel(CHANNEL_PRIVATE) == null)
+            nm.createNotificationChannel(alertChannel(CHANNEL_PRIVATE, "Stock alerts (hidden on lock screen)", true));
+    }
+
+    private static NotificationChannel alertChannel(String id, String name, boolean hidden) {
+        NotificationChannel ch = new NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH);
         ch.setDescription("Insiders, officials and major news about your stocks and the market");
         ch.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
             new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-        nm.createNotificationChannel(ch);
+        if (hidden) ch.setLockscreenVisibility(android.app.Notification.VISIBILITY_PRIVATE);
+        return ch;
     }
 
     private static Calendar ny() { return Calendar.getInstance(TimeZone.getTimeZone("America/New_York")); }

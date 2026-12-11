@@ -18,6 +18,7 @@ export const LABEL = "com.projectinvest.app.alerts";       // capacitor.config.t
 export type NotifyPrefs = { enabled: boolean; holdings: boolean; watchlist: boolean; officials: boolean; insiders: boolean; news: boolean; follow: string[];
   fast?: boolean;                                            // breaking-news mode: every 10 minutes during US market hours
   quiet?: [number, number] | null;                           // quiet hours for every notification (local hours), null = off
+  hideOnLock?: boolean;                                      // the alert's text hidden on the lock screen (default on)
   followNames?: Record<string, string> };
 export const DEFAULT_PREFS: NotifyPrefs = { enabled: false, holdings: true, watchlist: true, officials: true, insiders: true, news: true, follow: [] };
 const KEY = "pi.notify", INGESTED = "pi.notify.ingested";
@@ -91,7 +92,7 @@ export async function configure(p?: NotifyPrefs): Promise<void> {
   const prefs = p ?? await getPrefs();
   const w = prefs.enabled ? await watched(prefs) : { tickers: [], names: {} };
   const cfg: Config = { enabled: prefs.enabled, ...w, officials: prefs.officials, insiders: prefs.insiders, news: prefs.news,
-    quiet: prefs.quiet ?? null, tz: -new Date().getTimezoneOffset(), tzNext: nextZoneChange(Date.now()) };
+    quiet: prefs.quiet ?? null, tz: -new Date().getTimezoneOffset(), tzNext: nextZoneChange(Date.now()), hide: prefs.hideOnLock !== false };
   const json = JSON.stringify(cfg);
   if (json !== sent) {
     await send("configure", cfg as unknown as Record<string, unknown>);

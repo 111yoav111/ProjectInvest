@@ -9,7 +9,7 @@
 //   test       a test notification
 // The engine's fetch shows no response headers and answers HTTP >= 400 with status -1.
 import { loadMarket, loadMarketConfig, loadUniverse, saveMarketConfig, saveUniverse, scopeOf, type Listed, type MarketConfig } from "./market";
-import { alertsOf, check, flushNotes, ingestInsiders, insidersFailed, loadConfig, loadState, saveConfig, type Config, type Env, type YTx } from "./watch";
+import { alertsOf, channelFor, check, flushNotes, ingestInsiders, insidersFailed, loadConfig, loadState, saveConfig, type Config, type Env, type YTx } from "./watch";
 
 declare const CapacitorKV: { get(k: string): { value: string } | null; set(k: string, v: string): void };
 declare const CapacitorNotifications: { schedule(n: { id: number; title: string; body: string; autoCancel?: boolean; actionTypeId?: string; smallIcon?: string; channelId?: string }[]): void };
@@ -40,7 +40,10 @@ const env: Env = {
   },
   // actionTypeId: the plugin tells the app about a tap only when it is set (App.tsx opens the alerts list)
   // channelId: the alerts' own channel (AlertClock.java: shown at once, the normal notification sound)
-  notify: (notes) => CapacitorNotifications.schedule(notes.map((n) => ({ ...n, autoCancel: true, actionTypeId: "alert", smallIcon: "ic_stat_alert", channelId: "pi-alerts" }))),
+  notify: (notes) => {
+    const channelId = channelFor(loadConfig(env));
+    CapacitorNotifications.schedule(notes.map((n) => ({ ...n, autoCancel: true, actionTypeId: "alert", smallIcon: "ic_stat_alert", channelId })));
+  },
   now: () => Date.now(),
 };
 

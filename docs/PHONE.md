@@ -150,6 +150,9 @@ Built not to spam:
 - **Quiet hours** (Settings > Notifications, 10 pm to 7 am unless you change them) cover every alert: your own
   stocks, followed officials and the whole market. What comes in then waits and arrives as one notification when
   they end.
+- **Hide alert text on the lock screen** (Settings > Notifications, on unless you turn it off): while the phone is
+  locked an alert shows only "Contents hidden", so whoever sees the phone does not see your stocks; unlock to read it.
+  This works whatever the phone's own lock-screen setting is (the alerts use a channel made private for it).
 - **Calm by design.** The same company with the same kind of news (or the same person trading it) within 7 days is
   listed but not told again, unless it is more serious (a probe, a fine and a lawsuit are one kind; the same story
   from several sites is taken once). A summary notification names each company once, with counts ("NVDA 14"). An official's report with dozens of trades is one alert.

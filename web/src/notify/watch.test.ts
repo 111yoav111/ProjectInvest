@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MIN_GAP_MS, YRSS, flushNotes, inQuiet, toYTx, queueNotes, quietNews, sameStory, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, insidersFailed, loadState, majorWhy, nameWords, noteId,
+import { MIN_GAP_MS, YRSS, channelFor, flushNotes, inQuiet, toYTx, queueNotes, quietNews, sameStory, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, insidersFailed, loadState, majorWhy, nameWords, noteId,
   normTicker, officialItems, saveConfig, sideOf, stockLike, thousands, type Alert, type Config, type Env, type Note, type State } from "./watch";
 
 const T0 = Date.UTC(2026, 2, 10, 15);                   // a fixed day: nothing here reads the clock
@@ -538,5 +538,14 @@ describe("a run", () => {
     expect(noteId("a")).toBe(noteId("a"));
     expect(noteId("a")).toBeGreaterThan(0);
     expect(noteId("a")).toBeLessThan(2 ** 31);
+  });
+});
+
+describe("lock screen", () => {
+  it("alerts go to the private channel (text hidden until unlocked) unless the user turned that off", () => {
+    expect(channelFor(null)).toBe("pi-alerts-private");
+    expect(channelFor(cfg({}))).toBe("pi-alerts-private");
+    expect(channelFor(cfg({ hide: true }))).toBe("pi-alerts-private");
+    expect(channelFor(cfg({ hide: false }))).toBe("pi-alerts");
   });
 });

@@ -92,11 +92,39 @@ index 9dfaf18..3072c00 100644
          val editor: SharedPreferences.Editor = prefs.edit()
          editor.remove(key)
          editor.apply()
+diff --git a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notification.kt b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notification.kt
+index 406e572..3911a02 100644
+--- a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notification.kt
++++ b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notification.kt
+@@ -36,6 +36,9 @@ class Notification(jsonObject: JSONObject) {
+         ongoing = jsonObject.optBoolean("ongoing", false)
+         autoCancel = jsonObject.optBoolean("autoCancel", false)
+         actionTypeId = jsonObject.optString("actionTypeId", null)
++        // ProjectInvest patch: the channel the script asks for (it was declared but never read: every alert went to
++        // the plugin's default channel, whose sound is set as an alarm's)
++        channelId = jsonObject.optString("channelId", "").ifEmpty { null }
+ 
+         val scheduleDateString = jsonObject.optString("scheduleAt", "")
+         if (scheduleDateString.isNotEmpty()) {
 diff --git a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt
-index 9eb28f3..dccef01 100644
+index 9eb28f3..d61653c 100644
 --- a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt
 +++ b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt
-@@ -198,6 +198,13 @@ class Notifications(context: Context) : NotificationsAPI {
+@@ -81,7 +81,12 @@ class Notifications(context: Context) : NotificationsAPI {
+         }
+ 
+         notifications.forEach {
+-            val channelId = it.channelId ?: defaultNotificationChannelID
++            // ProjectInvest patch: a channel the app has not made yet (an update not opened since) would drop the
++            // notification on Android 8+: the default channel is used then
++            val asked = it.channelId
++            val channelId = if (asked != null && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
++                    (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).getNotificationChannel(asked) != null)) asked
++                else defaultNotificationChannelID
+ 
+             val builder = NotificationCompat.Builder(context, channelId)
+             builder.setContentTitle(it.title)
+@@ -198,6 +203,13 @@ class Notifications(context: Context) : NotificationsAPI {
      }
  
      private fun scheduleNotification(notification: android.app.Notification, request: Notification) {
