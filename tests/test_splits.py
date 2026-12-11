@@ -138,3 +138,23 @@ def test_a_typed_holding_is_dated_by_the_local_clock(db, provider, monkeypatch):
             monkeypatch.undo()                                  # the original TZ (or none) back, then re-read
             time.tzset()
     assert row["created_at"].startswith("2026-06-10 01:00")
+
+
+def test_a_failed_re_read_keeps_the_splits_read_before():
+    from conftest import FakeProvider
+    from invest.prices import QuoteCache
+
+    class P(FakeProvider):
+        ok = True
+
+        def splits(self, t):
+            if not self.ok:
+                raise ConnectionError("down")
+            return [("2024-06-10", 10.0)]
+
+    p = P()
+    qc = QuoteCache(p)
+    assert qc.splits(["AAPL"])["AAPL"] == [("2024-06-10", 10.0)]
+    p.ok = False
+    qc._splits["AAPL"] = (0.0, *qc._splits["AAPL"][1:])     # the day's entry ran out
+    assert qc.splits(["AAPL"])["AAPL"] == [("2024-06-10", 10.0)]

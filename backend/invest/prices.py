@@ -383,6 +383,8 @@ class YFinanceProvider:
                 list(ex.map(self._currency_cached, missing))
         for t in df.columns:
             cur = self._currency_cached(t)
+            if t not in self._cur_cache:                # currency unread: the column may be in agorot/pence
+                df.attrs["unsure"] = True               # (shown for now, never kept in a cache)
             if cur in MINOR_UNITS:
                 df[t] = df[t] / MINOR_UNITS[cur][1]
             col = df[t].dropna()
@@ -395,7 +397,7 @@ class YFinanceProvider:
 
     def _currency_cached(self, t: str) -> str:
         """Raw Yahoo currency (ILA, GBp...). Only a currency Yahoo actually gave is remembered: after a
-        failed lookup "USD" is used for this one call and the next call asks again (a network blip must
+        failed lookup "USD" (agorot for .TA) is used for this one call and the next call asks again (a network blip must
         not turn agorot into dollars until restart)."""
         if t in self._cur_cache:
             return self._cur_cache[t]
@@ -412,8 +414,9 @@ class YFinanceProvider:
             try:
                 cur = yahoo_direct.quote(t)["currency"]
             except Exception as e:
-                log.warning("currency lookup failed for %s (USD assumed for now): %s", t, e)
-                return "USD"
+                guess = "ILA" if t.upper().endswith(".TA") else "USD"   # Yahoo prices Tel Aviv in agorot
+                log.warning("currency lookup failed for %s (%s assumed for now): %s", t, guess, e)
+                return guess
         self._cur_cache[t] = cur
         return cur
 
@@ -652,7 +655,7 @@ class QuoteCache:
 
     def splits(self, tickers: list[str]) -> dict[str, list[tuple[str, float]]]:
         """Split dates and ratios per ticker (kept in memory for a day; a failed lookup is retried after
-        10 minutes and counts as "no splits" meanwhile). Crypto and FX have none and are not asked.
+        10 minutes; meanwhile the list read before is kept, or "no splits" if there never was one). Crypto and FX have none and are not asked.
         A list asked on an earlier day is asked again: a split takes effect on its ex-date, and a list from
         yesterday cannot hold today's split while today's prices already count it (shares would be off by its ratio)."""
         fetch = getattr(self.provider, "splits", None)
@@ -672,7 +675,8 @@ class QuoteCache:
                 try:
                     return t, fetch(t), 86400.0
                 except Exception:
-                    return t, [], 600.0
+                    old = self._splits.get(t)            # a failed re-read keeps the list read before
+                    return t, (old[2] if old else []), 600.0
             with ThreadPoolExecutor(min(8, len(need))) as ex:
                 for t, sp, ttl in ex.map(one, need):
                     out[t] = sp

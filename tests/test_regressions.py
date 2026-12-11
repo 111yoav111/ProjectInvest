@@ -39,12 +39,33 @@ def test_failed_currency_lookup_is_not_cached(monkeypatch):
     fake_yf(monkeypatch, Ticker=lambda t: types.SimpleNamespace(fast_info=FI()))
     monkeypatch.setattr(yahoo_direct, "quote", lambda t: (_ for _ in ()).throw(ConnectionError("down")))
     p = YFinanceProvider()
-    assert p._currency_cached("XYZ.TA") == "USD"          # this call only
+    assert p._currency_cached("XYZ.TA") == "ILA"          # this call only (Tel Aviv is priced in agorot)
+    assert p._currency_cached("XYZ.L") == "USD"
     assert "XYZ.TA" not in p._cur_cache                    # ...never remembered
     state["up"] = True
     q = p._one("XYZ.TA")
     assert (q.price, q.currency, q.prev_close) == (50.0, "ILS", 49.0)
     assert p._cur_cache["XYZ.TA"] == "ILA"
+
+
+def test_history_with_an_unread_currency_is_not_kept(db):
+    """A .TA column whose currency could not be read may be in agorot: shown once, never cached for 10 minutes."""
+    class P(FakeProvider):
+        calls = 0
+
+        def history(self, tickers, start):
+            P.calls += 1
+            df = super().history(tickers, start)
+            df.attrs["unsure"] = P.calls == 1
+            return df
+
+    pf = Portfolio(db, QuoteCache(P()))
+    start = "2024-01-02"
+    pf._closes(["AAPL"], start)
+    pf._closes(["AAPL"], start)
+    assert P.calls == 2                                     # the unsure answer was not reused
+    pf._closes(["AAPL"], start)
+    assert P.calls == 2                                     # a sure one is
 
 
 # ---------------------------------------------------------------- 2. asset currency from the quote

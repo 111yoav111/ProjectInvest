@@ -254,7 +254,10 @@ def active(settings: dict) -> str:
 
 
 def all_status(settings: dict) -> list[dict]:
-    return [provider_status(pid, settings) for pid in ORDER]
+    """Every AI's state, checked side by side: a slow sign-in check or a silent Ollama must not add up."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(len(ORDER)) as ex:
+        return list(ex.map(lambda pid: provider_status(pid, settings), ORDER))
 
 
 # Scheduled runs (nobody at the chat): web pages only from these primary sources (regulators, statistics offices,

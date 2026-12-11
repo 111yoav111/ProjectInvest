@@ -415,7 +415,7 @@ class Portfolio:
             df = hit[2]
             return df.loc[df.index >= pd.Timestamp(start), [c for c in cols if c in df.columns]].copy()
         got = self.quotes.provider.history(cols, start)
-        if got.empty:
+        if got.empty or got.attrs.get("unsure"):          # a column whose currency was unread is not kept
             return got
         keep, have = got, set(cols)
         if hit and time.time() - hit[0] < self.HISTORY_TTL and hit[1] <= start:      # keep the other columns too
