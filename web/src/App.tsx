@@ -148,7 +148,8 @@ export default function App() {
   }, [load, passLock]);
 
   useEffect(() => { boot(); }, [boot]);
-  useEffect(() => { document.documentElement.dataset.accent = settings?.layout.accent ?? "blue"; }, [settings]);
+  // The accent is blue unless the look (Customize the look) sets another; the old three-colour setting is gone.
+  useEffect(() => { document.documentElement.dataset.accent = "blue"; }, []);
   // Phone styles also reach dialogs, which render at the end of <body> (outside .app).
   useEffect(() => { document.body.classList.toggle("phone-ui", phone); }, [phone]);
 

@@ -15,7 +15,7 @@ const SECTORS = ["Technology", "Healthcare", "Financial Services", "Energy", "In
 
 export function SettingsPage({ settings, onSave }: { settings: Settings; onSave: (p: Record<string, unknown>) => Promise<void> }) {
   const [s, setRaw] = useState<Settings>(settings);
-  // The fields below save with "Save settings" (the accent and the look save at once): say when some are not saved yet.
+  // The fields below save with "Save settings" (the look saves at once): say when some are not saved yet.
   const [dirty, setDirty] = useState(false);
   const setS = (n: Settings) => { setRaw(n); setDirty(true); };
   const [look, setLook] = useState(false);
@@ -140,14 +140,6 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
           <div className="field"><label htmlFor={`${f}-refresh`}>Price refresh (seconds, min 15)</label>
             <input id={`${f}-refresh`} inputMode="numeric" value={s.refresh_seconds} onChange={(e) => setS({ ...s, refresh_seconds: Number(e.target.value) })} /></div>
         </div>
-        <div className="field"><label id={`${f}-accent`}>Accent color</label>
-          <div className="chips" role="group" aria-labelledby={`${f}-accent`}>
-            {([["blue", "Blue", "#3987e5"], ["emerald", "Emerald", "#1fae7a"], ["violet", "Violet", "#8f7cf0"]] as const).map(([k, l, c]) => (
-              <button key={k} type="button" className={`chip ${(s.layout.accent ?? "blue") === k ? "on" : ""}`} aria-pressed={(s.layout.accent ?? "blue") === k}
-                      onClick={() => { setRaw({ ...s, layout: { ...s.layout, accent: k } }); document.documentElement.dataset.accent = k; onSave({ layout: { accent: k } }).catch(() => undefined); }}>
-                <span className="swatch" style={{ background: c }} aria-hidden />{l}</button>
-            ))}
-          </div></div>
         {!phoneUi() && <div className="field"><label>Appearance</label>      {/* the phone opens it from its Look tile */}
           <button type="button" className="btn" style={{ alignSelf: "flex-start" }} onClick={() => setLook(true)}>Customize the look…</button></div>}
         {look && <AppearanceStudio onClose={() => setLook(false)} />}

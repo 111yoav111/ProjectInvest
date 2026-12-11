@@ -12,7 +12,7 @@ const VIEW_KEY = "pi.history.view";
 const readView = (): View => { try { return localStorage.getItem(VIEW_KEY) === "return" ? "return" : "value"; } catch { return "value"; } };
 // Return view: an index (or any ticker) drawn on the same chart, its own price change. Off until the user adds it.
 const BENCH_KEY = "pi.history.bench";
-const BENCHES: [string, string][] = [["^GSPC", "S&P 500"], ["^NDX", "Nasdaq 100"], ["^DJI", "Dow Jones"], ["^RUT", "Russell 2000"], ["^TA125.TA", "TA-125"]];
+const BENCHES: [string, string][] = [["^GSPC", "S&P 500"], ["^NDX", "Nasdaq 100"], ["^DJI", "Dow Jones"], ["^RUT", "Russell 2000"]];
 const BENCH_COLOR = SERIES[6];
 const benchName = (t: string) => BENCHES.find(([k]) => k === t)?.[1] ?? t;
 const readBench = (): string | null => { try { return localStorage.getItem(BENCH_KEY) || null; } catch { return null; } };
@@ -142,6 +142,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
                   <input aria-label="Ticker to compare with" value={other} onChange={(e) => setOther(e.target.value)} placeholder="e.g. QQQ" autoFocus
                          onKeyDown={(e) => { if (e.key === "Escape") setOther(null); }} />
                   <button type="submit" className="btn sm">Add</button>
+                  <button type="button" className="btn sm ghost" onClick={() => setOther(null)} aria-label="Back to the list" title="Back to the list">←</button>
                 </form>
               : <span className="bench-pick">
                   <select aria-label="Compare with" value={bench ?? ""} onChange={(e) => (e.target.value === "?" ? setOther("") : setBench(e.target.value))}>
