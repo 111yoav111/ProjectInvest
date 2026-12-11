@@ -86,7 +86,9 @@ def _in_2026():
     import time_machine
     t = dt.date.fromisoformat(os.environ.get("INVEST_TEST_TODAY") or dt.date.today().isoformat())
     day = dt.date(2026, t.month, min(t.day, 28) if t.month == 2 else t.day)
-    with time_machine.travel(f"{day} 15:00:00+00:00", tick=True):
+    # noon on the machine's own clock (astimezone() gives a naive time the local zone; time_machine would read it as
+    # UTC): 15:00 UTC on Dec 31 is already Jan 1 in Tokyo, and the app's "this year" would then be 2027
+    with time_machine.travel(dt.datetime(day.year, day.month, day.day, 12).astimezone(), tick=True):
         yield
 
 
@@ -368,7 +370,8 @@ def test_chart_marks_group_trades_by_day(year, monkeypatch):
         {"kind": "award", "date": "2026-03-03", "name": "Jane Doe", "value": 999.0}]})       # pay, not a decision: no mark
     monkeypatch.setattr(service.house, "stream", lambda y, f, workers=8: None)                # last year: nothing, and no download
     m = service.marks("nvda")
-    service.feed("house", 2025).wait()
+    import datetime as dt
+    service.feed("house", dt.date.today().year - 1).wait()                                  # last year's (empty) read
     m = service.marks("nvda")
     ins = [x for x in m["marks"] if x["group"] == "insiders"]
     assert len(ins) == 1 and ins[0]["n"] == 2 and ins[0]["min"] == 20000 and ins[0]["who"] == ["Jane Doe", "John Roe"]

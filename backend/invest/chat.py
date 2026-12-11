@@ -255,19 +255,40 @@ def _windows() -> bool:
     return os.name == "nt"
 
 
+def npm_program(shim: str, package: str) -> list[str]:
+    """What an npm `.cmd` shim on Windows really starts, from the package's own package.json "bin": an .exe directly,
+    JavaScript with node. Arguments given to a .cmd are re-read by cmd.exe: a quote and & in a question would run a
+    command, and %, ^ and newlines get mangled. So the .cmd itself is never run with the user's text: when its program
+    cannot be found this raises, and the chat says so."""
+    import json as _json
+    pkg = Path(shim).parent / "node_modules" / package
+    try:
+        meta = _json.loads((pkg / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = {}
+    b = meta.get("bin")
+    if isinstance(b, dict):
+        b = b.get(Path(shim).stem) or next(iter(b.values()), None)
+    target = pkg / b if isinstance(b, str) and b else None
+    if target is not None and target.is_file():
+        if target.suffix.lower() == ".exe":
+            return [str(target)]
+        node = shutil.which("node")
+        if node:
+            return [node, str(target)]
+    raise RuntimeError(f"{Path(shim).name} cannot be started safely on Windows (its program in {package} was not "
+                       f"found): reinstall it with npm, or set {Path(shim).stem.upper()}_BIN to the program itself.")
+
+
 def claude_argv() -> list[str]:
-    """How to start Claude Code. On Windows npm installs it as `claude.cmd`, and arguments passed through a
-    .cmd file are re-read by cmd.exe (quotes, %, ^ and & in a question or a JSON schema get mangled), so the
-    CLI's own JavaScript is run with node instead when it is there. A `.py` path (tests) runs with Python."""
+    """How to start Claude Code. On Windows npm installs it as `claude.cmd`: its real program is started instead
+    (`npm_program`). A `.py` path (tests) runs with Python."""
     b = claude_bin() or "claude"
     low = b.lower()
     if low.endswith(".py"):
         return [sys.executable, b]
     if _windows() and low.endswith((".cmd", ".bat")):
-        js = Path(b).parent / "node_modules" / "@anthropic-ai" / "claude-code" / "cli.js"
-        node = shutil.which("node")
-        if js.is_file() and node:
-            return [node, str(js)]
+        return npm_program(b, "@anthropic-ai/claude-code")
     return [b]
 
 

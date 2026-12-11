@@ -180,20 +180,32 @@ def test_advisor_file_reading_is_limited_to_the_project():
 
 
 def test_claude_is_started_the_right_way_on_each_system(tmp_path, monkeypatch):
-    """On Windows npm installs `claude.cmd`; arguments through a .cmd file get re-read by cmd.exe, so the CLI's
-    JavaScript is run with node when it is there. A .py path (tests) runs with this Python."""
+    """On Windows npm installs `claude.cmd`; arguments through a .cmd file are re-read by cmd.exe (a quote and & in a
+    question would run a command), so the package's own program is started: from its package.json "bin", an .exe
+    directly (Claude Code today) or JavaScript with node (Gemini CLI). Never the .cmd with the user's text."""
+    import json
+    from invest import agents
     monkeypatch.setenv("CLAUDE_BIN", str(tmp_path / "fake.py"))
     assert chat.claude_argv() == [sys.executable, str(tmp_path / "fake.py")]
-    shim = tmp_path / "claude.cmd"
-    js = tmp_path / "node_modules" / "@anthropic-ai" / "claude-code" / "cli.js"
-    js.parent.mkdir(parents=True)
-    js.write_text("", encoding="utf-8")
-    monkeypatch.setenv("CLAUDE_BIN", str(shim))
     monkeypatch.setattr(chat, "_windows", lambda: True)
+    monkeypatch.setattr(agents, "_windows", lambda: True)
     monkeypatch.setattr(chat.shutil, "which", lambda n: "C:/node/node.exe" if n == "node" else None)
-    assert chat.claude_argv() == ["C:/node/node.exe", str(js)]
-    js.unlink()                                                    # no cli.js next to the shim: the .cmd itself
-    assert chat.claude_argv() == [str(shim)]
+
+    def package(name: str, bin_: object, program: str) -> None:
+        d = tmp_path / "node_modules" / name
+        (d / program).parent.mkdir(parents=True, exist_ok=True)
+        (d / program).write_text("", encoding="utf-8")
+        (d / "package.json").write_text(json.dumps({"name": name, "bin": bin_}), encoding="utf-8")
+
+    package("@anthropic-ai/claude-code", {"claude": "bin/claude.exe"}, "bin/claude.exe")
+    monkeypatch.setenv("CLAUDE_BIN", str(tmp_path / "claude.cmd"))
+    assert chat.claude_argv() == [str(tmp_path / "node_modules" / "@anthropic-ai/claude-code" / "bin/claude.exe")]
+    package("@google/gemini-cli", "bundle/gemini.js", "bundle/gemini.js")
+    monkeypatch.setenv("GEMINI_BIN", str(tmp_path / "gemini.cmd"))
+    assert agents.cli_argv("gemini") == ["C:/node/node.exe", str(tmp_path / "node_modules" / "@google/gemini-cli" / "bundle/gemini.js")]
+    monkeypatch.setenv("CODEX_BIN", str(tmp_path / "codex.cmd"))       # not installed next to the shim: refused, never the .cmd
+    with pytest.raises(RuntimeError, match="cannot be started safely"):
+        agents.cli_argv("codex")
 
 
 def test_a_chat_saved_before_answers_named_their_ai_still_opens(tmp_path):

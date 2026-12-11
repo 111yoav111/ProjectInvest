@@ -87,12 +87,8 @@ def cli_argv(pid: str) -> list[str]:
     if b.lower().endswith(".py"):
         return [sys.executable, b]
     if _windows() and b.lower().endswith((".cmd", ".bat")):
-        pkg = {"codex": ("@openai", "codex", "bin/codex.js"), "gemini": ("@google", "gemini-cli", "dist/index.js")}.get(pid)
-        node = shutil.which("node")
-        if pkg and node:
-            js = Path(b).parent / "node_modules" / pkg[0] / pkg[1] / pkg[2]
-            if js.is_file():
-                return [node, str(js)]
+        from .chat import npm_program
+        return npm_program(b, str(PROVIDERS[pid].get("install", "")).split()[-1])   # the package npm installed
     return [b]
 
 
