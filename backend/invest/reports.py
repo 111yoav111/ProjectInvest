@@ -329,8 +329,13 @@ class Reports:
             body = json.loads(r["body"])
             chk = body.get("checked") if isinstance(body.get("checked"), dict) else None
             if chk and (chk.get("facts") or {}).get("status") == "pending":
-                chk["facts"] = fact_check(body, evidence)
-                self.set_body(r["id"], body)
+                with self.db.atomic():          # read, check, write back in one go (local work, no network): a chat point
+                    row = self.db.one("SELECT body FROM reports WHERE id=?", (r["id"],))   # added meanwhile is kept
+                    now = json.loads(row["body"]) if row else None
+                    c = now.get("checked") if now and isinstance(now.get("checked"), dict) else None
+                    if c and (c.get("facts") or {}).get("status") == "pending":
+                        c["facts"] = fact_check(now, evidence)
+                        self.set_body(r["id"], now)
 
     def delete(self, rid: int) -> None:
         with self.db.tx() as c:
