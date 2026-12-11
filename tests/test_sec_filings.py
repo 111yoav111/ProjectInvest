@@ -43,13 +43,16 @@ def test_the_endpoint_asks_nothing_without_the_users_contact(db, provider):
 def test_the_sec_gate_spaces_requests_and_never_blocks_a_filing_read_before(monkeypatch):
     import threading
     import time
+    import types
 
-    at: list[float] = []
+    waits: list[float] = []
     release = threading.Event()
+    # a still clock: the gate's spacing shows in the waits it asks for, whatever the machine's speed (no stopwatch)
+    clock = types.SimpleNamespace(monotonic=lambda: 1000.0, sleep=lambda s: waits.append(round(s, 6)), time=time.time)
+    monkeypatch.setattr(sec, "time", clock)
 
     class Client:
         def get(self, url, headers=None):
-            at.append(time.monotonic())
             release.wait(10)                      # the queue is stuck until the memory read below is done
 
             class R:
@@ -72,5 +75,5 @@ def test_the_sec_gate_spaces_requests_and_never_blocks_a_filing_read_before(monk
     release.set()
     for t in ths:
         t.join()
-    at.sort()
-    assert len(at) == 6 and at[-1] - at[0] >= 5 * sec.GAP - 0.02          # one slot each, 1/8 s apart: at most 8 a second
+    # one slot each, 1/8 s apart: at most 8 a second (the first goes at once, so it asks for no wait)
+    assert sorted(waits) == [round(k * sec.GAP, 6) for k in range(1, 6)]
