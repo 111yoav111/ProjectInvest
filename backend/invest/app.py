@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import alpaca, config
 from .chat import ChatRunner, status as chat_status
 from .db import DB
-from .portfolio import Portfolio
+from .portfolio import Portfolio, SellBeyondHolding
 from .prices import PriceProvider, QuoteCache, YFinanceProvider
 from .reports import Reports
 from .settings import get_settings, update_settings, public_settings
@@ -407,6 +407,12 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     async def run(fn, *a, **kw):
         try:
             return await run_in_threadpool(fn, *a, **kw)
+        except SellBeyondHolding as e:
+            if pf.quotes.splits_unread([e.ticker]):    # not the user's input: a split Yahoo has not told yet
+                raise HTTPException(503, f"Yahoo is not answering about {e.ticker}'s stock splits, so its share counts "
+                                         "cannot be worked out yet (a sale after a split looks bigger than the buy before it). "
+                                         "This loads when Yahoo answers: it is asked again within 10 minutes.")
+            bad(e)
         except (ValueError, KeyError) as e:
             bad(e)
         except Exception as e:

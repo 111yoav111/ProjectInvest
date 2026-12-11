@@ -21,6 +21,7 @@ export type Snapshot = {
   day_change: number; day_change_pct: number | null; total_cost: number | null; total_pl: number | null;
   total_pl_pct: number | null; cost_coverage: number | null; holdings: Holding[];
   cash: { currency: string; amount: number; value: number | null }[]; missing_quotes: string[];
+  splits_unread?: string[] | null;     // PC: stocks whose splits Yahoo has not told yet (share counts may be off)
   by_sector: Group[]; by_kind: Group[]; provider: string; as_of: number;
   // Phone app extras:
   market?: { state: "open" | "pre" | "post" | "night" | "closed"; last_trade: number | null };

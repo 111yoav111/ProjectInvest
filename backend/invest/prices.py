@@ -596,6 +596,7 @@ class QuoteCache:
         self._inflight: dict[str, threading.Event] = {}               # ticker -> set when its fetch has ended
         self._ext: dict[str, tuple[float, Optional[dict]]] = {}     # last pre/after-hours trade per ticker
         self._splits: dict[str, tuple[float, str, list[tuple[str, float]]]] = {}   # (until, day asked, splits): asked once a day
+        self._splits_unread: set[str] = set()       # never read since the app started: "no splits" is only a guess
         self._divs: dict[str, tuple[float, Optional[tuple[str, list[tuple[str, float]]]]]] = {}   # (until, (currency, dividends) or None: failed)
 
     def get(self, tickers: list[str], force: bool = False) -> dict[str, Quote]:
@@ -673,16 +674,22 @@ class QuoteCache:
         if need:
             def one(t: str):
                 try:
-                    return t, fetch(t), 86400.0
+                    return t, fetch(t), 86400.0, True
                 except Exception:
                     old = self._splits.get(t)            # a failed re-read keeps the list read before
-                    return t, (old[2] if old else []), 600.0
+                    return t, (old[2] if old else []), 600.0, old is not None and t not in self._splits_unread
             with ThreadPoolExecutor(min(8, len(need))) as ex:
-                for t, sp, ttl in ex.map(one, need):
+                for t, sp, ttl, known in ex.map(one, need):
                     out[t] = sp
                     with self._lock:
                         self._splits[t] = (now + ttl, day, sp)
+                        (self._splits_unread.discard if known else self._splits_unread.add)(t)
         return out
+
+    def splits_unread(self, tickers: list[str]) -> list[str]:
+        """Of these, the ones whose splits could not be read yet (their share counts may be off until they are)."""
+        with self._lock:
+            return sorted(t for t in tickers if t in self._splits_unread)
 
     def dividends(self, tickers: list[str]) -> tuple[dict[str, tuple[str, list[tuple[str, float]]]], list[str]]:
         """Each ticker's (currency, dividends) and the tickers that could not be read. Kept in memory for a day (a failed

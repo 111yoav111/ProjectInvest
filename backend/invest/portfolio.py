@@ -60,6 +60,13 @@ def split_adjust(txs: list[dict], splits: dict[str, list[tuple[str, float]]]) ->
     return out
 
 
+class SellBeyondHolding(ValueError):
+    """A sale of more shares than were held at that time (wrong input, or a stock split the app could not read)."""
+    def __init__(self, ticker: str, msg: str):
+        super().__init__(msg)
+        self.ticker = ticker
+
+
 def build_positions(txs: list[dict]) -> dict[str, Position]:
     pos: dict[str, Position] = {}
     for t in sorted(txs, key=lambda r: (r["date"], r["id"])):
@@ -72,7 +79,7 @@ def build_positions(txs: list[dict]) -> dict[str, Position]:
             p.cost += t["shares"] * t["price"] + t["fee"]
         else:
             if t["shares"] > p.shares + EPS:
-                raise ValueError(f"{t['ticker']}: selling {t['shares']} but only {p.shares:g} held on {t['date']}")
+                raise SellBeyondHolding(t["ticker"], f"{t['ticker']}: selling {t['shares']} but only {p.shares:g} held on {t['date']}")
             avg = p.cost / p.shares if p.shares > EPS else 0.0
             p.realized += t["shares"] * (t["price"] - avg) - t["fee"]
             p.cost -= avg * t["shares"]
@@ -394,6 +401,8 @@ class Portfolio:
             if known and sum(h["cost"] for h in known) else None,
             "cost_coverage": len(known) / len(holdings) if holdings else None,
             "holdings": holdings, "cash": cash, "missing_quotes": missing,
+            # stocks whose splits Yahoo has not told yet: their share counts may be off until it does
+            "splits_unread": self.quotes.splits_unread(tickers) or None,
             # Why the newest price could not be fetched (a price from earlier in this run, with its time, may still be shown).
             "price_errors": self.quotes.errors(tickers) or None,
             "prices_from": min((q.fetched_at for q in quotes.values()), default=None),

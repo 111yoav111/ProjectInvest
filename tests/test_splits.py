@@ -158,3 +158,32 @@ def test_a_failed_re_read_keeps_the_splits_read_before():
     p.ok = False
     qc._splits["AAPL"] = (0.0, *qc._splits["AAPL"][1:])     # the day's entry ran out
     assert qc.splits(["AAPL"])["AAPL"] == [("2024-06-10", 10.0)]
+
+
+def test_splits_yahoo_never_told_give_an_honest_answer_not_a_sell_error(db):
+    """After a restart while Yahoo is down, a sale after a split looks bigger than the buy: the page says why."""
+    from fastapi.testclient import TestClient
+    from conftest import FakeProvider
+    from invest.app import create_app
+
+    class P(FakeProvider):
+        ok = True
+
+        def splits(self, t):
+            if not P.ok:
+                raise ConnectionError("down")
+            return [("2024-06-10", 10.0)] if t == "AAPL" else []
+
+    app = create_app(db, P(), serve_web=False, background=False)
+    pf = app.state.portfolio
+    pf.add_trade("AAPL", "buy", 10, 1000, "2024-01-02")
+    pf.add_trade("AAPL", "sell", 50, 100, "2024-07-01")
+    pf.add_trade("NVDA", "buy", 1, 100, "2024-01-02")
+    P.ok = False
+    c = TestClient(create_app(db, P(), serve_web=False, background=False))     # a restart: nothing read yet
+    r = c.get("/api/portfolio")
+    assert r.status_code == 503 and "AAPL's stock splits" in r.json()["detail"]
+    P.ok = True
+    c = TestClient(create_app(db, P(), serve_web=False, background=False))
+    s = c.get("/api/portfolio").json()
+    assert s["splits_unread"] is None and {h["ticker"]: h["shares"] for h in s["holdings"]}["AAPL"] == 50
