@@ -16,7 +16,7 @@ import {
 import { api, getBackend, ServerBackend, type ChartMark, type Holding, type Ohlc, type PatternPage, type ReportMeta, type Timing, type Trade } from "../api";
 import { Modal } from "../components/Modals";
 import { RangePicker } from "../components/RangePicker";
-import { localDay, num, pct, price, signedMoney, spanDays } from "../format";
+import { localDay, num, pct, price, signedMoney, spanDays, sqlDay } from "../format";
 import { cleanBars, heikinAshi, type Bar } from "../chart/indicators";
 import { DEFS, clampParam, defOf, defaults, label, type Def, type Instance, type Out } from "../chart/registry";
 import { type Drawing, type Pt, type Prefs, loadDrawings, loadPrefs, saveDrawings, savePrefs, FIB_LEVELS } from "../chart/layout";
@@ -300,7 +300,7 @@ export function ChartPage({ ticker, holding: given, holdings = [], onBack, onAsk
   const earnAt = useMemo(() => new Set((earn?.dates ?? []).map((d) => barOnOrAfter(shown.times, d)).filter((i) => i >= 0 && (!daily || true))), [earn, shown, daily]);
   const reportAt = useMemo(() => {
     const m = new Map<number, ReportMeta[]>();
-    for (const r of reports) { const i = barOnOrAfter(shown.times, r.created_at.slice(0, 10)); if (i >= 0) m.set(i, [...(m.get(i) ?? []), r]); }
+    for (const r of reports) { const i = barOnOrAfter(shown.times, sqlDay(r.created_at)); if (i >= 0) m.set(i, [...(m.get(i) ?? []), r]); }
     return m;
   }, [reports, shown]);
 
@@ -825,7 +825,7 @@ export function ChartPage({ ticker, holding: given, holdings = [], onBack, onAsk
       wantTiming && timing.t ? `time of day's low: ${timing.t.verdict.level}, ${timing.t.headline.start}-${timing.t.headline.end} on ${pc(timing.t.headline.share)} of ${timing.t.days} days vs ${pc(timing.t.headline.chance)} by chance` : "",
       earn?.next ? `next earnings ${earn.next} (in ${earn.in_days} days)` : "",
       prefs.news && newsAt.size ? `news on ${newsAt.size} bars: ${[...newsAt.entries()].slice(-3).map(([i, n]) => `${dayOf(times[i])} "${n[0].title.slice(0, 70)}"`).join("; ")}` : "",
-      reports.length ? `saved advisor reports on ${ticker}: ${reports.slice(0, 3).map((x) => `${x.created_at.slice(0, 10)} "${x.title.slice(0, 50)}"`).join("; ")}` : "",
+      reports.length ? `saved advisor reports on ${ticker}: ${reports.slice(0, 3).map((x) => `${sqlDay(x.created_at)} "${x.title.slice(0, 50)}"`).join("; ")}` : "",
       season && season.years >= 5 && season.baselineUp != null ? `month by month: ${season.years} years, ${pc(season.baselineUp)} of all months up` : "",
     ].filter(Boolean);
     const userDraws = draw.list.map((d) => d.kind === "hline" ? `level ${fmtV(d.a.p)}` : d.kind === "trend" && d.b ? `trend line ${dayOf(d.a.t)} ${fmtV(d.a.p)} -> ${dayOf(d.b.t)} ${fmtV(d.b.p)}`
@@ -925,7 +925,7 @@ export function ChartPage({ ticker, holding: given, holdings = [], onBack, onAsk
             })}
             {computed.map(({ x, def, outs }) => (
               <div key={x.uid} className={x.hidden ? "muted" : ""}>
-                <span className="ind-name" onClick={() => setEditing(x.uid)}>{label(def, { ...defaults(def), ...x.params })}</span>
+                <button type="button" className="ind-name" onClick={() => setEditing(x.uid)} title="Settings">{label(def, { ...defaults(def), ...x.params })}</button>
                 {outs.map((o) => <i key={o.name} style={{ color: o.kind === "zone" ? o.color.replace(/,[\d.]+\)$/, ",1)") : o.color }}>
                   {o.kind === "zone" ? ` ${o.name.split(" ")[0]} ${fmtV(o.base ?? null)}–${fmtV(valAt(o, hi))}` : ` ${fmtV(valAt(o, hi))}`}</i>)}
               </div>
@@ -1015,8 +1015,8 @@ export function ChartPage({ ticker, holding: given, holdings = [], onBack, onAsk
               <label className="pro-check"><input type="checkbox" checked={prefs.reports} onChange={() => set({ reports: !prefs.reports })} /> Your advisor reports (R)</label>
               {prefs.reports && reports.length > 0 && (
                 <ul className="pro-reports">
-                  {reports.slice(0, 6).map((r) => <li key={r.id}><a href={`#/advisor?report=${r.id}`}>{r.created_at.slice(0, 10)} · {r.title}</a>{(() => {
-                    const i = barOnOrAfter(times, r.created_at.slice(0, 10));
+                  {reports.slice(0, 6).map((r) => <li key={r.id}><a href={`#/advisor?report=${r.id}`}>{sqlDay(r.created_at)} · {r.title}</a>{(() => {
+                    const i = barOnOrAfter(times, sqlDay(r.created_at));
                     return i >= 0 && bars.length ? <small className={bars[bars.length - 1].c >= bars[i].c ? "up" : "down"}> since then {pct(bars[bars.length - 1].c / bars[i].c - 1)}</small> : null;
                   })()}</li>)}
                 </ul>

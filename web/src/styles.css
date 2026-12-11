@@ -619,7 +619,7 @@ body.phone-ui .ins-company-cols { grid-template-columns: 1fr; }
 .pro-legend { position: absolute; top: 6px; left: 10px; z-index: 3; font-size: 12px; line-height: 1.6; pointer-events: none; max-width: calc(100% - 90px);
   text-shadow: 0 0 4px #121211, 0 0 2px #121211; }
 .pro-legend i { font-style: normal; font-variant-numeric: tabular-nums; }
-.pro-legend .ind-name { pointer-events: auto; cursor: pointer; color: var(--text-2); }
+.pro-legend .ind-name { pointer-events: auto; cursor: pointer; color: var(--text-2); background: none; border: 0; padding: 0; font: inherit; }
 .pro-legend .ind-name:hover { text-decoration: underline; }
 .pro-hint { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; background: var(--surface-2); border: 1px solid var(--border);
   border-radius: 8px; padding: 4px 12px; font-size: 12px; pointer-events: none; white-space: nowrap; }
