@@ -4,7 +4,7 @@ import { LevelsForm, LevelsText } from "../components/PriceLevels";
 import { TickerInput } from "../components/Modals";
 import { Tick } from "../components/Tick";
 import { phoneUi } from "../device";
-import { pct, price, tone } from "../format";
+import { pct, price, shortDay, sqlDay, tone } from "../format";
 
 export function Watchlist({ tick, poll = 0, onOpenStock }: { tick: number; poll?: number; onOpenStock?: (t: string) => void }) {
   const [items, setItems] = useState<WatchItem[] | null>(null);
@@ -14,7 +14,10 @@ export function Watchlist({ tick, poll = 0, onOpenStock }: { tick: number; poll?
   const [alerts, setAlerts] = useState<Record<string, PriceAlert>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const canEdit = !!getBackend().setPriceAlert;
-  const load = () => Promise.all([api.watchlist().then(setItems),
+  // only the newest list request may show its answer: a price poll that answers late must not drop a stock just added
+  const seq = useRef(0);
+  const fetchList = () => { const n = ++seq.current; return api.watchlist().then((l) => { if (n === seq.current) setItems(l); }); };
+  const load = () => Promise.all([fetchList(),
     api.priceAlerts!().then((l) => setAlerts(Object.fromEntries(l.map((a) => [a.ticker, a])))).catch(() => undefined)]).catch((e) => setErr(e.message));
   const saved = (t: string) => (a: PriceAlert | null, note?: string | null) => {
     setAlerts((m) => { const n = { ...m }; if (a) n[t] = a; else delete n[t]; return n; });
@@ -31,7 +34,7 @@ export function Watchlist({ tick, poll = 0, onOpenStock }: { tick: number; poll?
             aria-label={`Note and price alert for ${w.ticker}`} title="Note and price alert">✎</button>);
   useEffect(() => { load(); }, [tick]);
   // the app's price poll (every refresh interval, only while it is on screen): the prices here stay live too
-  useEffect(() => { if (poll && !document.hidden) api.watchlist().then(setItems).catch(() => undefined); }, [poll]);
+  useEffect(() => { if (poll && !document.hidden) fetchList().catch(() => undefined); }, [poll]);
 
   // ✕ hides the stock at once and offers Undo for 5 s; the removal is saved when that time is up (or on leaving
   // the page, or on the next ✕). Undo simply cancels it, so the stock keeps its place and its "added" date.
@@ -124,7 +127,7 @@ export function Watchlist({ tick, poll = 0, onOpenStock }: { tick: number; poll?
                   <td><div className="tk">{onOpenStock ? <button type="button" className="cell-link" aria-label={`Open ${w.ticker}`}>{w.ticker}</button> : w.ticker}</div><div className="tk-name">{w.name}</div>{extra(w)}</td>
                   <td><Tick value={w.quote?.price}>{w.quote ? price(w.quote.price, w.quote.currency) : "—"}</Tick></td>
                   <td className={tone(w.quote?.change_pct)}>{pct(w.quote?.change_pct)}</td>
-                  <td className="muted small">{w.added_at.slice(0, 10)}</td>
+                  <td className="muted small">{shortDay(sqlDay(w.added_at), true) || w.added_at.slice(0, 10)}</td>
                   <td style={{ whiteSpace: "nowrap" }}>{editBtn(w)}<button type="button" className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); remove(w.ticker); }} aria-label={`Remove ${w.ticker}`}>✕</button></td>
                 </tr>,
                 editing === w.ticker && <tr key={`${w.ticker}-edit`}><td colSpan={5}>{form(w)}</td></tr>,

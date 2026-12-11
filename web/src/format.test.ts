@@ -25,7 +25,7 @@ describe("seriesChange", () => {
   });
 });
 
-import { ago, localDay, shortDay, sqlTime } from "./format";
+import { ago, localDay, shortDay, sqlDay, sqlTime } from "./format";
 describe("dates and stored times", () => {
   it("reads SQLite's UTC 'YYYY-MM-DD HH:MM:SS' as a valid instant (s + 'Z' alone is Invalid Date in Safari)", () => {
     expect(sqlTime("2026-01-02 03:04:05")?.getTime()).toBe(Date.UTC(2026, 0, 2, 3, 4, 5));
@@ -63,5 +63,14 @@ describe("signedPrice", () => {
     expect(signedPrice(-0.004)).toBe("−$0.004");
     expect(signedPrice(0)).toBe("$0.00");
     expect(signedPrice(null)).toBe("—");
+  });
+});
+
+describe("sqlDay", () => {
+  it("gives the user's own day of a stored UTC time, whatever the time zone", () => {
+    const s = "2026-03-04 23:30:00";
+    expect(sqlDay(s)).toBe(localDay(new Date(Date.UTC(2026, 2, 4, 23, 30))));
+    expect(sqlDay("2026-03-04")).toBe("2026-03-04");
+    expect(sqlDay(null)).toBe("");
   });
 });
