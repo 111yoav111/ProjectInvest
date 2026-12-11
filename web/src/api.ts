@@ -74,6 +74,7 @@ export type StockDetail = {
 export type StockSeries = {
   range: string; currency: string; prev_close: number | null;
   points: { t: number; p: number; ext?: boolean }[];       // t = epoch seconds; ext = pre/after-hours bar
+  utc_offset?: number;                                      // the exchange's offset from UTC in seconds (its calendar day)
 };
 export const STOCK_RANGES = ["1D", "5D", "1M", "6M", "1Y", "5Y"] as const;
 

@@ -292,7 +292,13 @@ def series(ticker: str, rng: str) -> dict:
             prev = (_f(prev_close(t.fast_info)) or 0) / div or None
         except Exception:
             prev = None
-    return {"range": rng, "currency": cur, "prev_close": prev, "points": pts, "fetched_at": time.time()}
+    # The exchange's UTC offset (seconds), so a daily bar can be read as its exchange's calendar day.
+    try:
+        off = df.index[-1].utcoffset() if len(df.index) else None
+        utc_offset = int(off.total_seconds()) if off is not None else 0
+    except Exception:
+        utc_offset = 0
+    return {"range": rng, "currency": cur, "prev_close": prev, "points": pts, "utc_offset": utc_offset, "fetched_at": time.time()}
 
 
 OHLC_INTERVALS = ("1m", "5m", "15m", "30m", "1h", "1d", "1wk", "1mo")

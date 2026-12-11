@@ -7,9 +7,9 @@ const TTL = 6 * 3600e3;
 const kept = new Map<string, { at: number; cal: StockCalendar }>();
 
 /** The holdings' calendars, read three at a time; a stock whose calendar can't be read is left out. */
-export function useHoldingCalendars(holdings: Holding[]): { cals: Record<string, StockCalendar>; done: boolean } {
+export function useHoldingCalendars(holdings: Holding[]): { cals: Record<string, StockCalendar>; done: boolean; failed: number } {
   const tickers = useMemo(() => holdings.filter((h) => h.kind !== "crypto").map((h) => h.ticker).sort().join(","), [holdings]);
-  const [state, setState] = useState<{ key: string; cals: Record<string, StockCalendar>; done: boolean }>({ key: "", cals: {}, done: false });
+  const [state, setState] = useState<{ key: string; cals: Record<string, StockCalendar>; done: boolean; failed: number }>({ key: "", cals: {}, done: false, failed: 0 });
   useEffect(() => {
     let live = true;
     const list = tickers ? tickers.split(",") : [];
@@ -17,7 +17,7 @@ export function useHoldingCalendars(holdings: Holding[]): { cals: Record<string,
     const start: Record<string, StockCalendar> = {};
     for (const t of list) { const k = kept.get(t); if (k && now - k.at < TTL) start[t] = k.cal; }
     const todo = list.filter((t) => !start[t]);
-    setState({ key: tickers, cals: start, done: !todo.length });
+    setState({ key: tickers, cals: start, done: !todo.length, failed: 0 });
     let i = 0;
     const worker = async () => {
       while (live && i < todo.length) {
@@ -26,13 +26,13 @@ export function useHoldingCalendars(holdings: Holding[]): { cals: Record<string,
           const c = await api.stockCalendar(t);
           kept.set(t, { at: Date.now(), cal: c });
           if (live) setState((p) => ({ ...p, cals: { ...p.cals, [t]: c } }));
-        } catch { /* left out: not confirmed */ }
+        } catch { if (live) setState((p) => ({ ...p, failed: p.failed + 1 })); }   // left out: not confirmed
       }
     };
     void Promise.all([worker(), worker(), worker()]).then(() => { if (live) setState((p) => ({ ...p, done: true })); });
     return () => { live = false; };
   }, [tickers]);
-  return state.key === tickers ? { cals: state.cals, done: state.done } : { cals: {}, done: false };
+  return state.key === tickers ? { cals: state.cals, done: state.done, failed: state.failed } : { cals: {}, done: false, failed: 0 };
 }
 
 export type WeekEvent = { date: string; ticker: string; kind: "earnings" | "exdiv" | "pay"; amount: number | null; currency: string; shares: number };

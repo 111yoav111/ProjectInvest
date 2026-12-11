@@ -47,6 +47,20 @@ describe("benchmark line", () => {
     const out = benchLine(["2024-01-01", "2024-01-03"], [bar("2024-01-02", 50), bar("2024-01-03", 55)]);
     expect(out.map((x) => (x == null ? null : +x.toFixed(4)))).toEqual([0, 0.1]);
   });
+  it("a bar is read on its exchange's day: Tel Aviv's local midnight is 22:00 UTC the day before", () => {
+    const ta = (d: string, p: number) => ({ t: Date.parse(`${d}T00:00:00+02:00`) / 1000, p });
+    const out = benchLine(["2024-01-02", "2024-01-03"], [ta("2024-01-02", 100), ta("2024-01-03", 110)], 7200);
+    expect(out.map((x) => (x == null ? null : +x.toFixed(4)))).toEqual([0, 0.1]);
+    // a summer bar read with a winter offset (one hour off) stays on its day
+    const sum = { t: Date.parse("2024-07-02T00:00:00+03:00") / 1000, p: 5 };
+    expect(benchLine(["2024-07-01", "2024-07-02"], [{ t: sum.t - 86400, p: 4 }, sum], 7200).map((x) => +x!.toFixed(2))).toEqual([0, 0.25]);
+  });
+  it("weekly bars count from the end of their week, never a later close mid-week", () => {
+    const wk = (d: string, p: number) => ({ t: Date.parse(`${d}T05:00:00Z`) / 1000, p });
+    const bars = [wk("2024-01-01", 100), wk("2024-01-08", 110), wk("2024-01-15", 120)];
+    const out = benchLine(["2024-01-03", "2024-01-07", "2024-01-10", "2024-01-14"], bars);
+    expect(out.map((x) => +x!.toFixed(4))).toEqual([0, 0, 0, 0.1]);
+  });
   it("no bars, no line; bad prices are left out", () => {
     expect(benchLine(["2024-01-02"], [])).toEqual([null]);
     expect(benchLine(["2024-01-02", "2024-01-03"], [bar("2024-01-02", 10), bar("2024-01-03", NaN)])).toEqual([0, 0]);

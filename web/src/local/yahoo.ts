@@ -418,7 +418,7 @@ export async function series(ticker: string, range: string): Promise<StockSeries
   });
   const rawPrev = range === "1D" ? (m.previousClose ?? m.chartPreviousClose ?? null) : (m.chartPreviousClose ?? null);
   const [cur, prev] = normCurrency(m.currency, rawPrev);
-  return { range, currency: cur, prev_close: prev, points };
+  return { range, currency: cur, prev_close: prev, points, utc_offset: m.gmtoffset ?? 0 };
 }
 
 /** Page details: 1y of daily bars (returns, range, volatility) + news/sector from search. */
