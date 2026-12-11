@@ -31,6 +31,14 @@ EXAMPLE_HOST = "100.101.102.103"      # the made-up address the phone settings s
 SKIP_SUFFIX = (".png", ".jpg", ".webp", ".jar", ".lock", "package-lock.json", "Cargo.lock", ".enc")
 
 
+NOTICES = "web/public/third-party-licenses.txt"
+
+
+def _copyright_line(text: str, at: int) -> bool:
+    line = text[text.rfind("\n", 0, at) + 1:text.find("\n", at) if text.find("\n", at) >= 0 else len(text)]
+    return line.lstrip().lower().startswith(("copyright", "(c)", "©"))
+
+
 def git(*a: str) -> str:
     return subprocess.run(["git", *a], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
 
@@ -50,6 +58,8 @@ def main() -> int:
                     continue
                 if name == "private host" and m.group(0) == EXAMPLE_HOST:
                     continue
+                if name == "email" and path == NOTICES and _copyright_line(text, m.start()):
+                    continue          # a library author's own copyright line, kept as written (its licence asks for it)
                 line = text.count("\n", 0, m.start()) + 1
                 problems.append(f"{path}:{line}: {name}")
     for row in git("log", "-1000", "--format=%ae|%ce").splitlines():
