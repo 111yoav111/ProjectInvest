@@ -421,3 +421,54 @@ def test_a_fund_with_no_13f_is_a_404(db, provider, monkeypatch):
     c = TestClient(create_app(db, provider, serve_web=False, background=False))
     r = c.get("/api/insiders/fund/42")
     assert r.status_code == 404 and r.json()["detail"] == "No 13F filed by CIK 42"
+
+
+def test_a_nan_or_infinite_13f_value_is_counted_as_unreadable_like_on_the_phone():
+    import xml.etree.ElementTree as ET
+    odd = ''.join(f'<infoTable><nameOfIssuer>ODD {i}</nameOfIssuer><titleOfClass>COM</titleOfClass><cusip>55555555{i}</cusip><value>{v}</value>'
+                  f'<shrsOrPrnAmt><sshPrnamt>5</sshPrnamt><sshPrnamtType>SH</sshPrnamtType></shrsOrPrnAmt></infoTable>' for i, v in enumerate(("NaN", "inf")))
+    rows, entries, unread = whales.table_rows(ET.fromstring(TABLE.format(a=1, sa=1, b=2, sb=1, extra=odd)))
+    assert (entries, unread) == (5, 2) and all(r["value"] == r["value"] for r in rows)
+
+
+def _reports(monkeypatch, reports: dict):
+    def fake(cik, adsh, filed, ua):
+        r = reports[adsh]
+        if isinstance(r, Exception):
+            raise r
+        return r
+    monkeypatch.setattr(whales, "_report", fake)
+
+
+def test_a_restatement_drops_the_replaced_filings_warnings_and_an_unreadable_amendment_is_shown(monkeypatch):
+    row = lambda v: {"cusip": "111", "put_call": None, "value": v, "shares": 1.0, "name": "A", "class": "COM", "unit": "SH"}
+    _reports(monkeypatch, {
+        "a1": {"rows": [row(1)], "warnings": ["the 2024-02-10 filing's stated total differs from its table's sum"], "type": ""},
+        "a2": {"rows": [row(2)], "warnings": [], "type": "RESTATEMENT"},
+        "a3": RuntimeError("HTTP 404")})
+    filings = [("13F-HR", "a1", "2024-02-10", "2023-12-31"), ("13F-HR/A", "a2", "2024-03-01", "2023-12-31"),
+               ("13F-HR/A", "a3", "2024-03-05", "2023-12-31")]
+    rows, applied, warn = whales._quarter(1, filings, "2023-12-31", "ua")
+    assert [r["value"] for r in rows] == [2] and applied == ["2024-03-01 (restatement)"]
+    assert len(warn) == 1 and "2024-03-05 could not be read" in warn[0]
+
+
+def test_a_fund_page_survives_an_unreadable_quarter_before(monkeypatch):
+    row = {"cusip": "111", "put_call": None, "value": 5.0, "shares": 1.0, "name": "A", "class": "COM", "unit": "SH"}
+    _reports(monkeypatch, {"new": {"rows": [row], "warnings": [], "type": ""}, "old": RuntimeError("no information table")})
+    filings = [("13F-HR", "new", "2024-05-10", "2024-03-31"), ("13F-HR", "old", "2024-02-10", "2023-12-31")]
+    monkeypatch.setattr(whales, "_filings", lambda cik, ua, need=2: ("Some Fund", filings))
+    monkeypatch.setattr(whales.sec, "user_agent", lambda s: "ua")
+    d = whales.fund(1, {})
+    assert [h["value"] for h in d["holdings"]] == [5.0] and d["holdings"][0]["change"] is None and d["sold_out"] == []
+    assert any("quarter before could not be read" in w for w in d["warnings"])
+    _reports(monkeypatch, {"new": RuntimeError("HTTP 500"), "old": {"rows": [row], "warnings": [], "type": ""}})
+    import pytest
+    with pytest.raises(ValueError, match="could not be read"):
+        whales.fund(1, {})
+
+
+def test_fund_search_opens_a_filer_number_directly(monkeypatch):
+    monkeypatch.setattr(whales.sec, "user_agent", lambda s: "ua")
+    d = whales.fund_search(" 1067983 ", {})
+    assert d["matches"] == [{"cik": 1067983, "name": "CIK 1067983", "last_filed": None}]

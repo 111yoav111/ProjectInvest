@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime as dt
 import html
+import math
 import re
 import threading
 import time
@@ -349,6 +350,8 @@ def table_rows(root: ET.Element, dollars: bool = True) -> tuple[list[dict], int,
         try:
             value = float(text("value").replace(",", "") or 0) * (1 if dollars else 1000)
             shares = float((sh.get("sshPrnamt") or "").replace(",", "") or 0)
+            if not (math.isfinite(value) and math.isfinite(shares)):      # "NaN" / "inf" read as numbers: not a value
+                raise ValueError("not a finite number")
         except ValueError:
             bad += 1
             continue
@@ -403,6 +406,8 @@ def changes(now: list[dict], before: list[dict]) -> tuple[list[dict], list[dict]
 def fund_search(q: str, settings: dict) -> dict:
     """13F filers whose reports mention the name (the SEC's full-text search), grouped by filer."""
     ua = sec.user_agent(settings)
+    if q.strip().isdigit():                     # a filer number (CIK): that filer, opened directly
+        return {"query": q, "matches": [{"cik": int(q.strip()), "name": f"CIK {int(q.strip())}", "last_filed": None}], "suggest": SUGGEST}
     url = f"{EFTS}?q={quote(chr(34) + q.strip() + chr(34))}&forms=13F-HR"
     _, hs = hits(sec._cached(f"fs:{q.lower()}", lambda: sec._get(url, ua)))
     out: dict[int, dict] = {}
@@ -412,8 +417,13 @@ def fund_search(q: str, settings: dict) -> dict:
             name, _, cik = split_name(disp)
             if cik and cik not in out:
                 out[cik] = {"cik": cik, "name": name.title(), "last_filed": s.get("file_date")}
+    # The search reads the reports' text, which includes the companies a fund holds: filers named like the query
+    # come first, and when there are any, filers that only hold a company of that name are left out.
     ql = q.lower().split()
-    rows = sorted(out.values(), key=lambda r: (not all(w in r["name"].lower() for w in ql), r["name"]))
+    named = lambda r: all(w in r["name"].lower() for w in ql)
+    rows = sorted(out.values(), key=lambda r: (not named(r), r["name"]))
+    if any(named(r) for r in rows):
+        rows = [r for r in rows if named(r)]
     return {"query": q, "matches": rows[:12], "suggest": SUGGEST}
 
 
@@ -493,21 +503,27 @@ def _quarter(cik: int, filings: list[tuple], period: str, ua: str) -> tuple[list
     base = [f for f in mine if f[0] == "13F-HR"][-1:]
     if not base:
         return [], [], []
-    rows, applied, warn = [], [], []
+    rows, applied, filing_warn, notes = [], [], [], []
     for form, adsh, filed, _ in base + [f for f in mine if f[0] == "13F-HR/A" and f[2] >= base[0][2]]:
-        rep = _report(cik, adsh, filed, ua)
-        warn += rep["warnings"]
+        try:
+            rep = _report(cik, adsh, filed, ua)
+        except Exception as e:                  # the report itself unreadable: no holdings for this quarter
+            if form == "13F-HR":
+                raise RuntimeError(f"the {period} 13F (filed {filed}) could not be read: {e}") from e
+            notes.append(f"an amendment filed {filed} could not be read ({e}): check the filing")   # counted and shown
+            continue
         if form == "13F-HR":
-            rows = rep["rows"]
+            rows, filing_warn = rep["rows"], list(rep["warnings"])
         elif rep["type"].startswith("RESTATEMENT"):
-            rows = rep["rows"]
+            rows, filing_warn = rep["rows"], list(rep["warnings"])      # the replaced filing's warnings go with it
             applied.append(f"{filed} (restatement)")
         elif rep["type"].startswith("NEW HOLDINGS"):
             rows = _merge(rows, rep["rows"])
+            filing_warn += rep["warnings"]
             applied.append(f"{filed} (new holdings)")
         else:
-            warn.append(f"an amendment filed {filed} could not be applied: check the filing")
-    return rows, applied, warn
+            notes.append(f"an amendment filed {filed} could not be applied: check the filing")
+    return rows, applied, filing_warn + notes
 
 
 def _filings(cik: int, ua: str, need: int = 2) -> tuple[str, list[tuple]]:
@@ -538,9 +554,19 @@ def fund(cik: int, settings: dict) -> dict:
         raise KeyError(f"{name or cik} has no 13F holdings report")
     with ThreadPoolExecutor(2) as ex:
         futs = [ex.submit(_quarter, cik, filings, p, ua) for p in periods[:2]]
-        now, applied, warn = futs[0].result()
-        before = futs[1].result()[0] if len(futs) > 1 else []
-    rows, gone = changes(now, before)
+        try:
+            now, applied, warn = futs[0].result()
+        except Exception as e:
+            raise ValueError(str(e)) from e     # shown on the page as it is, not a bare server error
+        try:
+            before: Optional[list[dict]] = futs[1].result()[0] if len(futs) > 1 else []
+        except Exception as e:                  # the quarter before unreadable: the holdings still show, changes unknown
+            before = None
+            warn = warn + [f"the quarter before could not be read ({e}), so the changes are not shown"]
+    if before is None:
+        rows, gone = [{**r, "change": None, "shares_before": None, "split": None, "change_pct": None} for r in now], []
+    else:
+        rows, gone = changes(now, before)
     total = sum(x["value"] for x in rows if not x["put_call"])
     for x in rows:
         x["weight"] = round(x["value"] / total * 100, 2) if total and not x["put_call"] else None
