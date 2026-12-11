@@ -52,10 +52,11 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk?: (q: string
   const [status, setStatus] = useState<InsidersStatus | null>(null);
   useEffect(() => {                         // starts reading the sources early, and keeps the source chips honest
     let alive = true, timer = 0;
-    const tick = () => srv().insidersStatus(THIS_YEAR).then((r) => { if (alive) { setStatus(r); timer = window.setTimeout(tick, r.partial ? 1500 : 60000); } })
+    const tick = () => srv().insidersStatus(THIS_YEAR).then((r) => { if (alive) { setStatus(r); timer = window.setTimeout(tick, hiddenWait(r.partial ? 1500 : 60000)); } })
       .catch(() => { if (alive) timer = window.setTimeout(tick, 15000); });
     tick();
-    return () => { alive = false; window.clearTimeout(timer); };
+    const stop = onShown(() => { if (alive) { window.clearTimeout(timer); timer = window.setTimeout(tick, 0); } });
+    return () => { alive = false; window.clearTimeout(timer); stop(); };
   }, []);
   // The page remounts on every route change (App keys <main> by the address): keep the chosen year here.
   const [year, setYearState] = useState(chosenYear);
@@ -147,6 +148,15 @@ function Sources({ status }: { status: InsidersStatus | null }) {
   );
 }
 
+/** While the page is hidden (another tab, a minimized window) the quick re-reads slow down to every 15 s... */
+function hiddenWait(ms: number): number { return document.hidden ? Math.max(ms, 15000) : ms; }
+/** ...and catch up at once when it is shown again. Returns the unsubscribe. */
+function onShown(fn: () => void): () => void {
+  const h = () => { if (!document.hidden) fn(); };
+  document.addEventListener("visibilitychange", h);
+  return () => document.removeEventListener("visibilitychange", h);
+}
+
 /** Loads a view and keeps it up to date: every second while reports are still being read (rows appear as they
  *  arrive), then every 3 minutes so newly filed reports show up without a reload. */
 function useLoad<T extends { partial?: boolean }>(fn: () => Promise<T>, deps: unknown[], again = 0): { data: T | null; err: string | null } {
@@ -164,11 +174,12 @@ function useLoad<T extends { partial?: boolean }>(fn: () => Promise<T>, deps: un
         if (!alive) return;
         setData(r); setErr(null);
         // while reports arrive: every second; while the AI reads a scan: every 5 s; otherwise every 3 minutes
-        timer = window.setTimeout(tick, r.partial ? 1000 : (r as { ai_reading?: boolean }).ai_reading ? 5000 : 180000);
+        timer = window.setTimeout(tick, hiddenWait(r.partial ? 1000 : (r as { ai_reading?: boolean }).ai_reading ? 5000 : 180000));
       } catch (e) { if (alive) { setErr((e as Error).message); timer = window.setTimeout(tick, 15000); } }
     };
     tick();
-    return () => { alive = false; window.clearTimeout(timer); };
+    const stop = onShown(() => { if (alive) { window.clearTimeout(timer); timer = window.setTimeout(tick, 0); } });
+    return () => { alive = false; window.clearTimeout(timer); stop(); };
   }, [...deps, again]); // eslint-disable-line react-hooks/exhaustive-deps
   return { data, err };
 }
@@ -418,10 +429,13 @@ function Person({ name, year, setYear, onCompany, onAsk, onBack }: {
 // ---------------------------------------------------------------- companies
 function Companies({ onCompany }: { onCompany: (t: string) => void }) {
   const [list, setList] = useState<string[]>([]);
-  useEffect(() => { srv().insidersDefaults().then((d) => setList(d.companies)).catch(() => setList([])); }, []);
+  const [failed, setFailed] = useState(false);
+  const read = () => { setFailed(false); srv().insidersDefaults().then((d) => setList(d.companies)).catch(() => { setList([]); setFailed(true); }); };
+  useEffect(read, []);
   return (
     <div className="card">
       <h2>Big companies <Info>Pick one, or search any company above: officials who traded it, its own executives' buys and sells, and the funds that own it.</Info></h2>
+      {failed && <p className="err">Could not load the list. <button type="button" className="btn sm" onClick={read}>Try again</button></p>}
       <div className="ins-companies">{list.map((t) => <button key={t} className="ins-co" onClick={() => onCompany(t)}><b>{t}</b></button>)}</div>
     </div>
   );

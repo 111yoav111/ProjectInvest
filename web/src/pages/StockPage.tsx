@@ -186,7 +186,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
             <KV k={open ? "Today" : "Last session"} v={signedMoney(holding.day_change, base)} t={tone(holding.day_change)} />
             {holding.ext_change != null && <KV k={SESSION[holding.ext_session ?? "post"]} v={signedMoney(holding.ext_change, base)} t={tone(holding.ext_change)} />}
             <KV k="Total P/L" v={`${signedMoney(holding.pl, base)} ${holding.pl_pct != null ? `(${pct(holding.pl_pct)})` : ""}`} t={tone(holding.pl)} />
-            <KV k="Since" v={holding.first_date ?? "—"} />
+            <KV k="Since" v={shortDay(holding.first_date, true) || "—"} />
           </div>
           <div className="row" style={{ marginTop: 12, flexWrap: "wrap" }}>
             <button className="btn" onClick={() => setEditing(true)}>Edit</button>
@@ -680,10 +680,11 @@ function ThesisPanel({ ticker }: { ticker: string }) {
   const [err, setErr] = useState<string | null>(null);
   const load = () => b.thesis!(ticker).then((x) => {
     setInfo(x);
+    setErr(null);
     if (x.thesis?.conditions.length) b.thesisCheck!(ticker).then(setChk).catch(() => setChk(null));
   }).catch((e) => setErr((e as Error).message));
-  useEffect(() => { setInfo(null); setChk(null); setEdit(false); load(); }, [ticker]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!info) return null;
+  useEffect(() => { setInfo(null); setChk(null); setEdit(false); setErr(null); load(); }, [ticker]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!info) return err ? <div className="card thesis"><div className="card-head"><h2>Thesis</h2></div><div className="err">{err}</div></div> : null;
   const t = info.thesis;
   if (edit) return <ThesisEdit info={info} onDone={(saved) => { setEdit(false); if (saved) { setChk(null); load(); } }} />;
   return (
@@ -695,7 +696,7 @@ function ThesisPanel({ ticker }: { ticker: string }) {
         {t.why && <p className="thesis-why">{t.why}</p>}
         {info.review_due && (
           <div className="note thesis-review">{info.review_due} review due: does the reason still hold?
-            <button type="button" className="btn sm" onClick={() => b.thesisReviewed!(ticker).then(load)}>Reviewed</button></div>
+            <button type="button" className="btn sm" onClick={() => b.thesisReviewed!(ticker).then(load).catch((e) => setErr((e as Error).message))}>Reviewed</button></div>
         )}
         <ul className="thesis-conds">
           {t.conditions.map((c, i) => {

@@ -130,6 +130,13 @@ export function sqlTime(s: string | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+/** The user's own calendar day of a stored time (UTC in the database): a stock added at 01:00 in Israel was added
+ *  today, not yesterday. Text that is not a stored time keeps its first 10 characters. */
+export function sqlDay(s: string | null | undefined): string {
+  const d = sqlTime(s);
+  return d ? localDay(d) : (s ?? "").slice(0, 10);
+}
+
 /** A calendar day ("YYYY-MM-DD") for a label: "Nov 5", or "Nov 5, 2026" with the year. Read as that day on any clock
  *  (a date-only string given to Date is UTC midnight: the day before, west of UTC). "" when it is not a date. */
 export function shortDay(iso: string | null | undefined, withYear = false): string {

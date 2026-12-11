@@ -6,7 +6,7 @@ import { TickerInput } from "../components/Modals";
 import { Tick } from "../components/Tick";
 import { phoneUi } from "../device";
 import * as offline from "../offline";
-import { pct, price, tone } from "../format";
+import { pct, price, shortDay, sqlDay, tone } from "../format";
 
 export function Watchlist({ tick, poll = 0, onOpenStock }: { tick: number; poll?: number; onOpenStock?: (t: string) => void }) {
   const [items, setItems] = useState<WatchItem[] | null>(null);
@@ -16,6 +16,8 @@ export function Watchlist({ tick, poll = 0, onOpenStock }: { tick: number; poll?
   const [alerts, setAlerts] = useState<Record<string, PriceAlert>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const canEdit = !!getBackend().setPriceAlert;
+  // only the newest list request may show its answer: a price poll that answers late must not drop a stock just added
+  const seq = useRef(0);
   const saved = (t: string) => (a: PriceAlert | null, note?: string | null) => {
     setAlerts((m) => { const n = { ...m }; if (a) n[t] = a; else delete n[t]; return n; });
     if (note !== undefined) setItems((l) => l?.map((w) => (w.ticker === t ? { ...w, note } : w)) ?? l);
@@ -31,7 +33,8 @@ export function Watchlist({ tick, poll = 0, onOpenStock }: { tick: number; poll?
             aria-label={`Note and price alert for ${w.ticker}`} title="Note and price alert">✎</button>);
   const [cachedAt, setCachedAt] = useState<number | null>(null);   // phone, offline: the saved list from then
   const loadAlerts = () => api.priceAlerts!().then((l) => setAlerts(Object.fromEntries(l.map((a) => [a.ticker, a])))).catch(() => undefined);
-  const load = () => { loadAlerts(); return api.watchlist().then(async (w) => {
+  const load = () => { loadAlerts(); const n = ++seq.current; return api.watchlist().then(async (w) => {
+    if (n !== seq.current) return;
     if (phoneUi()) {
       const sameList = (c: WatchItem[]) => c.map((x) => x.ticker).join() === w.map((x) => x.ticker).join();
       const c = w.length && w.every((x) => !x.quote) ? await offline.loadWatch() : null;
@@ -42,11 +45,13 @@ export function Watchlist({ tick, poll = 0, onOpenStock }: { tick: number; poll?
     setCachedAt(null);
   }).catch(async (e) => {
     const c = phoneUi() && offline.isNetworkError(e) ? await offline.loadWatch() : null;
+    if (n !== seq.current) return;
     if (c) { setItems(c.data); setCachedAt(c.at); } else setErr(e.message);
   }); };
+  const fetchList = () => { const n = ++seq.current; return api.watchlist().then((l) => { if (n === seq.current) setItems(l); }); };
   useEffect(() => { load(); }, [tick]);
   // the app's price poll (every refresh interval, only while it is on screen): the prices here stay live too
-  useEffect(() => { if (poll && !document.hidden) api.watchlist().then(setItems).catch(() => undefined); }, [poll]);
+  useEffect(() => { if (poll && !document.hidden) fetchList().catch(() => undefined); }, [poll]);
 
   // ✕ hides the stock at once and offers Undo for 5 s; the removal is saved when that time is up (or on leaving
   // the page, or on the next ✕). Undo simply cancels it, so the stock keeps its place and its "added" date.
@@ -140,7 +145,7 @@ export function Watchlist({ tick, poll = 0, onOpenStock }: { tick: number; poll?
                   <td><div className="tk">{onOpenStock ? <button type="button" className="cell-link" aria-label={`Open ${w.ticker}`}>{w.ticker}</button> : w.ticker}</div><div className="tk-name">{w.name}</div>{extra(w)}</td>
                   <td><Tick value={w.quote?.price}>{w.quote ? price(w.quote.price, w.quote.currency) : "—"}</Tick></td>
                   <td className={tone(w.quote?.change_pct)}>{pct(w.quote?.change_pct)}</td>
-                  <td className="muted small">{w.added_at.slice(0, 10)}</td>
+                  <td className="muted small">{shortDay(sqlDay(w.added_at), true) || w.added_at.slice(0, 10)}</td>
                   <td style={{ whiteSpace: "nowrap" }}>{editBtn(w)}<button type="button" className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); remove(w.ticker); }} aria-label={`Remove ${w.ticker}`}>✕</button></td>
                 </tr>,
                 editing === w.ticker && <tr key={`${w.ticker}-edit`}><td colSpan={5}>{form(w)}</td></tr>,
