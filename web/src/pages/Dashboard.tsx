@@ -115,6 +115,12 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
 
       <RatesStrip refreshKey={tick} onOpen={onOpenCalendar} />
 
+      {!!snap.splits_unread?.length && (
+        <div className="note" style={{ marginBottom: 16 }}>
+          Yahoo has not answered about stock splits for {snap.splits_unread.join(", ")} yet: if one split after you bought, its share
+          count is off until Yahoo answers (asked again within 10 minutes).
+        </div>
+      )}
       {snap.missing_quotes.length > 0 && (
         <div className="note" style={{ marginBottom: 16 }}>
           {phoneUi() ? <>No price: {snap.missing_quotes.join(", ")}</>
