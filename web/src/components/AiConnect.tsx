@@ -10,7 +10,7 @@ import { extLink } from "../safe";
 
 type Mode = "quick" | "chart" | "map" | "full";
 type Prov = { id: string; name: string; via: string; ready: boolean; reason?: string; installed?: boolean; web_search: boolean; model?: string; signup?: string;
-  models?: string[]; address?: string; think?: boolean;      // Ollama: the models it has, where it answers, thinking on/off
+  models?: string[]; address?: string; think?: boolean; ctx?: number;      // Ollama: the models it has, where it answers, thinking on/off
   mode_models?: Record<Mode, string>; mode_defaults?: Record<Mode, string> };
 const MODES: [Mode, string][] = [["quick", "Quick ask"], ["chart", "Chart"], ["map", "Map"], ["full", "Full scan"]];
 type Conn = { state: "ready" | "running" | "done" | "failed" | "terminal" | "manual" | "key" | "none" | "pick" | "offline"; command?: string; link?: string; log?: string; then?: string | null; reason?: string };
@@ -200,6 +200,10 @@ function OllamaPanel({ p, offline, onChanged }: { p: Prov; offline: boolean; onC
           </select>
           <label className="check small" style={{ margin: 0 }} title="Let the model think before it answers: better on hard questions, slower. Off = like ollama run --think=false">
             <input type="checkbox" checked={think} onChange={(e) => { setThink(e.target.checked); void save({ ollama_think: e.target.checked }); }} /> Thinking</label>
+          <label htmlFor={`${id}-c`} className="small muted" title="How much the model can keep in mind at once: the advisor's instructions, the chat and the data it read. More needs more graphics memory; too little and it forgets the start.">Memory</label>
+          <select id={`${id}-c`} value={String(p.ctx ?? 16384)} onChange={(e) => void save({ ollama_ctx: Number(e.target.value) })}>
+            {[8192, 16384, 32768, 65536].map((n) => <option key={n} value={n}>{n / 1024}k tokens</option>)}
+          </select>
         </div>
       )}
       <div className="row" style={{ marginTop: 8, alignItems: "center", flexWrap: "wrap", gap: 10 }}>

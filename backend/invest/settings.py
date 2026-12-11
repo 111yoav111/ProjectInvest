@@ -49,6 +49,8 @@ DEFAULTS: dict[str, Any] = {
         "mode_models": {},                 # {provider: {quick, chart, map, full}}; empty = the defaults in agents.MODE_MODELS
         "keys": {},
         "ollama_url": "",                  # Ollama's address; "" = OLLAMA_HOST or this PC (127.0.0.1:11434). Another PC: http://host:11434
+        "ollama_ctx": 16384,               # Ollama's working memory in tokens (its own default, a few thousand, cuts off the
+                                           # advisor's instructions and long tool results); more needs more graphics memory
         "ollama_think": False,             # let an Ollama model think before answering (slower); off = like `ollama run --think=false`
         "setup_skipped": False,            # "don't ask again" in start.py's AI setup
     },
@@ -63,6 +65,8 @@ DEFAULTS: dict[str, Any] = {
     },
 }
 
+
+OLLAMA_CTX = (8192, 16384, 32768, 65536)       # Ollama context sizes offered in Settings
 
 def _merge(base: dict, over: dict) -> dict:
     out = copy.deepcopy(base)
@@ -142,6 +146,8 @@ def update_settings(db: DB, patch: dict) -> dict:
     ou = merged["agent"].get("ollama_url")
     if not isinstance(ou, str) or (ou.strip() and not re.match(r"^(https?://)?[A-Za-z0-9.\-]{1,253}(:\d{1,5})?/?$", ou.strip())):
         raise ValueError("Ollama address: a host and port, e.g. my-pc:11434 or http://my-pc.local:11434")
+    if merged["agent"].get("ollama_ctx") not in OLLAMA_CTX or isinstance(merged["agent"].get("ollama_ctx"), bool):
+        raise ValueError(f"agent.ollama_ctx: one of {', '.join(map(str, OLLAMA_CTX))}")
     if not isinstance(merged["agent"].get("ollama_think"), bool):
         raise ValueError("agent.ollama_think must be true or false")
     email = str(merged["sources"].get("sec_contact_email") or "").strip()

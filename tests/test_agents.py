@@ -6,6 +6,7 @@ import asyncio
 import json
 
 import httpx
+import pytest
 
 from invest import agents, chat
 from invest.settings import get_settings, update_settings
@@ -213,11 +214,12 @@ def test_a_missing_cli_is_never_installed_only_its_command_shown(db, monkeypatch
 def test_ollama_chat_uses_its_own_api_with_thinking_off_and_retries_without_it(db):
     update_settings(db, {"agent": {"provider": "ollama", "models": {"ollama": "llama3.1:8b"}}})
     s = get_settings(db)
-    seen = []
+    seen, ctx = [], []
 
     def handler(req: httpx.Request) -> httpx.Response:
         body = json.loads(req.content)
         seen.append((req.url.path, body.get("think", "-"), body["stream"]))
+        ctx.append(body["options"]["num_ctx"])
         if body.get("think") is not None:
             return httpx.Response(400, json={"error": "\"llama3.1:8b\" does not support thinking"})
         if len([x for x in seen if x[1] == "-"]) == 1:
@@ -230,3 +232,12 @@ def test_ollama_chat_uses_its_own_api_with_thinking_off_and_retries_without_it(d
     evs = asyncio.run(go())
     assert evs == [{"type": "tool", "label": "Reading a file"}, {"type": "text", "text": "Done."}]
     assert seen[0] == ("/api/chat", False, False) and seen[1] == ("/api/chat", "-", False) and seen[2][1] == "-"
+    assert ctx == [16384] * 3                         # the same memory size every call (a change reloads the model)
+
+
+def test_ollama_memory_size_is_one_of_the_offered_ones(db):
+    update_settings(db, {"agent": {"ollama_ctx": 32768}})
+    assert get_settings(db)["agent"]["ollama_ctx"] == 32768
+    for bad in (1000, "32768", True, None):
+        with pytest.raises(ValueError):
+            update_settings(db, {"agent": {"ollama_ctx": bad}})

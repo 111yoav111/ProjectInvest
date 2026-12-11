@@ -235,6 +235,7 @@ def provider_status(pid: str, settings: dict, quick: bool = False) -> dict:
         has = models is not None and any(x == m or x == f"{m}:latest" for x in models)
         out.update(installed=models is not None, running=models is not None, model=m if has else "",
                    models=sorted(models or []), address=base, think=bool(settings["agent"].get("ollama_think")),
+                   ctx=int(settings["agent"].get("ollama_ctx") or 16384),
                    ready=bool(has), connect=None,
                    **({} if models is not None else {"reason": f"Ollama does not answer at {base}"}))
     else:
@@ -645,14 +646,16 @@ async def loop(pid: str, settings: dict, brief: str, history: list[dict], messag
     # Ollama: its own chat API, which takes "think" (thinking on or off, as `ollama run --think=false`); a model that
     # cannot think refuses the field, so it is then sent without it.
     think: Optional[bool] = bool(settings["agent"].get("ollama_think")) if pid == "ollama" else None
+    # the same size on every call: Ollama reloads the model when it changes
+    ctx = {"options": {"num_ctx": int(settings["agent"].get("ollama_ctx") or 16384)}} if pid == "ollama" else {}
     async with httpx.AsyncClient(timeout=300, transport=transport) as client:
         for _ in range(max_steps):
             body = {"model": model or model_of(pid, settings), "messages": msgs, "tools": TOOLS}
             if pid == "ollama":
-                r = await client.post(f"{base}/api/chat", json={**body, "stream": False, **({} if think is None else {"think": think})})
+                r = await client.post(f"{base}/api/chat", json={**body, **ctx, "stream": False, **({} if think is None else {"think": think})})
                 if r.status_code == 400 and think is not None and "think" in r.text.lower():
                     think = None
-                    r = await client.post(f"{base}/api/chat", json={**body, "stream": False})
+                    r = await client.post(f"{base}/api/chat", json={**body, **ctx, "stream": False})
             else:
                 r = await client.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key}"}, json=body)
             if r.status_code != 200:
