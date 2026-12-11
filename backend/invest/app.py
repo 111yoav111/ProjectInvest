@@ -309,8 +309,25 @@ def _dumps(obj) -> bytes:
         return json.dumps(obj, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
+def container_clients(route_file: str = "/proc/net/route") -> frozenset[str]:
+    """Inside a Docker container: the addresses this computer's own requests arrive from. A port published on the
+    host's 127.0.0.1 reaches the container from its default gateway (the host side of Docker's network), so that
+    and loopback are let in; a request routed to the container from elsewhere on the network keeps its own address."""
+    ips = {"127.0.0.1", "::1"}
+    try:
+        with open(route_file, encoding="utf-8") as f:
+            for line in f.read().splitlines()[1:]:
+                parts = line.split()
+                if len(parts) > 2 and parts[1] == "00000000" and parts[2] != "00000000":   # the default route's gateway
+                    ips.add(".".join(str(int(parts[2][i:i + 2], 16)) for i in (6, 4, 2, 0)))  # little-endian hex
+    except OSError:
+        pass
+    return frozenset(ips)
+
+
 def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None,
-               serve_web: bool = True, background: bool = True, api_token: Optional[str] = None) -> FastAPI:
+               serve_web: bool = True, background: bool = True, api_token: Optional[str] = None,
+               clients: Optional[frozenset[str]] = None) -> FastAPI:
     config.load_dotenv()
     from . import yfguard
     yfguard.install()
@@ -370,6 +387,17 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
         app.add_middleware(CORSMiddleware, allow_origins=APP_ORIGINS, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
                            allow_headers=["Content-Type", "X-Invest-Token"], allow_credentials=False, max_age=600)
     else:
+        if clients is not None:
+            # Docker (`serve --container`): the server listens on every address inside the container, so only this
+            # computer's own requests (see container_clients) get an answer, page and API alike.
+            @app.middleware("http")
+            async def this_computer_only(request, call_next):
+                ip = request.client.host if request.client else ""
+                if ip not in clients:
+                    log.warning("refused a request from %s: not this computer (Docker gateway or loopback)", ip)
+                    return JSONResponse({"detail": "This server only answers this computer."}, status_code=403)
+                return await call_next(request)
+
         # Local mode has no token, so the browser is the only guard. Without these checks a web page you
         # happen to visit could reach this server: by pointing its own domain at 127.0.0.1 (DNS rebinding,
         # which makes it "same-origin"), with plain cross-site requests such as <img src=.../api/...> or a

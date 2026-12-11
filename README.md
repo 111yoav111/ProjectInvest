@@ -83,6 +83,17 @@ python3 start.py
 On Windows: `py start.py`. It installs everything and opens **http://127.0.0.1:8765**.
 You need Python 3.10+ and Node.js 20+. The first run offers to connect an AI for the advisor (optional).
 
+### With Docker
+
+```bash
+docker compose up -d
+```
+
+Then open **http://127.0.0.1:8765**. Your data stays in the `projectinvest-data` volume across updates
+(`git pull && docker compose up -d --build`). Set your time zone with `TZ=Europe/London docker compose up -d`.
+In Docker the advisor uses Ollama on your computer (start it with `OLLAMA_HOST=0.0.0.0`); Claude Code and the other
+AI programs need `start.py`.
+
 ## Private by design
 
 - Runs on `127.0.0.1`: nothing leaves your computer unless you ask.

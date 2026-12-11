@@ -90,6 +90,20 @@ def test_serve_refuses_network_without_token(capsys, monkeypatch):
     assert "--token" in capsys.readouterr().err
 
 
+def test_serve_container_listens_on_the_container_only_for_this_computer(monkeypatch, capsys):
+    import uvicorn
+    from invest.__main__ import main
+    monkeypatch.delenv("INVEST_API_TOKEN", raising=False)
+    from invest import app as app_mod
+    seen = {}
+    monkeypatch.setattr(app_mod, "create_app", lambda **kw: seen.update(kw) or "app")     # no real server or data folder
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(kw))
+    assert main(["serve", "--container", "--port", "8799"]) == 0
+    assert seen["host"] == "0.0.0.0" and seen["port"] == 8799
+    assert seen["api_token"] is None and {"127.0.0.1", "::1"} <= seen["clients"]
+    assert "answers only" in capsys.readouterr().out
+
+
 def test_stock_page_endpoints(client, monkeypatch):
     from invest import stock
     seen = {}

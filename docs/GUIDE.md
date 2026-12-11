@@ -65,6 +65,33 @@ You need:
 policy gets in the way. Everything else works as on Linux: the data folder is `data\` in the project (or `%INVEST_DATA_DIR%`), and the
 Insiders tab uses the `curl` that ships with Windows 10 and 11.
 
+### With Docker
+
+```bash
+docker compose up -d
+```
+
+It builds the image (the first time takes a few minutes) and opens nothing: go to **http://127.0.0.1:8765**.
+No Python or Node.js needed, only Docker (Docker Desktop on Windows and macOS).
+
+- **Your data** (portfolio, settings, reports) lives in the `projectinvest-data` volume, never in the image.
+  Update with `git pull && docker compose up -d --build`: the data stays. A backup is still one click in
+  Settings (*Backup & move*).
+- **Only this computer can open it.** The port is published on `127.0.0.1` only, and the app answers only
+  requests from this computer (`serve --container`): another machine that reaches the container is refused, even
+  if it fakes the address. Keep the `127.0.0.1:` in `compose.yaml`: the app has no password.
+- **Time zone:** the container runs on UTC unless you say otherwise: `TZ=Europe/London docker compose up -d`
+  (or put `TZ=...` in a `.env` file next to `compose.yaml`). "Today" and market days follow it.
+- **Port:** `INVEST_PORT=8800 docker compose up -d`.
+- **The advisor:** inside Docker it can use **Ollama on your computer**. Docker reaches it at
+  `host.docker.internal:11434`, so Ollama must listen there too, for example `OLLAMA_HOST=0.0.0.0 ollama serve`
+  (with a systemd service: `Environment="OLLAMA_HOST=0.0.0.0"` in `systemctl edit ollama`). Ollama has no
+  password either: if your firewall is on, allow only Docker's network to reach it, for example
+  `sudo ufw allow in on docker0 to any port 11434`, and keep it closed to the rest of your network.
+  Claude Code, ChatGPT, Gemini and API keys need their own programs and sign-ins on your computer: use `start.py` for those.
+- **Logs and stopping:** `docker compose logs -f` · `docker compose down` (the data volume stays;
+  `docker compose down -v` deletes it).
+
 <br>
 
 ## Portfolio

@@ -2,6 +2,7 @@
 
   python -m invest serve [--port 8765] [--host 127.0.0.1]
   python -m invest serve --host 0.0.0.0 --token TOKEN     # reachable by the phone app (PC mode)
+  python -m invest serve --container                       # inside Docker (see Dockerfile): this computer only
   python -m invest portfolio            # JSON snapshot (used by the Claude Code advisor)
   python -m invest settings             # JSON settings incl. the investor profile
   python -m invest ai setup             # connect the advisor's AI (start.py runs it; asks only when none is ready)
@@ -25,6 +26,9 @@ def main(argv=None) -> int:
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--token", help="access token required for /api (needed when not on localhost, 16+ characters); "
                                    "or set INVEST_API_TOKEN (better: a command line is visible to other programs)")
+    s.add_argument("--container", action="store_true",
+                   help="inside a Docker container: listen on all of the container's addresses, answer only this "
+                        "computer (publish the port on the host's 127.0.0.1)")
     sub.add_parser("portfolio", help="print the valued portfolio as JSON")
     sub.add_parser("settings", help="print settings as JSON")
     ai = sub.add_parser("ai", help="the advisor's AI provider")
@@ -42,7 +46,15 @@ def main(argv=None) -> int:
         import os
         import secrets
         token = a.token or os.environ.get("INVEST_API_TOKEN")
-        if a.host not in ("127.0.0.1", "localhost", "::1") and not token:
+        clients = None
+        if a.container:                     # every address inside the container; the host decides what reaches it
+            a.host = "0.0.0.0"
+        if a.container and not token:
+            from .app import container_clients
+            clients = container_clients()
+            print(f"ProjectInvest in Docker on port {a.port}: open http://127.0.0.1:{a.port} "
+                  f"(answers only {', '.join(sorted(clients))})", flush=True)
+        elif a.host not in ("127.0.0.1", "localhost", "::1") and not token:
             print("Refusing to serve beyond localhost without an access token: anyone on the network could\n"
                   "read your portfolio. Run again with a token, for example:\n"
                   f"  python -m invest serve --host {a.host} --port {a.port} --token {secrets.token_urlsafe(24)}\n"
@@ -53,7 +65,7 @@ def main(argv=None) -> int:
                   f"  --token {secrets.token_urlsafe(24)}", file=sys.stderr)
             return 2
         # proxy_headers off: the client's address is the real one (token mode limits wrong tries per address)
-        uvicorn.run(create_app(api_token=token), host=a.host, port=a.port, log_level="warning",
+        uvicorn.run(create_app(api_token=token, clients=clients), host=a.host, port=a.port, log_level="warning",
                     proxy_headers=False, server_header=False)
         return 0
 
