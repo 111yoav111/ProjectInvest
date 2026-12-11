@@ -71,7 +71,7 @@ export function Advisor({ settings, initialQuestion = "", openReport = null }: {
               title="Your holdings and their latest scans as one map (no AI run)">{building ? "Building…" : "Portfolio map"}</button>}</div>
           {mapErr && <p className="err small">{mapErr}</p>}
           {list.length === 0 ? <p className="muted small">No reports yet. Ask for a full scan here, or run <code>/invest</code> in Claude Code.</p> : (
-            <div className="report-list">
+            <div className="report-list reports-scroll" tabIndex={0} aria-label="Reports">
               {list.map((r) => (
                 <button key={r.id} className={`report-item ${sel?.id === r.id && view === "report" ? "on" : ""}`} onClick={() => open(r.id)}>
                   <div className="ttl">{r.title}</div>
