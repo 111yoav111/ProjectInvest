@@ -429,7 +429,7 @@ function Patterns({ ticker }: { ticker: string }) {
   }, [p]);
 
   return (
-    <div className="card">
+    <div className="card accent-outline">
       <div className="card-head">
         <div>
           <h2>Pattern history</h2>

@@ -3,6 +3,7 @@
 import { type KeyboardEvent, useEffect, useId, useMemo, useState } from "react";
 import { api, getBackend, type FundAnswer, type FundHistory, type FundHolding, type FundQuarter, type FundSearch, type OfficialTrade, type WhaleRow, type WhalesAnswer } from "../api";
 import { Donut, type Slice } from "../components/Donut";
+import { Hint } from "../components/Hint";
 import { FAMOUS_INVESTORS, famousByCik, filerMatches, findInvestors, type Famous } from "../famousInvestors";
 import { extLink } from "../safe";
 import { num, shortDay } from "../format";
@@ -54,7 +55,12 @@ export function Whales({ onCompany }: { onCompany: (t: string) => void }) {
     <div className="card">
       <div className="card-head">
         <div>
-          <h2><span className={`live-dot ${d?.partial ? "busy" : ""}`} aria-hidden /> Big trades &amp; 5% filings</h2>
+          <h2><span className={`live-dot ${d?.partial ? "busy" : ""}`} aria-hidden /> Big trades &amp; 5% filings{" "}
+            <Hint label="What are big trades and 5% filings?">
+              Who is putting big money in or out of a company, from official SEC filings. <b>Big trades</b>: a company's own
+              insiders (executives, directors, owners of 10%+) buying or selling $1M or more of its shares. <b>5% filings</b>:
+              someone now owns 5% or more of a company. Facts as filed, not advice: insiders sell for many reasons.
+            </Hint></h2>
           <p className="sub" style={{ margin: 0 }}>SEC filings, today and the business day before
             {d?.partial && p && p.total > 0 ? ` · reading ${num(p.done)} of ${num(p.total)}` : p?.loaded_at ? ` · checked ${clock(p.loaded_at)}` : ""}</p>
         </div>

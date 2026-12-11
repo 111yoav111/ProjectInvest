@@ -3,6 +3,7 @@ import { api, type Holding, type Macro } from "../api";
 import { phoneUi } from "../device";
 import { localDay, SERIES, shortDay } from "../format";
 import { useHoldingCalendars } from "../holdingEvents";
+import { WeekCard } from "../components/WeekCard";
 
 type Ev = { date: string; kind: "fed" | "earnings" | "exdiv"; label: string; detail: string; ticker?: string; past: boolean };
 const COLOR: Record<Ev["kind"], string> = { fed: SERIES[0], earnings: SERIES[1], exdiv: SERIES[2] };
@@ -67,6 +68,7 @@ export function CalendarPage({ holdings, onBack, onOpenStock }: { holdings: Hold
       </div>
       {err && <div className="err">{err}</div>}
 
+      <div className="cal-top">
       <div className="cal-stats">
         {!m && !err && <div className="skeleton" style={{ height: 56, width: "100%" }} />}
         {m?.fed && <Stat label="Fed range" value={`${m.fed.low.toFixed(2)}–${m.fed.high.toFixed(2)}%`} sub={`EFFR ${m.fed.effr?.toFixed(2) ?? "—"}% · ${shortDay(m.fed.date)}`} />}
@@ -75,6 +77,8 @@ export function CalendarPage({ holdings, onBack, onOpenStock }: { holdings: Hold
         {d?.cpi && <Stat label="CPI y/y" value={`${d.cpi.yoy.toFixed(1)}%`} sub={monthName(d.cpi.period)} />}
         {d?.jobs && <Stat label="Jobs" value={`${d.jobs.change_k >= 0 ? "+" : "−"}${Math.abs(d.jobs.change_k)}K`} sub={`${monthName(d.jobs.period)}${d.jobs.preliminary ? " · prelim." : ""}`} />}
         {d?.unemployment && <Stat label="Unemployment" value={`${d.unemployment.rate.toFixed(1)}%`} sub={monthName(d.unemployment.period)} />}
+      </div>
+      {holdings.length > 0 && <WeekCard holdings={holdings} onOpenStock={onOpenStock} />}
       </div>
 
       <div className="card cal-card">

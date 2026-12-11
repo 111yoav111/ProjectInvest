@@ -502,6 +502,7 @@ body.phone-ui .dg-cell { height: 15px; font-size: 9px; }
 
 /* ---------- saved chats ---------- */
 .chat-list { max-height: 46vh; overflow-y: auto; }
+.reports-scroll { max-height: 40vh; overflow-y: auto; }   /* Advisor: a long report list scrolls, the chat keeps its size */
 .chat-item { display: flex; align-items: center; gap: 2px; padding: 0; }
 .chat-open { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 10px 12px; cursor: pointer; color: inherit; }
 .chat-item .ttl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -853,7 +854,7 @@ h1, h2, h3, .timing-answer { text-wrap: balance; }
 p, .about-text, .summary, .section li, .opinion, .note { text-wrap: pretty; }
 
 /* scroll areas keep the wheel/swipe to themselves at their ends; side-scrollers don't trigger "back" */
-.chat-log, .chat-list, .import-table, .pro-picker, .pro-side, .pro-session-log, .pro-ainotes, .ai-log, .ins-mep-list, .ins-scroll,
+.chat-log, .chat-list, .reports-scroll, .import-table, .pro-picker, .pro-side, .pro-session-log, .pro-ainotes, .ai-log, .ins-mep-list, .ins-scroll,
 .overlay { overscroll-behavior: contain; }
 .table-wrap, .tabs, .ai-cmd code { overscroll-behavior-x: contain; }
 .overlay { overflow-y: auto; }                         /* a dialog taller than the screen scrolls instead of being cut off */
@@ -1722,3 +1723,14 @@ tr:focus-within .row-actions { opacity: 1; }
 .week-kind { font-size: 12px; padding: 1px 6px; border-radius: 6px; background: var(--surface-3); color: var(--text-2); }
 .week-kind.earnings { color: #d95926; }
 .week-kind.exdiv, .week-kind.pay { color: #199e70; }
+/* Calendar: the rates on the left, "This week" (your holdings' dates) on their right; stacked on a narrow screen. */
+.cal-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); gap: 16px; align-items: start; margin-bottom: 16px; }
+.cal-top .cal-stats { margin-bottom: 0; }
+.cal-top .week-card { margin: 0; padding: 12px 14px; }
+.cal-top .week-card h2 { font-size: 14px; }
+@media (max-width: 900px) { .cal-top { grid-template-columns: minmax(0, 1fr); } }
+body.phone-ui .cal-top { grid-template-columns: minmax(0, 1fr); }
+/* A card that outlines and glows in the chosen accent (Timing: Pattern history). */
+.card.accent-outline { border-color: rgba(var(--accent-rgb), 0.7);
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.45), 0 0 18px rgba(var(--accent-rgb), 0.3), 0 0 44px rgba(var(--accent-rgb), 0.12); }
+@media (forced-colors: active) { .card.accent-outline { border-color: Highlight; } }

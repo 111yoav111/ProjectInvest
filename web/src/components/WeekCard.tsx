@@ -6,10 +6,9 @@ import { useHoldingCalendars, weekAhead, type WeekEvent } from "../holdingEvents
 const KIND: Record<WeekEvent["kind"], string> = { earnings: "earnings", exdiv: "ex-dividend", pay: "dividend paid" };
 const DAY = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
 
-/** The Portfolio's "This week": your holdings' earnings and dividend days in the next 7 days (Yahoo's dates). */
-export function WeekCard({ holdings, onOpenStock, onOpenCalendar }: {
-  holdings: Holding[]; onOpenStock?: (t: string) => void; onOpenCalendar?: () => void;
-}) {
+/** The Calendar's "This week": your holdings' earnings and dividend days in the next 7 days (Yahoo's dates).
+ *  Beside the rates on a wide screen, under them on a phone. */
+export function WeekCard({ holdings, onOpenStock }: { holdings: Holding[]; onOpenStock?: (t: string) => void }) {
   const { cals, done, failed } = useHoldingCalendars(holdings);
   const today = localDay();
   const events = useMemo(() => weekAhead(cals, holdings, today), [cals, holdings, today]);
@@ -18,8 +17,7 @@ export function WeekCard({ holdings, onOpenStock, onOpenCalendar }: {
   return (
     <div className="card week-card">
       <div className="card-head">
-        <div><h2>This week</h2><p className="sub" style={{ margin: 0 }}>Your holdings' earnings and dividend days, the next 7 days · dates from Yahoo Finance</p></div>
-        <a className="btn sm ghost" href="#/calendar" onClick={onOpenCalendar}>Calendar</a>
+        <div><h2>This week</h2><p className="sub" style={{ margin: 0 }}>Your holdings' earnings and dividend days, the next 7 days</p></div>
       </div>
       {events.length ? (
         <ul className="week-list">

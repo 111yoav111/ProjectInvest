@@ -5,7 +5,7 @@ import { store } from "./local/storage";
 export type Cards = "glass" | "solid" | "outline";
 export type Look = {
   preset: string;
-  accent: string | null;          // any colour; null: the accent chosen in Settings (blue / emerald / violet)
+  accent: string | null;          // any colour; null: the preset's, or blue
   page: string | null;            // the background colour; null: the preset's
   glow: number;                   // the soft accent glow behind the page, 0..1 (1 = as designed)
   cards: Cards;
