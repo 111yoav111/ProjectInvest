@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/readme/hero-pc.webp" alt="ProjectInvest: your portfolio, live, on your own computer, plus an AI advisor that shows every source before its opinion" width="100%">
+<img src="docs/readme/hero-pc.webp" alt="ProjectInvest: your own investing terminal, with every number you need and an AI advisor to talk it through" width="100%">
 
 <br>
 
@@ -17,8 +17,9 @@
 
 <br>
 
-<b>No account. No subscription. No data on anyone's server.</b><br>
-A local investing workstation, and an AI advisor that shows its sources first and its opinion last.
+<b>Your own investing terminal: every number you need, and an AI advisor to talk it through.</b><br>
+Your portfolio, charts, insider and fund trades and the economy's calendar in one place, on your own computer.<br>
+No account, no subscription, no data on anyone's server.
 
 </div>
 
@@ -60,12 +61,16 @@ What officials, company insiders and big funds bought or sold, read live from th
 <td width="50%" valign="top">
 <img src="docs/readme/card-advisor.webp" alt="The advisor's eight areas" width="100%"><br>
 <b>Advisor</b><br>
-One question, eight angles, every fact with a source. Its own opinion stays hidden until you ask.
+Ask about a stock or your portfolio. It gathers the facts from eight angles, each with its source, and talks it through with you.
 </td>
 </tr>
 </table>
 
 <sub>All pictures use made-up companies and simulated prices.</sub>
+
+**Also inside:** a watchlist with notes and price alerts · a page for any stock (analysts, financials, filings, officials'
+trades) · a calendar with interest rates, inflation, jobs and your holdings' earnings and dividends this week · your
+return against the S&P 500 or any index · dividend income · import from your broker's CSV · alerts for big moves and price levels.
 
 ## On your phone too
 
@@ -111,15 +116,9 @@ ProjectInvest is free software under the [GNU Affero General Public License v3.0
 You may use, change and share it; if you share a changed version, or run one for others over a network,
 you must make its source available under the same licence.
 
-<br>
+<sub>Third-party software and notices: <a href="THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</sub>
 
-<sub>
-<b>Third-party notices.</b> See <a href="THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>. The full chart page uses
-<b>TradingView Lightweight Charts™</b> (Apache License 2.0): Copyright (c) 2026 TradingView, Inc., https://www.tradingview.com/.
-The library's attribution logo stays on the chart. ProjectInvest is not made or endorsed by TradingView. TradingView® is a
-registered trademark of TradingView, Inc. Bollinger Bands® is a registered trademark of John Bollinger. The indicator math is
-written for this project from the published formulas (<code>web/src/chart/indicators.ts</code>).
-</sub>
+<br>
 
 <div align="center">
 <sub>ProjectInvest shows data and sources. It does not give financial advice, and you make every decision.</sub>
