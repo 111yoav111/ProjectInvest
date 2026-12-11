@@ -293,6 +293,7 @@ export default function App() {
     const k = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (document.querySelector("dialog[open], [aria-modal='true'], [role='dialog']")) return;   // not from behind an open window
       e.preventDefault();
       inApp.current = true;
       window.location.hash = "#/search";
