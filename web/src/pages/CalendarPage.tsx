@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type Holding, type Macro, type StockCalendar } from "../api";
+import { api, type Holding, type Macro } from "../api";
 import { phoneUi } from "../device";
 import { localDay, SERIES, shortDay } from "../format";
+import { useHoldingCalendars } from "../holdingEvents";
 
 type Ev = { date: string; kind: "fed" | "earnings" | "exdiv"; label: string; detail: string; ticker?: string; past: boolean };
 const COLOR: Record<Ev["kind"], string> = { fed: SERIES[0], earnings: SERIES[1], exdiv: SERIES[2] };
@@ -15,33 +16,13 @@ function shift(month: string, n: number): string {
 }
 const monthName = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short" }).format(new Date(`${iso}-01T00:00:00Z`));
 
-/** The holdings' earnings and ex-dividend days, from each stock's own calendar (read a few at a time). */
-function useHoldingEvents(holdings: Holding[]) {
-  const [cals, setCals] = useState<Record<string, StockCalendar>>({});
-  const tickers = useMemo(() => holdings.filter((h) => h.kind !== "crypto").map((h) => h.ticker).sort().join(","), [holdings]);
-  useEffect(() => {
-    let live = true;
-    const list = tickers ? tickers.split(",") : [];
-    let i = 0;
-    const worker = async () => {
-      while (live && i < list.length) {
-        const t = list[i++];
-        try { const c = await api.stockCalendar(t); if (live) setCals((p) => ({ ...p, [t]: c })); } catch { /* left out: not confirmed */ }
-      }
-    };
-    void Promise.all([worker(), worker(), worker()]);
-    return () => { live = false; };
-  }, [tickers]);
-  return cals;
-}
-
 export function CalendarPage({ holdings, onBack, onOpenStock }: { holdings: Holding[]; onBack: () => void; onOpenStock: (t: string) => void }) {
   const today = localDay();
   const [m, setM] = useState<Macro | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [month, setMonth] = useState(ym(today));
   const [picked, setPicked] = useState<string | null>(null);
-  const cals = useHoldingEvents(holdings);
+  const { cals } = useHoldingCalendars(holdings);
   const phone = phoneUi();
   useEffect(() => { api.macro!().then(setM).catch((e) => setErr((e as Error).message)); }, []);
 
