@@ -15,6 +15,7 @@ import { HoldingsTable } from "../components/HoldingsTable";
 import { CashModal, confirmDeleteHolding, HoldingModal, TradesModal } from "../components/Modals";
 import { Hint } from "../components/Hint";
 import { RatesStrip } from "../components/RatesStrip";
+import { WeekCard } from "../components/WeekCard";
 import { phoneUi } from "../device";
 import { localDay, money, pct, price, SESSION_NAME, signedMoney, tone } from "../format";
 
@@ -152,6 +153,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
         </div>
       ) : (
         <div className="stack">
+          <WeekCard holdings={snap.holdings} onOpenStock={onOpenStock} onOpenCalendar={onOpenCalendar} />
           <div className="grid grid-main">
             <div className="card sec-alloc">
               <div className="card-head">

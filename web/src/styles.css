@@ -1715,3 +1715,10 @@ tr:focus-within .row-actions { opacity: 1; }
 .bench-pick { display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
 .bench-pick select, .bench-pick input { width: auto; font-size: 12px; padding: 4px 6px; min-height: 0; height: auto; }
 .bench-pick input { width: 90px; }
+/* Portfolio: "This week" (holdings' earnings and dividend days) */
+.week-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.week-list li { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.week-day { color: var(--muted); min-width: 92px; font-variant-numeric: tabular-nums; }
+.week-kind { font-size: 12px; padding: 1px 6px; border-radius: 6px; background: var(--surface-3); color: var(--text-2); }
+.week-kind.earnings { color: #d95926; }
+.week-kind.exdiv, .week-kind.pay { color: #199e70; }
