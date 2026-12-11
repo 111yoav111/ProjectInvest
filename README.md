@@ -105,6 +105,12 @@ AI programs need `start.py`.
 The **[full guide](docs/GUIDE.md)** covers every page, the advisor's AI choices and data tools, the phone app,
 and how to work on the code.
 
+## License
+
+ProjectInvest is free software under the [GNU Affero General Public License v3.0 or later](LICENSE).
+You may use, change and share it; if you share a changed version, or run one for others over a network,
+you must make its source available under the same licence.
+
 <br>
 
 <sub>

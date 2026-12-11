@@ -1,10 +1,11 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "projectinvest"
 version = "0.1.0"
+license = "AGPL-3.0-or-later"
 description = "Local investor dashboard + data tools for a Claude Code advisor"
 requires-python = ">=3.10"
 dependencies = [

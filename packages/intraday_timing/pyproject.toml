@@ -1,10 +1,11 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "intraday-timing"
 version = "1.1.0"
+license = "AGPL-3.0-or-later"
 description = "When during the trading day is a stock usually at its low? Honest statistics: chance baseline, multiple-testing correction, out-of-sample check"
 readme = "README.md"
 requires-python = ">=3.10"
