@@ -15,6 +15,8 @@ import subprocess
 import sys
 
 ALLOWED_EMAILS = {"noreply@anthropic.com", "advisor@projectinvest.local", "t@t"}
+# GitHub's own shared address: it signs as committer every edit made on github.com (no one's personal email).
+GITHUB_WEB = "noreply@github.com"
 # Reserved-for-examples domains (RFC 2606 / 6761) can never belong to a real person.
 RESERVED = re.compile(r"@(example\.(com|org|net)|[\w.-]+\.(local|invalid|test|example))$", re.I)
 PATTERNS = {
@@ -63,7 +65,9 @@ def main() -> int:
                 line = text.count("\n", 0, m.start()) + 1
                 problems.append(f"{path}:{line}: {name}")
     for row in git("log", "-1000", "--format=%ae|%ce").splitlines():
-        for e in row.split("|"):
+        for k, e in enumerate(row.split("|")):
+            if k == 1 and e == GITHUB_WEB:
+                continue
             # GitHub's private no-reply address is the owner's chosen commit identity (hides the real email).
             if e and e not in ALLOWED_EMAILS and not RESERVED.search(e) and not e.endswith("@users.noreply.github.com"):
                 problems.append(f"commit metadata: author/committer email {e!r}")
