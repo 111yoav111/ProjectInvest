@@ -187,3 +187,22 @@ def test_splits_yahoo_never_told_give_an_honest_answer_not_a_sell_error(db):
     c = TestClient(create_app(db, P(), serve_web=False, background=False))
     s = c.get("/api/portfolio").json()
     assert s["splits_unread"] is None and {h["ticker"]: h["shares"] for h in s["holdings"]}["AAPL"] == 50
+
+
+def test_a_list_from_yesterday_is_not_known_today_when_the_reread_fails(monkeypatch):
+    import datetime as dt
+    from invest import prices as P
+    calls = {"n": 0}
+
+    class Prov:
+        def splits(self, t):
+            calls["n"] += 1
+            if calls["n"] > 1:
+                raise RuntimeError("Yahoo down")
+            return [("2020-01-02", 4.0)]
+    q = P.QuoteCache(Prov())
+    assert q.splits(["AAA"]) == {"AAA": [("2020-01-02", 4.0)]} and q.splits_unread(["AAA"]) == []
+    t, sp = q._splits["AAA"][0], q._splits["AAA"][2]
+    q._splits["AAA"] = (t, (dt.date.today() - dt.timedelta(days=1)).isoformat(), sp)   # read yesterday
+    assert q.splits(["AAA"]) == {"AAA": [("2020-01-02", 4.0)]}                       # the old list is kept...
+    assert q.splits_unread(["AAA"]) == ["AAA"]                                        # ...but said to be unread today

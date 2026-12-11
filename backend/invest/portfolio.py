@@ -217,6 +217,13 @@ class Portfolio:
             build_positions(split_adjust(rows, splits) if splits else rows)
             return write(c)
 
+    def _quote(self, ticker: str):
+        """This ticker's quote, or a clear error when there is none right now (not a bare KeyError)."""
+        q = self.quotes.get([ticker]).get(ticker)
+        if q is None:
+            raise ValueError(f"No price for {ticker} right now: the data source did not answer. Try again in a minute.")
+        return q
+
     def set_shares(self, ticker: str, shares: float, avg_cost: Optional[float] = None,
                    date: Optional[str] = None) -> None:
         """Simple mode: 'I own N shares (bought at X)'. Replaces this ticker's history."""
@@ -224,7 +231,7 @@ class Portfolio:
         if shares <= 0:
             raise ValueError("shares must be > 0 (delete the holding instead)")
         known = avg_cost is not None
-        price = avg_cost if known else self.quotes.get([ticker])[ticker].price
+        price = avg_cost if known else self._quote(ticker).price
         self._replace(ticker, shares, price, known, "shares", date)
 
     def set_amount(self, ticker: str, amount: float, currency: Optional[str] = None,
@@ -234,7 +241,7 @@ class Portfolio:
         ticker = self.validate_ticker(ticker)
         if amount <= 0:
             raise ValueError("amount must be > 0")
-        q = self.quotes.get([ticker])[ticker]
+        q = self._quote(ticker)
         currency = (currency or self.base_currency()).upper()
         rate = self.quotes.fx(currency, q.currency)
         if rate is None:

@@ -378,11 +378,12 @@ class YFinanceProvider:
                 df = extra if df.empty else df.drop(columns=[c for c in got if c in df.columns]).join(extra, how="outer")
         # Minor-unit tickers (e.g. .TA in agorot) need the same normalization as quotes.
         missing = [t for t in df.columns if t not in self._cur_cache]
+        curs: dict[str, str] = {}
         if missing:                                   # look up unknown currencies side by side, not one by one
             with ThreadPoolExecutor(min(self.workers, len(missing))) as ex:
-                list(ex.map(self._currency_cached, missing))
+                curs = dict(zip(missing, ex.map(self._currency_cached, missing)))
         for t in df.columns:
-            cur = self._currency_cached(t)
+            cur = curs[t] if t in curs else self._currency_cached(t)   # a failed lookup is not asked again here
             if t not in self._cur_cache:                # currency unread: the column may be in agorot/pence
                 df.attrs["unsure"] = True               # (shown for now, never kept in a cache)
             if cur in MINOR_UNITS:
@@ -677,7 +678,8 @@ class QuoteCache:
                     return t, fetch(t), 86400.0, True
                 except Exception:
                     old = self._splits.get(t)            # a failed re-read keeps the list read before
-                    return t, (old[2] if old else []), 600.0, old is not None and t not in self._splits_unread
+                    # Known only if read today: yesterday's list cannot hold a split that takes effect today.
+                    return t, (old[2] if old else []), 600.0, old is not None and old[1] == day and t not in self._splits_unread
             with ThreadPoolExecutor(min(8, len(need))) as ex:
                 for t, sp, ttl, known in ex.map(one, need):
                     out[t] = sp
