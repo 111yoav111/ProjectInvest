@@ -342,6 +342,12 @@ The rules every change follows:
 - **Honest numbers.** A share of days is always shown with its chance baseline, nothing below the "tendency"
   level is called a pattern, a trade is never called illegal, and disclosure amounts are ranges.
 
+## License
+
+ProjectInvest is free software under the [GNU Affero General Public License v3.0 or later](LICENSE).
+You may use, change and share it; if you share a changed version, or run one for others over a network,
+you must make its source available under the same licence.
+
 <br>
 
 <div align="center">
