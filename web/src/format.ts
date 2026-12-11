@@ -70,9 +70,9 @@ export function signedShort(v: number | null | undefined, cur = "USD"): string {
 
 export function pct(v: number | null | undefined, signed = true, digits = 2): string {
   if (v == null || !isFinite(v)) return "—";
-  const s = (Math.abs(v) * 100).toFixed(digits) + "%";
-  if (!signed) return s;
-  return (v > 0 ? "+" : v < 0 ? "−" : "") + s;
+  const n = (Math.abs(v) * 100).toFixed(digits), s = n + "%";
+  if (!signed || Number(n) === 0) return s;          // a move that rounds to 0.00% has no sign ("−0.00%" reads wrong)
+  return (v > 0 ? "+" : "−") + s;
 }
 
 /** Share counts reveal position size: hidden with the amounts. */
