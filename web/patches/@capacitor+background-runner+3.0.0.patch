@@ -107,10 +107,10 @@ index 406e572..3911a02 100644
          val scheduleDateString = jsonObject.optString("scheduleAt", "")
          if (scheduleDateString.isNotEmpty()) {
 diff --git a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt
-index 9eb28f3..d61653c 100644
+index 9eb28f3..727f62b 100644
 --- a/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt
 +++ b/node_modules/@capacitor/background-runner/android/src/main/java/io/ionic/backgroundrunner/plugin/api/Notifications.kt
-@@ -81,7 +81,12 @@ class Notifications(context: Context) : NotificationsAPI {
+@@ -81,13 +81,26 @@ class Notifications(context: Context) : NotificationsAPI {
          }
  
          notifications.forEach {
@@ -124,7 +124,21 @@ index 9eb28f3..d61653c 100644
  
              val builder = NotificationCompat.Builder(context, channelId)
              builder.setContentTitle(it.title)
-@@ -198,6 +203,13 @@ class Notifications(context: Context) : NotificationsAPI {
+             builder.setContentText(it.body)
+             builder.setAutoCancel(it.autoCancel)
+             builder.setOngoing(it.ongoing)
++            // ProjectInvest patch: alerts asked for the private channel are also marked private, with a public
++            // version that names nothing: the lock screen hides them on Android 7 and on the fallback channel too
++            if (asked == "pi-alerts-private") {
++                builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
++                builder.setPublicVersion(NotificationCompat.Builder(context, channelId)
++                    .setContentTitle("ProjectInvest").setContentText("New alert")
++                    .setSmallIcon(it.smallIcon(this.context, getDefaultSmallIcon())).build())
++            }
+             builder.priority = NotificationCompat.PRIORITY_DEFAULT
+             builder.setGroupSummary(it.groupSummary != null)
+             builder.setSmallIcon(it.smallIcon(this.context, getDefaultSmallIcon()))
+@@ -198,6 +211,13 @@ class Notifications(context: Context) : NotificationsAPI {
      }
  
      private fun scheduleNotification(notification: android.app.Notification, request: Notification) {
