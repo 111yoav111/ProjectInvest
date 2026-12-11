@@ -36,7 +36,10 @@ export function parseReleases(list: { tag_name: string; html_url: string; publis
   const rel = list.filter((r) => !r.draft && /^phone-v/.test(r.tag_name)).map((r) => {
     const m = r.tag_name.match(/^phone-v([\d.]+)(?:-b(\d+))?/);
     const a = (r.assets ?? []).find((x) => /\.apk$/i.test(x.name));
-    return { tag: r.tag_name, version: m?.[1] ?? "?", build: Number(m?.[2] ?? 0), url: r.html_url, published: r.published_at,
+    // the build number is in the tag (phone-v0.2.0-b123) or, for a release made from a plain tag (phone-v0.2.0), in
+    // the APK's own name (ProjectInvest-0.2.0-123.apk): without it such a release would never count as newer
+    const build = Number(m?.[2] ?? a?.name.match(/-(\d+)\.apk$/i)?.[1] ?? 0);
+    return { tag: r.tag_name, version: m?.[1] ?? "?", build, url: r.html_url, published: r.published_at,
              apk: a ? { name: a.name, api: a.url, download: a.browser_download_url, size: a.size } : undefined };
   });
   rel.sort((a, b) => b.build - a.build || (b.published ?? "").localeCompare(a.published ?? ""));

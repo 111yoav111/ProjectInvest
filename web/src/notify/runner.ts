@@ -9,7 +9,7 @@
 //   test       a test notification
 // The engine's fetch shows no response headers and answers HTTP >= 400 with status -1.
 import { loadMarket, loadMarketConfig, loadUniverse, saveMarketConfig, saveUniverse, scopeOf, type Listed, type MarketConfig } from "./market";
-import { alertsOf, check, flushNotes, ingestInsiders, loadConfig, loadState, saveConfig, type Config, type Env, type YTx } from "./watch";
+import { alertsOf, check, flushNotes, ingestInsiders, insidersFailed, loadConfig, loadState, saveConfig, type Config, type Env, type YTx } from "./watch";
 
 declare const CapacitorKV: { get(k: string): { value: string } | null; set(k: string, v: string): void };
 declare const CapacitorNotifications: { schedule(n: { id: number; title: string; body: string; autoCancel?: boolean; actionTypeId?: string; smallIcon?: string; channelId?: string }[]): void };
@@ -35,7 +35,8 @@ const env: Env = {
   },
   kv: {
     get: (k) => { try { return CapacitorKV.get(k)?.value ?? null; } catch { return null; } },
-    set: (k, v) => CapacitorKV.set(k, v),
+    // Android rewrites the whole store file on each write (the stock lists included): an unchanged value is not written
+    set: (k, v) => { try { if (CapacitorKV.get(k)?.value === v) return; } catch { /* write it */ } CapacitorKV.set(k, v); },
   },
   // actionTypeId: the plugin tells the app about a tap only when it is set (App.tsx opens the alerts list)
   // channelId: the alerts' own channel (AlertClock.java: shown at once, the normal notification sound)
@@ -62,4 +63,5 @@ addEventListener("status", handle(() => {
 addEventListener("ingest", handle((a) => ({ alerts: ingestInsiders(env, String(a.ticker ?? ""), (a.transactions as YTx[]) ?? []) })));
 // after the app read its stocks' insiders: what they found, as one notification
 addEventListener("flush", handle(() => ({ note: flushNotes(env) })));
+addEventListener("insidersFailed", handle((a) => ({ ok: insidersFailed(env, String(a.error ?? "")) })));
 addEventListener("test", handle(() => { env.notify([{ id: 1, title: "ProjectInvest", body: "Notifications work. You will get alerts for your stocks here." }]); return { ok: true }; }));

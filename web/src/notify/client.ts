@@ -174,7 +174,8 @@ export async function refreshUniverse(force = false): Promise<UniverseInfo> {
   }
   const added = { ...(info.added ?? {}) };
   for (const id of m.markets.filter((x) => !isUs(x))) {
-    const had = added[id], key = String(f.minCap);
+    const had = added[id], key = "all";              // an added market's list is all of it whatever the size floor: a new
+                                                     // floor must not download it again
     if (!force && had && had.key === key && now - had.at <= REFRESH_MS) continue;
     try {
       const list = await buildExchange(id);                    // all of them: sizes are known for few
@@ -240,13 +241,16 @@ async function ingestHere(prefs: NotifyPrefs): Promise<void> {
   const { tickers } = await watched(prefs);
   const contact = await secContact();
   const due = tickers.filter((t) => Date.now() - (last[t] ?? 0) >= INGEST_MS).sort((a, b) => (last[a] ?? 0) - (last[b] ?? 0)).slice(0, INGEST_PER_OPEN);
+  let read = 0, error = "";
   for (const t of due) {
     try {
       const c = await companyInsiders(t, contact);
       await send("ingest", { ticker: t, transactions: toYTx(c.insider_trades) });
       last[t] = Date.now();
-    } catch { /* this stock again next time */ }
+      read++;
+    } catch (e) { error = (e as Error).message; /* this stock again next time */ }
   }
+  if (due.length && !read) await send("insidersFailed", { error }).catch(() => undefined);   // none could be read: say so
   for (const t of Object.keys(last)) if (!tickers.includes(t)) delete last[t];
   await store.setJson(INGESTED, last);
   if (due.length) await send("flush").catch(() => undefined);   // what all these stocks found: one notification, not one each

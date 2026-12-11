@@ -396,6 +396,16 @@ export function ingestInsiders(env: Env, ticker: string, txs: YTx[]): number {
   return commit(env, s, found, "ingest").length;    // queued: the app asks for one notification once it read all its stocks
 }
 
+/** The app could read none of its stocks' insiders this time: Settings says so instead of an old "last read". */
+export function insidersFailed(env: Env, error: string): boolean {
+  const cfg = loadConfig(env);
+  if (!cfg?.enabled || !cfg.insiders) return false;
+  const s = loadState(env);
+  s.status.err.insiders = error.slice(0, 200) || "could not be read";
+  commit(env, s, [], "ingest");
+  return true;
+}
+
 // ---------------------------------------------------------------- major news
 type YNews = { uuid?: string; title?: string; publisher?: string; link?: string; providerPublishTime?: number; relatedTickers?: string[] };
 // What a holder must know: legal or regulatory action, a shock to the company, a change at the top, a deal, a cut

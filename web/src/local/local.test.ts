@@ -364,6 +364,15 @@ describe("app updates", () => {
     expect(r).toMatchObject({ tag: "phone-v0.1.6-b10", build: 10, version: "0.1.6", url: "u10" });
     expect(parseReleases([])).toBeNull();
   });
+  it("reads the build of a release made from a plain tag from its app file's name", async () => {
+    const { parseReleases } = await import("./updates");
+    const apk = (n: string) => [{ name: n, url: "a", browser_download_url: "d", size: 1 }];
+    const r = parseReleases([
+      { tag_name: "phone-v0.1.6-b10", html_url: "u10", published_at: "2026-11-10T08:38:00Z" },
+      { tag_name: "phone-v0.2.0", html_url: "u20", published_at: "2026-11-11T08:00:00Z", assets: apk("ProjectInvest-0.2.0-14.apk") },
+    ]);
+    expect(r).toMatchObject({ tag: "phone-v0.2.0", build: 14 });
+  });
   it("takes the release's app file: the API address (private repo, with the token) and the plain download", async () => {
     const { parseReleases } = await import("./updates");
     const r = parseReleases([{ tag_name: "phone-v0.8.4-b73", html_url: "u", published_at: null, assets: [

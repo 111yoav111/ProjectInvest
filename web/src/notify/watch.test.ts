@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MIN_GAP_MS, YRSS, flushNotes, inQuiet, toYTx, queueNotes, quietNews, sameStory, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, loadState, majorWhy, nameWords, noteId,
+import { MIN_GAP_MS, YRSS, flushNotes, inQuiet, toYTx, queueNotes, quietNews, sameStory, DATASET, DATASET_VERSION, KEEP_SEEN, LEASE_MS, MAIN_EVERY, about, check, datasetAt, ingestInsiders, insidersFailed, loadState, majorWhy, nameWords, noteId,
   normTicker, officialItems, saveConfig, sideOf, stockLike, thousands, type Alert, type Config, type Env, type Note, type State } from "./watch";
 
 const T0 = Date.UTC(2026, 2, 10, 15);                   // a fixed day: nothing here reads the clock
@@ -136,6 +136,14 @@ const yTx = (name: string, text: string, date: string, rel = "Chief Executive Of
   ({ filerName: name, filerRelation: rel, transactionText: text, startDate: { fmt: date }, shares: { raw: 1000 }, value: { raw: 150000 } });
 
 describe("company insiders (read by the app, handed over)", () => {
+  it("a time none could be read shows as an error until one is read again", () => {
+    const f = fakeEnv(() => undefined);
+    saveConfig(f.env, cfg({ officials: false, insiders: true }));
+    expect(insidersFailed(f.env, "HTTP 429")).toBe(true);
+    expect(loadState(f.env).status.err.insiders).toBe("HTTP 429");
+    ingestInsiders(f.env, "NVDA", toYTx([]));
+    expect(loadState(f.env).status.err.insiders).toBeUndefined();
+  });
   it("the app's own insider rows (local/insiders) alert: each keeps its date, shares and value", async () => {
     const f = fakeEnv(() => undefined);
     saveConfig(f.env, cfg({ officials: false, insiders: true }));

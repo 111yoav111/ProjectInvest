@@ -19,7 +19,7 @@
 // Battery. Per run: the officials' dataset costs nothing extra (the same download as "my stocks"); a finished day's
 // filings index is a few small pages once (gzip: about 10 KB each); Form 4s are read only for listed companies of the
 // chosen markets and size (at most 20 a run, most runs read a handful); company events are also looked at during the
-// day every 2 hours; the Justice Department's feed every 2 hours; headlines 3 small requests a run. A run's market work
+// day every 2 hours; the Justice Department's feed every 6 hours; headlines 3 small requests a run. A run's market work
 // stops at its time limit and the next run continues where it stopped.
 import { DATASET, DAY, lawAd, sameStory, subjectIn, topicGroup, FRESH_MS, GENERIC, OWNER, clearOutbox, flushNotes, inQuiet, loadConfig as loadConfigOf, queueNotes, datasetAt, dayStart, esc, iso, majorWhy, money, normTicker, noteId, stockLike, thousands, titleCase, who, type Env, type Note,
   type Raw } from "./watch";
@@ -146,7 +146,7 @@ export function saveUniverse(env: Env, part: string, list: Listed[]): void {
   env.kv.set("universe", JSON.stringify({ at: { ...u.at, [part]: env.now() }, list: [...u.list.filter((x) => !mine(x[2]) && x[2] !== "tase"), ...list] }));
 }
 function tidy(m: MState, cfg: MarketConfig, now: number): void {
-  if (m.since !== cfg.since) { m.held = []; m.pending = []; }   // turned off and on, or other filters: nothing old comes later
+  if (m.since !== cfg.since) { m.held = []; m.pending = []; m.dropped = 0; }   // turned off and on, or other filters: nothing old comes later
   m.since = cfg.since;                             // new settings apply from now on; the day cursors go on (no day is left unread)
   for (const k of Object.keys(m.seen)) if (m.seen[k] < now - (k.startsWith("f4:") ? KEEP_F4 : KEEP_SEEN)) delete m.seen[k];
   for (const k of Object.keys(m.repeat)) if (!Array.isArray(m.repeat[k]) || m.repeat[k][0] < now - REPEAT) delete m.repeat[k];
