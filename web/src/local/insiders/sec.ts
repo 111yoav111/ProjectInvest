@@ -26,9 +26,11 @@ const refused = (e: unknown) => e instanceof HttpError && e.status === 403 ? new
 // One gate for every SEC request the app makes (company insiders, whales, funds): at most 8 a second (the SEC allows 10),
 // and a pause when the SEC asks to slow down (429) or stumbles (5xx).
 let next = 0;
+/** The spacing in ms (tests set 0: what they check is the reading, and a real 1/8 s each only makes them slow). */
+export const secGate = { gap: 125 };
 export async function secSlot(): Promise<void> {
   const at = Math.max(Date.now(), next);
-  next = at + 125;
+  next = at + secGate.gap;
   if (at > Date.now()) await new Promise((r) => setTimeout(r, at - Date.now()));
 }
 const backoff = (ms: number) => { next = Math.max(next, Date.now() + ms); };

@@ -1,6 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { setHttp, setHttpRaw } from "../http";
+import { secGate } from "./sec";
 import { businessDays, changes, cusipFor, famous, famousHolders, fund, fundHistory, hits, issuerKey, merged, niceName, parse13f, positionHistory, tableRows, resetWhales, kept, stakeRow, subjectCik, whaleRows, whales } from "./whales";
+
+// no real 1/8 s between the SEC answers here (the gate's spacing is not what these tests check): fast, no timing margin
+beforeAll(() => { secGate.gap = 0; });
+afterAll(() => { secGate.gap = 125; });
 
 // The same samples as the PC's tests/test_whales.py: both apps must give the same rows.
 const FORM4 = `<?xml version="1.0"?>
