@@ -25,10 +25,20 @@ export function returnLine(actual: History | null, current: History | null): { p
 
 /** The benchmark's own price change since the line's first day, on each of its dates (null before its first close).
  *  Each day takes the benchmark's last close on or before it (holidays differ between markets); the start is its
- *  close on or before the first day, or its first close after it. Bars are read as calendar days in UTC. */
-export function benchLine(dates: string[], bars: { t: number; p: number }[]): (number | null)[] {
-  const b = bars.filter((x) => Number.isFinite(x.p) && x.p > 0).map((x) => ({ d: new Date(x.t * 1000).toISOString().slice(0, 10), p: x.p }));
+ *  close on or before the first day, or its first close after it. A bar's day is its exchange's calendar day
+ *  (`utcOffset`; 3 hours of slack so a bar stamped at local midnight stays on its day across a DST change).
+ *  Weekly or monthly bars hold the close at their period's end, so each counts from the day before the next bar. */
+export function benchLine(dates: string[], bars: { t: number; p: number }[], utcOffset = 0): (number | null)[] {
+  const day = (t: number) => new Date((t + utcOffset + 3 * 3600) * 1000).toISOString().slice(0, 10);
+  const b = bars.filter((x) => Number.isFinite(x.p) && x.p > 0).map((x) => ({ d: day(x.t), p: x.p }));
   if (!dates.length || !b.length) return dates.map(() => null);
+  const gaps = b.slice(1).map((x, i) => (Date.parse(x.d) - Date.parse(b[i].d)) / 864e5).sort((x, y) => x - y);
+  const gap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 1;
+  if (gap >= 5) {               // a bar's start date to its period's last day
+    const minus1 = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
+    const plus = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+    for (let i = 0; i < b.length; i++) b[i].d = i + 1 < b.length ? minus1(b[i + 1].d) : plus(b[i].d, gap - 1);
+  }
   let j = -1;
   const at = dates.map((d) => { while (j + 1 < b.length && b[j + 1].d <= d) j++; return j >= 0 ? b[j].p : null; });
   const base = at[0] ?? b[0].p;

@@ -42,7 +42,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
   atNow.current = at;
   const [bench, setBenchState] = useState<string | null>(readBench);
   const [other, setOther] = useState<string | null>(null);      // the "Other ticker" box, while typing
-  const [benchBars, setBenchBars] = useState<{ key: string; bars: { t: number; p: number }[] | null; err?: string } | null>(null);
+  const [benchBars, setBenchBars] = useState<{ key: string; bars: { t: number; p: number }[] | null; off?: number; err?: string } | null>(null);
   const setBench = (t: string | null) => {
     setBenchState(t); setOther(null);
     try { if (t) localStorage.setItem(BENCH_KEY, t); else localStorage.removeItem(BENCH_KEY); } catch { /* private mode */ }
@@ -76,11 +76,11 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
     if (!benchKey || !bench || !start || benchBars?.key === benchKey) return;
     let alive = true;
     api.stockSeries(bench, spanSince(start))
-      .then((s) => { if (alive) setBenchBars({ key: benchKey, bars: s.points.filter((x) => !x.ext) }); })
+      .then((s) => { if (alive) setBenchBars({ key: benchKey, bars: s.points.filter((x) => !x.ext), off: s.utc_offset ?? 0 }); })
       .catch((e) => { if (alive) setBenchBars({ key: benchKey, bars: null, err: String((e as Error).message || e) }); });
     return () => { alive = false; };
   }, [benchKey, bench, start, benchBars?.key]);
-  const benchPts = useMemo(() => (benchKey && benchBars?.key === benchKey && benchBars.bars ? benchLine(pts.map((p) => p.date), benchBars.bars) : null),
+  const benchPts = useMemo(() => (benchKey && benchBars?.key === benchKey && benchBars.bars ? benchLine(pts.map((p) => p.date), benchBars.bars, benchBars.off) : null),
                                [benchKey, benchBars, pts]);
   const data = useMemo(() => (benchPts ? pts.map((p, i) => ({ ...p, bench: benchPts[i] == null ? undefined : benchPts[i]! * 100 })) : pts), [pts, benchPts]);
   const benchEnd = benchPts?.[benchPts.length - 1] ?? null;

@@ -10,7 +10,7 @@ const DAY = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short"
 export function WeekCard({ holdings, onOpenStock, onOpenCalendar }: {
   holdings: Holding[]; onOpenStock?: (t: string) => void; onOpenCalendar?: () => void;
 }) {
-  const { cals, done } = useHoldingCalendars(holdings);
+  const { cals, done, failed } = useHoldingCalendars(holdings);
   const today = localDay();
   const events = useMemo(() => weekAhead(cals, holdings, today), [cals, holdings, today]);
   if (!events.length && !done) return null;           // nothing to show yet: no empty card while the dates load
@@ -36,7 +36,9 @@ export function WeekCard({ holdings, onOpenStock, onOpenCalendar }: {
             </li>
           ))}
         </ul>
-      ) : <p className="muted small" style={{ margin: 0 }}>No earnings or dividend days for your holdings in the next 7 days.</p>}
+      ) : !Object.keys(cals).length && failed > 0
+        ? <p className="muted small" style={{ margin: 0 }}>Your holdings' dates could not be loaded right now (Yahoo did not answer). They are tried again when you come back to this page.</p>
+        : <p className="muted small" style={{ margin: 0 }}>No earnings or dividend days for your holdings in the next 7 days{failed > 0 ? ` (dates for ${failed} of your holdings could not be loaded)` : ""}.</p>}
     </div>
   );
 }
