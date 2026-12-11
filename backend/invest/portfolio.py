@@ -6,6 +6,7 @@ for totals; per-asset numbers are also kept in the asset's own currency.
 from __future__ import annotations
 
 import datetime as dt
+import threading
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -414,9 +415,16 @@ class Portfolio:
     # ------------------------------------------------------------ history
     HISTORY_TTL = 600.0
 
+    _closes_lock = threading.Lock()
+
     def _closes(self, cols: list[str], start: str) -> pd.DataFrame:
         """Daily closes, kept for 10 minutes: switching range (1M/1Y/MAX) or Actual/Current
-        slices what is already downloaded instead of fetching it again."""
+        slices what is already downloaded instead of fetching it again. One download at a time: the page asks for
+        "actual" and "current" together, and the second then slices the first's instead of downloading the same."""
+        with self._closes_lock:
+            return self._closes_now(cols, start)
+
+    def _closes_now(self, cols: list[str], start: str) -> pd.DataFrame:
         # One frame per portfolio, reused for any set of columns inside it: "current" (what is held) is a part of
         # "actual" (every ticker ever traded), so switching between them does not download again.
         hit = getattr(self, "_hist_cache", None)
