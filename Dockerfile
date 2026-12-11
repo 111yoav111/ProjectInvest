@@ -16,6 +16,8 @@ FROM python:3.12-slim AS app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
     INVEST_DATA_DIR=/data INVEST_NO_VENV=1
 WORKDIR /app
+# curl: the Insiders tab reads the EU Parliament's declarations with it (as on Windows, macOS and Linux).
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 # Dependencies first, at the tested versions (constraints.txt), so a code change does not reinstall them.
 COPY pyproject.toml constraints.txt ./
 COPY packages/intraday_timing/pyproject.toml packages/intraday_timing/
@@ -34,8 +36,11 @@ COPY backend/ backend/
 COPY packages/ packages/
 RUN pip install --no-deps -e . -e packages/intraday_timing -e packages/pattern_engine
 COPY --from=web /src/web/dist web/dist
-# Not root: a user of its own, owning only the data folder.
-RUN useradd --uid 10001 --create-home invest && mkdir -p /data && chown invest:invest /data
+COPY web/src/sectors.json web/src/sectors.json
+# The advisor's instructions (it reads them when it scans), not the rest of .claude/.
+COPY .claude/skills .claude/skills
+# Not root: a user of its own, owning only the data folder and the advisor's drafts folder (.inbox).
+RUN useradd --uid 10001 --create-home invest && mkdir -p /data /app/.inbox && chown invest:invest /data /app/.inbox
 USER invest
 VOLUME ["/data"]
 EXPOSE 8765

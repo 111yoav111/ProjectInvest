@@ -8,7 +8,8 @@ data/
 .env
 .env.*
 CLAUDE.md
-.claude/
+.claude/*
+!.claude/skills/
 .venv/
 venv/
 **/__pycache__/

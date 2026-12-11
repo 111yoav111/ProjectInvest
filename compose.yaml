@@ -11,7 +11,7 @@ services:
       - "127.0.0.1:${INVEST_PORT:-8765}:8765"
     environment:
       TZ: ${TZ:-UTC}                 # your time zone (e.g. TZ=Europe/London): "today" and market days follow it
-      # The advisor's local AI: Ollama on this computer (it must listen beyond 127.0.0.1: OLLAMA_HOST=0.0.0.0)
+      # The advisor's local AI: Ollama on this computer (on Linux it must listen on Docker's address: see docs/GUIDE.md)
       OLLAMA_HOST: ${OLLAMA_HOST:-host.docker.internal:11434}
     extra_hosts:
       - "host.docker.internal:host-gateway"   # Linux: the name Docker Desktop already gives the host

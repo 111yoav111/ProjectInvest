@@ -83,12 +83,17 @@ No Python or Node.js needed, only Docker (Docker Desktop on Windows and macOS).
 - **Time zone:** the container runs on UTC unless you say otherwise: `TZ=Europe/London docker compose up -d`
   (or put `TZ=...` in a `.env` file next to `compose.yaml`). "Today" and market days follow it.
 - **Port:** `INVEST_PORT=8800 docker compose up -d`.
-- **The advisor:** inside Docker it can use **Ollama on your computer**. Docker reaches it at
-  `host.docker.internal:11434`, so Ollama must listen there too, for example `OLLAMA_HOST=0.0.0.0 ollama serve`
-  (with a systemd service: `Environment="OLLAMA_HOST=0.0.0.0"` in `systemctl edit ollama`). Ollama has no
-  password either: if your firewall is on, allow only Docker's network to reach it, for example
-  `sudo ufw allow in on docker0 to any port 11434`, and keep it closed to the rest of your network.
-  Claude Code, ChatGPT, Gemini and API keys need their own programs and sign-ins on your computer: use `start.py` for those.
+- **The advisor:** inside Docker it can use **Ollama on your computer**, at `host.docker.internal:11434`.
+  - *Windows and macOS (Docker Desktop):* nothing to do; Ollama's default works.
+  - *Linux:* Ollama listens only on 127.0.0.1, which a container cannot reach. Let it listen on Docker's own
+    address on your computer (usually `172.17.0.1`; `ip -4 addr show docker0` shows it), not on your whole network:
+    `OLLAMA_HOST=172.17.0.1 ollama serve`, or for the systemd service `sudo systemctl edit ollama` with
+    `Environment="OLLAMA_HOST=172.17.0.1"`. Your own `ollama` commands then need `OLLAMA_HOST=172.17.0.1` too.
+    With a firewall on, let Docker's networks in: `sudo ufw allow from 172.16.0.0/12 to any port 11434 proto tcp`.
+  - Claude Code, ChatGPT, Gemini and API keys need their own programs and sign-ins on your computer: use
+    `start.py` for those.
+- **Use the compose file**, not a bare `docker run`: it keeps the port on `127.0.0.1` and adds `init`. By hand:
+  `docker run -d --init -p 127.0.0.1:8765:8765 -v projectinvest-data:/data projectinvest`.
 - **Logs and stopping:** `docker compose logs -f` · `docker compose down` (the data volume stays;
   `docker compose down -v` deletes it).
 
