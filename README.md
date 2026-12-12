@@ -5,8 +5,6 @@
 <br>
 
 <img src="https://img.shields.io/badge/Android-7%2B-199e70?style=flat-square&labelColor=1a1a19&logo=android&logoColor=white" alt="Android 7 or newer">
-<img src="https://img.shields.io/badge/server-none-199e70?style=flat-square&labelColor=1a1a19" alt="No server">
-<img src="https://img.shields.io/badge/account-none%20needed-3987e5?style=flat-square&labelColor=1a1a19" alt="No account needed">
 <img src="https://img.shields.io/badge/lock-fingerprint%20%2F%20PIN-9085e9?style=flat-square&labelColor=1a1a19" alt="Fingerprint or PIN lock">
 
 <br><br>
@@ -22,9 +20,6 @@ Your portfolio, live prices, insider and fund trades and the economy's calendar 
 Your portfolio is stored only on the phone.
 
 </div>
-
-> [!NOTE]
-> ProjectInvest shows data and where it came from. It is not financial advice: every decision is yours.
 
 ## Features
 
@@ -42,8 +37,6 @@ Your portfolio is stored only on the phone.
 - **Home-screen widget** and an optional weekly recap.
 
 <img src="docs/readme/phones-2.webp" alt="Timing on the phone, and this phone's settings" width="100%">
-
-<sub>All pictures use made-up companies and simulated prices.</sub>
 
 ## Install
 
@@ -76,3 +69,6 @@ on the code.
 [AGPL-3.0-or-later](LICENSE).
 
 <sub>Third-party software and notices: <a href="THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</sub>
+
+> [!NOTE]
+> ProjectInvest shows data and where it came from. It is not financial advice: every decision is yours.
