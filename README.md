@@ -4,10 +4,7 @@
 
 <br>
 
-<img src="https://img.shields.io/badge/runs%20on-your%20PC-3987e5?style=flat-square&labelColor=1a1a19" alt="Runs on your PC">
-<img src="https://img.shields.io/badge/API%20keys-none%20needed-199e70?style=flat-square&labelColor=1a1a19" alt="No API keys needed">
 <img src="https://img.shields.io/badge/advisor-Claude%20·%20ChatGPT%20·%20Gemini%20·%20Ollama-9085e9?style=flat-square&labelColor=1a1a19" alt="Advisor: Claude, ChatGPT, Gemini or Ollama">
-<img src="https://img.shields.io/badge/Linux%20·%20macOS%20·%20Windows%20·%20Android-c98500?style=flat-square&labelColor=1a1a19" alt="Linux, macOS, Windows and Android">
 
 <br><br>
 
@@ -22,9 +19,6 @@ Your portfolio, charts, insider and fund trades and the economy's calendar in on
 No account and no API keys. The advisor uses an AI you already have, or a local Ollama model.
 
 </div>
-
-> [!NOTE]
-> ProjectInvest shows data and where it came from. It is not financial advice: every decision is yours.
 
 ## Features
 
@@ -50,7 +44,7 @@ A whole market at a glance: sectors are clusters, stocks are dots. Split it bear
 <td width="50%" valign="top">
 <img src="docs/readme/card-timing.webp" alt="Timing page" width="100%"><br>
 <b>Timing</b><br>
-When in the day a stock tends to make its low or high, always shown next to what chance alone would give.
+When in the day a stock tends to make its low or high, next to what chance alone would give. Pattern history finds past stretches that moved like today's and shows what came next.
 </td>
 </tr>
 <tr>
@@ -66,8 +60,6 @@ Ask about a stock or your portfolio. It checks eight areas (company, analysts, p
 </td>
 </tr>
 </table>
-
-<sub>All pictures use made-up companies and simulated prices.</sub>
 
 Also:
 - a page for any stock: analysts, financials, filings and officials' trades
@@ -120,3 +112,6 @@ and how to work on the code.
 [AGPL-3.0-or-later](LICENSE).
 
 <sub>Third-party software and notices: <a href="THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</sub>
+
+> [!NOTE]
+> ProjectInvest shows data and where it came from. It is not financial advice: every decision is yours.
