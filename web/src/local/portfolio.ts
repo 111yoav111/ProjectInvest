@@ -1,6 +1,6 @@
 // Portfolio math for the phone: a TypeScript port of backend/invest/portfolio.py
 // (same rules, same output shape), so the UI works identically on PC and phone.
-import type { Attribution, Group, History, HistoryParts, Holding, Snapshot } from "../api";
+import type { Attribution, Group, History, HistoryParts, Holding, Snapshot, SoldRow } from "../api";
 
 export type Tx = {
   id: number; ticker: string; side: "buy" | "sell"; shares: number; price: number; fee: number;
@@ -15,7 +15,8 @@ export type QuoteLike = { price: number; prev_close: number | null; currency: st
 
 const EPS = 1e-9;
 
-export type Position = { ticker: string; shares: number; cost: number; realized: number; cost_known: boolean; first_date: string | null };
+export type Sale = { date: string; shares: number; profit: number | null };
+export type Position = { ticker: string; shares: number; cost: number; realized: number; cost_known: boolean; first_date: string | null; sales: Sale[] };
 
 // ---- stock splits: same rules as as_of / split_factor / split_adjust in backend/invest/portfolio.py
 /** The day a row's share count was true: a trade's own date; a typed holding: the day it was typed. */
@@ -48,7 +49,7 @@ export function buildPositions(txs: Tx[]): Map<string, Position> {
   const sorted = [...txs].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
   for (const t of sorted) {
     let p = pos.get(t.ticker);
-    if (!p) { p = { ticker: t.ticker, shares: 0, cost: 0, realized: 0, cost_known: true, first_date: null }; pos.set(t.ticker, p); }
+    if (!p) { p = { ticker: t.ticker, shares: 0, cost: 0, realized: 0, cost_known: true, first_date: null, sales: [] }; pos.set(t.ticker, p); }
     p.first_date ??= t.date;
     if (!t.cost_known) p.cost_known = false;
     if (t.side === "buy") {
@@ -57,7 +58,9 @@ export function buildPositions(txs: Tx[]): Map<string, Position> {
     } else {
       if (t.shares > p.shares + EPS) throw new Error(`${t.ticker}: selling ${t.shares} but only ${+p.shares.toFixed(6)} held on ${t.date}`);
       const avg = p.shares > EPS ? p.cost / p.shares : 0;
-      p.realized += t.shares * (t.price - avg) - t.fee;
+      const profit = t.shares * (t.price - avg) - t.fee;
+      p.realized += profit;
+      p.sales.push({ date: t.date, shares: t.shares, profit: p.cost_known ? profit : null });
       p.cost -= avg * t.shares;
       p.shares -= t.shares;
       if (p.shares < EPS) { p.shares = 0; p.cost = 0; }
@@ -117,7 +120,8 @@ export function snapshot(args: {
 }): Snapshot {
   const { txs, cash, assets, base, quotes, fx, provider } = args;
   const today = args.today ?? localToday();
-  const pos = openPositions(txs);
+  const every = buildPositions(txs);
+  const pos = new Map([...every].filter(([, p]) => p.shares > EPS));
   const holdings: Holding[] = [];
   const missing: string[] = [];
   const dayBases: number[] = [];     // what each day change is measured against, base currency (the total's denominator)
@@ -176,6 +180,14 @@ export function snapshot(args: {
     state: (has("open") ? "open" : has("post") ? "post" : has("pre") ? "pre" : has("night") ? "night" : "closed") as "open" | "pre" | "post" | "night" | "closed",
     last_trade: Math.max(...traded.map((h) => h.market_time ?? 0)) || null,
   } : undefined;
+  // Every sale with its profit (sale price minus the average buy price, minus fees), newest first (as the PC).
+  const sales: SoldRow[] = [];
+  for (const [t, p] of every) {
+    const r = p.sales.length ? fx(assets[t]?.currency || base) : null;
+    for (const x of p.sales) sales.push({ ticker: t, name: assets[t]?.name || t, date: x.date, shares: x.shares, profit: x.profit == null || r == null ? null : x.profit * r });
+  }
+  sales.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const soldKnown = sales.filter((x) => x.profit != null).map((x) => x.profit as number);
   const extH = holdings.filter((h) => h.ext_change != null);
   // Session label: the market's own state when it is an extended session, else the newest trades' session (as the PC).
   const newest = extH.length ? extH.reduce((a, h) => ((h.ext_time ?? 0) > (a.ext_time ?? 0) ? h : a)).ext_session ?? null : null;
@@ -186,6 +198,7 @@ export function snapshot(args: {
     day_change: day, day_change_pct: prev ? day / prev : null,
     total_cost: known.length ? kc : null, total_pl: known.length ? kpl : null, total_pl_pct: known.length && kc ? kpl / kc : null,
     cost_coverage: holdings.length ? known.length / holdings.length : null,
+    sales, sales_pl: soldKnown.length ? soldKnown.reduce((a, b) => a + b, 0) : null,
     holdings, cash: cashRows, missing_quotes: missing,
     by_sector: group(holdings, "sector", cashTotal), by_kind: group(holdings, "kind", cashTotal),
     provider, as_of: Date.now() / 1000,

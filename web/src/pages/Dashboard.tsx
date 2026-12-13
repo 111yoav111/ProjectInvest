@@ -16,7 +16,7 @@ import { CashModal, confirmDeleteHolding, HoldingModal, TradesModal } from "../c
 import { Hint } from "../components/Hint";
 import { RatesStrip } from "../components/RatesStrip";
 import { phoneUi } from "../device";
-import { localDay, money, pct, price, SESSION_NAME, signedMoney, tone } from "../format";
+import { localDay, money, pct, price, SESSION_NAME, shortDay, signedMoney, tone } from "../format";
 
 export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenStock, onOpenSector, asOf, onOpenCalendar, onOpenPortfolio }: {
   snap: Snapshot; settings: Settings; tick: number;
@@ -80,9 +80,7 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
                 delta={pct(snap.invested_value ? snap.ext_change / snap.invested_value : null)} t={tone(snap.ext_change)}
                 hint="Change of your holdings since the last regular close." />
         )}
-        <Tile label="Total P/L" value={signedMoney(snap.total_pl, cur)} delta={pct(snap.total_pl_pct)} t={tone(snap.total_pl)}
-              note={snap.cost_coverage != null && snap.cost_coverage < 1 ? `${Math.round(snap.cost_coverage * 100)}% of holdings have a buy price` : undefined}
-              hint="Value now minus what you paid for the shares you hold (holdings with a buy price)." />
+        <PlTile snap={snap} cur={cur} />
         {compactHead ? (
           <Tile label="Invested" value={money(snap.invested_value, cur)} extra={<span className="tile-cash"> · cash {money(snap.cash_value, cur)}</span>} />
         ) : (
@@ -258,6 +256,49 @@ function MarketLine({ m }: { m: NonNullable<Snapshot["market"]> }) {
     <div className="market-line">
       <span className={`dot-live ${m.state === "open" ? "" : "stale"}`} />
       {text}{m.state !== "open" && when ? ` · prices from the last close (${when})` : ""}
+    </div>
+  );
+}
+
+/** Total P/L: the stocks you hold now plus what your sales made. Hover or tap it for the split and every sale. */
+function PlTile({ snap, cur }: { snap: Snapshot; cur: string }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const sales = snap.sales ?? [];
+  const sold = snap.sales_pl ?? null;
+  const total = snap.total_pl == null && sold == null ? null : (snap.total_pl ?? 0) + (sold ?? 0);
+  const note = snap.cost_coverage != null && snap.cost_coverage < 1 ? `${Math.round(snap.cost_coverage * 100)}% of holdings have a buy price` : undefined;
+  if (!sales.length) {
+    return <Tile label="Total P/L" value={signedMoney(snap.total_pl, cur)} delta={pct(snap.total_pl_pct)} t={tone(snap.total_pl)} note={note}
+                 hint="Value now minus what you paid for the shares you hold (holdings with a buy price)." />;
+  }
+  return (
+    <div className="tile pl-tile" onPointerEnter={(e) => { if (e.pointerType === "mouse") setOpen(true); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") setOpen(false); }}
+         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false); }}
+         onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
+      <button type="button" className="pl-open" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+        <div className="label">Total P/L <span aria-hidden="true">▾</span></div>
+        <div className={`value ${tone(total)}`}>{signedMoney(total, cur)}</div>
+        {snap.total_pl_pct != null && <div className={`delta ${tone(snap.total_pl)}`}>{pct(snap.total_pl_pct)}</div>}
+      </button>
+      {note && <div className="muted small">{note}</div>}
+      {open && (
+        <div className="pl-pop" id={id} role="region" aria-label="Total P/L split">
+          <div className="pl-h">Total profit / loss</div>
+          <div className="pl-row"><span>Stocks you hold now</span><span><span className={tone(snap.total_pl)}>{signedMoney(snap.total_pl, cur)}</span>{snap.total_pl_pct != null && <span className="muted small"> {pct(snap.total_pl_pct)}</span>}</span></div>
+          <div className="pl-row"><span>From sales</span><span className={tone(sold)}>{signedMoney(sold, cur)}</span></div>
+          <div className="pl-sales">
+            {sales.map((x, i) => (
+              <div className="pl-row sub" key={`${x.ticker}-${x.date}-${i}`}>
+                <span>{x.ticker} · sold {shortDay(x.date, true)}</span>
+                <span className={tone(x.profit)}>{x.profit == null ? "no buy price" : signedMoney(x.profit, cur)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="pl-row total"><b>Total</b><b className={tone(total)}>{signedMoney(total, cur)}</b></div>
+          <div className="muted small">A sale's profit: the sale price minus what you paid on average, minus fees.</div>
+        </div>
+      )}
     </div>
   );
 }

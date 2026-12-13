@@ -112,6 +112,22 @@ describe("portfolio math (same rules as portfolio.py)", () => {
     expect(s.holdings[0].pl).toBeCloseTo(250);
     expect(s.by_sector.map((g) => g.name).sort()).toEqual(["Cash", "Healthcare"]);
   });
+  it("every sale keeps its profit, even when sold out (as test_portfolio.py)", () => {
+    const nv = (id: number, side: "buy" | "sell", shares: number, price: number, date: string): Tx => ({ ...tx(id, side, shares, price, date), ticker: "NVDA" });
+    const quotes = { AAPL: { price: 110, prev_close: 100, currency: "USD", change_pct: 0.1, fetched_at: 0 } };
+    const s = snapshot({
+      txs: [tx(1, "buy", 10, 100, "2025-01-02"), tx(2, "sell", 4, 150, "2025-02-03", 1), nv(3, "buy", 5, 80, "2025-01-02"), nv(4, "sell", 5, 70, "2025-03-04")],
+      cash: {}, base: "USD", provider: "t", assets: {}, quotes, fx: () => 1,
+    });
+    expect(s.holdings.map((h) => h.ticker)).toEqual(["AAPL"]);
+    expect(s.sales!.map((x) => [x.ticker, x.date])).toEqual([["NVDA", "2025-03-04"], ["AAPL", "2025-02-03"]]);
+    expect(s.sales![0].profit).toBeCloseTo(-50);
+    expect(s.sales![1].profit).toBeCloseTo(4 * 50 - 1);
+    expect(s.sales_pl).toBeCloseTo(149);
+    const none = snapshot({ txs: [tx(1, "buy", 10, 100, "2025-01-02")], cash: {}, base: "USD", provider: "t", assets: {}, quotes, fx: () => 1 });
+    expect(none.sales).toEqual([]);
+    expect(none.sales_pl).toBeNull();
+  });
   it("history: weekend start does not count stocks as zero", () => {
     const closes = { AAPL: new Map([["2026-11-02", 100], ["2026-11-03", 110]]), "BTC-USD": new Map([["2026-11-01", 50], ["2026-11-02", 50], ["2026-11-03", 60]]) };
     const txs: Tx[] = [{ ...tx(1, "buy", 1, 100, "2026-10-01") }, { ...tx(2, "buy", 1, 50, "2026-10-01"), ticker: "BTC-USD" }];

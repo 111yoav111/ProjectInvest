@@ -16,10 +16,13 @@ export type MarketState = "open" | "pre" | "post" | "night" | "closed" | "24h";
 /** A US trade outside the regular session: pre-market, after hours, or the night session (21:00-04:00 New York). */
 export type ExtSession = "pre" | "post" | "night";
 export type Group = { name: string; value: number; weight: number };
+/** One sale and its profit: sale price minus the average buy price, minus fees (null: a buy price was missing). */
+export type SoldRow = { ticker: string; name: string; date: string; shares: number; profit: number | null };
 export type Snapshot = {
   base_currency: string; total_value: number; invested_value: number; cash_value: number;
   day_change: number; day_change_pct: number | null; total_cost: number | null; total_pl: number | null;
   total_pl_pct: number | null; cost_coverage: number | null; holdings: Holding[];
+  sales?: SoldRow[]; sales_pl?: number | null;     // every sale with its profit (also sold-out stocks), newest first
   cash: { currency: string; amount: number; value: number | null }[]; missing_quotes: string[];
   splits_unread?: string[] | null;     // PC: stocks whose splits Yahoo has not told yet (share counts may be off)
   by_sector: Group[]; by_kind: Group[]; provider: string; as_of: number;
