@@ -8,7 +8,7 @@ from __future__ import annotations
 import datetime as dt
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 import numpy as np
@@ -28,6 +28,8 @@ class Position:
     realized: float = 0.0           # realized P/L, asset currency
     cost_known: bool = True
     first_date: Optional[str] = None
+    # each sale: its date, shares and profit (asset currency; None when a buy price was missing)
+    sales: list[dict] = field(default_factory=list)
 
     @property
     def avg_cost(self) -> Optional[float]:
@@ -82,7 +84,9 @@ def build_positions(txs: list[dict]) -> dict[str, Position]:
             if t["shares"] > p.shares + EPS:
                 raise SellBeyondHolding(t["ticker"], f"{t['ticker']}: selling {t['shares']} but only {p.shares:g} held on {t['date']}")
             avg = p.cost / p.shares if p.shares > EPS else 0.0
-            p.realized += t["shares"] * (t["price"] - avg) - t["fee"]
+            profit = t["shares"] * (t["price"] - avg) - t["fee"]
+            p.realized += profit
+            p.sales.append({"date": t["date"], "shares": t["shares"], "profit": profit if p.cost_known else None})
             p.cost -= avg * t["shares"]
             p.shares -= t["shares"]
             if p.shares < EPS:
@@ -314,19 +318,22 @@ class Portfolio:
         """Everything the dashboard needs, valued now, in the base currency."""
         base = self.base_currency()
         txs = self._txs()
-        pos = {t: p for t, p in build_positions(txs).items() if p.shares > EPS}
+        every = build_positions(txs)
+        pos = {t: p for t, p in every.items() if p.shares > EPS}
         tickers = list(pos)
         today = dt.date.today().isoformat()
         closed = closed_today(txs, today)
         assets = {a["ticker"]: a for a in self.db.all("SELECT * FROM assets")}
         cash_rows = self.db.all("SELECT * FROM cash")
+        sold = [t for t, p in every.items() if p.sales]
+        sold_cur = {t: (assets.get(t) or {}).get("currency") or base for t in sold}
         # The exchange rates for the currencies already known (saved with each asset, and the cash) come in the same
         # fetch as the prices; only a currency the prices reveal for the first time needs a second one.
-        known = {(assets.get(t) or {}).get("currency") for t in tickers + closed} | {c["currency"] for c in cash_rows}
+        known = {(assets.get(t) or {}).get("currency") for t in tickers + closed} | {c["currency"] for c in cash_rows} | set(sold_cur.values())
         early = [fx_ticker(c, base) for c in sorted(c for c in known if c and c != base)]
         got = self.quotes.get(tickers + closed + early, force=force)
         quotes = {t: got[t] for t in tickers if t in got}
-        currencies = {got[t].currency for t in tickers + closed if t in got} | {c["currency"] for c in cash_rows}
+        currencies = {got[t].currency for t in tickers + closed if t in got} | {c["currency"] for c in cash_rows} | set(sold_cur.values())
         # fx() below then reads the cache.
         self.quotes.get([x for x in (fx_ticker(c, base) for c in currencies if c != base) if x not in early], force=force)
         fx = {c: self.quotes.fx(c, base) for c in currencies}
@@ -393,6 +400,15 @@ class Portfolio:
         if traded:
             st = next(x for x in ("open", "post", "pre", "night", "closed") if x in states or x == "closed")
             market = {"state": st, "last_trade": None}
+        # Every sale with its profit (sale price minus the average buy price, minus fees), newest first.
+        sales = []
+        for t in sold:
+            r = fx.get(sold_cur[t])
+            for x in every[t].sales:
+                sales.append({"ticker": t, "name": (assets.get(t) or {}).get("name") or t, "date": x["date"],
+                              "shares": x["shares"], "profit": None if x["profit"] is None or r is None else x["profit"] * r})
+        sales.sort(key=lambda x: x["date"], reverse=True)
+        sold_known = [x["profit"] for x in sales if x["profit"] is not None]
         ext_h = [h for h in holdings if h.get("ext_change") is not None]
         # Session label: the market's own state when it is an extended session, else the newest trades' session.
         newest = max(ext_h, key=lambda h: h.get("ext_time") or 0)["ext_session"] if ext_h else None
@@ -408,6 +424,7 @@ class Portfolio:
             "total_pl_pct": (sum(h["pl"] for h in known) / sum(h["cost"] for h in known))
             if known and sum(h["cost"] for h in known) else None,
             "cost_coverage": len(known) / len(holdings) if holdings else None,
+            "sales": sales, "sales_pl": sum(sold_known) if sold_known else None,
             "holdings": holdings, "cash": cash, "missing_quotes": missing,
             # stocks whose splits Yahoo has not told yet: their share counts may be off until it does
             "splits_unread": self.quotes.splits_unread(tickers) or None,

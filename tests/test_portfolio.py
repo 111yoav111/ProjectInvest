@@ -334,3 +334,32 @@ def test_history_actual_points_carry_your_return(db, provider):
     assert pts and pts[0]["ret"] == 0.0
     # with one holding and no trade after the first day, your return is the price's own change
     assert pts[-1]["ret"] == pytest.approx(pts[-1]["value"] / pts[0]["value"] - 1, rel=1e-9)
+
+
+def test_every_sale_keeps_its_profit_even_when_sold_out(db, provider):
+    p = pf(db, provider)
+    p.add_trade("AAPL", "buy", 10, 100, date="2025-01-02")
+    p.add_trade("AAPL", "sell", 4, 150, date="2025-02-03", fee=1)
+    p.add_trade("NVDA", "buy", 5, 80, date="2025-01-02")
+    p.add_trade("NVDA", "sell", 5, 70, date="2025-03-04")      # sold out at a loss
+    s = p.snapshot()
+    assert [h["ticker"] for h in s["holdings"]] == ["AAPL"]
+    assert [(x["ticker"], x["date"]) for x in s["sales"]] == [("NVDA", "2025-03-04"), ("AAPL", "2025-02-03")]
+    assert s["sales"][0]["profit"] == pytest.approx(-50)
+    assert s["sales"][1]["profit"] == pytest.approx(4 * 50 - 1)
+    assert s["sales_pl"] == pytest.approx(149)
+
+
+def test_no_sales_no_sales_profit(db, provider):
+    p = pf(db, provider)
+    p.add_trade("AAPL", "buy", 10, 100, date="2025-01-02")
+    s = p.snapshot()
+    assert s["sales"] == [] and s["sales_pl"] is None
+
+
+def test_a_sale_without_a_buy_price_has_no_profit(db, provider):
+    p = pf(db, provider)
+    p.set_shares("AAPL", 10, date="2025-01-02")                # no buy price
+    p.add_trade("AAPL", "sell", 2, 150, date="2025-02-03")
+    s = p.snapshot()
+    assert s["sales"][0]["profit"] is None and s["sales_pl"] is None
