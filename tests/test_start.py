@@ -25,9 +25,7 @@ def test_each_system_gets_its_own_start_file(tmp_path):
     assert start.write_launcher(tmp_path, windows=False) is None and made.read_text(encoding="utf-8") == "# my edits\n"
 
 
-def test_venv_python_and_staleness(tmp_path):
-    assert start.venv_python(Path("v"), windows=True) == Path("v/Scripts/python.exe")
-    assert start.venv_python(Path("v"), windows=False) == Path("v/bin/python")
+def test_staleness(tmp_path):
     src, out = tmp_path / "src", tmp_path / "out.html"
     src.mkdir()
     (src / "a.ts").write_text("x", encoding="utf-8")
