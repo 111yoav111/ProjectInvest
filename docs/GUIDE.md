@@ -65,6 +65,10 @@ You need:
 policy gets in the way. Everything else works as on Linux: the data folder is `data\` in the project (or `%INVEST_DATA_DIR%`), and the
 Insiders tab uses the `curl` that ships with Windows 10 and 11.
 
+Certificates: the app also trusts the certificates Windows trusts, so prices load when an antivirus or a company
+network checks HTTPS (it writes them to `data\projectinvest-ca.pem` at start). To use your own file instead, set
+`SSL_CERT_FILE` to it.
+
 ### With Docker
 
 ```bash
