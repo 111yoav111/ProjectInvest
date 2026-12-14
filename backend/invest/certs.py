@@ -27,9 +27,18 @@ NAME = "projectinvest-ca.pem"
 def _windows_roots() -> list[str]:
     out = []
     for der, enc, trust in ssl.enum_certificates("ROOT"):      # type: ignore[attr-defined]  (Windows only)
-        if enc == "x509_asn" and (trust is True or SERVER_AUTH in trust):
+        if enc == "x509_asn" and (trust is True or SERVER_AUTH in trust) and _readable(der):
             out.append(ssl.DER_cert_to_PEM_cert(der))
     return out
+
+
+def _readable(der: bytes) -> bool:
+    """One certificate OpenSSL cannot read would make the whole file unusable: such a one is left out."""
+    try:
+        ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).load_verify_locations(cadata=der)
+        return True
+    except (ssl.SSLError, ValueError):
+        return False
 
 
 def _folders() -> Iterable[Path]:
