@@ -2,12 +2,7 @@
 
 <img src="docs/readme/hero-phone.webp" alt="ProjectInvest on Android: a stock page, the portfolio and the Timing page" width="100%">
 
-<br>
-
 <img src="https://img.shields.io/badge/Android-7%2B-199e70?style=flat-square&labelColor=1a1a19&logo=android&logoColor=white" alt="Android 7 or newer">
-<img src="https://img.shields.io/badge/lock-fingerprint%20%2F%20PIN-9085e9?style=flat-square&labelColor=1a1a19" alt="Fingerprint or PIN lock">
-
-<br><br>
 
 <a href="../../releases"><img src="docs/readme/btn-apk.png" alt="Download the APK" height="52"></a>
 <a href="docs/PHONE.md"><img src="docs/readme/btn-guide.png" alt="Phone guide: docs/PHONE.md" height="52"></a>
