@@ -2,12 +2,6 @@
 
 <img src="docs/readme/hero-pc.webp" alt="ProjectInvest on the PC and on a phone" width="100%">
 
-<br>
-
-<img src="https://img.shields.io/badge/advisor-Claude%20·%20ChatGPT%20·%20Gemini%20·%20Ollama-9085e9?style=flat-square&labelColor=1a1a19" alt="Advisor: Claude, ChatGPT, Gemini or Ollama">
-
-<br><br>
-
 <a href="#quick-start"><img src="docs/readme/btn-linux.png" alt="Linux and macOS: python3 start.py" height="52"></a>
 <a href="docs/GUIDE.md#on-windows"><img src="docs/readme/btn-windows.png" alt="Windows: py start.py" height="52"></a>
 <a href="../../tree/ProjectInvest-Phone"><img src="docs/readme/btn-phone.png" alt="The Android app (ProjectInvest-Phone branch)" height="52"></a>
@@ -75,6 +69,12 @@ Also:
 Portfolio, Planets, Timing and Insiders on Android. The phone needs no server: your portfolio is stored on it, and you can move it from the PC with a QR code.
 Get it from the [`ProjectInvest-Phone`](../../tree/ProjectInvest-Phone) branch.
 
+## Requirements
+
+- Windows 10/11, macOS or Linux
+- Python 3.10+ and Node.js 20+ (or just Docker)
+- For the advisor (optional): Claude Code, ChatGPT, Gemini, or Ollama
+
 ## Quick start
 
 ```bash
@@ -82,7 +82,7 @@ python3 start.py
 ```
 
 On Windows: `py start.py`. It sets up its own Python environment, builds the web app and opens **http://127.0.0.1:8765**.
-You need Python 3.10+ and Node.js 20+. The first run offers to connect an AI for the advisor (optional).
+The first run offers to connect an AI for the advisor.
 
 ### With Docker
 
