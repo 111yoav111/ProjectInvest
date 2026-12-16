@@ -23,6 +23,9 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--page); color: var(--text); }
+html, body { overscroll-behavior-x: none; }   /* Android: a sideways drag never stretches or shifts the whole page */
+/* Charts: a sideways finger move scrubs the chart (its tooltip follows), an up/down one still scrolls the page */
+.recharts-wrapper, .recharts-surface { touch-action: pan-y; }
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--accent); }
 

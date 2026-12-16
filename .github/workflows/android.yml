@@ -128,6 +128,6 @@ jobs:
             gh release upload "$tag" "$RUNNER_TEMP"/out/*.apk --clobber      # release you created on GitHub
           else
             gh release create "$tag" "$RUNNER_TEMP"/out/*.apk --target "$GITHUB_SHA" \
-              --title "ProjectInvest phone $tag" --prerelease --notes "$note"
+              --title "ProjectInvest v${PI_VERSION_NAME}" --latest --notes "$note"
           fi
           echo "APK attached to release $tag" >> "$GITHUB_STEP_SUMMARY"
