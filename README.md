@@ -67,3 +67,4 @@ on the code.
 
 > [!NOTE]
 > ProjectInvest shows data and where it came from. It is not financial advice: every decision is yours.
+> Prices come from Yahoo Finance's public data, unofficially: ProjectInvest is not affiliated with Yahoo, and the data is for your personal use under Yahoo's terms.
