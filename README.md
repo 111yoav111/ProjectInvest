@@ -66,7 +66,7 @@ Also:
 
 <img src="docs/readme/phones-1.webp" alt="The Android app: portfolio donut, holdings list, a stock page, and the same portfolio with money amounts hidden" width="100%">
 
-Portfolio, Planets, Timing and Insiders on Android. The phone needs no server: your portfolio is stored on it, and you can move it from the PC with a QR code.
+Portfolio, Watchlist, Timing, Insiders and Planets on Android. The phone needs no server: your portfolio is stored on it, and you can move it from the PC with a QR code.
 Get it from the [`ProjectInvest-Phone`](../../tree/ProjectInvest-Phone) branch.
 
 ## Requirements
@@ -77,12 +77,15 @@ Get it from the [`ProjectInvest-Phone`](../../tree/ProjectInvest-Phone) branch.
 
 ## Quick start
 
+Get the code (the green **Code** button: `git clone` it or download the ZIP), then in its folder:
+
 ```bash
 python3 start.py
 ```
 
-On Windows: `py start.py`. It sets up its own Python environment, builds the web app and opens **http://127.0.0.1:8765**.
-The first run offers to connect an AI for the advisor.
+On Windows: `py start.py`. It sets up its own Python environment, builds the web app and opens **http://127.0.0.1:8765**
+(the first run downloads its packages and takes a few minutes). Ctrl+C stops it. The first run offers to connect an AI
+for the advisor. To update: `git pull`, then start it again.
 
 ### With Docker
 
@@ -115,3 +118,4 @@ and how to work on the code.
 
 > [!NOTE]
 > ProjectInvest shows data and where it came from. It is not financial advice: every decision is yours.
+> Prices come from Yahoo Finance's public data, unofficially: ProjectInvest is not affiliated with Yahoo, and the data is for your personal use under Yahoo's terms.

@@ -39,6 +39,8 @@ COPY --from=web /src/web/dist web/dist
 COPY web/src/sectors.json web/src/sectors.json
 # The advisor's instructions (it reads them when it scans), not the rest of .claude/.
 COPY .claude/skills .claude/skills
+# The licence and the notices travel with the image (AGPL-3.0).
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
 # Not root: a user of its own, owning only the data folder and the advisor's drafts folder (.inbox).
 RUN useradd --uid 10001 --create-home invest && mkdir -p /data /app/.inbox && chown invest:invest /data /app/.inbox
 USER invest

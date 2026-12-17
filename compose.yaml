@@ -20,3 +20,4 @@ services:
 
 volumes:
   projectinvest-data:
+    name: projectinvest-data       # the same volume whatever this folder is called (and for a plain docker run)

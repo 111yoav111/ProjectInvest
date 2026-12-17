@@ -159,6 +159,10 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
         <button type="button" className="btn primary" style={{ flex: "none" }} onClick={save}>Save settings</button>
         <span className={msg ? "muted" : "warn-text small"} role="status">{msg ?? (dirty ? "Unsaved changes" : "")}</span>
       </div>
+      <p className="muted small" style={{ margin: 0 }}>
+        ProjectInvest is free, open-source software under the AGPL-3.0 license.{" "}
+        <a href="/third-party-licenses.txt" target={phoneUi() ? undefined : "_blank"} rel="noreferrer">Licenses of the parts it uses</a>.
+      </p>
     </div>
   );
 }

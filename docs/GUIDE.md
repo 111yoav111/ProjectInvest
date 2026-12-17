@@ -44,8 +44,12 @@ The first run also makes a start file for your system only: **`./start.sh`** on 
 **`start.bat`** on Windows (double-click it). Use it from then on; it only reinstalls or rebuilds what changed.
 `--dev` adds the Vite dev server with hot reload; `--port 8800` and `--no-browser` do what they say.
 
+Ctrl+C in that terminal stops the app. To update, run `git pull` and start it again (it reinstalls only what
+changed). To remove it, delete the folder; your data is in its `data/` folder, so back that up first
+(Docker: `docker compose down -v` deletes the data volume too).
+
 For the advisor, open Claude Code in this folder and type `/invest`. Or use the **Advisor** tab in the
-web app, which needs the `claude` CLI logged in.
+web app, with any of the AIs in [The advisor's AI](#the-advisors-ai).
 
 ### On Windows
 
@@ -179,6 +183,8 @@ as current on the day you typed it.
   and an "under" and/or "over" price. Each level is sent once as an alert when reached (Settings > Alerts
   must be on); change the price to be told again. On the phone a reached level is shown, with no
   notification.
+- **Calendar**: the rates strip under the totals opens it: the Fed's range, the 10-year yield, inflation and
+  jobs releases, and your holdings' earnings and dividend dates.
 - **Filings card**: besides company insiders and famous funds, it lists officials' reported buys and sales
   of your holdings (House, Senate, executive branch) once the Insiders tab has read those reports.
   Amounts are the reported ranges, and a spouse's or joint account says so.
@@ -468,7 +474,7 @@ Claude Code asks before running each tool command. To pre-approve the read-only 
 <img src="readme/phones-1.webp" alt="The Android app: portfolio donut, holdings list, a stock page, and the same portfolio with money amounts hidden" width="100%">
 
 The same app runs on Android with **no server**: the portfolio lives on the phone, and prices come
-straight from Yahoo. It has Portfolio, Watchlist, Timing and Insiders; the advisor is PC only. Moving
+straight from Yahoo. It has Portfolio, Watchlist, Timing, Insiders and Planets; the advisor is PC only. Moving
 your portfolio across takes one transfer code (Export here, Import there), a QR code shown here and scanned
 by the phone (Settings > Backup & move > Move by QR code, either way), or point the phone at this PC with
 **My PC server** mode.
@@ -568,5 +574,6 @@ Bollinger Bands® is a registered trademark of
 John Bollinger. The indicator math is written for this project from the published formulas (`web/src/chart/indicators.ts`).
 
 <div align="center">
-<sub>ProjectInvest shows data and sources. It does not give financial advice, and you make every decision.</sub>
+<sub>ProjectInvest shows data and sources. It does not give financial advice, and you make every decision. Prices come from
+Yahoo Finance's public data, unofficially: ProjectInvest is not affiliated with Yahoo, and the data is for your personal use.</sub>
 </div>

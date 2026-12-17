@@ -128,6 +128,13 @@ def test_gemini_runs_only_the_data_tools_when_it_can(monkeypatch):
     assert shells == ["run_shell_command(python -m invest.tools)"] and cmd[-2] == "-p"
 
 
+def test_an_old_gemini_without_a_tool_list_is_not_run(monkeypatch):
+    monkeypatch.setenv("GEMINI_BIN", "gemini")
+    monkeypatch.setattr(agents, "_has", lambda pid, opt, *sub: opt == "--approval-mode")
+    with pytest.raises(agents.CliTooOld):
+        agents.gemini_cmd("hi", None, "BRIEF")
+
+
 # ------------------------------------------------------------------ the data tools
 @pytest.fixture
 def cli(tmp_path, monkeypatch):

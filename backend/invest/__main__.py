@@ -52,7 +52,7 @@ def main(argv=None) -> int:
         if a.container and not token:
             from .app import container_clients
             clients = container_clients()
-            print(f"ProjectInvest in Docker on port {a.port}: open http://127.0.0.1:{a.port} "
+            print(f"ProjectInvest in Docker on container port {a.port}: open the host port compose.yaml publishes (default http://127.0.0.1:8765) "
                   f"(answers only {', '.join(sorted(clients))})", flush=True)
         elif a.host not in ("127.0.0.1", "localhost", "::1") and not token:
             print("Refusing to serve beyond localhost without an access token: anyone on the network could\n"

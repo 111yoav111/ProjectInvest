@@ -46,7 +46,7 @@ def test_gemini_stream_joins_the_pieces_of_an_answer():
 
 
 def test_first_message_carries_the_brief_and_resume_does_not(monkeypatch):
-    monkeypatch.setattr(agents, "_has", lambda pid, opt, *sub: opt in ("--approval-mode", "--skip-trust"))
+    monkeypatch.setattr(agents, "_has", lambda pid, opt, *sub: opt in ("--approval-mode", "--allowed-tools", "--skip-trust"))
     monkeypatch.setenv("GEMINI_BIN", "gemini")
     first = agents.gemini_cmd("-5% today, sell?", None, "BRIEF")
     assert "--approval-mode" in first and first[-2] == "-p" and first[-1].startswith("<advisor_instructions>\nBRIEF")

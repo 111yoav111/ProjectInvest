@@ -12,7 +12,7 @@ import time
 from typing import Any, Optional
 
 HOSTS = ("https://query2.finance.yahoo.com", "https://query1.finance.yahoo.com")
-# One plain User-Agent, never a browser's: a refusal is taken as a refusal (no second try dressed as Chrome).
+# One bare User-Agent token, no browser name or version: a refusal is taken as a refusal (no second try dressed as Chrome).
 UAS = ("Mozilla/5.0",)
 TIMEOUT = 8.0
 

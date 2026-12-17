@@ -821,10 +821,14 @@ class ChatRunner:
                     yield ev
             else:
                 # (their --help is read once to know their options: off the event loop)
-                if pid == "codex":
-                    cmd = await asyncio.to_thread(agents.codex_cmd, message, own, brief, model)
-                else:
-                    cmd = await asyncio.to_thread(agents.gemini_cmd, message, own, brief, model, unattended)
+                try:
+                    if pid == "codex":
+                        cmd = await asyncio.to_thread(agents.codex_cmd, message, own, brief, model)
+                    else:
+                        cmd = await asyncio.to_thread(agents.gemini_cmd, message, own, brief, model, unattended)
+                except agents.CliTooOld as e:
+                    yield {"type": "error", "message": str(e)}
+                    return
                 state: Any = set() if pid == "codex" else []
                 parse = agents.parse_codex if pid == "codex" else agents.parse_gemini
                 proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(config.REPO_ROOT), env=agents.cli_env(pid, self._env(unattended, run)),

@@ -27,3 +27,4 @@ start.sh
 start.bat
 *.md
 !README.md
+!THIRD_PARTY_NOTICES.md

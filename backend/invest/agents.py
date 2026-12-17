@@ -413,6 +413,10 @@ def parse_codex(line: str, seen: set) -> list[dict]:
 GEMINI_TOOLS = ("run_shell_command(python -m invest.tools)", "google_web_search", "web_fetch", "read_file", "write_file")
 
 
+class CliTooOld(RuntimeError):
+    """The installed CLI cannot be limited to the advisor's tools, so it is not run at all."""
+
+
 def gemini_cmd(message: str, session_id: Optional[str], brief: str, model: str = "", unattended: bool = False) -> list[str]:
     cmd = [*cli_argv("gemini"), "--output-format", "stream-json"]
     if model and MODEL_RE.match(model):
@@ -423,8 +427,9 @@ def gemini_cmd(message: str, session_id: Optional[str], brief: str, model: str =
             if unattended and t == "web_fetch":       # no domain list in Gemini CLI: a scheduled run reads no pages
                 continue
             cmd += ["--allowed-tools", t]
-    else:                                  # an old Gemini CLI without a tool list: it can only run in yolo mode
-        cmd += ["--approval-mode", "yolo"] if _has("gemini", "--approval-mode") else ["--yolo"]
+    else:                                  # an old Gemini CLI has no tool list: it could only run in "yolo" mode (any command)
+        raise CliTooOld("This Gemini CLI is too old to limit what the advisor may run. Update it "
+                        "(npm install -g @google/gemini-cli) and ask again.")
     if _has("gemini", "--skip-trust"):
         cmd.append("--skip-trust")
     if session_id:
