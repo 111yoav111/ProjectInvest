@@ -1,5 +1,5 @@
 import { Info } from "../components/Info";
-import React, { lazy, memo, Suspense, useCallback, useId, useMemo, useState, type ReactNode } from "react";
+import React, { lazy, memo, Suspense, useCallback, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type Holding, type Settings, type Snapshot } from "../api";
 import type { Slice } from "../components/Donut";
 
@@ -73,16 +73,11 @@ export function Dashboard({ snap, settings, onReload, onSettings, tick, onOpenSt
           <div className="value" style={{ viewTransitionName: "pf-total" } as React.CSSProperties}>{money(snap.total_value, cur)}</div>
           {snap.market && <MarketLine m={snap.market} />}
         </div>
-        <Tile label={asOf != null ? dayOf(asOf) : !snap.market || snap.market.state === "open" ? "Today" : "Last session"}
-              value={signedMoney(snap.day_change, cur)} delta={pct(snap.day_change_pct)} t={tone(snap.day_change)} />
-        {snap.ext_change != null && (
-          <Tile label={SESSION_NAME[snap.ext_session ?? "post"]} value={signedMoney(snap.ext_change, cur)}
-                delta={pct(snap.invested_value ? snap.ext_change / snap.invested_value : null)} t={tone(snap.ext_change)}
-                hint="Change of your holdings since the last regular close." />
-        )}
+        <DayTile snap={snap} cur={cur} onOpen={onOpenStock} label={asOf != null ? dayOf(asOf) : undefined} />
+        {snap.ext_change != null && <ExtTile snap={snap} cur={cur} onOpen={onOpenStock} />}
         <PlTile snap={snap} cur={cur} />
         {compactHead ? (
-          <Tile label="Invested" value={money(snap.invested_value, cur)} extra={<span className="tile-cash"> · cash {money(snap.cash_value, cur)}</span>} />
+          <Tile label="Invested" value={money(snap.invested_value, cur)} extra={<span className="tile-cash"><span className="sep"> · </span>cash {money(snap.cash_value, cur)}</span>} />
         ) : (
           <>
             <Tile label="Invested" value={money(snap.invested_value, cur)} />
@@ -260,10 +255,99 @@ function MarketLine({ m }: { m: NonNullable<Snapshot["market"]> }) {
   );
 }
 
-/** Total P/L: the stocks you hold now plus what your sales made. Hover or tap it for the split and every sale. */
-function PlTile({ snap, cur }: { snap: Snapshot; cur: string }) {
+/** A hero tile that opens a small list under it: hover (mouse) or tap. The list is moved sideways to stay on screen. */
+function PopTile({ label, value, t, delta, dt, note, title, foot, children }: {
+  label: string; value: string; t?: string; delta?: string; dt?: string; note?: string; title: string; foot?: ReactNode; children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState({ left: 0, maxHeight: 400 });
   const id = useId();
+  const tile = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  // Placed before it opens (from the tile and the screen), so it never pushes the page wider (12px from each edge)
+  // and never runs under the phone's bottom bar (its rows scroll instead).
+  const show = (on: boolean) => {
+    const el = tile.current;
+    if (on && el) {
+      const r = el.getBoundingClientRect(), vw = document.documentElement.clientWidth, gap = 12;
+      const w = Math.min(340, vw - 2 * gap);
+      const below = window.innerHeight - r.bottom - 8 - (phoneUi() ? 96 : 16);
+      setPlace({ left: Math.max(gap - r.left, Math.min(0, vw - gap - w - r.left)), maxHeight: Math.max(200, below) });
+    }
+    setOpen(on);
+  };
+  return (
+    <div className="tile pl-tile" ref={tile} onPointerEnter={(e) => { if (e.pointerType === "mouse") show(true); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") show(false); }}
+         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) show(false); }}
+         onKeyDown={(e) => { if (e.key === "Escape" && open) { btn.current?.focus(); show(false); } }}>
+      <button type="button" ref={btn} className="pl-open" aria-expanded={open} aria-controls={id} onClick={() => show(!open)}>
+        <div className="label">{label} <span aria-hidden="true">▾</span></div>
+        <div className={`value ${t ?? ""}`}>{value}</div>
+        {delta && <div className={`delta ${dt ?? t ?? ""}`}>{delta}</div>}
+      </button>
+      {note && <div className="muted small">{note}</div>}
+      {open && (
+        <div className="pl-pop" id={id} style={{ left: place.left, maxHeight: place.maxHeight, width: "min(340px, calc(100vw - 24px))" }} role="region" aria-label={title}>
+          <div className="pl-h">{title}</div>
+          {children}
+          {foot && <div className="muted small pl-foot">{foot}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One stock's line in a tile's list; a tap opens the stock. */
+function PopRow({ h, amount, sub, cur, onOpen }: { h: Holding; amount: number | null | undefined; sub: ReactNode; cur: string; onOpen?: (t: string) => void }) {
+  const body = <>
+    <span className="pl-tk">{h.ticker}</span>
+    <span className="pl-num"><span className={tone(amount)}>{amount == null ? "—" : signedMoney(amount, cur)}</span> <span className="muted small">{sub}</span></span>
+  </>;
+  return onOpen ? <button type="button" className="pl-row sub pl-link" onClick={() => onOpen(h.ticker)}>{body}</button>
+                : <div className="pl-row sub">{body}</div>;
+}
+
+const byMove = (f: (h: Holding) => number | null | undefined) => (a: Holding, b: Holding) => Math.abs(f(b) ?? 0) - Math.abs(f(a) ?? 0);
+
+/** Today (or the last session): what each stock added or took away. */
+function DayTile({ snap, cur, onOpen, label: fixed }: { snap: Snapshot; cur: string; onOpen?: (t: string) => void; label?: string }) {
+  const label = fixed ?? (!snap.market || snap.market.state === "open" ? "Today" : "Last session");
+  const rows = snap.holdings.filter((h) => h.day_change != null).sort(byMove((h) => h.day_change));
+  if (!rows.length) return <Tile label={label} value={signedMoney(snap.day_change, cur)} delta={pct(snap.day_change_pct)} t={tone(snap.day_change)} />;
+  const rest = snap.day_change - rows.reduce((a, h) => a + (h.day_change ?? 0), 0);  // shares sold today
+  return (
+    <PopTile label={label} value={signedMoney(snap.day_change, cur)} t={tone(snap.day_change)} delta={pct(snap.day_change_pct)}
+             title={`${label}, stock by stock`} foot="Each stock since its last close (or since you bought it, for shares bought today).">
+      <div className="pl-sales">
+        {rows.map((h) => <PopRow key={h.ticker} h={h} amount={h.day_change} sub={pct(h.day_change_pct ?? h.change_pct)} cur={cur} onOpen={onOpen} />)}
+        {Math.abs(rest) >= 0.005 && <div className="pl-row sub"><span>Shares sold today</span><span className={tone(rest)}>{signedMoney(rest, cur)}</span></div>}
+      </div>
+      <div className="pl-row total"><b>Total</b><b className={tone(snap.day_change)}>{signedMoney(snap.day_change, cur)}</b></div>
+    </PopTile>
+  );
+}
+
+/** Pre-market / after hours / night: each stock's move since the regular close. */
+function ExtTile({ snap, cur, onOpen }: { snap: Snapshot; cur: string; onOpen?: (t: string) => void }) {
+  const label = SESSION_NAME[snap.ext_session ?? "post"];
+  const ext = snap.ext_change ?? 0;
+  const eligible = snap.holdings.filter((h) => h.market_state ? h.market_state !== "24h" && h.kind !== "crypto" : h.ext_change != null);
+  const traded = eligible.filter((h) => h.ext_change != null).sort(byMove((h) => h.ext_change));
+  const quiet = eligible.filter((h) => h.ext_change == null);
+  return (
+    <PopTile label={label} value={signedMoney(ext, cur)} t={tone(ext)} delta={pct(snap.invested_value ? ext / snap.invested_value : null)}
+             title={`${label}, stock by stock`} foot="Each stock since the last regular close.">
+      <div className="pl-sales">
+        {traded.map((h) => <PopRow key={h.ticker} h={h} amount={h.ext_change} sub={pct(h.ext_change_pct)} cur={cur} onOpen={onOpen} />)}
+        {quiet.map((h) => <PopRow key={h.ticker} h={h} amount={null} sub="no trades yet" cur={cur} onOpen={onOpen} />)}
+      </div>
+      <div className="pl-row total"><b>Total</b><b className={tone(ext)}>{signedMoney(ext, cur)}</b></div>
+    </PopTile>
+  );
+}
+
+/** Total P/L: the stocks you hold now plus what your sales made. */
+function PlTile({ snap, cur }: { snap: Snapshot; cur: string }) {
   const sales = snap.sales ?? [];
   const sold = snap.sales_pl ?? null;
   const total = snap.total_pl == null && sold == null ? null : (snap.total_pl ?? 0) + (sold ?? 0);
@@ -273,33 +357,20 @@ function PlTile({ snap, cur }: { snap: Snapshot; cur: string }) {
                  hint="Value now minus what you paid for the shares you hold (holdings with a buy price)." />;
   }
   return (
-    <div className="tile pl-tile" onPointerEnter={(e) => { if (e.pointerType === "mouse") setOpen(true); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") setOpen(false); }}
-         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false); }}
-         onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
-      <button type="button" className="pl-open" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
-        <div className="label">Total P/L <span aria-hidden="true">▾</span></div>
-        <div className={`value ${tone(total)}`}>{signedMoney(total, cur)}</div>
-        {snap.total_pl_pct != null && <div className={`delta ${tone(snap.total_pl)}`}>{pct(snap.total_pl_pct)}</div>}
-      </button>
-      {note && <div className="muted small">{note}</div>}
-      {open && (
-        <div className="pl-pop" id={id} role="region" aria-label="Total P/L split">
-          <div className="pl-h">Total profit / loss</div>
-          <div className="pl-row"><span>Stocks you hold now</span><span><span className={tone(snap.total_pl)}>{signedMoney(snap.total_pl, cur)}</span>{snap.total_pl_pct != null && <span className="muted small"> {pct(snap.total_pl_pct)}</span>}</span></div>
-          <div className="pl-row"><span>From sales</span><span className={tone(sold)}>{signedMoney(sold, cur)}</span></div>
-          <div className="pl-sales">
-            {sales.map((x, i) => (
-              <div className="pl-row sub" key={`${x.ticker}-${x.date}-${i}`}>
-                <span>{x.ticker} · sold {shortDay(x.date, true)}</span>
-                <span className={tone(x.profit)}>{x.profit == null ? "no buy price" : signedMoney(x.profit, cur)}</span>
-              </div>
-            ))}
+    <PopTile label="Total P/L" value={signedMoney(total, cur)} t={tone(total)} delta={snap.total_pl_pct != null ? pct(snap.total_pl_pct) : undefined}
+             dt={tone(snap.total_pl)} note={note} title="Total profit / loss" foot="A sale's profit: the sale price minus what you paid on average, minus fees.">
+      <div className="pl-row"><span>Stocks you hold now</span><span><span className={tone(snap.total_pl)}>{signedMoney(snap.total_pl, cur)}</span>{snap.total_pl_pct != null && <span className="muted small"> {pct(snap.total_pl_pct)}</span>}</span></div>
+      <div className="pl-row"><span>From sales</span><span className={tone(sold)}>{signedMoney(sold, cur)}</span></div>
+      <div className="pl-sales">
+        {sales.map((x, i) => (
+          <div className="pl-row sub" key={`${x.ticker}-${x.date}-${i}`}>
+            <span className="pl-lbl">{x.ticker} · sold {shortDay(x.date, true)}</span>
+            <span className={`pl-num ${tone(x.profit)}`}>{x.profit == null ? "no buy price" : signedMoney(x.profit, cur)}</span>
           </div>
-          <div className="pl-row total"><b>Total</b><b className={tone(total)}>{signedMoney(total, cur)}</b></div>
-          <div className="muted small">A sale's profit: the sale price minus what you paid on average, minus fees.</div>
-        </div>
-      )}
-    </div>
+        ))}
+      </div>
+      <div className="pl-row total"><b>Total</b><b className={tone(total)}>{signedMoney(total, cur)}</b></div>
+    </PopTile>
   );
 }
 
