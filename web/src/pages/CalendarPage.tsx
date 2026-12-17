@@ -15,7 +15,10 @@ function shift(month: string, n: number): string {
   const k = +month.slice(0, 4) * 12 + (+month.slice(5, 7) - 1) + n;
   return `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, "0")}`;
 }
-const monthName = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short" }).format(new Date(`${iso}-01T00:00:00Z`));
+const monthName = (iso: string) => {
+  const d = new Date(`${iso}-01T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? iso : new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short" }).format(d);  // an odd period stays as written
+};
 
 export function CalendarPage({ holdings, onBack, onOpenStock }: { holdings: Holding[]; onBack: () => void; onOpenStock: (t: string) => void }) {
   const today = localDay();

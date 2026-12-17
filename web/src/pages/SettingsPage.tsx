@@ -142,7 +142,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
             <select id={`${f}-cur`} value={s.base_currency} onChange={(e) => setS({ ...s, base_currency: e.target.value })}>
               {["USD", "ILS", "EUR", "GBP", "CAD", "JPY", "CHF", "AUD"].map((c) => <option key={c}>{c}</option>)}
             </select></div>
-          <div className="field"><label htmlFor={`${f}-refresh`}>Price refresh (seconds, min 15)</label>
+          <div className="field"><label htmlFor={`${f}-refresh`}>Refresh (seconds, min 15)</label>
             <input id={`${f}-refresh`} inputMode="numeric" value={s.refresh_seconds} onChange={(e) => setS({ ...s, refresh_seconds: Number(e.target.value) })} /></div>
         </div>
         {!phoneUi() && <div className="field"><label>Appearance</label>      {/* the phone opens it from its Look tile */}
