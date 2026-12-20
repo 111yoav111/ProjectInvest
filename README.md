@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/readme/hero-pc.webp" alt="ProjectInvest on the PC and on a phone" width="100%">
+https://github.com/user-attachments/assets/88b5d1bb-9461-44d8-a88c-dc3731d23142
 
 <a href="#quick-start"><img src="docs/readme/btn-linux.png" alt="Linux and macOS: python3 start.py" height="52"></a>
 <a href="docs/GUIDE.md#on-windows"><img src="docs/readme/btn-windows.png" alt="Windows: py start.py" height="52"></a>
