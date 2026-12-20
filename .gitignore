@@ -2,7 +2,6 @@
 data/
 .env
 .env.*
-!.env.example
 secrets/
 .inbox/
 *.pem
@@ -20,7 +19,6 @@ dist/
 # ---- node / web ----
 node_modules/
 
-
 # ---- editors / OS ----
 .idea/
 .vscode/
@@ -28,7 +26,6 @@ node_modules/
 *.swp
 .claude/settings.local.json
 *.tsbuildinfo
-
 
 # ---- AI assistant notes: kept on this computer only ----
 CLAUDE.md
