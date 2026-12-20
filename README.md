@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/readme/hero-phone.webp" alt="ProjectInvest on Android: a stock page, the portfolio and the Timing page" width="100%">
+https://github.com/user-attachments/assets/88b5d1bb-9461-44d8-a88c-dc3731d23142
 
 <img src="https://img.shields.io/badge/Android-7%2B-199e70?style=flat-square&labelColor=1a1a19&logo=android&logoColor=white" alt="Android 7 or newer">
 
