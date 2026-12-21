@@ -68,11 +68,20 @@ export function signedShort(v: number | null | undefined, cur = "USD"): string {
   return (v >= 0.005 ? "+" : v <= -0.005 ? "−" : "") + s;
 }
 
+/** A share as a percent. `signed` adds "+" to a positive one; a negative one ALWAYS keeps its "−" (a −131.6% operating
+ *  margin must never read 131.6%). A value that rounds to zero has no sign ("−0.00%" reads wrong). */
 export function pct(v: number | null | undefined, signed = true, digits = 2): string {
   if (v == null || !isFinite(v)) return "—";
   const n = (Math.abs(v) * 100).toFixed(digits), s = n + "%";
-  if (!signed || Number(n) === 0) return s;          // a move that rounds to 0.00% has no sign ("−0.00%" reads wrong)
-  return (v > 0 ? "+" : "−") + s;
+  if (Number(n) === 0) return s;
+  return v < 0 ? "−" + s : signed ? "+" + s : s;
+}
+
+/** A dollar amount in short form ("$1.2B", "$450K", "−$3.4M"): the minus goes before the "$". */
+export function usdShort(v: number, digits = 1): string {
+  const a = Math.abs(v), sign = v < 0 ? "−" : "";
+  const body = a >= 1e9 ? `${(a / 1e9).toFixed(digits)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(digits)}M` : a >= 1e3 ? `${Math.round(a / 1e3)}K` : `${Math.round(a)}`;
+  return `${sign}$${body}`;
 }
 
 /** Share counts reveal position size: hidden with the amounts. */
