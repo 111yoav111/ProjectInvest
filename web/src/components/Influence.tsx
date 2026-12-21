@@ -3,11 +3,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type GovContracts, type LobbyingAnswer } from "../api";
 import { extLink } from "../safe";
+import { usdShort } from "../format";
 
-const usd = (v: number) => {
-  const a = Math.abs(v);
-  return a >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : a >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : a >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v)}`;
-};
+const usd = (v: number) => usdShort(v);
 const agency = (n: string) => n.replace(/^Department of (the )?/, "").replace("National Aeronautics and Space Administration", "NASA")
   .replace("General Services Administration", "GSA");
 const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" });

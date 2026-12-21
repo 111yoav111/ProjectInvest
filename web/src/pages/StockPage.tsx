@@ -342,8 +342,8 @@ function Analysis({ d, cur }: { d: StockDetail; cur: string }) {
           <div className="an-head">Financial health</div>
           <div className="kv">
             {f!.rev_growth != null && <KV k="Revenue growth (y/y)" v={pct(f!.rev_growth, true, 1)} t={tone(f!.rev_growth)} />}
-            {f!.op_margin != null && <KV k="Operating margin" v={pct(f!.op_margin, false, 1)} />}
-            {f!.net_margin != null && <KV k="Net margin" v={pct(f!.net_margin, false, 1)} />}
+            {f!.op_margin != null && <KV k="Operating margin" v={pct(f!.op_margin, false, 1)} t={f!.op_margin < 0 ? "down" : undefined} />}
+            {f!.net_margin != null && <KV k="Net margin" v={pct(f!.net_margin, false, 1)} t={f!.net_margin < 0 ? "down" : undefined} />}
             {f!.debt_to_equity != null && <KV k="Debt / equity" v={`${Math.round(f!.debt_to_equity)}%`} />}
             {f!.free_cash_flow && <KV k="Free cash flow" v={`${cur} ${f!.free_cash_flow}`} />}
           </div>

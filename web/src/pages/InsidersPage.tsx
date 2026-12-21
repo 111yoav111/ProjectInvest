@@ -9,7 +9,7 @@ import { api, getBackend, ServerBackend, type FilingLink, type InsidersCompany, 
 import { TickerInput } from "../components/Modals";
 import { Investor, Investors, PersonPie, Whales } from "./InsidersWhales";
 import { findInvestors } from "../famousInvestors";
-import { num, pct, tone } from "../format";
+import { num, pct, tone, usdShort } from "../format";
 import { extLink } from "../safe";
 
 type View = { kind: "officials" | "companies" | "uk" | "executive" | "eu" | "whales" | "investors" } | { kind: "person"; name: string } | { kind: "company"; ticker: string }
@@ -23,8 +23,7 @@ const YEARS = Array.from({ length: 6 }, (_, i) => THIS_YEAR - i);
 let chosenYear = THIS_YEAR;              // survives moving between Insiders routes (member, company, back)
 
 const usd = (v: number | null | undefined, compact = true) => v == null ? "—"
-  : compact && Math.abs(v) >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : compact && Math.abs(v) >= 1e6 ? `$${(v / 1e6).toFixed(1)}M`
-  : compact && Math.abs(v) >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${num(Math.round(v))}`;
+  : compact ? usdShort(v) : `${v < 0 ? "−" : ""}$${num(Math.round(Math.abs(v)))}`;
 const range = (t: OfficialTrade) => t.amount_min && t.amount_max ? `${usd(t.amount_min)}–${usd(t.amount_max)}` : t.amount_min ? usd(t.amount_min) : t.amount;
 const gap = (t: OfficialTrade) => { const d = Math.round((Date.parse(t.notified) - Date.parse(t.date)) / 864e5); return t.date_suspect || !Number.isFinite(d) || d < 0 ? "" : `${d} d`; };
 /** A filed day as written ("2026-03-14") in a <time> element; only a real YYYY-MM-DD gets the machine-readable datetime. */

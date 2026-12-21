@@ -9,8 +9,11 @@ import { extLink } from "../safe";
 import { num, shortDay } from "../format";
 
 const short = (x: number, unit: string) => `$${x >= 100 ? Math.round(x) : x.toFixed(1).replace(/\.0$/, "")}${unit}`;
-const money = (v: number | null | undefined) => v == null ? "—" : Math.abs(v) >= 1e9 ? short(v / 1e9, "B")
-  : Math.abs(v) >= 1e6 ? short(v / 1e6, "M") : Math.abs(v) >= 1e3 ? `$${Math.round(v / 1e3)}K` : `$${Math.round(v)}`;
+const money = (v: number | null | undefined) => {
+  if (v == null) return "—";
+  const a = Math.abs(v), sign = v < 0 ? "−" : "";
+  return sign + (a >= 1e9 ? short(a / 1e9, "B") : a >= 1e6 ? short(a / 1e6, "M") : a >= 1e3 ? `$${Math.round(a / 1e3)}K` : `$${Math.round(a)}`);
+};
 const clock = (s: number) => new Date(s * 1000).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
 /** A filing day ("YYYY-MM-DD") as "Nov 5" in a <time> element, so the exact date stays machine-readable. */
 const Day = ({ d, year = false }: { d: string | null | undefined; year?: boolean }) => (d ? <time dateTime={d}>{shortDay(d, year)}</time> : null);

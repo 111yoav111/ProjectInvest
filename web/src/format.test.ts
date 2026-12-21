@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { axisDate, normalizeRange, spanDays } from "./format";
+import { axisDate, normalizeRange, spanDays, usdShort } from "./format";
 
 describe("chart ranges and date labels", () => {
   it("reads typed spans the way people write them", () => {
@@ -81,5 +81,20 @@ describe("pct", () => {
     expect(pct(-0.0123)).toBe("−1.23%");
     expect(pct(-0.00001)).toBe("0.00%");
     expect(pct(0)).toBe("0.00%");
+  });
+  it("never drops the minus of a negative share, even unsigned (a loss-making company's margins)", () => {
+    expect(pct(-1.316, false, 1)).toBe("−131.6%");
+    expect(pct(-1.938, false, 1)).toBe("−193.8%");
+    expect(pct(0.212, false, 1)).toBe("21.2%");
+    expect(pct(-0.0004, false, 1)).toBe("0.0%");
+  });
+});
+
+describe("usdShort", () => {
+  it("puts the minus before the dollar sign", () => {
+    expect(usdShort(1_234_000_000)).toBe("$1.2B");
+    expect(usdShort(-3_400_000)).toBe("−$3.4M");
+    expect(usdShort(-450_000)).toBe("−$450K");
+    expect(usdShort(-12)).toBe("−$12");
   });
 });
