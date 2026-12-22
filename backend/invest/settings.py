@@ -78,6 +78,29 @@ def _merge(base: dict, over: dict) -> dict:
     return out
 
 
+_CLAUDE_NAME = re.compile(r"(?:claude-)?(opus|sonnet|haiku|fable|mythos)-?(\d)(?:[.-](\d))?")
+
+
+def model_name(pid: str, name: str) -> str:
+    """A model name as people write it ("Opus 5.6", "GPT 5 mini") -> as the provider takes it (claude-opus-5-6, gpt-5-mini).
+    Ollama's names are the user's own: kept as typed."""
+    n = name.strip()
+    if pid == "ollama" or not n:
+        return n
+    n = re.sub(r"[\s_]+", "-", n.lower())
+    m = _CLAUDE_NAME.fullmatch(n) if pid in ("claude", "anthropic_api") else None
+    return "-".join(["claude", *(g for g in m.groups() if g)]) if m else n
+
+
+def _clean_models(agent: dict) -> None:
+    """Model names in a settings change, written the way their provider takes them."""
+    for pid, v in (agent.get("mode_models") or {}).items() if isinstance(agent.get("mode_models"), dict) else ():
+        if isinstance(v, dict):
+            v.update({m: model_name(pid, x) for m, x in v.items() if isinstance(x, str)})
+    if isinstance(agent.get("models"), dict):
+        agent["models"].update({pid: model_name(pid, x) for pid, x in agent["models"].items() if isinstance(x, str)})
+
+
 MASK = "••••"
 
 
@@ -111,6 +134,9 @@ def _finite(v, path="settings") -> None:
 
 def update_settings(db: DB, patch: dict) -> dict:
     _finite(patch)
+    patch = copy.deepcopy(patch or {})
+    if isinstance(patch.get("agent"), dict):
+        _clean_models(patch["agent"])
     # a key shown masked and sent back unchanged keeps the saved one
     keys = ((patch or {}).get("agent") or {}).get("keys")
     if isinstance(keys, dict):

@@ -92,6 +92,8 @@ def _company(ticker: str, settings: Optional[dict] = None) -> dict:
         out["insider_summary"] = _summary(rows)
         out["insider_source"] = "SEC Form 4 (official)"
         out["sources"]["sec"] = s["source"]
+        if s.get("cut"):
+            out["gaps"].append(f"Only the newest {s['filings']} SEC Form 4 filings were read (back to {s['cut']}): the 12-month totals are incomplete.")
         if s.get("failed"):
             out["gaps"].append(f"{s['failed']} of the latest {s['filings']} SEC Form 4 filings could not be read (asked again soon).")
     except sec.NeedsContact:
@@ -118,7 +120,7 @@ def _yahoo(ticker: str) -> dict:
     if hit and time.time() - hit[0] < CO_TTL:
         return copy.deepcopy(hit[1])
     out = _yahoo_fetch(ticker)
-    if out.get("insider_trades") or out.get("institutions"):
+    if not out["gaps"] and (out.get("insider_trades") or out.get("institutions")):   # an incomplete answer is asked again
         _hits[ticker] = (time.time(), copy.deepcopy(out))
     return out
 

@@ -12,7 +12,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from .prices import confirm_pe, confirm_yield, normalize_currency, unit_fix, us_extended_eligible, us_market_state
+from .prices import confirm_pe, confirm_yield, normalize_currency, one_currency, unit_fix, us_extended_eligible, us_market_state
 
 log = logging.getLogger("invest.stock")
 
@@ -109,6 +109,7 @@ def detail(ticker: str, quotes) -> dict:
              "dayHigh": m["day_high"], "dayLow": m["day_low"], "volume": m["volume"], "regularMarketPrice": m["price"],
              "previousClose": m["prev_close"], "regularMarketTime": m["time"]}
         gaps.append("Company details, ratios and analyst data did not load from Yahoo this time; prices and news are shown.")
+    i = one_currency(i)                          # no ratio computed across two currencies
     f_mix = ex.submit(mix_or_none) if i.get("quoteType") == "EQUITY" else None
     ex.shutdown(wait=False)
     cur_raw = i.get("currency")
@@ -266,14 +267,10 @@ def series(ticker: str, rng: str) -> dict:
         df = df.loc[clean.index]
         df["Close"] = clean
     pts = []
-    reg_start, reg_end = None, None
     # Regular session = 09:30-16:00 exchange time for US stocks/ETFs: mark bars outside it. Other listings
     # (London, Tel Aviv, crypto) keep other hours or trade around the clock, so nothing is marked for them.
-    if rng == "1D" and us_extended_eligible(ticker):
-        idx = df.index
-        reg = idx[(idx.hour * 60 + idx.minute >= 570) & (idx.hour * 60 + idx.minute < 960)]
-        if len(reg):
-            reg_start, reg_end = reg[0].timestamp(), reg[-1].timestamp() + 300
+    # By each bar's own clock: before the open there is no regular bar yet, and all of them are pre-market.
+    mark = rng == "1D" and us_extended_eligible(ticker)
     for ts, row in df.iterrows():
         c = _f(row["Close"])
         if c is None:
@@ -282,7 +279,7 @@ def series(ticker: str, rng: str) -> dict:
         if cut is not None and t_ < cut:
             continue
         p = {"t": t_, "p": c / div}
-        if reg_start is not None and (t_ < reg_start or t_ >= reg_end):
+        if mark and not 570 <= ts.hour * 60 + ts.minute < 960:
             p["ext"] = True
         pts.append(p)
     prev = None
@@ -417,6 +414,15 @@ def ohlc(ticker: str, interval: str = "1d", rng: str = "1Y") -> dict:
     ts, o, h, l_, c, v = ts[order], o[order], h[order], l_[order], c[order], v[order]
     last = np.append(ts[1:] != ts[:-1], True)               # the last of each run of equal times wins
     ts, o, h, l_, c, v = (x[last][-OHLC_MAX_BARS:] for x in (ts, o, h, l_, c, v))
+    if interval in ("1d", "1wk", "1mo"):                    # Yahoo's units mistakes, as on the simple chart (drop_bad_prints)
+        from .prices import drop_bad_prints
+        k = (drop_bad_prints(pd.Series(c)).reindex(range(len(c))) / c).to_numpy()
+        g = np.isfinite(k)
+        if g.any():
+            ts, v, k = ts[g], v[g], k[g]
+            o, h, l_, c = (x[g] * k for x in (o, h, l_, c))
+        hi, lo = np.maximum(o, c), np.minimum(o, c)         # a wick over 4x the bar's own body is the same mistake
+        h, l_ = np.where(h > 4 * hi, hi, h), np.where(l_ < lo / 4, lo, l_)
     nd = 4 if float(np.nanmedian(np.abs(c))) / div >= 1 else 8
     rnd = lambda x: np.round(x / div, nd).tolist()            # noqa: E731
     bars = {"t": ts.astype(np.int64).tolist(), "o": rnd(o), "h": rnd(h), "l": rnd(l_), "c": rnd(c),
@@ -438,17 +444,27 @@ def ohlc(ticker: str, interval: str = "1d", rng: str = "1Y") -> dict:
            "prev_close": prev, "fetched_at": time.time()}
 
 
-_earn_cache: dict[str, tuple[float, dict]] = {}
+_earn_cache: dict[tuple[str, dt.date], tuple[float, dict]] = {}      # (until, answer) per ticker and day
+CAL_TTL, CAL_TTL_FAILED = 6 * 3600, 300                 # an answer Yahoo failed to give is asked again in 5 minutes
+
+
+def _keep(cache: dict, key: tuple[str, dt.date], out: dict) -> dict:
+    now = time.time()
+    for k in [k for k, (until, _) in cache.items() if until < now]:
+        cache.pop(k, None)
+    cache[key] = (now + (CAL_TTL_FAILED if out.get("failed") else CAL_TTL), out)
+    return out
 
 
 def earnings(ticker: str, today: Optional[dt.date] = None) -> dict:
     """Past and next earnings dates for the chart page: {"dates": ["YYYY-MM-DD", ...] (oldest first), "next": date or
     None, "in_days": int or None}. From Yahoo through yfinance; kept in memory for 6 hours (never on disk)."""
-    hit = _earn_cache.get(ticker)
-    if hit and time.time() - hit[0] < 6 * 3600:
+    today = today or dt.date.today()
+    hit = _earn_cache.get((ticker, today))
+    if hit and time.time() < hit[0]:
         return hit[1]
     import yfinance as yf
-    today = today or dt.date.today()
+    failed = False
     t = yf.Ticker(ticker)
     days: set[dt.date] = set()
     try:
@@ -457,38 +473,41 @@ def earnings(ticker: str, today: Optional[dt.date] = None) -> dict:
             days.add(pd.Timestamp(ts).date())
     except Exception as e:                      # not every listing has earnings (ETFs, crypto)
         log.info("earnings dates for %s: %s", ticker, e)
+        failed = not isinstance(e, KeyError)     # KeyError: Yahoo answered, there are none
     try:
         cal = t.calendar
         for d in ((cal or {}).get("Earnings Date") or []) if isinstance(cal, dict) else []:
             days.add(pd.Timestamp(d).date())
     except Exception as e:
         log.info("earnings calendar for %s: %s", ticker, e)
+        failed = failed or not isinstance(e, KeyError)
     dates = sorted(days)
     nxt = next((d for d in dates if d >= today), None)
     out = {"ticker": ticker, "dates": [d.isoformat() for d in dates], "next": nxt.isoformat() if nxt else None,
-           "in_days": (nxt - today).days if nxt else None}
-    _earn_cache[ticker] = (time.time(), out)
-    return out
+           "in_days": (nxt - today).days if nxt else None, **({"failed": True} if failed else {})}
+    return _keep(_earn_cache, (ticker, today), out)
 
 
-_cal_cache: dict[str, tuple[float, dict]] = {}
+_cal_cache: dict[tuple[str, dt.date], tuple[float, dict]] = {}
 
 
 def calendar(ticker: str, today: Optional[dt.date] = None) -> dict:
     """The stock page's calendar: the next and the last earnings day, and the dividend (yield, yearly amount, ex-date,
     pay date, last payment). {"earnings": {"next", "in_days", "last"}, "dividends": {...} or None (no dividend)}.
     From Yahoo through yfinance; kept in memory for 6 hours (never on disk)."""
-    hit = _cal_cache.get(ticker)
-    if hit and time.time() - hit[0] < 6 * 3600:
+    today = today or dt.date.today()
+    hit = _cal_cache.get((ticker, today))
+    if hit and time.time() < hit[0]:
         return hit[1]
     import yfinance as yf
-    today = today or dt.date.today()
     e = earnings(ticker, today)
+    failed = bool(e.get("failed"))
     past = [d for d in e["dates"] if d < today.isoformat()]
     try:
         i = yf.Ticker(ticker).info or {}
     except Exception as ex:                      # the dividend part is optional
         log.info("calendar info for %s: %s", ticker, ex)
+        failed = True
         i = {}
     div = 100.0 if i.get("currency") in ("ILA", "GBp", "GBX", "ZAc") else 1.0     # amounts in major units (ILS, GBP)
 
@@ -506,9 +525,8 @@ def calendar(ticker: str, today: Optional[dt.date] = None) -> dict:
                      "pay_date": day("dividendDate"),
                      "last": {"date": day("lastDividendDate"), "amount": last_v / div} if last_v else None}
     out = {"ticker": ticker, "earnings": {"next": e["next"], "in_days": e["in_days"], "last": past[-1] if past else None},
-           "dividends": dividends}
-    _cal_cache[ticker] = (time.time(), out)
-    return out
+           "dividends": dividends, **({"failed": True} if failed else {})}
+    return _keep(_cal_cache, (ticker, today), out)
 
 
 def _big(x) -> Optional[str]:

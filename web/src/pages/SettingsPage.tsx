@@ -36,7 +36,11 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
     try {
       const profile = { ...P, configured: !!(P.risk_tolerance && P.horizon) };
       await onSave({ base_currency: s.base_currency, refresh_seconds: Number(s.refresh_seconds), layout: s.layout,
-                     profile, scans: s.scans, agent: s.agent, ...(pc ? { sources: src } : {}) });
+                     profile, scans: s.scans,
+                     // only this form's own fields: the AI, its models and keys save by themselves (AiConnect),
+                     // and sending the copy from when the page opened would undo them
+                     agent: { allow_portfolio_edits: s.agent.allow_portfolio_edits, web_chat: s.agent.web_chat },
+                     ...(pc ? { sources: src } : {}) });
       setDirty(false);
       setMsg("Saved.");
       setTimeout(() => setMsg(null), 2000);

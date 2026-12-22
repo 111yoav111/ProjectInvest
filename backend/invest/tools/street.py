@@ -32,7 +32,7 @@ def judge(trend: Any, revs: Any, est: Any, targets: dict, n_opinions: Optional[i
 
 def street(ticker: str) -> dict:
     from .fresh import _ny
-    from .yahoo import FRESH, _info, _t
+    from .yahoo import FRESH, _info, _t, targets
     t = _t(ticker)
     asof = _ny().date().isoformat()
 
@@ -42,8 +42,9 @@ def street(ticker: str) -> dict:
         except Exception:
             return None
     try:
-        n = _info(ticker, FRESH).get("numberOfAnalystOpinions")
+        i = _info(ticker, FRESH)
     except Exception:
-        n = None
-    j = judge(get("eps_trend"), get("eps_revisions"), get("earnings_estimate"), get("analyst_price_targets") or {}, n, asof)
+        i = {}
+    n = i.get("numberOfAnalystOpinions")
+    j = judge(get("eps_trend"), get("eps_revisions"), get("earnings_estimate"), targets(t, i), n, asof)
     return clean({"t": ticker, **j, "src": [yahoo_url(ticker, "analysis")]})

@@ -93,6 +93,20 @@ UNIT_JUMP = (80.0, 125.0)  # a day-to-day jump of about 100x is a units mix-up (
 UNIT_RUN_MAX = 1500        # ... when it jumps back by about 100x within this many bars: the run between is rescaled
 
 
+def one_currency(i: dict) -> dict:
+    """Yahoo's snapshot without the ratios it computed across two currencies (a price in shekels over sales in dollars:
+    Teva in Tel Aviv, a price in dollars over sales in Taiwan dollars: TSM). They are wrong, so they are left out, never
+    shown. A US listing's forward P/E stays: its estimates are per ADR in dollars."""
+    fin = i.get("financialCurrency")
+    cur = normalize_currency(i["currency"], None)[0] if i.get("currency") else None
+    if not fin or not cur or fin == cur:
+        return i
+    out = {**i, "priceToSalesTrailing12Months": None, "enterpriseToEbitda": None, "enterpriseToRevenue": None, "priceToBook": None}
+    if cur != "USD":
+        out["forwardPE"] = None
+    return out
+
+
 def drop_bad_prints(s: pd.Series) -> pd.Series:
     """Yahoo's units mistakes, cleaned before anything is drawn or added up. Two kinds, both seen on ESLT.TA:
     - a run of days priced 100x off (14 Mar 2011 to Dec 2012: 1,918,000 where the days around say 19,000): a jump of
@@ -609,6 +623,7 @@ class QuoteCache:
         self.ttl = ttl
         self.night = night          # optional night-session prices (alpaca.Night): asked only when Yahoo has none
         self._q: dict[str, Quote] = {}
+        self._miss: dict[str, float] = {}           # a symbol whose last fetch failed -> not asked again before this time
         self._lock = threading.Lock()
         self._inflight: dict[str, threading.Event] = {}               # ticker -> set when its fetch has ended
         self._ext: dict[str, tuple[float, Optional[dict]]] = {}     # last pre/after-hours trade per ticker
@@ -616,11 +631,16 @@ class QuoteCache:
         self._splits_unread: set[str] = set()       # never read since the app started: "no splits" is only a guess
         self._divs: dict[str, tuple[float, Optional[tuple[str, list[tuple[str, float]]]]]] = {}   # (until, (currency, dividends) or None: failed)
 
-    def get(self, tickers: list[str], force: bool = False) -> dict[str, Quote]:
+    MISS_UNKNOWN, MISS_FAILED = 300.0, 20.0
+
+    def get(self, tickers: list[str], force: bool = False, retry: bool = False) -> dict[str, Quote]:
+        """`retry`: ask again for a symbol that just failed (the user is typing it now). Otherwise a failed one is left
+        alone for a moment (5 minutes when Yahoo does not know it): a delisted holding must not slow every page load."""
         tickers = list(dict.fromkeys(tickers))
         now = time.time()
         with self._lock:
-            need = [t for t in tickers if force or t not in self._q or now - self._q[t].fetched_at > self.ttl]
+            need = [t for t in tickers if force or ((t not in self._q or now - self._q[t].fetched_at > self.ttl)
+                                                    and (retry or now >= self._miss.get(t, 0.0)))]
             waits = {id(e): e for e in (self._inflight.get(t) for t in need) if e is not None}
             mine = [t for t in need if t not in self._inflight]
             done = threading.Event()
@@ -631,6 +651,13 @@ class QuoteCache:
                 fresh = self._fetch(mine)
                 with self._lock:
                     self._q.update(fresh)
+                    errs = getattr(self.provider, "errors", None) or {}
+                    for t in mine:
+                        if t in fresh:
+                            self._miss.pop(t, None)
+                        else:
+                            unknown = "no such symbol" in str(errs.get(t, ""))
+                            self._miss[t] = time.time() + (self.MISS_UNKNOWN if unknown else self.MISS_FAILED)
             finally:
                 with self._lock:
                     for t in mine:

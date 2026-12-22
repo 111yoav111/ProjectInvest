@@ -136,8 +136,10 @@ actually had, or today's holdings valued back in time).
     silent connections, and keeps what it gets in memory only. It opens only on a home-network address (10.x,
     172.16–31.x, 192.168.x).
     Both devices must be on the same Wi-Fi. The phone reaches the PC on TCP port 8766 (`INVEST_QR_PORT` changes
-    it): allow it once from your home network in the PC's firewall (the window shows a ready `ufw` line for Linux;
-    Windows asks to allow the app on private networks).
+    it): allow it once from your home network in the PC's firewall (the window shows a ready `ufw` line for Linux,
+    and opens it by itself when ufw is on or nothing arrives; Windows asks to allow the app on private networks). With a
+    VPN or Docker on, the window takes the Wi-Fi or cable address and lets you pick another. In Docker the phone can't
+    reach the app: use Copy backup on the phone and paste it in Import.
 
 There are three ways to enter a holding, and you can mix them per stock:
 
@@ -408,7 +410,11 @@ opens in the browser by itself, Claude and Gemini show the one command to run, a
 link and a paste box. The app never installs or downloads anything: a missing program gets the command to run
 yourself. Ollama is used as it is: the one running on this PC, or on another PC at the address you set under it
 (that Ollama must listen on the network, `OLLAMA_HOST=0.0.0.0`, and allow port 11434), with one of the models it
-already has, picked from its list; "Thinking" lets the model think before it answers (off = `--think=false`). Every choice gets the same advisor
+already has, picked from its list; "Thinking" lets the model think before it answers (off = `--think=false`).
+
+**Model per question** (Settings > Advisor): pick a model for quick asks, the chart, the map and the full scan, or
+"Other…" to type one ("Opus 5.6" is saved as `claude-opus-5-6`). It is saved at once and used from the next question;
+under each answer you see the model that wrote it. Every choice gets the same advisor
 instructions and data tools. Claude Code is limited by its permission list. Codex and Gemini run in their own sandbox
 in the project folder. The tool loop can only run the data tools, read the advisor's files, write report drafts and
 open https pages. API keys are kept in your data folder (or read from `OPENAI_API_KEY` / `GEMINI_API_KEY` /

@@ -11,7 +11,7 @@ import { extLink } from "../safe";
 type Mode = "quick" | "chart" | "map" | "full";
 type Prov = { id: string; name: string; via: string; ready: boolean; reason?: string; installed?: boolean; web_search: boolean; model?: string; signup?: string;
   models?: string[]; address?: string; think?: boolean; ctx?: number;      // Ollama: the models it has, where it answers, thinking on/off
-  mode_models?: Record<Mode, string>; mode_defaults?: Record<Mode, string> };
+  mode_models?: Record<Mode, string>; mode_defaults?: Record<Mode, string>; model_choices?: string[] };
 const MODES: [Mode, string][] = [["quick", "Quick ask"], ["chart", "Chart"], ["map", "Map"], ["full", "Full scan"]];
 type Conn = { state: "ready" | "running" | "done" | "failed" | "terminal" | "manual" | "key" | "none" | "pick" | "offline"; command?: string; link?: string; log?: string; then?: string | null; reason?: string };
 const srv = () => getBackend() as ServerBackend;
@@ -32,14 +32,10 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
   const [active, setActive] = useState("claude");
   const [conn, setConn] = useState<Conn | null>(null);
   const [key, setKey] = useState("");
-  const [model, setModel] = useState("");
   const timer = useRef<number | undefined>(undefined);
-  const modelId = useId();
   const load = useCallback(async () => {
     const r = await srv().req<{ active: string; providers: Prov[] }>("GET", "/api/agents");
     setList(r.providers); setActive(r.active);
-    const me = r.providers.find((p) => p.id === r.active);
-    setModel(me?.model ?? "");
     return r;
   }, []);
   useEffect(() => { load().catch(() => undefined); return () => window.clearTimeout(timer.current); }, [load]);
@@ -73,10 +69,6 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
     if (!key.trim()) return;
     await srv().req("PATCH", "/api/settings", { agent: { keys: { [active]: key.trim() } } });
     setKey(""); setConn({ state: "ready" });
-    await load(); checkChatStatus();
-  };
-  const saveModel = async () => {
-    await srv().req("PATCH", "/api/settings", { agent: { models: { [active]: model.trim() } } });
     await load(); checkChatStatus();
   };
   if (!list) return null;
@@ -124,12 +116,6 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
             <button type="button" className="btn primary" onClick={() => connect(cur.id)}>Connect {cur.name}</button>
           )}
           {!compact && cur.mode_models && cur.id !== "ollama" && <ModeModels key={cur.id} p={cur} onSaved={load} />}
-          {cur.model != null && cur.model !== "" && !compact && cur.id !== "ollama" && (
-            <div className="row" style={{ marginTop: 8 }}>
-              <label htmlFor={modelId} className="small muted" style={{ alignSelf: "center" }}>Model</label>
-              <input id={modelId} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={model} onChange={(e) => setModel(e.target.value)} onBlur={saveModel} style={{ maxWidth: 220 }} />
-            </div>
-          )}
         </div>
       )}
     </div>
@@ -137,25 +123,55 @@ export function AiConnect({ compact = false }: { compact?: boolean }) {
 }
 
 /** Which model answers each kind of question: quick asks and chart sessions on a smaller, faster one, the full scan on
- *  the big one. Empty = the default shown in the box. Saved when a box loses focus. */
+ *  the big one. Picked from a list (or typed under "Other…"), saved at once, and said so: a name the server refuses shows why. */
 function ModeModels({ p, onSaved }: { p: Prov; onSaved: () => Promise<unknown> }) {
   const id = useId();
   const [v, setV] = useState<Record<Mode, string>>(() => ({ quick: "", chart: "", map: "", full: "", ...(saved(p)) }));
-  const save = async (m: Mode) => {
-    await srv().req("PATCH", "/api/settings", { agent: { mode_models: { [p.id]: { [m]: v[m].trim() } } } });
-    await onSaved();
+  const [typing, setTyping] = useState<Partial<Record<Mode, string>>>({});       // "Other…": the name being typed
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const save = async (modes: Mode[], name: string) => {
+    setMsg(null);
+    try {
+      const agent = { mode_models: { [p.id]: Object.fromEntries(modes.map((m) => [m, name.trim()])) },
+        ...(modes.includes("full") ? { models: { [p.id]: "" } } : {}) };         // the one name saved before there was one per question
+      const r = await srv().req<{ agent: { mode_models?: Record<string, Partial<Record<Mode, string>>> } }>("PATCH", "/api/settings", { agent });
+      const got = r.agent.mode_models?.[p.id] ?? {};
+      setV((x) => ({ ...x, ...Object.fromEntries(modes.map((m) => [m, got[m] ?? ""])) }));
+      setTyping((t) => { const n = { ...t }; for (const m of modes) delete n[m]; return n; });
+      const label = modes.length > 1 ? "Every question" : MODES.find(([m]) => m === modes[0])![1];
+      setMsg({ ok: true, text: `Saved. ${label}: ${got[modes[0]] || p.mode_defaults?.[modes[0]] || "the default model"}, from the next question.` });
+      await onSaved();
+    } catch (e) { setMsg({ ok: false, text: `Not saved: ${(e as Error).message}` }); }
   };
+  const choices = p.model_choices ?? [];
   return (
     <fieldset className="ai-modes">
       <legend className="small muted">Model per question</legend>
-      {MODES.map(([m, label]) => (
-        <div key={m} className="ai-mode">
-          <label htmlFor={`${id}-${m}`} className="small muted">{label}</label>
-          <input id={`${id}-${m}`} name={`model-${m}`} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-                 value={v[m]} placeholder={p.mode_defaults?.[m] || (p.id === "ollama" ? (p.model ?? "") : "default")}
-                 onChange={(e) => setV({ ...v, [m]: e.target.value })} onBlur={() => save(m)} />
-        </div>
-      ))}
+      {MODES.map(([m, label]) => {
+        const cur = v[m], t = typing[m];
+        return (
+          <div key={m} className="ai-mode">
+            <label htmlFor={`${id}-${m}`} className="small muted">{label}</label>
+            <select id={`${id}-${m}`} value={t != null ? "\u0000" : cur}
+                    onChange={(e) => (e.target.value === "\u0000" ? setTyping({ ...typing, [m]: cur }) : void save([m], e.target.value))}>
+              <option value="">Default{p.mode_defaults?.[m] ? ` (${p.mode_defaults[m]})` : ""}</option>
+              {[...new Set([...(cur ? [cur] : []), ...choices])].map((c) => <option key={c} value={c}>{c}</option>)}
+              <option value={"\u0000"}>Other…</option>
+            </select>
+            {t != null && (
+              <input aria-label={`${label}: model name`} autoFocus autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                     value={t} placeholder="Model name, then Enter" onChange={(e) => setTyping({ ...typing, [m]: e.target.value })}
+                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void save([m], t); } }}
+                     onBlur={() => { if (t.trim() !== cur) void save([m], t); else setTyping((x) => { const n = { ...x }; delete n[m]; return n; }); }} />
+            )}
+          </div>
+        );
+      })}
+      <div className="ai-modes-foot small">
+        <button type="button" className="link" disabled={!v.full} onClick={() => void save(["quick", "chart", "map", "full"], v.full)}
+                title="Bigger models answer better, but slower, and use more of your plan">Use the full scan's model for everything</button>
+        <span role="status" className={msg ? (msg.ok ? "up" : "down") : "muted"}>{msg?.text ?? "Each answer shows the model that wrote it."}</span>
+      </div>
     </fieldset>
   );
 }

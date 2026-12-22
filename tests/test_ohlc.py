@@ -234,3 +234,12 @@ def test_fast_json_and_its_fallback(monkeypatch):
     monkeypatch.setitem(sys.modules, "orjson", None)           # as if orjson were not installed
     slow = app_mod._dumps(obj)
     assert std.loads(fast) == std.loads(slow) == obj
+
+
+def test_a_bar_priced_100x_off_is_not_drawn(yf):
+    close = np.array([20.0, 20.5, 2050.0, 2060.0, 20.6, 20.7])       # two days in the wrong unit, then back
+    f = frame(6, Open=close, High=close * 1.01, Low=close * 0.99, Close=close)
+    f.iloc[5, f.columns.get_loc("High")] = 2070.0                    # and one day where only the high is wrong
+    yf.df = f
+    r = stock.ohlc("AAPL", "1d", "1Y")
+    assert max(r["bars"]["h"]) < 22 and r["bars"]["c"] == [20.0, 20.5, 20.5, 20.6, 20.6, 20.7]

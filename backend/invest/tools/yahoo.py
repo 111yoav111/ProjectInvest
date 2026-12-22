@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 import pandas as pd
 
-from ..prices import MINOR_UNITS, confirm_pe, confirm_yield, drop_bad_prints, normalize_currency, unit_fix
+from ..prices import MINOR_UNITS, confirm_pe, confirm_yield, drop_bad_prints, normalize_currency, one_currency, unit_fix
 from ._util import big, cached, clean, pct, r, yahoo_url
 
 DAY = 86400
@@ -27,11 +27,12 @@ def _info(ticker: str, ttl_s: float = 6 * 3600) -> dict:
     v = cached(key, ttl_s, fetch)
     # Yahoo sometimes answers with half the snapshot (a price, but no sector, margins or targets): asked again after a
     # minute, never kept for hours.
-    return cached(key, 60, fetch) if _half(v) and ttl_s > 60 else v
+    return one_currency(cached(key, 60, fetch) if _half(v) and ttl_s > 60 else v)
 
 
 def _half(i: dict) -> bool:
-    return i.get("quoteType") == "EQUITY" and not any(i.get(k) for k in ("sector", "financialCurrency", "totalRevenue"))
+    # refused: {"trailingPegRatio": None} and nothing else; half: a stock without its business figures
+    return not i.get("quoteType") or i.get("quoteType") == "EQUITY" and not any(i.get(k) for k in ("sector", "financialCurrency", "totalRevenue"))
 
 
 FRESH = 15 * 60
@@ -41,6 +42,19 @@ def _minor_div(cur_raw: Optional[str]) -> float:
     """Tel Aviv quotes in agorot, London often in pence: Yahoo's raw prices / this = ILS / GBP,
     the unit `quote` uses (same rule as stock.detail)."""
     return MINOR_UNITS[cur_raw][1] if cur_raw in MINOR_UNITS else 1.0
+
+
+def _fund(ticker: str, i: dict) -> Optional[dict]:
+    """What an ETF or fund costs, how big it is and its largest holdings (None for anything else)."""
+    if i.get("quoteType") not in ("ETF", "MUTUALFUND"):
+        return None
+    top = None
+    try:
+        h = _t(ticker).funds_data.top_holdings
+        top = [[str(s), str(x.get("Name") or ""), pct(x.get("Holding Percent"))] for s, x in h.head(10).iterrows()]
+    except Exception:                                   # not every fund lists them
+        pass
+    return {"cost_pct_year": r(i.get("netExpenseRatio"), 2), "assets": big(i.get("totalAssets")), "category": i.get("category"), "top": top}
 
 
 # --------------------------------------------------------------------------- #2
@@ -56,7 +70,7 @@ def company(ticker: str) -> dict:
     return clean({
         "ticker": ticker, "name": i.get("longName") or i.get("shortName"), "type": i.get("quoteType"),
         "sector": i.get("sector"), "industry": i.get("industry"), "country": i.get("country"),
-        "exchange": i.get("exchange"), "currency": cur, "employees": i.get("fullTimeEmployees"),
+        "exchange": i.get("exchange"), "currency": cur, "fin_currency": i.get("financialCurrency"), "fund": _fund(ticker, i), "employees": i.get("fullTimeEmployees"),
         "website": i.get("website"),
         "about": desc[:420] + ("…" if len(desc) > 420 else ""),
         "market_cap": big(i.get("marketCap")),
@@ -83,6 +97,18 @@ def company(ticker: str) -> dict:
 
 
 # --------------------------------------------------------------------------- #3
+def targets(t: Any, i: dict) -> dict:
+    """Analysts' price targets: Yahoo's own block, or the same figures from the snapshot when that block did not load."""
+    try:
+        pt = t.analyst_price_targets or {}
+    except Exception:
+        pt = {}
+    if pt.get("mean"):
+        return pt
+    got = {k: i.get(f"target{k.title()}Price") for k in ("mean", "median", "low", "high")}
+    return {**pt, **got, "current": pt.get("current") or i.get("currentPrice")} if got["mean"] else pt
+
+
 def ratings(ticker: str) -> dict:
     t = _t(ticker)
     i = _info(ticker, FRESH)
@@ -102,7 +128,7 @@ def ratings(ticker: str) -> dict:
     except Exception:
         pass
     try:
-        pt = t.analyst_price_targets or {}
+        pt = targets(t, i)
         cur = pt.get("current") or i.get("currentPrice")
         out["price_target"] = {"mean": r(pt.get("mean")), "median": r(pt.get("median")), "low": r(pt.get("low")),
                                "high": r(pt.get("high")), "current": r(cur),

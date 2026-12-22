@@ -55,6 +55,11 @@ class HoldingIn(BaseModel):
     date: Optional[Day] = None
 
 
+class QrStart(BaseModel):
+    model_config = _STRICT
+    host: Optional[Annotated[str, Field(max_length=15)]] = None
+
+
 class TradeIn(BaseModel):
     model_config = _STRICT
     ticker: Ticker
@@ -1090,10 +1095,18 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     # Phone -> PC by QR code: a one-time address on this PC's Wi-Fi for the phone to send its portfolio to
     # (qr_receive.py). The code stays in memory until the window takes it into the Import preview.
     @app.post("/api/qr/receive")
-    async def qr_receive_start():
-        from .qr_receive import RECEIVER
+    async def qr_receive_start(body: Optional[QrStart] = None):
+        from .qr_receive import RECEIVER, lan_ips
+        if clients is not None:                 # `serve --container`: only the web port is published
+            bad(ValueError("In Docker the phone can't reach the app. On the phone use Copy backup, then paste it here in Portfolio > Import."))
+        host = body.host if body else None
         try:
-            return await run(RECEIVER.start)
+            if not host:
+                return await run(RECEIVER.start)
+            hosts = await run(lan_ips)
+            if host not in hosts:                       # only an address of this PC on a home network
+                bad(ValueError("That is not one of this PC's home-network addresses any more. Make a new code."))
+            return {**await run(RECEIVER.start, host), "hosts": hosts}
         except (RuntimeError, OSError) as e:
             bad(ValueError(str(e)))
 

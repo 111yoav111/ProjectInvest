@@ -161,6 +161,9 @@ def cmd_brief(ticker: str, skip: set[str], refresh: bool = False) -> dict:
             # fabs), so it is checked for every company; the home country's own government money is a web task (gov_lens)
             "gov_contracts": (lambda: gov.contracts(name)) if name else (lambda: {"skipped": "no company name to search"}),
         }
+        fund = isinstance(co, dict) and co.get("type") in ("ETF", "MUTUALFUND", "CRYPTOCURRENCY")
+        if fund:                             # no filings of its own business, no contracts
+            needs_co = {"tape": needs_co["tape"]}
         needs_co = {k: v for k, v in needs_co.items() if k not in skip}
         res, reused = cached_blocks(f"brief:dep:{ticker}", BRIEF_TTL, needs_co, refresh)
         res2, reused2 = free_fut.result()
@@ -187,6 +190,8 @@ def cmd_brief(ticker: str, skip: set[str], refresh: bool = False) -> dict:
            f"government (<=2): {c.get('country') or 'home'} government money; Congress trades "
            f"(quiverquant.com/congresstrading/stock/{ticker}); policy, subsidies, export rules",
            "competitors (<=1): the peers' recent launches, wins, losses"]
+    if fund:
+        web = web[:1]
     de = ((c.get("balance") or {}).get("debt_to_equity") or 0) if c else 0
     if de and de > 100:
         web.append("street (<=1): credit rating (S&P/Moody's/Fitch): debt/equity over 100")

@@ -9,6 +9,7 @@ Read live, kept in memory for this run only.
 """
 from __future__ import annotations
 
+import datetime as dt
 import re
 import threading
 import time
@@ -184,7 +185,10 @@ def insider_trades(ticker: str, settings: dict, limit: int = 80) -> dict:
     sub = _cached(f"sub:{c}", lambda: _get(f"https://data.sec.gov/submissions/CIK{c:010d}.json", ua))
     r = sub["filings"]["recent"]
     docs = [(r["accessionNumber"][i], r["primaryDocument"][i], r["filingDate"][i]) for i in range(len(r["form"]))
-            if r["form"][i] == "4"][:limit]
+            if r["form"][i] == "4"]
+    year_ago = (dt.date.today() - dt.timedelta(days=365)).isoformat()
+    cut = docs[limit - 1][2] if len(docs) > limit and docs[limit][2] >= year_ago else None   # the year has more than we read
+    docs = docs[:limit]
 
     def one(d):
         return _form4_rows(c, d[0], d[1], ua)
@@ -192,7 +196,7 @@ def insider_trades(ticker: str, settings: dict, limit: int = 80) -> dict:
         got = list(ex.map(one, docs))
     rows = [row for rs in got if rs for row in rs]
     rows.sort(key=lambda x: x["date"], reverse=True)
-    return {"cik": c, "name": sub.get("name"), "filings": len(docs), "failed": sum(rs is None for rs in got), "rows": rows,
+    return {"cik": c, "name": sub.get("name"), "filings": len(docs), "failed": sum(rs is None for rs in got), "rows": rows, "cut": cut,
             "source": f"https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK={c}&type=4&owner=include&count=40"}
 
 

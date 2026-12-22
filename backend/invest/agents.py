@@ -48,7 +48,7 @@ PROVIDERS: dict[str, dict[str, Any]] = {
                    "env": "GEMINI_API_KEY", "base": "https://generativelanguage.googleapis.com/v1beta/openai",
                    "model": "gemini-2.5-flash", "signup": "https://aistudio.google.com/apikey"},
     "anthropic_api": {"name": "Anthropic API", "via": "Anthropic API key (pay per use)", "kind": "loop", "web": False,
-                      "env": "ANTHROPIC_API_KEY", "base": "https://api.anthropic.com/v1", "model": "claude-sonnet-4-5",
+                      "env": "ANTHROPIC_API_KEY", "base": "https://api.anthropic.com/v1", "model": "claude-sonnet-5-6",
                       "signup": "https://console.anthropic.com/settings/keys"},
 }
 # what to do in the program the login command opens (CLIs that sign in inside their own screen)
@@ -189,7 +189,15 @@ MODE_MODELS: dict[str, dict[str, str]] = {
     "ollama": {"quick": "", "chart": "", "map": "", "full": ""},           # local: whatever model the user pulled
     "openai_api": {"quick": "gpt-5-mini", "chart": "gpt-5-mini", "map": "gpt-5-mini", "full": "gpt-5"},
     "gemini_api": {"quick": "gemini-2.5-flash", "chart": "gemini-2.5-flash", "map": "gemini-2.5-flash", "full": ""},
-    "anthropic_api": {"quick": "claude-haiku-5-5", "chart": "claude-sonnet-5-5", "map": "claude-haiku-5-5", "full": "claude-opus-5-5"},
+    "anthropic_api": {"quick": "claude-haiku-5-5", "chart": "claude-sonnet-5-6", "map": "claude-haiku-5-5", "full": "claude-opus-5-6"},
+}
+# The picker's list (Settings > Advisor); any other name can be typed. For Claude Code a full name is best: a short one
+# ("opus") means whichever version the installed Claude Code knows, which may be an older one.
+_CLAUDE = ["claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"]
+MODEL_CHOICES: dict[str, list[str]] = {
+    "claude": _CLAUDE, "anthropic_api": _CLAUDE,
+    "codex": ["gpt-5", "gpt-5-mini"], "openai_api": ["gpt-5", "gpt-5-mini"],
+    "gemini": ["gemini-2.5-pro", "gemini-2.5-flash"], "gemini_api": ["gemini-2.5-pro", "gemini-2.5-flash"],
 }
 # A quick question that asks for the full scan or a report runs on the full scan's model.
 FULL_RE = re.compile(r"\bfull[ -](?:scan|report|analysis)\b|\bsave (?:a|the) report\b|\b8-area\b", re.I)
@@ -219,7 +227,9 @@ def provider_status(pid: str, settings: dict, quick: bool = False) -> dict:
     p = PROVIDERS[pid]
     out: dict[str, Any] = {"id": pid, "name": p["name"], "via": p["via"], "web_search": p["web"], "signup": p.get("signup"),
                            "mode_models": {m: model_for(pid, settings, m) for m in MODES},
-                           "mode_defaults": {m: MODE_MODELS.get(pid, {}).get(m) or "" for m in MODES}}
+                           "mode_defaults": {m: MODE_MODELS.get(pid, {}).get(m) or (str(p.get("model") or "") if p["kind"] == "loop" else "")
+                                             for m in MODES},
+                           "model_choices": MODEL_CHOICES.get(pid, [])}
     if p["kind"] == "cli":
         found = bool(cli_bin(pid))
         signed = (False if _auth_failed(pid) else None) if quick or not found else _signed_in(pid)
@@ -712,7 +722,7 @@ async def _call(name: str, args: dict, env: dict, edits: bool, unattended: bool)
 # conversation so far from the cache (Anthropic: up to 4 breakpoints; a prefix too short to cache is simply not cached).
 ANTHROPIC_VERSION = "2023-06-01"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-FALLBACK_MODELS = ("claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2")
+FALLBACK_MODELS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2")
 CACHE = {"type": "ephemeral"}
 
 
@@ -740,6 +750,8 @@ async def _anthropic_loop(base: str, key: str, model: str, brief: str, history: 
     import httpx
     system = [{"type": "text", "text": brief + LOOP_NOTE, "cache_control": CACHE}]
     tools = anthropic_tools()
+    while history and history[0]["role"] != "user":        # the API takes a conversation only from a user message on
+        history = history[1:]
     msgs: list[dict] = [*({"role": m["role"], "content": m["content"]} for m in history if m.get("content")),
                         {"role": "user", "content": message}]
     headers = {"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION, "content-type": "application/json"}
@@ -750,7 +762,7 @@ async def _anthropic_loop(base: str, key: str, model: str, brief: str, history: 
     async with httpx.AsyncClient(timeout=600, transport=transport) as client:
         for _ in range(max_steps):
             r = await client.post(f"{base}/messages", headers=headers,
-                                  json={"model": model, "max_tokens": 16000, "system": system, "tools": tools,
+                                  json={"model": model, "max_tokens": 32000, "system": system, "tools": tools,
                                         "messages": _cached_tail(msgs), **extra})
             if r.status_code != 200:
                 yield {"type": "error", "message": f"Anthropic API: HTTP {r.status_code} {r.text[:240]}"}
@@ -764,10 +776,11 @@ async def _anthropic_loop(base: str, key: str, model: str, brief: str, history: 
             if stop == "refusal":
                 yield {"type": "error", "message": "The model declined this request."}
                 return
+            if stop == "max_tokens":                    # a tool call cut in half is not run (it would save half a report)
+                yield {"type": "error", "message": "The answer was cut off (output limit)."}
+                return
             calls = [b for b in content if b.get("type") == "tool_use"]
             if not calls:
-                if stop == "max_tokens":
-                    yield {"type": "error", "message": "The answer was cut off (output limit)."}
                 return
             msgs.append({"role": "assistant", "content": content})      # whole content (thinking blocks included)
             results = []

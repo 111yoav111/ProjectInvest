@@ -6,7 +6,8 @@ seen by this server): the PC's own page decrypts it. The PC then shows the usual
 until the user imports it.
 
 The address is a small separate listener on the PC's own network address (the main app stays on 127.0.0.1):
-- only on a home-network address (10.x, 172.16-31.x, 192.168.x), the same rule the phone checks;
+- only on a home-network address (10.x, 172.16-31.x, 192.168.x), the same rule the phone checks. A VPN or Docker has such
+  addresses too, and the phone can't reach them: the Wi-Fi/cable one goes first, and the window lets the user pick another;
 - one path, /r/<random token>, POST only; anything else gets 404, and five wrong POSTs close it;
 - one fixed port (PORT, 8766; INVEST_QR_PORT changes it) so a firewall can allow it once; if that port is busy, any
   free one (the window then says the port changes each time);
@@ -24,8 +25,10 @@ import json
 import re
 import secrets
 import socket
+import sys
 import threading
 import time
+from pathlib import Path
 from typing import Optional
 
 TTL = 300.0                      # seconds the address stays open
@@ -36,8 +39,8 @@ MAX_BAD = 5                      # wrong paths or bodies before the address clos
 CODE = re.compile(r"PIE1:[A-Za-z0-9_-]{40,}")   # encrypted on the phone: 12-byte nonce + ciphertext + 16-byte tag
 
 
-def lan_ip() -> Optional[str]:
-    """This PC's address on its network: the one it would use to reach the internet (no packet is sent)."""
+def _route_ip() -> Optional[str]:
+    """The address this PC would use to reach the internet (no packet is sent). With a VPN on, that is the VPN's."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("192.0.2.1", 9))                     # TEST-NET-1: never routed, nothing goes out on UDP connect
@@ -57,6 +60,55 @@ def home_ip(ip: str) -> bool:
     return x == 10 or (x == 172 and 16 <= y <= 31) or (x == 192 and y == 168)
 
 
+# network interfaces a phone on the Wi-Fi can't reach: VPN tunnels, Docker and virtual machines
+VIRTUAL = re.compile(r"^(tun|tap|wg|ppp|utun|ipsec|docker|br-|veth|virbr|vmnet|vboxnet|lxc|lxd|podman|cni|zt|tailscale|nordlynx|proton|mullvad|wt\d)", re.I)
+
+
+def _interfaces() -> list[tuple[str, str]]:
+    """(name, IPv4 address) of each network interface; Windows gives the addresses without the names."""
+    out: list[tuple[str, str]] = []
+    try:
+        import fcntl
+        import struct
+        ask = 0xC0206921 if sys.platform == "darwin" else 0x8915        # SIOCGIFADDR
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            for _, name in socket.if_nameindex():
+                try:
+                    r = fcntl.ioctl(s.fileno(), ask, struct.pack("256s", name.encode()[:15]))
+                    out.append((name, socket.inet_ntoa(r[20:24])))
+                except OSError:
+                    continue                                          # an interface without an address
+    except (ImportError, OSError):
+        try:
+            out = [("", ip) for ip in socket.gethostbyname_ex(socket.gethostname())[2]]
+        except OSError:
+            pass
+    return out
+
+
+def lan_ips() -> list[str]:
+    """This PC's home-network addresses, the one a phone most likely reaches first."""
+    route, seen = _route_ip(), {}
+    for name, ip in [*_interfaces(), *([("", route)] if route else [])]:
+        if home_ip(ip) and ip not in seen:
+            seen[ip] = (bool(VIRTUAL.match(name)), ip != route, not ip.startswith("192.168."))
+    return sorted(seen, key=lambda ip: seen[ip])
+
+
+def lan_ip() -> Optional[str]:
+    return next(iter(lan_ips()), None)
+
+
+def firewall() -> Optional[str]:
+    """"ufw" when that firewall is on (its switch is readable by everyone; its rules only by root, so the window shows
+    the line to allow the port without knowing whether it was run already)."""
+    try:
+        text = Path("/etc/ufw/ufw.conf").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return "ufw" if re.search(r"^\s*ENABLED\s*=\s*[\"']?yes", text, re.M | re.I) else None
+
+
 class Receiver:
     """One open address at a time; a new one closes the old."""
 
@@ -71,18 +123,23 @@ class Receiver:
             return self._start(host, ttl, now, port)
 
     def _start(self, host, ttl, now, port) -> dict:
-        host = host or lan_ip()
+        hosts = [host] if host else lan_ips()
+        host = next(iter(hosts), None)
         if not host:
             raise RuntimeError("This PC is not on a home network the phone can reach (connect it to your Wi-Fi or router).")
         self.stop(wait=True)                      # the old one lets go of the port first
         token = secrets.token_urlsafe(24)
-        st = {"id": secrets.token_hex(8), "token": token, "code": None, "state": "waiting", "bad": 0, "until": now() + ttl}
+        st = {"id": secrets.token_hex(8), "token": token, "code": None, "state": "waiting", "bad": 0, "seen": False, "until": now() + ttl}
         recv = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             server_version = "ProjectInvest"
             sys_version = ""
             timeout = IDLE                      # a silent connection is dropped, not kept waiting
+
+            def setup(self):                    # something reached this PC: the firewall is not what blocks the phone
+                st["seen"] = True
+                super().setup()
 
             def log_message(self, *a):          # no request log (it would hold the token)
                 pass
@@ -157,7 +214,7 @@ class Receiver:
         with self._lock:
             self._cur = st
         got = srv.server_address[1]
-        return {"id": st["id"], "url": st["url"], "host": host, "expires_in": int(ttl), "port": got, "configured": PORT,
+        return {"id": st["id"], "url": st["url"], "host": host, "expires_in": int(ttl), "port": got, "configured": PORT, "hosts": hosts, "firewall": firewall(),
                 "fixed": bool(want) and got == want}
 
     def _close(self, st: dict, state: str, wait: bool = False):
@@ -191,7 +248,7 @@ class Receiver:
                 return {"state": "closed"}
             if st["state"] == "waiting" and st["now"]() > st["until"]:
                 st["state"] = "expired"
-            out = {"state": st["state"]}
+            out = {"state": st["state"], "seen": st["seen"]}
             if st["state"] == "received" and st["code"]:
                 out["code"], st["code"], st["state"] = st["code"], None, "done"
         if out["state"] in ("expired", "closed"):

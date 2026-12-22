@@ -629,11 +629,13 @@ def build(spec: dict, *, holdings: list[dict], db=None, progress: Callable[[str,
         cur, cap = (normalize_currency(cur_raw, None)[0], _num(q.get("marketCap"))) if cur_raw else (None, None)
         rate = fx.get(cur or "", None)
         sc = score(q, moms.get(t), med, scans.get(t))
-        earn = _ts_day(q.get("earningsTimestamp")) or _ts_day(q.get("earningsTimestampStart"))
+        # Yahoo's earningsTimestamp is often the LAST report and ...Start the next one: the nearest day still ahead
+        earn = min((d for d in (_ts_day(q.get("earningsTimestamp")), _ts_day(q.get("earningsTimestampStart")))
+                    if d and today.isoformat() <= d <= soon), default=None)
         out.append({"t": t, "n": (q.get("shortName") or m["n"])[:60] if m["n"] == t else m["n"], "s": m["s"], "mk": m["mk"],
                     "cap": round(cap * rate) if cap and rate else None, "cur": cur,
                     "chg": _num(q.get("regularMarketChangePercent")), **sc,
-                    "earn": earn if earn and today.isoformat() <= earn <= soon else None,
+                    "earn": earn,
                     **({"pos": round(m["pos"], 2) if m.get("pos") is not None else None} if "pos" in m else {})})
     stock_links, sector_links = [], []
     series = None

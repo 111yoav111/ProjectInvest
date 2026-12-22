@@ -264,7 +264,7 @@ _EXEMPT = [_URL, _re.compile(r"\b\d{4}-\d{2}(?:-\d{2})?(?:[ T]\d{2}:\d{2})?\b"),
                        r"TA-\d+|DAX\s?40|CAC\s?40|Stoxx\s600|Dow\s30)\b", _re.I),
            _re.compile(r"\b[A-Za-z]+\d+[A-Za-z0-9]*\b"), _re.compile(r"\b\d+(?:st|nd|rd|th)\b"),
            _re.compile(r"\b\d{1,3}(?:d|w|m|y|mo|yr)\b"), _re.compile(r"\b\d{1,3}-(?:day|week|month|year|bar|session)\b"),
-           _re.compile(r"#\d+"), _re.compile(r"(?<![\d.$])(?:19|20)\d\d(?![\d.%])")]
+           _re.compile(r"#\d+"), _re.compile(r"\bevery \$100?\b(?![.,\d])"), _re.compile(r"(?<![\d.$])(?:19|20)\d\d(?![\d.%])")]
 
 
 def _numbers(text: str) -> list[tuple[float, float, bool]]:

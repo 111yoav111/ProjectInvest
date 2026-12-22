@@ -1137,7 +1137,8 @@ a.inf-award:hover { text-decoration: underline; }
 .ai-modes { border: 0; padding: 0; margin: 12px 0 0; min-inline-size: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .ai-modes legend { padding: 0; margin-bottom: 6px; }
 .ai-mode { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.ai-mode input { min-width: 0; }
+.ai-mode input, .ai-mode select { min-width: 0; width: 100%; }
+.ai-modes-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
 .inject-flags summary { cursor: pointer; font-size: 14px; }
 .inject-flags ul { margin-top: 6px; }
 .thesis .card-head { display: flex; justify-content: space-between; align-items: center; }

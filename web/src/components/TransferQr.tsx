@@ -45,10 +45,10 @@ function QrSvg({ qr, label }: { qr: Qr; label: string }) {
   );
 }
 
-function req<T>(method: string, path: string): Promise<T> {
+function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const b = getBackend() as unknown as { req?: <R>(m: string, u: string, body?: unknown) => Promise<R> };
   if (!b.req) return Promise.reject(new Error("Not available here"));
-  return b.req<T>(method, path, method === "POST" ? {} : undefined);
+  return b.req<T>(method, path, method === "POST" ? body ?? {} : undefined);
 }
 
 /** PC → phone: the portfolio as QR codes. Every part is drawn once up front, so stepping through them is instant. */
@@ -99,19 +99,25 @@ function ExportQr() {
   );
 }
 
-type Receive = { id: string; url: string; host: string; port: number; configured: number; fixed: boolean };
+type Receive = { id: string; url: string; host: string; port: number; configured: number; fixed: boolean; hosts?: string[]; firewall?: string | null };
 type ImportState = "starting" | "waiting" | "expired" | "closed" | "error";
 
-/** How to let the phone through this PC's firewall: the port, and a ready ufw line (Linux). */
-function FirewallHelp({ rx }: { rx: Receive }) {
-  // a /24 is what almost every home router uses; on another network the user puts in their own
-  const net = /^192\.168\.\d+\./.test(rx.host) ? rx.host.replace(/\.\d+$/, ".0/24") : "<your home network>";
+const HINT_MS = 30_000;                    // nothing reached this PC by then: say what usually blocks it
+
+/** How to let the phone through this PC's firewall: the port, and a ready ufw line (Linux). `open`: shown unfolded when
+ *  this PC's firewall is on, or when nothing has reached the PC for a while. */
+function FirewallHelp({ rx, open, quiet }: { rx: Receive; open: boolean; quiet: boolean }) {
+  // a /24 is what almost every home router uses
+  const net = rx.host.replace(/\.\d+$/, ".0/24");
+  const ufw = rx.firewall === "ufw";
   return (
-    <details className="small muted" style={{ marginTop: 10 }}>
-      <summary>The phone says it can't reach the PC? Allow port {rx.port} in this PC's firewall</summary>
+    <details className="small muted" style={{ marginTop: 10 }} open={open || undefined}>
+      <summary>{quiet ? <b>Nothing has reached this PC yet. Scanned it already? Then allow port {rx.port}:</b>
+        : ufw ? <b>This PC's firewall (ufw) is on: allow port {rx.port} once, then scan</b>
+        : <>The phone says it can't reach the PC? Allow port {rx.port} in this PC's firewall</>}</summary>
       {rx.fixed ? <>
         <p style={{ margin: "6px 0" }}>The phone reaches this PC on TCP port <b>{rx.port}</b>. Allow it once, from your home network only.</p>
-        <p style={{ margin: "6px 0" }}>Linux (ufw):</p>
+        <p style={{ margin: "6px 0" }}>Linux (ufw), in a terminal (running it again does no harm):</p>
         <code className="qr-cmd">sudo ufw allow from {net} to any port {rx.port} proto tcp</code>
       </> : (
         <p style={{ margin: "6px 0" }}>
@@ -121,6 +127,8 @@ function FirewallHelp({ rx }: { rx: Receive }) {
         </p>
       )}
       <p style={{ margin: "6px 0" }}>Windows: allow ProjectInvest on private networks when it asks (or in Windows Security → Firewall → Allow an app).</p>
+      <p style={{ margin: "6px 0" }}>Still nothing? Turn off a VPN on either device, and keep the phone off a guest Wi-Fi (it is cut off from the PC).
+        It also works without the network: <b>Copy backup</b> on the phone, then paste it here in Portfolio → Import.</p>
     </details>
   );
 }
@@ -132,14 +140,18 @@ function ImportQr({ onCode }: { onCode: (code: string) => void }) {
   const [state, setState] = useState<ImportState>("starting");
   const [err, setErr] = useState<string | null>(null);
   const [round, setRound] = useState(0);
+  const [host, setHost] = useState<string | null>(null);     // another of this PC's addresses, picked by the user
+  const [seen, setSeen] = useState(false);                   // something reached the address
+  const [quiet, setQuiet] = useState(false);                 // nothing did, for a while
   useEffect(() => {
-    let alive = true, id = "", timer = 0;
+    let alive = true, id = "", timer = 0, hint = 0;
     const k = newKey();                   // made here, in this page: the server never sees it
-    setRx(null); setKey(k); setState("starting"); setErr(null);
+    setRx(null); setKey(k); setState("starting"); setErr(null); setSeen(false); setQuiet(false);
     const poll = async () => {
       try {
-        const r = await req<{ state: string; code?: string }>("GET", `/api/qr/receive/${id}`);
+        const r = await req<{ state: string; code?: string; seen?: boolean }>("GET", `/api/qr/receive/${id}`);
         if (!alive) return;
+        if (r.seen) setSeen(true);
         if (r.code) {
           alive = false; id = "";
           try { onCode(await unseal(r.code, k)); } catch (e) { setErr((e as Error).message); setState("closed"); }
@@ -149,16 +161,17 @@ function ImportQr({ onCode }: { onCode: (code: string) => void }) {
         else setState(r.state === "expired" ? "expired" : "closed");
       } catch { if (alive) timer = window.setTimeout(poll, 2000); }
     };
-    req<Receive>("POST", "/api/qr/receive").then((r) => {
+    req<Receive>("POST", "/api/qr/receive", host ? { host } : {}).then((r) => {
       if (!alive) { req("DELETE", `/api/qr/receive/${r.id}`).catch(() => {}); return; }
       id = r.id; setRx(r); setState("waiting");
       timer = window.setTimeout(poll, 1000);
+      hint = window.setTimeout(() => setQuiet(true), HINT_MS);
     }).catch((e) => { if (alive) { setErr((e as Error).message); setState("error"); } });
     return () => {
-      alive = false; window.clearTimeout(timer);
+      alive = false; window.clearTimeout(timer); window.clearTimeout(hint);
       if (id) req("DELETE", `/api/qr/receive/${id}`).catch(() => {});
     };
-  }, [round, onCode]);
+  }, [round, onCode, host]);
   const qr = useMemo(() => (rx && key ? qrPath(`PIR1:${rx.url}#${key}`) : null), [rx, key]);
   return (
     <>
@@ -172,6 +185,10 @@ function ImportQr({ onCode }: { onCode: (code: string) => void }) {
         <div className="qr-box">
           <QrSvg qr={qr} label="QR code: this PC's one-time address" />
           <div className="qr-steps small muted"><span>This PC: <b>{rx.host}</b>. The phone shows this address before it sends. The code works once, for 5 minutes.</span></div>
+          {(rx.hosts?.length ?? 0) > 1 && (
+            <label className="small muted qr-host">This PC is on more than one network. The phone's Wi-Fi:{" "}
+              <select value={rx.host} onChange={(e) => setHost(e.target.value)}>{rx.hosts!.map((h) => <option key={h} value={h}>{h}</option>)}</select></label>
+          )}
         </div>
       )}
       {(state === "expired" || state === "closed") && (
@@ -185,7 +202,7 @@ function ImportQr({ onCode }: { onCode: (code: string) => void }) {
       <p className="small muted" style={{ margin: "10px 0 0" }}>
         The phone and this PC must be on the same Wi-Fi. Nothing is saved until you press Import.
       </p>
-      {rx && state === "waiting" && <FirewallHelp rx={rx} />}
+      {rx && state === "waiting" && <FirewallHelp rx={rx} open={!seen && (quiet || rx.firewall === "ufw")} quiet={quiet && !seen} />}
     </>
   );
 }

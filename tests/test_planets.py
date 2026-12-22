@@ -131,7 +131,7 @@ def test_build_merges_markets_and_converts_caps():
              "ftse100": [{"t": "C", "n": "C plc", "s": "Energy"}, {"t": "A", "n": "A Co", "s": "Technology"}]}
     soon = dt.datetime(2026, 3, 5, 21, tzinfo=dt.timezone.utc).timestamp()
     quotes = [{"symbol": "A", "currency": "USD", "marketCap": 2e9, "regularMarketChangePercent": 1.5, "averageAnalystRating": "2.0 - Buy",
-               "earningsTimestamp": soon},
+               "earningsTimestamp": soon - 80 * 86400, "earningsTimestampStart": soon},      # as Yahoo sends it: the last report, then the next
               {"symbol": "C", "currency": "GBp", "marketCap": 1e11, "regularMarketChangePercent": -0.4}]
     stages = []
     d = planets.build({"markets": ["sp500", "ftse100"], "tickers": []}, holdings=[], progress=lambda s, p: stages.append(s),

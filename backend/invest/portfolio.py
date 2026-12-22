@@ -202,7 +202,7 @@ class Portfolio:
         t = ticker.strip().upper()
         if not t or len(t) > 24 or not all(ch.isalnum() or ch in ".-=^" for ch in t):
             raise ValueError(f"Invalid ticker {ticker!r}")
-        if t not in self.quotes.get([t]):
+        if t not in self.quotes.get([t], retry=True):
             raise ValueError(f"No price found for {t}. Check the symbol (e.g. VOD.L for London, BTC-USD for crypto).")
         return t
 
@@ -241,7 +241,7 @@ class Portfolio:
 
     def _quote(self, ticker: str):
         """This ticker's quote, or a clear error when there is none right now (not a bare KeyError)."""
-        q = self.quotes.get([ticker]).get(ticker)
+        q = self.quotes.get([ticker], retry=True).get(ticker)
         if q is None:
             raise ValueError(f"No price for {ticker} right now: the data source did not answer. Try again in a minute.")
         return q
@@ -484,7 +484,9 @@ class Portfolio:
             if more:
                 keep = got.join(hit[2].loc[hit[2].index >= pd.Timestamp(start), more], how="outer")
             have |= hit[3]
-        self._hist_cache = (time.time(), start, keep, have)
+        # A column that did not load (one failed download) is asked again in a minute, not drawn as gone for ten.
+        short = any(c not in got.columns or got[c].isna().all() for c in cols)
+        self._hist_cache = (time.time() - (self.HISTORY_TTL - 60 if short else 0), start, keep, have)
         return got
 
     def history(self, start: str, mode: str = "actual") -> dict:
@@ -540,13 +542,21 @@ class Portfolio:
         by_ticker: dict[str, list[dict]] = {}
         for r in txs:
             by_ticker.setdefault(r["ticker"], []).append(r)
+        missing: list[str] = []               # held in this range, but no closes (or no exchange rate): the line lacks them
+
+        def held(t: str) -> bool:
+            return mode == "current" or bool((_held(idx, by_ticker.get(t, [])) > EPS).any())
         for t in tickers:
             p = arr.get(t)
             if p is None or np.isnan(p).all():
+                if held(t):
+                    missing.append(t)
                 continue
             cur = assets.get(t, {}).get("currency") or "USD"
             rate = ones if cur == base else arr.get(fx_ticker(cur, base))
-            if rate is None:
+            if rate is None or np.isnan(rate).all():
+                if held(t):
+                    missing.append(t)
                 continue
             if mode == "current":
                 shares = np.full(n, pos[t].shares)
@@ -563,7 +573,7 @@ class Portfolio:
         if mode == "current":
             ch = _chained(vals)
             line, scale = ch.pop("_line", None), ch.pop("_scale", None)
-            out = {"base_currency": base, "mode": mode, **ch}
+            out = {"base_currency": base, "mode": mode, **ch, "missing": missing}
             if line is None:
                 return out, None
             return out, _frame(line, cols, scale=scale)
@@ -579,7 +589,7 @@ class Portfolio:
         ret = _twr(total, cols)
         pts = [{"date": d, "value": v, "ret": r} for d, v, r in zip(total.index.strftime("%Y-%m-%d").tolist(), total.tolist(), ret.tolist())
                if np.isfinite(v)]
-        out = {"base_currency": base, "mode": mode, "points": thin(pts), "started_by": started_by}
+        out = {"base_currency": base, "mode": mode, "points": thin(pts), "started_by": started_by, "missing": missing}
         return out, _frame(total, cols, trades=by_ticker, start=start)
 
     # ------------------------------------------------------------ dividends

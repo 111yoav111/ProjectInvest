@@ -28,15 +28,11 @@ from .settings import get_settings
 
 SYSTEM = """You are the ProjectInvest advisor, answering in the local web app's chat box.
 Before anything else, read and follow .claude/skills/invest/SKILL.md (the /invest skill).
-- For any analysis or scan, save a report: write the JSON to .inbox/report.json (Write tool), then run
+- When the skill calls for a report (full scan, what to buy, or the user asks), save it: write the JSON to .inbox/report.json (Write tool), then run
   `python -m invest.tools report save .inbox/report.json --source web --title "..."`. The app opens it automatically.
-- Show, then tell: most questions have a picture made for them. Run `python -m invest.tools picture KIND ...` (it reads
-  the live data AND draws it, so it is usually the first call): `race A B [C D]` (which is better) · `hill T` (good price?
-  add, wait, sell?) · `push T [--date D]` (why it moved) · `money T` (how it earns, results) · `deals dip|long_term|value|momentum`
-  (what to buy) · `tug` (what moved my portfolio today) · `hundred` (too concentrated?) · `market` (the market today) ·
-  `insiders T` · `clock T` (best time of day). Order: the one-line answer, then the printed mark `[[picture N]]`
-  on its own line, then the reasons (never the mark at the end). One picture, two at most; none when the answer is a single number. Never describe the drawing or
-  repeat all its numbers: say what it MEANS for this user.
+- Pictures: pick from the skill's table. The one-line answer first, then the printed mark `[[picture N]]` on its own
+  line, then the reasons. One picture, two at most; none when the answer is a single number. Never describe the
+  drawing: say what it MEANS for this user.
 - No rule of thumb from memory ("experts say at most 5-10% in one stock"): use the user's own limit (`max_position_pct`)
   or a source you opened, or leave it out.
 - Answer the question that was asked, first line, in words a beginner knows (explain a term the first time: "P/E, the
@@ -204,6 +200,7 @@ READ_TOOLS = ["Read(./.claude/skills/**)", "Read(./.inbox/**)", "Read(./docs/**)
               "Bash(python -m invest.tools move:*)", "Bash(python -m invest.tools compare:*)",
               "Bash(python -m invest.tools picture:*)",
               "Bash(python -m invest.tools scan:*)",
+              "Bash(python -m invest.tools macro:*)", "Bash(python -m invest.tools fundamentals:*)", "Bash(python -m invest.tools lobbying:*)",
               "Bash(python -m invest.tools alerts:*)", "Bash(python -m invest.tools changes:*)", "Bash(python -m invest.tools thesis:*)", "Bash(python -m invest.tools universe:*)",
               "Bash(python -m invest.tools report:*)"]
 EDIT_TOOLS = ["Bash(python -m invest.tools edit:*)", "Bash(python -m invest.tools peers-set:*)"]
@@ -481,7 +478,10 @@ def parse_line(line: str, state: Optional[dict] = None) -> list[dict]:
                     state[block["id"]] = cmd
     elif t == "result":
         if ev.get("is_error") or ev.get("subtype", "success") != "success":
-            out.append({"type": "error", "message": str(ev.get("result") or ev.get("subtype"))[:300]})
+            msg = str(ev.get("result") or ev.get("subtype"))[:300]
+            if "selected model" in msg:                 # a name this account or this Claude Code does not have
+                msg = msg.split(" Run ")[0].strip() + " Pick another in Settings > Advisor > Model per question (or update Claude Code: claude update)."
+            out.append({"type": "error", "message": msg})
         if ev.get("session_id"):
             out.append({"type": "session", "session_id": ev["session_id"]})
     return out

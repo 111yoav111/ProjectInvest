@@ -13,7 +13,7 @@ from typing import Any, Optional
 from .signals import compact
 
 FIN_COLS = "period,rev,rev_g%,gm%,om%,ni,eps,fcf"
-PEER_COLS = "t,mcap_b,3m%,1y%,off_hi%,rev_g%,om%,fpe,upside%"
+PEER_COLS = "t,mcap,3m%,1y%,off_hi%,rev_g%,om%,fpe,upside%"
 
 
 def _err(b: Any) -> Optional[dict]:
@@ -45,7 +45,8 @@ def company(c: Any) -> dict:
         return _err(c)
     v, p, g, b = (c.get(k) or {} for k in ("valuation", "profitability_pct", "growth_yoy_pct", "balance"))
     return {"name": c.get("name"), "type": c.get("type") if c.get("type") != "EQUITY" else None, "sec": c.get("sector"),
-            "ind": c.get("industry"), "ctry": c.get("country"), "cur": c.get("currency"), "mcap": c.get("market_cap"),
+            "ind": c.get("industry"), "ctry": c.get("country"), "cur": c.get("currency"),
+            "fin_cur": c.get("fin_currency") if c.get("fin_currency") != c.get("currency") else None, "fund": c.get("fund"), "mcap": c.get("market_cap"),
             "pe": v.get("pe_ttm"), "fpe": v.get("pe_fwd"), "peg": v.get("peg"), "ps": v.get("ps"), "ev_ebitda": v.get("ev_ebitda"),
             "gm%": p.get("gross_margin"), "om%": p.get("op_margin"), "nm%": p.get("net_margin"), "roe%": p.get("roe"),
             "rev_g%": g.get("revenue"), "eps_g%": g.get("earnings"), "cash": b.get("cash"), "debt": b.get("debt"),
@@ -159,7 +160,7 @@ def news(n: Any) -> Any:
 def peers(p: Any) -> dict:
     if _err(p):
         return _err(p)
-    rows = [[x.get("ticker"), x.get("mcap_b"), x.get("ret_3m_pct"), x.get("ret_1y_pct"), x.get("off_high_pct"), x.get("rev_growth_pct"),
+    rows = [[x.get("ticker"), f"{x['mcap_b']}B" if x.get("mcap_b") else None, x.get("ret_3m_pct"), x.get("ret_1y_pct"), x.get("off_high_pct"), x.get("rev_growth_pct"),
              x.get("op_margin_pct"), x.get("pe_fwd"), x.get("analyst_upside_pct")] for x in p.get("table") or []]
     return {"cols": PEER_COLS, "rows": rows, "lead": p.get("leaders"), "ind": p.get("industry"), "none": p.get("no_peers"),
             "yours": {k: v for k, v in (("added", p.get("user_added")), ("removed", p.get("user_removed"))) if v} or None}
