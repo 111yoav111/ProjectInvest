@@ -481,7 +481,7 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
                 start = ranges.start_date(r, RANGES).isoformat()
             except ValueError as e:
                 bad(e)
-        return {**await run(pf.attribution, start), "range": r}
+        return {**await run(pf.attribution, start, r == "MAX"), "range": r}
 
     @app.get("/api/dividends")
     async def dividends():

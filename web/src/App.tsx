@@ -4,6 +4,7 @@ import { QuickAsk, useDockOpen, useWide } from "./components/QuickAsk";
 import { initBackend, phoneUi } from "./device";
 import { ago, setHideAmounts } from "./format";
 import { Dashboard } from "./pages/Dashboard";
+import { PageGuard } from "./components/PageGuard";
 import { Hint } from "./components/Hint";
 import { navigate } from "./viewNav";
 
@@ -283,6 +284,7 @@ export default function App() {
       {notice && <div className="note note-x" role="status"><span>{notice}</span><button type="button" className="note-close" aria-label="Dismiss" onClick={() => setNotice(null)}>✕</button></div>}
       <div className="shell">
       <main key={window.location.hash} className="page-enter">
+      <PageGuard>
       <Suspense fallback={<div className="skeleton" style={{ height: 320 }} />}>
       {!settings || !snap ? (
         !err && <p className="muted">Loading…</p>
@@ -321,6 +323,7 @@ export default function App() {
       )}
 
       </Suspense>
+      </PageGuard>
       </main>
       {dock && <QuickAsk wide={wide} open={dockOpen} onToggle={setDockOpen} ticker={route.stock ?? route.chart ?? route.timing ?? null} sector={route.sector} onOpenAdvisor={() => go("advisor")} onOpenReport={openReport} />}
       </div>

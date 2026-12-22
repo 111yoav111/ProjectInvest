@@ -499,7 +499,7 @@ class Portfolio:
             out["parts"] = line_parts(frame)
         return out
 
-    def _history(self, start: str, mode: str) -> tuple[dict, Optional[dict]]:
+    def _history(self, start: str, mode: str, whole: bool = False) -> tuple[dict, Optional[dict]]:
         """The history and the frame its line is made of: per holding, its closes, rates and shares on the line's days."""
         base = self.base_currency()
         txs = self._txs()
@@ -590,7 +590,7 @@ class Portfolio:
         pts = [{"date": d, "value": v, "ret": r} for d, v, r in zip(total.index.strftime("%Y-%m-%d").tolist(), total.tolist(), ret.tolist())
                if np.isfinite(v)]
         out = {"base_currency": base, "mode": mode, "points": thin(pts), "started_by": started_by, "missing": missing}
-        return out, _frame(total, cols, trades=by_ticker, start=start)
+        return out, _frame(total, cols, trades=by_ticker, start=start, whole=whole)
 
     # ------------------------------------------------------------ dividends
     def dividends(self) -> dict:
@@ -606,15 +606,15 @@ class Portfolio:
         return {**dividend_income(txs, divs, rates, base, dt.date.today().isoformat()), "unread": unread}
 
     # ------------------------------------------------------------ what moved the portfolio
-    def attribution(self, start: Optional[str]) -> dict:
+    def attribution(self, start: Optional[str], whole: bool = False) -> dict:
         """What moved the portfolio since `start` (None: since the last close, at live prices), per holding, in the base
         currency: the price effect, the currency effect where the holding is priced in another currency, and the
         money put in or taken out by trades in the range (flows, not gains). The parts add up to the value change
-        exactly, or nothing is shown (`exact` false, no rows)."""
+        exactly, or nothing is shown (`exact` false, no rows). `whole`: since the first record (MAX), see `_frame`."""
         base = self.base_currency()
         if start is None:
             return explain(self._live_frame(base), base)
-        frame = self._history(start, "actual")[1]
+        frame = self._history(start, "actual", whole)[1]
         return explain(frame, base)
 
     def _live_frame(self, base: str) -> Optional[dict]:
@@ -657,10 +657,12 @@ class Portfolio:
 
 
 def _frame(line: pd.Series, cols: dict[str, tuple], scale: Optional[pd.Series] = None,
-           trades: Optional[dict[str, list[dict]]] = None, start: Optional[str] = None) -> dict:
+           trades: Optional[dict[str, list[dict]]] = None, start: Optional[str] = None, whole: bool = False) -> dict:
     """The line's days as plain lists (None = no price), for `attribute`. With `trades` (actual holdings): the trades
     after the first day are flows, placed on the first shown day on or after their date (as `_held` counts them). When
-    nothing was held before `start`, the line starts from nothing and the trades up to its first day are flows too."""
+    nothing was held before `start`, the line starts from nothing and the trades up to its first day are flows too.
+    A holding typed without a date ("I own N at X") carries the day it was typed, which is not the day it was bought: it
+    comes in at that day's close, so its whole past gain is not shown as that week's (`whole`: it is, from the price paid)."""
     idx = line.index
     n = len(idx)
     out = {}
@@ -674,8 +676,13 @@ def _frame(line: pd.Series, cols: dict[str, tuple], scale: Optional[pd.Series] =
                 held_before = True
             # Each trade's day: the first shown day on or after its date (one on or before the first day: day 0).
             at = idx.searchsorted(pd.DatetimeIndex([r["date"] for r in rows]), side="left").tolist()
-            tr = [(i, r["shares"] if r["side"] == "buy" else -r["shares"], r["price"], r["fee"])
-                  for i, r in zip(at, rows) if i < n]
+            for i, r in zip(at, rows):
+                if i >= n:
+                    continue
+                typed = not whole and (r.get("source") or "trade") != "trade" and r["date"] == as_of(r)
+                close = float(p.iloc[i]) if typed and np.isfinite(p.iloc[i]) else None
+                tr.append((i, r["shares"] if r["side"] == "buy" else -r["shares"],
+                           r["price"] if close is None else close, r["fee"] if close is None else 0.0))
         out[t] = {"px": _plain(p), "fx": _plain(x), "sh": sh.to_numpy(dtype=float).tolist(), "tr": tr, "cur": cur,
                   "fx_known": True}
     from_empty = trades is not None and not held_before

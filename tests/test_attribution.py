@@ -136,3 +136,17 @@ def test_api_attribution(db, provider):
     r = c.get("/api/attribution?range=1W")
     assert r.status_code == 200 and r.json()["range"] == "1W" and r.json()["rows"] == []
     assert c.get("/api/attribution?range=1d").json()["range"] == "1D"
+
+
+def test_a_holding_typed_without_a_date_does_not_jump_this_week(db, provider, monkeypatch):
+    """"I own 12 at an average of 100": its whole past gain is not the week's gain; since the start (MAX) it is."""
+    pf = _pf(db, provider)
+    today = dt.date.today()
+    day = lambda n: (today - dt.timedelta(days=n)).isoformat()      # noqa: E731
+    pf.add_trade("NVDA", "buy", 1, 90, date=day(60))
+    pf.set_shares("AAPL", 12, 100)
+    with db.tx() as c:
+        c.execute("UPDATE transactions SET date=?, created_at=? WHERE ticker='AAPL'", (day(20), day(20) + " 10:00:00"))
+    gain = lambda **kw: next(r for r in pf.attribution(day(41), **kw)["rows"] if r["ticker"] == "AAPL")["gain"]      # noqa: E731
+    assert abs(gain()) < 12 * 20                    # what the price did since (the fake's whole range is 180 to 200)
+    assert gain(whole=True) > 12 * 75               # from the 100 paid

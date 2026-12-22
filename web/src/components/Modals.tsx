@@ -175,6 +175,7 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
   const [heldSince, setHeldSince] = useState(edit?.first_date ?? "");
   const [tradeDate, setTradeDate] = useState("");
   const [date, setDate] = mode === "trade" ? [tradeDate, setTradeDate] : [heldSince, setHeldSince];
+  const was = useRef({ shares, cost, since: heldSince });      // as the window opened
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -213,8 +214,16 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
   async function save() {
     setErr(null);
     if (!ticker.trim()) return setErr("Enter a ticker.");
+    // Edit opens filled in: saving it unchanged changes nothing (it would replace every trade with one line).
+    if (edit && mode === "shares" && shares === was.current.shares && cost === was.current.cost && heldSince === was.current.since) return onClose();
     setBusy(true);
     try {
+      if (edit && mode !== "trade") {
+        const old = (await api.trades(edit.ticker)).filter((t) => t.ticker === edit.ticker);
+        if ((old.length > 1 || old.some((t) => t.source === "trade"))
+            && !confirm(`This replaces your ${old.length} ${old.length === 1 ? "trade" : "trades"} in ${edit.ticker} with one line, and the profit from past sales of it is no longer counted.\n\n`
+              + "Bought or sold some? Press Cancel and use “Log a trade” instead.")) return;
+      }
       if (mode === "shares") {
         await api.setHolding({ mode, ticker, shares: n(shares), avg_cost: n(cost), date: date || undefined });
       } else if (mode === "amount") {

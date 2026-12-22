@@ -631,6 +631,8 @@ function InsidersBox({ ticker }: { ticker: string }) {
     return () => { alive = false; window.clearTimeout(timer); };
   }, [ticker]);
   if (err) return null;
+  const w12 = d?.insiders.d365;
+  const noInsiders = !!d && !w12?.buys && !w12?.sells && d.gaps.some((g) => /^(Company insiders|Insider trades)\b.*did not load/.test(g));
   return (
     <div className="card">
       <div className="card-head">
@@ -643,9 +645,11 @@ function InsidersBox({ ticker }: { ticker: string }) {
           <div className="ib-cols">
             <div>
               <h3 className="small" style={{ margin: "0 0 4px" }}>Company insiders <span className="muted" style={{ fontWeight: 400 }}>open-market trades only</span></h3>
-              <p className="small" style={{ margin: "0 0 6px" }}>{d.insiders.line}</p>
-              <SideBar label="90 days" w={d.insiders.d90} unit="" />
-              <SideBar label="12 months" w={d.insiders.d365} unit="" />
+              {noInsiders ? <p className="small muted" style={{ margin: "0 0 6px" }}>Company insiders did not load this time, so nothing is known here.</p> : <>
+                <p className="small" style={{ margin: "0 0 6px" }}>{d.insiders.line}</p>
+                <SideBar label="90 days" w={d.insiders.d90} unit="" />
+                <SideBar label="12 months" w={d.insiders.d365} unit="" />
+              </>}
             </div>
             <div>
               <h3 className="small" style={{ margin: "0 0 4px" }}>Officials <span className="muted" style={{ fontWeight: 400 }}>Congress and executive branch</span></h3>

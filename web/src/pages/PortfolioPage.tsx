@@ -17,27 +17,33 @@ const FRESH_MS = 60_000;
 export function PortfolioPage({ snap, onBack, onOpenStock }: { snap: Snapshot; onBack: () => void; onOpenStock: (t: string) => void }) {
   const cur = snap.base_currency;
   const [range, setRange] = useState(lastRange);
-  const [a, setA] = useState<Attribution | null>(() => cache.get(lastRange)?.a ?? null);
+  // What the answer depends on: another currency or changed holdings must never show the old figures.
+  const what = `${cur}|${snap.holdings.map((h) => `${h.ticker}:${h.shares}:${h.avg_cost ?? ""}`).join(",")}|${snap.sales?.length ?? 0}:${snap.sales_pl ?? ""}`;
+  const [a, setA] = useState<Attribution | null>(() => cache.get(`${lastRange}|${what}`)?.a ?? null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [hot, setHot] = useState<string | null>(null);      // hovered (PC)
   const [pick, setPick] = useState<string | null>(null);    // tapped: highlights the slice and the row together
   const head = useRef<HTMLHeadingElement>(null);
+  const shown = useRef(what);
   const calm = useMemo(calmMotion, []);
 
   useEffect(() => {
     lastRange = range;
-    const hit = cache.get(range);
+    const key = `${range}|${what}`;
+    const hit = cache.get(key);
     if (hit) setA(hit.a);
+    else if (shown.current !== what) setA(null);            // the same holdings, another range: the old one stays while it loads
+    shown.current = what;
     if (hit && Date.now() - hit.at < FRESH_MS) { setLoading(false); setErr(null); return; }   // (a range left mid-load must not stay "loading")
     let alive = true;
     setLoading(true);
     api.attribution!(range)
-      .then((r) => { cache.set(range, { at: Date.now(), a: r }); if (alive) { setA(r); setErr(null); } })
+      .then((r) => { if (cache.size > 24) cache.clear(); cache.set(key, { at: Date.now(), a: r }); if (alive) { setA(r); setErr(null); } })
       .catch((e) => alive && setErr(String((e as Error).message || e)))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [range]);
+  }, [range, what, snap.as_of]);                               // new prices: asked again, at most once a minute (FRESH_MS)
 
   // Colors follow the holding, in the same stable order as the dashboard's donut (when it was added).
   const colorOf = useMemo(() => {
