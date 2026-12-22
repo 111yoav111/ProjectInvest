@@ -275,6 +275,7 @@ type HistoryArgs = {
   closes: Record<string, Map<string, number>>;     // ticker -> date -> close (asset currency)
   fxCloses: Record<string, Map<string, number>>;   // currency -> date -> rate to base
   assets: Record<string, Asset>;
+  whole?: boolean;                                  // everything since the first record (MAX): a typed holding counts from what was paid
 };
 
 /** Daily value of holdings (excludes cash), same two modes as the PC app, with `parts`: what moved the line. */
@@ -364,7 +365,7 @@ export function historyBuild(args: HistoryArgs): { out: History; frame: Frame | 
   const late = first > 0 && (Date.parse(dates[first]) - Date.parse(dates[0])) / 864e5 > 7;
   const started_by = late ? [...gaps].filter(([, g]) => g[first - 1]).map(([t]) => t).sort() : [];
   return { out: { base_currency: base, mode, points: thin(points), started_by, missing: missing.sort() },
-           frame: toFrame(dates.slice(first), first, values.slice(first), cols, null, txs, args.start) };
+           frame: toFrame(dates.slice(first), first, values.slice(first), cols, null, txs, args.start, args.whole) };
 }
 
 export type DividendRow = { ticker: string; currency: string; year: string; amount: number; payments: number };
@@ -438,9 +439,11 @@ export type Parts = Record<string, { price: number[]; fx: number[]; flow: number
 
 /** The line's days (from `first` on), for `attribute`. With `txs` (actual holdings): the trades after the first day are
  *  flows, placed on the first shown day on or after their date. When nothing was held before `start`, the line starts
- *  from nothing and the trades up to its first day are flows too. */
+ *  from nothing and the trades up to its first day are flows too. A holding typed without a date ("I own N at X") carries
+ *  the day it was typed, which is not the day it was bought: it comes in at that day's close, so its whole past gain is
+ *  not shown as that week's (`whole`: it is, from the price paid). */
 function toFrame(dates: string[], first: number, line: number[], cols: Map<string, { px: (number | null)[]; fx: (number | null)[]; sh: number[]; cur: string }>,
-                 scale: number[] | null, txs?: Tx[], start?: string): Frame {
+                 scale: number[] | null, txs?: Tx[], start?: string, whole = false): Frame {
   const out: Record<string, FrameCol> = {};
   let heldBefore = false;
   for (const [t, c] of cols) {
@@ -449,11 +452,10 @@ function toFrame(dates: string[], first: number, line: number[], cols: Map<strin
       if (r.ticker !== t) continue;
       const q = r.side === "buy" ? r.shares : -r.shares;
       if (start != null && r.date < start) heldBefore = true;
-      if (r.date <= dates[0]) tr.push([0, q, r.price, r.fee]);
-      else {
-        const i = dates.findIndex((d) => d >= r.date);
-        if (i >= 0) tr.push([i, q, r.price, r.fee]);
-      }
+      const i = r.date <= dates[0] ? 0 : dates.findIndex((d) => d >= r.date);
+      if (i < 0) continue;
+      const close = !whole && (r.source || "trade") !== "trade" && r.date === asOf(r) ? c.px[first + i] : null;
+      tr.push(close != null ? [i, q, close, 0] : [i, q, r.price, r.fee]);
     }
     out[t] = { px: c.px.slice(first), fx: c.fx.slice(first), sh: c.sh.slice(first), tr, cur: c.cur, fx_known: true };
   }

@@ -700,7 +700,7 @@ describe("stock calendar", () => {
 
 // ---------------------------------------------------------------- what moved the portfolio
 // The same sample as tests/test_attribution.py on the PC: the phone's port must give the same numbers.
-import { attribute, explain, lineParts, liveFrame, type Frame } from "./portfolio";
+import { attribute, explain, historyBuild, lineParts, liveFrame, type Frame } from "./portfolio";
 describe("attribution (same math and sample as tests/test_attribution.py)", () => {
   // AAA (USD) is held, then 3 more are bought on day 2 at 11.50 (fee 1). BBB (EUR, base USD) is sold on day 3 at 22.50
   // (fee 0.50) while the euro falls from 1.20 to 1.00.
@@ -792,5 +792,32 @@ describe("LocalBackend.attribution", () => {
     expect(a.exact).toBe(true);
     expect(a.rows.map((r) => [r.ticker, Math.round(r.gain * 100) / 100])).toEqual([["AAPL", 40], ["NVDA", -10]]);
     expect(a.start_value! + a.gain! + a.flows!).toBeCloseTo(a.end_value!, 9);
+  });
+});
+
+describe("a holding typed without a date", () => {
+  const closes = { AAPL: new Map([["2026-11-02", 100], ["2026-11-03", 110], ["2026-11-04", 121]]), VOO: new Map([["2026-11-02", 600], ["2026-11-03", 610], ["2026-11-04", 620]]) };
+  const txs: Tx[] = [tx(1, "buy", 1, 90, "2026-10-01"),
+    { ...tx(2, "buy", 2, 400, "2026-11-03"), ticker: "VOO", source: "shares", created_at: "2026-11-03 10:00:00" }];
+  const gain = (whole: boolean) => {
+    const f = historyBuild({ txs, mode: "actual", base: "USD", start: "2026-11-01", closes, fxCloses: {}, assets: {}, whole }).frame;
+    return explain(f, "USD").rows.find((r) => r.ticker === "VOO")!.gain;
+  };
+  it("comes in at that day's close: its past gain is not this week's; MAX still counts from the price paid", () => {
+    expect(gain(false)).toBeCloseTo(20, 9);              // 2 x (620 - 610)
+    expect(gain(true)).toBeCloseTo(440, 9);              // 2 x (620 - 400)
+  });
+});
+
+describe("extended hours", () => {
+  it("only for US listings, and never while the US market is open", () => {
+    const at = (iso: string) => Date.parse(iso) / 1000;
+    const res = (tz: string, end: number, bar: number) => ({ meta: { currency: "USD", regularMarketPrice: 100, previousClose: 99, exchangeTimezoneName: tz, instrumentType: "EQUITY",
+      dataGranularity: "5m", regularMarketTime: end, gmtoffset: 0, currentTradingPeriod: { regular: { start: end - 23400, end } } },
+      timestamp: [end - 23400 - 3600, bar], indicators: { quote: [{ close: [100, 101] }] } }) as never;
+    const close = at("2026-12-14T21:00:00Z"), bar = close + 1800;                       // a Monday, 16:00 and 16:30 New York
+    expect(parseQuote("NVDA", res("America/New_York", close, bar), bar + 60).quote.ext?.session).toBe("post");
+    expect(parseQuote("NVDA", res("America/New_York", close, bar - 2400), close - 3600).quote.ext).toBeNull();
+    expect(parseQuote("ASML.AS", res("Europe/Amsterdam", close, bar), bar + 60).quote.ext).toBeNull();
   });
 });

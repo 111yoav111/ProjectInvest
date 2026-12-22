@@ -182,7 +182,9 @@ export function parseQuote(ticker: string, res: ChartResult, now = Date.now() / 
 
   // Extended hours: the newest 5-minute bar outside the regular session.
   let ext: Ext | null = null;
-  const reg = intraday ? lastRegular(m) : null;
+  // As on the PC: US listings only, and none while the market is open (another exchange's late bar is no US after-hours trade).
+  const abroad = /[.=^]/.test(ticker) || (!!m.exchangeTimezoneName && m.exchangeTimezoneName !== "America/New_York");
+  const reg = intraday && !abroad && marketState(m, kind, now, ticker) !== "open" ? lastRegular(m) : null;
   if (reg && kind !== "crypto") {
     for (let i = ts.length - 1; i >= 0; i--) {
       const c = closes[i];

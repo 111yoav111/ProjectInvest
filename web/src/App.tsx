@@ -6,6 +6,7 @@ import { ago, setHideAmounts } from "./format";
 import { lockUnusable, unlock } from "./lock";
 import * as offline from "./offline";
 import { Dashboard } from "./pages/Dashboard";
+import { PageGuard } from "./components/PageGuard";
 import { Hint } from "./components/Hint";
 import { navigate } from "./viewNav";
 
@@ -424,6 +425,7 @@ export default function App() {
       {notice && <div className="note note-x" role="status"><span>{notice}</span><button type="button" className="note-close" aria-label="Dismiss" onClick={() => setNotice(null)}>✕</button></div>}
       <div className="shell">
       <main key={window.location.hash} className="page-enter">
+      <PageGuard>
       <Suspense fallback={<div className="skeleton" style={{ height: 320 }} />}>
       {phone && tab === "settings" && (!settings || !snap) ? (
         <PhoneSettings onSourceChanged={sourceChanged} onRedraw={redraw} />    /* always reachable, e.g. to fix an unreachable PC */
@@ -469,6 +471,7 @@ export default function App() {
       {recap && <WeeklyPopup r={recap.r} p={recap.p} onClose={closeRecap} onOpenStock={openStock}
                              onEdit={() => { inApp.current = true; window.location.hash = "#/weekly"; }} />}
       </Suspense>
+      </PageGuard>
       </main>
       </div>
       {phone && (

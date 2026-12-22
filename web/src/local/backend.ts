@@ -250,7 +250,7 @@ export class LocalBackend implements Backend {
   async attribution(range: string): Promise<Attribution> {
     const r = range.trim().toUpperCase();
     const base = (await this.settings()).base_currency;
-    if (r !== "1D") return { ...explain(historyBuild(await this.historyArgs(r, "actual")).frame, base), range: r };
+    if (r !== "1D") return { ...explain(historyBuild({ ...await this.historyArgs(r, "actual"), whole: r === "MAX" }).frame, base), range: r };
     const d = await this.load();
     const txs = await this.adjusted(d.txs);
     const day = today();
