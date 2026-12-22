@@ -132,7 +132,7 @@ describe("planets on the phone", () => {
       ftse100: [{ t: "C", n: "C plc", s: "Energy" }, { t: "A", n: "A Co", s: "Technology" }],
     };
     const soon = Date.parse("2026-03-05T21:00:00Z") / 1000;
-    const quotes = [{ symbol: "A", currency: "USD", marketCap: 2e9, regularMarketChangePercent: 1.5, averageAnalystRating: "2.0 - Buy", earningsTimestamp: soon },
+    const quotes = [{ symbol: "A", currency: "USD", marketCap: 2e9, regularMarketChangePercent: 1.5, averageAnalystRating: "2.0 - Buy", earningsTimestamp: soon - 80 * 86400, earningsTimestampStart: soon },
                     { symbol: "C", currency: "GBp", marketCap: 1e11, regularMarketChangePercent: -0.4 }];
     const stages: string[] = [];
     const cl = closes();

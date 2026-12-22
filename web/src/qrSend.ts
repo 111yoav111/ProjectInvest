@@ -26,6 +26,7 @@ export async function sendToPc(pc: PcAddress, code: string): Promise<void> {
     if (e instanceof HttpError && e.status !== 0) {
       throw new Error("The PC was reached, but this code was already used, closed or expired. Make a new code on the PC and scan again.");
     }
-    throw new Error(`Can't reach the PC at ${pc.host}. Check that the phone is on the same Wi-Fi, and that the PC's firewall allows its port (the PC's window shows how).`);
+    throw new Error(`Can't reach the PC at ${pc.host}. Check that the phone is on the same Wi-Fi (not a guest one, VPN off), and that the PC's firewall allows its port (the PC's window shows how). `
+      + `Or without the network: Copy backup here, then paste it on the PC in Portfolio → Import.`);
   }
 }

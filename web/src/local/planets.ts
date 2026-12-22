@@ -683,10 +683,11 @@ export async function build(spec: Spec, holdings: Pick<Holding, "ticker" | "name
     const cur = curRaw ? major(curRaw) : null, cap = curRaw ? num(q.marketCap) : null;
     const rate = cur ? fx[cur] ?? null : null;
     const sc = score(q, moms.get(t) ?? null, med);
-    const earn = tsDay(q.earningsTimestamp) ?? tsDay(q.earningsTimestampStart);
+    // Yahoo's earningsTimestamp is often the LAST report and ...Start the next one: the nearest day still ahead
+    const earn = [tsDay(q.earningsTimestamp), tsDay(q.earningsTimestampStart)].filter((d): d is string => !!d && today <= d && d <= soon).sort()[0] ?? null;
     const name = typeof q.shortName === "string" && m.n === t ? q.shortName.slice(0, 60) : m.n;
     return { t, n: name, s: m.s, mk: m.mk, cap: cap && rate ? Math.round(cap * rate) : null, cur, chg: num(q.regularMarketChangePercent),
-             ...sc, earn: earn && today <= earn && earn <= soon ? earn : null,
+             ...sc, earn,
              ...(m.pos !== undefined ? { pos: m.pos != null ? Math.round(m.pos * 100) / 100 : null } : {}) };
   });
   let stockLinks: [string, string, number][] = [], sectorLinks: [string, string, number][] = [];
