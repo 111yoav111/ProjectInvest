@@ -34,6 +34,9 @@ class Quote:
     market_state: Optional[str] = None      # open | pre | post | night | closed | 24h (US-listed and crypto only)
     ext: Optional[dict] = None              # {"session": "pre"|"post"|"night", "price", "change_pct", "time"[, "source", "estimate"]}
     trade_time: Optional[float] = None      # epoch seconds of the last regular-session trade, from the same answer
+    session: Optional[str] = None           # the exchange's own date of that trade: the session price and prev_close belong to
+    day_low: Optional[float] = None         # that session's range
+    day_high: Optional[float] = None
 
     @property
     def change_pct(self) -> Optional[float]:
@@ -258,6 +261,17 @@ def _epoch(v) -> Optional[float]:
     return x if x and x == x and x > 0 else None
 
 
+def session_fields(meta: dict, raw_currency: Optional[str]) -> dict:
+    """The regular session a chart answer's price belongs to: when it last traded, the exchange's date then, its range."""
+    when = _epoch(meta.get("regularMarketTime"))
+    off = meta.get("gmtoffset")
+    day = None
+    if when and isinstance(off, (int, float)) and off == off:
+        day = (dt.datetime(1970, 1, 1) + dt.timedelta(seconds=when + off)).date().isoformat()
+    lo, hi = (normalize_currency(raw_currency, meta.get(k))[1] for k in ("regularMarketDayLow", "regularMarketDayHigh"))
+    return {"trade_time": when, "session": day, "day_low": lo, "day_high": hi}
+
+
 def _num(fi, key: str) -> Optional[float]:
     """One optional field of yfinance's fast_info (it raises for a field Yahoo left out)."""
     try:
@@ -313,11 +327,11 @@ class YFinanceProvider:
                 raise ValueError("no price in the answer")
             price, prev = confirm_quote(price, prev, normalize_currency(cur_raw, _num(fi, "open"))[1])
             try:                    # read from the chart answer the price came in (no extra request)
-                when = _epoch(tk.get_history_metadata().get("regularMarketTime"))
+                extra = session_fields(tk.get_history_metadata(), cur_raw)
             except Exception:
-                when = None
+                extra = {}
             self.errors.pop(t, None)
-            return Quote(t, float(price), float(prev) if prev else None, cur, time.time(), trade_time=when)
+            return Quote(t, float(price), float(prev) if prev else None, cur, time.time(), **extra)
         except Exception as e:  # network, rate limit, or yfinance's "possibly delisted" for a failed download
             return f"{type(e).__name__}: {str(e)[:100]}"
 
@@ -332,7 +346,9 @@ class YFinanceProvider:
             self._cur_cache[t] = d["currency"]          # the currency that came with this answer
             self.errors.pop(t, None)
             log.debug("quote for %s via the direct route (yfinance: %s)", t, first)
-            return Quote(t, float(price), float(prev) if prev else None, cur, time.time(), trade_time=_epoch(d.get("time")))
+            return Quote(t, float(price), float(prev) if prev else None, cur, time.time(),
+                         **session_fields({"regularMarketTime": d.get("time"), "gmtoffset": d.get("gmtoffset"),
+                                            "regularMarketDayLow": d.get("day_low"), "regularMarketDayHigh": d.get("day_high")}, d["currency"]))
         except KeyError:
             self.errors[t] = "Yahoo has no such symbol (check it: Tel Aviv .TA, London .L, crypto -USD)"
         except Exception as e:

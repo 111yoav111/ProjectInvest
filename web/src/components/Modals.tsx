@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, type Holding, type LookupHit, type Snapshot, type Trade } from "../api";
-import { money, shares } from "../format";
+import { paidPrice, shares } from "../format";
 import { parseNumber } from "../importer";
 import { priceCheck } from "../priceCheck";
 
@@ -171,7 +171,10 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [price, setPrice] = useState("");
   const [fee, setFee] = useState("");
-  const [date, setDate] = useState("");
+  // Editing keeps the day it was bought: an empty date means today, and would drop the holding's history. A trade is new: today.
+  const [heldSince, setHeldSince] = useState(edit?.first_date ?? "");
+  const [tradeDate, setTradeDate] = useState("");
+  const [date, setDate] = mode === "trade" ? [tradeDate, setTradeDate] : [heldSince, setHeldSince];
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -250,7 +253,7 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
               <div className="field"><label htmlFor={`${f}-sh`}>Shares</label><input id={`${f}-sh`} inputMode="decimal" autoComplete="off" value={shares} onChange={(e) => setShares(e.target.value)} /></div>
               <div className="field"><label htmlFor={`${f}-cost`}>Avg buy price per share{unit} (optional)</label><input id={`${f}-cost`} inputMode="decimal" autoComplete="off" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="in the stock's currency" /></div>
             </div>
-            <p className="hint small muted">Sets your position to exactly this. Without a buy price, profit/loss shows “—”.</p>
+            <p className="hint small muted">Sets your position to exactly this. Without a buy price, profit/loss shows “—”. Bought more of a stock you already hold? Use “Log a trade”, so Today counts the new shares from what you paid.</p>
           </>
         )}
         {mode === "amount" && (
@@ -291,7 +294,7 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
             {hint.fix != null && <> <button type="button" className="btn sm" onClick={() => useFix(hint.fix!)}>Use {+hint.fix.toFixed(4)} per share</button></>}
           </div>
         )}
-        <div className="field"><label htmlFor={`${f}-date`}>Date (optional, default today)</label><input id={`${f}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+        <div className="field"><label htmlFor={`${f}-date`}>{mode === "trade" ? "Date" : "Bought on"} (optional, default today)</label><input id={`${f}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
         <div className="modal-foot">
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
@@ -361,7 +364,7 @@ export function TradesModal({ holding, onClose, onChanged }: { holding: Holding;
                   <td>{t.date}{t.note && <div className="muted small trade-note">{t.note}</div>}</td><td>{t.side}</td>
                   <td>{shares(t.shares)}{t.split_factor && t.split_factor !== 1
                     ? <div className="muted small" title="A stock split happened after this entry. Prices today are in post-split shares, so totals count it this way. The money paid is unchanged.">= {shares(t.shares * t.split_factor)} after the split</div> : null}</td>
-                  <td>{t.cost_known ? money(t.price, holding.currency) : "—"}</td>
+                  <td>{t.cost_known ? paidPrice(t.price, holding.currency) : "—"}</td>
                   <td className="muted small">{t.source}</td>
                   <td><button type="button" className="btn sm ghost danger" onClick={() => del(t.id)} aria-label={`Delete the ${t.side} of ${t.date}`}>✕</button></td>
                 </tr>

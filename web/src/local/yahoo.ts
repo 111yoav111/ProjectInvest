@@ -30,6 +30,7 @@ const usListed = (ticker: string, m: ChartResult["meta"]) =>
 export type Quote = {
   ticker: string; price: number; prev_close: number | null; currency: string; change_pct: number | null; fetched_at: number;
   market_state?: MarketState; market_time?: number | null; ext?: Ext | null;
+  session?: string | null; day_low?: number | null; day_high?: number | null;   // the session the price belongs to (exchange date) and its range
 };
 export type Meta = { ticker: string; name: string; kind: string; currency: string; exchange: string | null; sector: string | null; industry: string | null; country: string | null };
 export type Hit = { ticker: string; name: string | null; exchange: string | null; kind: string; sector?: string | null; industry?: string | null };
@@ -200,7 +201,9 @@ export function parseQuote(ticker: string, res: ChartResult, now = Date.now() / 
   return {
     quote: { ticker, price: price!, prev_close: prev, currency: cur, fetched_at: Date.now() / 1000,
              change_pct: prev ? price! / prev - 1 : null, market_state: marketState(m, kind, now, ticker),
-             market_time: m.regularMarketTime ?? null, ext },
+             market_time: m.regularMarketTime ?? null, ext,
+             session: m.regularMarketTime && m.gmtoffset != null ? new Date((m.regularMarketTime + m.gmtoffset) * 1000).toISOString().slice(0, 10) : null,
+             day_low: normCurrency(m.currency, m.regularMarketDayLow ?? null)[1], day_high: normCurrency(m.currency, m.regularMarketDayHigh ?? null)[1] },
     meta: { ticker, name: m.longName || m.shortName || ticker, kind, currency: cur, exchange: m.fullExchangeName || m.exchangeName || null,
             sector: kind === "crypto" ? "Crypto" : kind === "etf" ? "ETF" : null, industry: null, country: null },
   };

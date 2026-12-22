@@ -8,7 +8,7 @@ type Key = "ticker" | "value" | "weight" | "change_pct" | "day_change" | "pl" | 
 /** Today on what you hold (shares bought today count from their buy price); the stock's own move when that is unknown. */
 const todayPct = (h: Holding) => h.day_change_pct ?? h.change_pct;
 const todayTitle = (h: Holding) => h.day_change_pct != null && h.change_pct != null && Math.abs(h.day_change_pct - h.change_pct) > 5e-4
-  ? `From your buy price for shares bought today · the stock: ${pct(h.change_pct)} since the last close` : undefined;
+  ? `From the price you paid for the newest shares · the stock itself: ${pct(h.change_pct)}` : undefined;
 
 export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, onOpen, compact = false, extShown = false, notRefreshed }: {
   holdings: Holding[]; currency: string; compact?: boolean; onOpen?: (h: Holding) => void;

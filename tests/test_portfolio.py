@@ -275,6 +275,56 @@ def test_a_holding_typed_today_counts_from_the_last_close(db, provider):
     assert day_change([dict(tx(1, "buy", 10, 100, "2026-03-10"), source="amount")], "2026-03-10", 200, 196) == (40, 1960)
 
 
+def _session(provider, monkeypatch, price, prev, session, low=None, high=None):
+    from invest.prices import Quote
+    monkeypatch.setattr(provider, "quotes", lambda ts: {t: Quote(t, price, prev, "USD", 0.0, session=session, day_low=low or price,
+                                                                 day_high=high or price) for t in ts})
+
+
+@pytest.mark.parametrize("days_later", [0, 1, 3])
+def test_today_follows_the_session_not_the_computers_date(db, provider, monkeypatch, days_later):
+    """Bought in the last session, looked at after midnight, on the weekend or before the next open: the price is still that
+    session's, so the shares still count from the price paid. The next session counts them from the close."""
+    p = pf(db, provider)
+    now = dt.date.today()
+    day = (now - dt.timedelta(days=days_later)).isoformat()
+    p.add_trade("AAPL", "buy", 10, 195, date=day)
+    _session(provider, monkeypatch, 200, 190, day)
+    s = p.snapshot(force=True)
+    assert s["day_change"] == pytest.approx(50) and s["day_change_pct"] == pytest.approx(50 / 1950)
+    assert p.attribution(None)["gain"] == pytest.approx(50)
+    p.add_trade("AAPL", "sell", 10, 198, date=day)                      # and sold in it: 198 - 195
+    assert p.snapshot()["day_change"] == pytest.approx(30)
+    _session(provider, monkeypatch, 205, 200, (now + dt.timedelta(days=1)).isoformat())     # an exchange a day ahead: never past today
+    assert p.snapshot(force=True)["day_change"] == pytest.approx(30 if days_later == 0 else 0)
+
+
+def test_a_holding_typed_the_day_it_was_bought_counts_from_its_price(db, provider, monkeypatch):
+    """"I own 10 at $202" typed today, and the stock traded at 202 today: bought today, so Today is measured from 202. At a
+    price it did not trade at since the last close it is an older holding: from the last close."""
+    p = pf(db, provider)
+    _session(provider, monkeypatch, 200, 190, dt.date.today().isoformat(), 192, 204)
+    p.set_shares("AAPL", 10, 202)
+    assert p.snapshot(force=True)["day_change"] == pytest.approx(-20)
+    assert p.attribution(None)["gain"] == pytest.approx(-20)
+    p.set_shares("AAPL", 10, 150)
+    assert p.snapshot()["day_change"] == pytest.approx(100)
+    p.set_shares("AAPL", 10)                                            # no buy price known
+    assert p.snapshot()["day_change"] == pytest.approx(100)
+    _session(provider, monkeypatch, 200, 190, dt.date.today().isoformat(), 19200, 20400)     # a range in agorot is not used
+    p.set_shares("AAPL", 10, 150)
+    assert p.snapshot(force=True)["day_change"] == pytest.approx(100)
+
+
+def test_the_session_comes_with_the_quote():
+    from invest.prices import session_fields
+    # Dec 21 2026 21:00 UTC is 16:00 in New York (-5 h) and already Dec 22 in Tokyo; prices in agorot come back in shekels
+    m = {"regularMarketTime": 1797886800, "gmtoffset": -18000, "regularMarketDayLow": 9000, "regularMarketDayHigh": 9100}
+    assert session_fields(m, "ILA") == {"trade_time": 1797886800.0, "session": "2026-12-21", "day_low": 90.0, "day_high": 91.0}
+    assert session_fields({**m, "gmtoffset": 32400}, "JPY")["session"] == "2026-12-22"
+    assert session_fields({}, "USD") == {"trade_time": None, "session": None, "day_low": None, "day_high": None}
+
+
 def test_two_sells_at_once_cannot_sell_more_than_held(db, provider):
     """The check and the write are one step, also across two connections (the tools CLI is another process)."""
     import threading

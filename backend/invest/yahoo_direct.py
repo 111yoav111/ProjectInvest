@@ -76,7 +76,8 @@ def quote(ticker: str) -> dict:
             "currency": m.get("currency") or "USD", "time": m.get("regularMarketTime"),
             "name": m.get("longName") or m.get("shortName"), "exchange": m.get("fullExchangeName") or m.get("exchangeName"),
             "type": m.get("instrumentType"), "low_52w": m.get("fiftyTwoWeekLow"), "high_52w": m.get("fiftyTwoWeekHigh"),
-            "day_high": m.get("regularMarketDayHigh"), "day_low": m.get("regularMarketDayLow"), "volume": m.get("regularMarketVolume")}
+            "day_high": m.get("regularMarketDayHigh"), "day_low": m.get("regularMarketDayLow"), "volume": m.get("regularMarketVolume"),
+            "gmtoffset": m.get("gmtoffset")}
 
 
 def search(query: str, limit: int = 8) -> list[dict[str, Any]]:

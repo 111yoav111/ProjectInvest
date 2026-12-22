@@ -94,21 +94,37 @@ def build_positions(txs: list[dict]) -> dict[str, Position]:
     return pos
 
 
-def held_before(t: dict, today: str) -> bool:
-    """Does this row count from the last close? A trade made before today does; so does a typed holding ("I own N shares
-    at an average of X"), whatever day it was typed: it is not a purchase made today at X, and counting it from X would
-    show its whole gain as today's change."""
-    return t["date"] < today or (t.get("source") or "trade") != "trade"
+def session_of(q, today: str) -> tuple[str, Optional[tuple[float, float]]]:
+    """What "today" means for one stock: (the date of the session its price and previous close belong to, the prices it
+    could have been bought at since that previous close). Not the computer's date: after midnight, on a weekend and before
+    the open the price is still the last session's, and so are the shares bought in it. A quote without a session: today."""
+    if q is None or q.price is None:
+        return today, None
+    seen = [x for x in (q.day_low, q.day_high, q.price, q.prev_close) if x and q.price / 3 < x < q.price * 3]  # not one in agorot
+    return min(q.session or today, today), (min(seen) * 0.999, max(seen) * 1.001)       # a typed price is rounded
 
 
-def day_change(txs: list[dict], today: str, price: float, prev_close: Optional[float]) -> tuple[Optional[float], Optional[float]]:
-    """One holding since the last close: (change, the amount it is measured against). Shares held before today
-    count from the last close (and typed holdings: `held_before`); shares bought today from the price paid (fee
-    included, as in the average cost); shares sold today at their sale price. Rows in today's share units (split-adjusted)."""
+def held_before(t: dict, day: str, span: Optional[tuple[float, float]] = None) -> bool:
+    """Does this row count from the last close? `day`, `span`: `session_of`. A trade made before that session does. So does
+    a holding typed in it ("I own N shares at an average of X") when the stock never traded at X since the last close: it is
+    not a purchase made today, and counting it from X would show its whole gain as today's change. At a price
+    inside that range it counts as bought today, at X."""
+    if t["date"] < day:
+        return True
+    if (t.get("source") or "trade") == "trade":
+        return False
+    return not (t["cost_known"] and span and span[0] <= t["price"] <= span[1])
+
+
+def day_change(txs: list[dict], day: str, price: float, prev_close: Optional[float],
+               span: Optional[tuple[float, float]] = None) -> tuple[Optional[float], Optional[float]]:
+    """One holding since the last close: (change, the amount it is measured against). Shares held before this session
+    count from the last close (`held_before`); shares bought in it from the price paid (fee included, as in the average
+    cost); shares sold in it at their sale price. Rows in today's share units (split-adjusted)."""
     s0 = s1 = paid = got = 0.0
     for t in txs:
         n = t["shares"] if t["side"] == "buy" else -t["shares"]
-        if held_before(t, today):
+        if held_before(t, day, span):
             s0 += n
         elif t["side"] == "buy":
             paid += t["shares"] * t["price"] + t["fee"]
@@ -122,11 +138,13 @@ def day_change(txs: list[dict], today: str, price: float, prev_close: Optional[f
     return change, base or None
 
 
-def closed_today(txs: list[dict], today: str) -> list[str]:
-    """Tickers no longer held that traded today (a whole holding sold today): not a holding row any more, but the move
-    from the last close to the sale price is part of today's change, as in the "since the last close" attribution."""
+def closed_lately(txs: list[dict], today: str) -> list[str]:
+    """Tickers no longer held that traded in the last week: a whole holding sold in the session on screen is not a row any
+    more, but its move from the last close to the sale price is part of today's change. Which session that is comes with the
+    quote (`session_of`; a long weekend is up to 5 days); one sold before it changes nothing in `day_change`."""
+    since = (dt.date.fromisoformat(today) - dt.timedelta(days=7)).isoformat()
     open_ = {t for t, p in build_positions(txs).items() if p.shares > EPS}
-    return sorted({t["ticker"] for t in txs if not held_before(t, today)} - open_)
+    return sorted({t["ticker"] for t in txs if t["date"] >= since} - open_)
 
 
 def ext_via(ext: Optional[dict]) -> Optional[str]:
@@ -322,7 +340,7 @@ class Portfolio:
         pos = {t: p for t, p in every.items() if p.shares > EPS}
         tickers = list(pos)
         today = dt.date.today().isoformat()
-        closed = closed_today(txs, today)
+        closed = closed_lately(txs, today)
         assets = {a["ticker"]: a for a in self.db.all("SELECT * FROM assets")}
         cash_rows = self.db.all("SELECT * FROM cash")
         sold = [t for t, p in every.items() if p.sales]
@@ -352,7 +370,8 @@ class Portfolio:
             r = fx[q.currency]
             value = p.shares * q.price * r
             cost = p.cost * r if p.cost_known else None
-            day, day_base = day_change(rows.get(t, []), today, q.price, q.prev_close)
+            day_of, span = session_of(q, today)
+            day, day_base = day_change(rows.get(t, []), day_of, q.price, q.prev_close, span)
             day = None if day is None else day * r
             if day is not None and day_base:
                 day_bases.append(day_base * r)
@@ -385,7 +404,8 @@ class Portfolio:
             q = got.get(t)
             r = fx.get(q.currency) if q else None
             if q is not None and r is not None:
-                c, b = day_change(rows.get(t, []), today, q.price, q.prev_close)
+                day_of, span = session_of(q, today)
+                c, b = day_change(rows.get(t, []), day_of, q.price, q.prev_close, span)
                 if c is not None:
                     day += c * r
                     if b:
@@ -592,15 +612,20 @@ class Portfolio:
         with today's trades as flows."""
         txs = self._txs()
         today = dt.date.today().isoformat()
-        before = build_positions([t for t in txs if held_before(t, today)])
-        trades: dict[str, list[dict]] = {}
-        for r in txs:
-            if not held_before(r, today):
-                trades.setdefault(r["ticker"], []).append(r)
-        tickers = sorted({t for t, p in before.items() if p.shares > EPS} | set(trades))
+        tickers = sorted({t for t, p in build_positions(txs).items() if p.shares > EPS} | set(closed_lately(txs, today)))
         if not tickers:
             return None
         qs = self.quotes.get(tickers)
+        of = {t: session_of(qs.get(t), today) for t in tickers}
+        rows = [r for r in txs if r["ticker"] in of]
+        before = build_positions([r for r in rows if held_before(r, *of[r["ticker"]])])
+        trades: dict[str, list[dict]] = {}
+        for r in rows:
+            if not held_before(r, *of[r["ticker"]]):
+                trades.setdefault(r["ticker"], []).append(r)
+        tickers = [t for t in tickers if t in trades or (t in before and before[t].shares > EPS)]
+        if not tickers:
+            return None
         curs = {q.currency for q in qs.values()} - {base}
         fq = self.quotes.get([fx_ticker(c, base) for c in curs]) if curs else {}
         cols, missing = {}, []

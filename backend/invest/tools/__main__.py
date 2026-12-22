@@ -113,7 +113,8 @@ def cmd_portfolio() -> dict:
         "total_pl_pct": s["total_pl_pct"] and round(s["total_pl_pct"] * 100, 1),
         "holdings": [{"t": h["ticker"], "name": (h["name"] or "")[:24], "sector": h["sector"], "kind": h["kind"],
                       "w_pct": round(h["weight"] * 100, 1), "value": round(h["value"]), "pl_pct": h["pl_pct"] and round(h["pl_pct"] * 100, 1),
-                      "today_pct": h["change_pct"] and round(h["change_pct"] * 100, 2), "since": h["first_date"]}
+                      "today_pct": h["day_change_pct"] and round(h["day_change_pct"] * 100, 2),       # shares bought today: from the price paid
+                      "stock_today_pct": h["change_pct"] and round(h["change_pct"] * 100, 2), "since": h["first_date"]}
                      for h in s["holdings"]],
         "by_sector_pct": {g["name"]: round(g["weight"] * 100, 1) for g in s["by_sector"]},
         "watchlist": wl, "profile": st["profile"],

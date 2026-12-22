@@ -322,7 +322,7 @@ function DayTile({ snap, cur, onOpen }: { snap: Snapshot; cur: string; onOpen?: 
   const rest = snap.day_change - rows.reduce((a, h) => a + (h.day_change ?? 0), 0);  // shares sold today
   return (
     <PopTile label={label} value={signedMoney(snap.day_change, cur)} t={tone(snap.day_change)} delta={pct(snap.day_change_pct)}
-             title={`${label}, stock by stock`} foot="Each stock since its last close (or since you bought it, for shares bought today).">
+             title={`${label}, stock by stock`} foot="Each stock since the close before (or from the price you paid, for shares bought since then).">
       <div className="pl-sales">
         {rows.map((h) => <PopRow key={h.ticker} h={h} amount={h.day_change} sub={pct(h.day_change_pct ?? h.change_pct)} cur={cur} onOpen={onOpen} />)}
         {Math.abs(rest) >= 0.005 && <div className="pl-row sub"><span>Shares sold today</span><span className={tone(rest)}>{signedMoney(rest, cur)}</span></div>}
@@ -362,7 +362,7 @@ function PlTile({ snap, cur }: { snap: Snapshot; cur: string }) {
                  hint="Value now minus what you paid for the shares you hold (holdings with a buy price)." />;
   }
   return (
-    <PopTile label="Total P/L" value={signedMoney(total, cur)} t={tone(total)} delta={snap.total_pl_pct != null ? pct(snap.total_pl_pct) : undefined}
+    <PopTile label="Total P/L" value={signedMoney(total, cur)} t={tone(total)} delta={snap.total_pl_pct != null ? `${pct(snap.total_pl_pct)} on what you hold` : undefined}
              dt={tone(snap.total_pl)} note={note} title="Total profit / loss" foot="A sale's profit: the sale price minus what you paid on average, minus fees.">
       <div className="pl-row"><span>Stocks you hold now</span><span><span className={tone(snap.total_pl)}>{signedMoney(snap.total_pl, cur)}</span>{snap.total_pl_pct != null && <span className="muted small"> {pct(snap.total_pl_pct)}</span>}</span></div>
       <div className="pl-row"><span>From sales</span><span className={tone(sold)}>{signedMoney(sold, cur)}</span></div>

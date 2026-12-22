@@ -98,3 +98,19 @@ describe("usdShort", () => {
     expect(usdShort(-12)).toBe("−$12");
   });
 });
+
+import { money, paidPrice, setHideAmounts, signedMoney } from "./format";
+describe("your money reads in cents, a price keeps its digits", () => {
+  it("small amounts", () => {
+    expect(signedMoney(-0.3333)).toBe("−$0.33");
+    expect(signedMoney(0.001)).toBe("$0.00");
+    expect(money(0.5)).toBe("$0.50");
+    expect(money(-0.001)).toBe("$0.00");
+    expect(money(1234.5)).toBe("$1,234.50");
+    expect(paidPrice(0.0123)).toBe("$0.0123");
+  });
+  it("both are hidden with the amounts", () => {
+    setHideAmounts(true);
+    try { expect([money(5), signedMoney(5), paidPrice(5), paidPrice(null)]).toEqual(["••••", "••••", "••••", "—"]); } finally { setHideAmounts(false); }
+  });
+});

@@ -3,7 +3,7 @@
 import type { Attribution, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
-import { asOf, closedToday, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
+import { asOf, closedLately, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
 import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as alpaca from "./alpaca";
 import * as yahoo from "./yahoo";
@@ -199,7 +199,7 @@ export class LocalBackend implements Backend {
     const base = (await this.settings()).base_currency;
     const txs = await this.adjusted(d.txs);
     const tickers = [...openPositions(txs).keys()];
-    const qs = await this.quotes([...tickers, ...closedToday(txs)], force);
+    const qs = await this.quotes([...tickers, ...closedLately(txs)], force);
     const fx = await this.fxMap([...Object.values(qs).map((q) => q.currency), ...Object.keys(d.cash)], base, force);
     this.refreshPending(tickers).catch(() => undefined);
     const snap = snapshot({ txs, cash: d.cash, assets: d.assets, base, quotes: qs, fx, provider: "Yahoo (on phone)" });
@@ -221,7 +221,7 @@ export class LocalBackend implements Backend {
     const d = await this.load();
     const txs = await this.adjusted(d.txs);
     const day = today();
-    const tickers = [...new Set(txs.filter((t) => t.date >= day).map((t) => t.ticker).concat([...openPositions(txs.filter((t) => t.date < day)).keys()]))];
+    const tickers = [...openPositions(txs).keys(), ...closedLately(txs, day)];
     const qs = await this.quotes(tickers);
     const curs = [...new Set(Object.values(qs).map((q) => q.currency))].filter((c) => c !== base);
     const fq = await this.quotes(curs.map((c) => yahoo.fxTicker(c, base)));
