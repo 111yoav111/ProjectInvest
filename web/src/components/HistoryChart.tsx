@@ -98,6 +98,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
   const wanted: Record<string, number> = { "1M": 30, "3M": 91, "6M": 182, "1Y": 365, "3Y": 1095, "5Y": 1826, MAX: 3650 };
   const cut = pts.length > 1 && (wanted[range] ?? spanDays(range) ?? 0) > shown + 21;        // three weeks short or more: say why
   const by = h?.started_by ?? [];
+  const gone = h?.missing ?? [];
   const joined = (h?.joined ?? []).filter((j) => pts.length && j.from > pts[0].date);
   const idxOf = (st: { activeTooltipIndex?: unknown } | null | undefined) => {
     const i = Number(st?.activeTooltipIndex);
@@ -129,6 +130,7 @@ export function HistoryChart({ range, mode: chosen, onChange, refreshKey, noPast
             {joined.length > 0 && <> · {joined.slice(0, 3).map((j) => `${j.ticker} from ${day(j.from).toLocaleDateString("en-US", { month: "short", year: "numeric" })}`).join(", ")}
               {joined.length > 3 ? ` and ${joined.length - 3} more` : ""}: before that the line follows your other holdings</>}
           </p>)}
+          {gone.length > 0 && <p className="small warn-text" style={{ margin: "4px 0 0" }}>No past prices loaded for {gone.slice(0, 3).join(", ")}{gone.length > 3 ? ` and ${gone.length - 3} more` : ""}: the line is drawn without {gone.length === 1 ? "it" : "them"}.</p>}
         </div>
         <div className="row" style={{ flex: "0 1 auto", gap: 8, minWidth: 0 }}>
           <div className="seg" role="group" aria-label="Chart">
