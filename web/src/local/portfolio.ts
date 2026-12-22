@@ -310,11 +310,24 @@ export function historyBuild(args: HistoryArgs): { out: History; frame: Frame | 
   // (a weekend start: stocks have no price yet, crypto has; no price must not count as 0). A series with
   // no closes at all (a delisted stock, a failed request) is left out, as on the PC
   // (backend/invest/portfolio.py), instead of emptying the whole chart.
+  const missing: string[] = [];                      // held in this range, but no closes (or no exchange rate): the line lacks them
+  const heldIn = (t: string) => {
+    if (mode === "current") return true;
+    const mine = txs.filter((x) => x.ticker === t).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    let run = 0;
+    return mine.some((x, i) => {                      // shares after this trade, until the next one: is a day of the line in there?
+      run += x.side === "buy" ? x.shares : -x.shares;
+      return run > EPS && dates.some((d) => d >= x.date && (i + 1 >= mine.length || d < mine[i + 1].date));
+    });
+  };
   for (const t of tickers) {
     const px = ffill(closes[t]);
     const cur = assets[t]?.currency || "USD";
     const fx = cur === base ? null : fxs.get(cur);
-    if (!has(px) || (cur !== base && !has(fx))) continue;
+    if (!has(px) || (cur !== base && !has(fx))) {
+      if (heldIn(t)) missing.push(t);
+      continue;
+    }
     const gap = dates.map(() => false);
     gaps.set(t, gap);
     const val: (number | null)[] = dates.map(() => null);
@@ -340,7 +353,7 @@ export function historyBuild(args: HistoryArgs): { out: History; frame: Frame | 
   }
   if (mode === "current") {
     const { line, scale, first: f0, ...ch } = chained(dates, vals);
-    const out: History = { base_currency: base, mode, ...ch };
+    const out: History = { base_currency: base, mode, ...ch, missing: missing.sort() };
     if (!line || f0 == null) return { out, frame: null };
     return { out, frame: toFrame(dates.slice(f0), f0, line, cols, scale ?? null) };
   }
@@ -350,7 +363,7 @@ export function historyBuild(args: HistoryArgs): { out: History; frame: Frame | 
   // Which holdings made the chart start late (same rule as the PC): held, with no price the day before the start.
   const late = first > 0 && (Date.parse(dates[first]) - Date.parse(dates[0])) / 864e5 > 7;
   const started_by = late ? [...gaps].filter(([, g]) => g[first - 1]).map(([t]) => t).sort() : [];
-  return { out: { base_currency: base, mode, points: thin(points), started_by },
+  return { out: { base_currency: base, mode, points: thin(points), started_by, missing: missing.sort() },
            frame: toFrame(dates.slice(first), first, values.slice(first), cols, null, txs, args.start) };
 }
 

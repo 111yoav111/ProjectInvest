@@ -80,6 +80,11 @@ export function ImportModal({ snap, onClose, onSaved, initialText = "", onQr }: 
       await check(i, r.ticker || r.query || "");
     });
   }
+  // What another device just sent (QR code) goes straight to the preview: there is nothing to type or fix in a code.
+  const sent = useRef(!!initialText);
+  useEffect(() => {
+    if (sent.current && parsed.format === "backup" && parsed.rows.length) { sent.current = false; void review(); }
+  });
   async function check(i: number, term: string) {
     const q = term.trim();
     if (!q) return patch(i, { state: "unknown", ticker: "" });

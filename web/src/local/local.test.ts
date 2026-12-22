@@ -386,6 +386,7 @@ describe("review findings (phone)", () => {
     const assets = { "XYZ.TA": { ticker: "XYZ.TA", name: "Xyz", kind: "stock", currency: "ILS", exchange: null, sector: null, industry: null, country: null } };
     const h = historySeries({ txs, mode: "actual", base: "USD", start: "2026-11-01", closes, fxCloses: { ILS: new Map() }, assets });
     expect(h.points.map(({ date, value }) => ({ date, value }))).toEqual([{ date: "2026-11-02", value: 100 }, { date: "2026-11-03", value: 110 }]);
+    expect(h.missing).toEqual(["XYZ.TA"]);           // held, but its exchange rate did not load; GONE was sold before the range
   });
   it("history: a stock listed later (not held yet) does not cut the start of the chart", () => {
     const closes = { AAPL: new Map([["2026-11-02", 100], ["2026-11-03", 110], ["2026-11-04", 120]]), NEW: new Map([["2026-11-04", 10]]) };

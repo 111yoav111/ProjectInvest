@@ -34,6 +34,7 @@ export type Snapshot = {
 };
 export type History = { base_currency: string; mode: string; points: { date: string; value: number; ret?: number }[];   // ret ("actual"): your time-weighted return since the first point
   started_by?: string[];             // ("actual" mode) holdings with no earlier prices, which made the chart start later
+  missing?: string[];                // held in this range, but no prices (or exchange rate) loaded: the line lacks them
   joined?: { ticker: string; from: string }[];    // ("current" mode) holdings with prices only from a later day
   parts?: HistoryParts | null };                    // what moved the line, per holding (null: the parts do not add up)
 /** What moved the history line: per holding, the running total of its gain (price + currency effect) since the first
