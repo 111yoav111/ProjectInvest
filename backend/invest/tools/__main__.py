@@ -397,6 +397,17 @@ def cmd_edit(a) -> dict:
     return {"ok": True}
 
 
+def cmd_picture(a) -> dict:
+    """Draws one picture from live data and saves it: the answer shows it with the printed mark."""
+    import os
+    from .. import pictures
+    args = a.args if a.kind == "deals" else [valid_ticker(x) for x in a.args]
+    scene, extra = pictures.draw(a.kind, args, a.date, a.universe)
+    pid = pictures.Pictures(_db()).add(scene, os.environ.get("INVEST_CHAT_RUN"))
+    return {"picture": pid, "show_it": f"put [[picture {pid}]] on its own line in the answer (or \"pictures\": [{pid}] in a report)",
+            **{k: v for k, v in scene.items() if k != "v"}, **extra}
+
+
 def cmd_report(a) -> dict:
     from pathlib import Path
     if a.action == "list":
@@ -408,6 +419,8 @@ def cmd_report(a) -> dict:
     title = a.title or body.get("title") or "Advisor report"
     from ..reports import Reports, validate_body
     from . import fresh
+    from ..pictures import Pictures
+    body = Pictures(_db()).embed(body)                     # "pictures": [ids] -> the drawings themselves
     validate_body(body)
     from . import verdict
     body = verdict.check(body, a.kind)                     # the stance follows the labelled signals (raises what to fix)
@@ -482,6 +495,9 @@ def main(argv=None) -> int:
     p = sub.add_parser("earnings"); p.add_argument("ticker")
     p = sub.add_parser("move"); p.add_argument("ticker"); p.add_argument("--date")
     p = sub.add_parser("compare"); p.add_argument("tickers", nargs="+")
+    from ..pictures import KINDS as PICTURES
+    p = sub.add_parser("picture", help="draw the answer: " + ", ".join(PICTURES)); p.add_argument("kind", choices=PICTURES); p.add_argument("args", nargs="*")
+    p.add_argument("--date"); p.add_argument("--universe")
     p = sub.add_parser("officials"); p.add_argument("action", choices=["overview", "person", "ticker", "uk", "executive", "eu"]); p.add_argument("name", nargs="?")
     p.add_argument("--years"); p.add_argument("--limit", type=int, default=40)
     p = sub.add_parser("timing"); p.add_argument("ticker"); p.add_argument("--view", default="1h", choices=["15m", "30m", "1h"])
@@ -582,6 +598,8 @@ def main(argv=None) -> int:
         elif a.cmd == "compare":
             from . import compare
             out(compare.compare(a.tickers))
+        elif a.cmd == "picture":
+            out(cmd_picture(a))
         elif a.cmd == "officials":
             from . import officials
             if a.action in ("person", "ticker") and not a.name:

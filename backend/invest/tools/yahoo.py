@@ -23,7 +23,15 @@ def _t(ticker: str):
 def _info(ticker: str, ttl_s: float = 6 * 3600) -> dict:
     """Yahoo's company snapshot. Bulk users (screens, peer tables) accept 6 hours;
     the stock being analyzed asks for FRESH (15 minutes)."""
-    return cached(f"info:{ticker}", ttl_s, lambda: _t(ticker).info or {})
+    key, fetch = f"info:{ticker}", lambda: _t(ticker).info or {}
+    v = cached(key, ttl_s, fetch)
+    # Yahoo sometimes answers with half the snapshot (a price, but no sector, margins or targets): asked again after a
+    # minute, never kept for hours.
+    return cached(key, 60, fetch) if _half(v) and ttl_s > 60 else v
+
+
+def _half(i: dict) -> bool:
+    return i.get("quoteType") == "EQUITY" and not any(i.get(k) for k in ("sector", "financialCurrency", "totalRevenue"))
 
 
 FRESH = 15 * 60
@@ -247,16 +255,29 @@ def _row(df: Optional[pd.DataFrame], names: tuple[str, ...]) -> Optional[pd.Seri
     return None
 
 
+def _revenue(inc: pd.DataFrame) -> Optional[pd.Series]:
+    """The revenue line. Yahoo leaves "Total Revenue" out for many companies: then cost + gross profit (the same
+    number by definition), else its operating revenue."""
+    tot = _row(inc, ROWS["revenue"])
+    if tot is not None and tot.notna().any():
+        return tot
+    cost, gross = _row(inc, ("Cost Of Revenue",)), _row(inc, ROWS["gross_profit"])
+    if cost is not None and gross is not None and (cost + gross).notna().any():
+        return cost + gross
+    return _row(inc, ("Operating Revenue",))
+
+
 def statement_table(inc: pd.DataFrame, cf: pd.DataFrame, bs: pd.DataFrame, n: int, lag: int = 1) -> list[dict]:
     """Newest first. Margins + YoY growth computed here so the agent doesn't do math."""
     if inc is None or inc.empty:
         return []
     cols = list(inc.columns[:n])
     rows = []
-    rev = _row(inc, ROWS["revenue"])
+    rev = _revenue(inc)
     for i, c in enumerate(cols):
         d: dict[str, Any] = {"period": str(c)[:10]}
         vals = {k: (_row(inc, v)[c] if _row(inc, v) is not None else None) for k, v in ROWS.items()}
+        vals["revenue"] = rev[c] if rev is not None and pd.notna(rev[c]) else None
         d["revenue"] = big(vals["revenue"])
         if vals["revenue"]:
             for k in ("gross_profit", "op_income", "net_income"):

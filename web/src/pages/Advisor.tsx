@@ -7,8 +7,13 @@ import { sqlTime } from "../format";
 
 const QUICK = [
   "Analyze my portfolio: what needs my attention?",
-  "What should I buy now for the long term?",
+  "Which is better: NVDA or AMD?",
   "Find quality stocks that dipped recently",
+  "What moved my portfolio today, and why?",
+  "Am I too concentrated?",
+  "How does AAPL make its money?",
+  "Is this a good price for MSFT?",
+  "How is the market doing today?",
   "Full scan: NVDA",
 ];
 

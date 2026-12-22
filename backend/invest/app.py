@@ -941,6 +941,27 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
             raise HTTPException(404, "report not found")
         return r
 
+    # ---- the advisor's pictures (pictures.py): one saved with a chat answer, or a comparison drawn now
+    @app.get("/api/pictures/{pid}")
+    async def get_picture(pid: int):
+        from .pictures import Pictures
+        s = await run(Pictures(db).get, pid)
+        if not s:
+            raise HTTPException(404, "this picture is no longer saved")
+        return s
+
+    @app.get("/api/picture/race")
+    async def draw_race(tickers: str = Query(max_length=80)):
+        from . import pictures
+        from .tools._util import ticker as valid
+        try:
+            ts = list(dict.fromkeys(valid(t) for t in tickers.split(",") if t.strip()))
+            if not 2 <= len(ts) <= 4:
+                raise ValueError("two to four tickers")
+            return (await run(pictures.draw, "race", ts))[0]
+        except (ValueError, KeyError) as e:
+            bad(e)
+
     @app.post("/api/reports")
     async def add_report(r: ReportIn):
         return {"id": await run(reports.add, r.title, r.body, r.kind, r.tickers, r.source)}

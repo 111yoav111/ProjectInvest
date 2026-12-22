@@ -50,7 +50,7 @@ What officials, company insiders and big funds bought or sold, read live from th
 <td width="50%" valign="top">
 <img src="docs/readme/card-advisor.webp" alt="An advisor report shown as a map of its eight areas" width="100%"><br>
 <b>Advisor</b><br>
-Ask about a stock or your portfolio. It checks eight areas (company, analysts, price, insiders, government, finances, news, competitors) and links each fact to its source.
+Ask about a stock or your portfolio. It checks eight areas (company, analysts, price, insiders, government, finances, news, competitors) and links each fact to its source. Comparisons, price moves and your portfolio get pictures of their own.
 </td>
 </tr>
 </table>

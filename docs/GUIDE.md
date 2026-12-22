@@ -369,6 +369,28 @@ The phone app has Planets too (no AI there: no Ask AI and no advisor-scan check)
 claude            # in this folder, then:  /invest analyze NVDA
 ```
 
+### A picture for each question
+
+<img src="readme/advisor-race.webp" alt="NVDA or AMD, drawn as a race: one lane per question, such as who is growing faster, with the winner of each round" width="100%">
+
+A full scan is a map. Other questions get their own picture, in the chat and in reports:
+
+| You ask | You see |
+|---|---|
+| Which is better, NVDA or AMD? (up to 4) | **A race**: one round per question (growth, profit, price, debt, the last year, calm), with the winner of each |
+| Is it a good price now? | **A hill** from the year's low to its high, with flags for the average, the analysts' target and what you paid |
+| Why did it move? | **Pushes**: how much came from the market, from its sector and from the company itself, beside that day's news |
+| How does it make money? | **Streams**: where each $100 of sales goes, and what it keeps |
+| What dipped? What should I look at? | **A treasure map**: healthy companies against how far they fell |
+| What moved my portfolio today? | **A tug of war** between your holdings |
+| Am I too concentrated? | **100 coins**: your money, one coin per 1% |
+| How is the market? | The same tug of war, between the 11 sectors |
+| Do its own people buy? | **A scale**: bought against sold |
+| Is there a best time to buy? | **A clock** of the day, always beside what chance gives |
+
+Touch any part to read what it means. The figures and the sentences in a picture are made by the app from the data;
+the AI picks which one to show and explains it. Comparing two scans opens with the race too.
+
 ### The advisor's AI
 
 | Choice | Runs | Account | Web search |

@@ -1,6 +1,7 @@
 // Two stocks side by side (PC): their areas lined up in one strip, each side's signal and bull / bear facts, and
 // both maps below. Clicking an area moves both maps to it. Opened from a scan's report ("Compare with…").
 import { useMemo, useRef } from "react";
+import { PictureFrom } from "../pictures/PictureView";
 import type { Report } from "../api";
 import { compareAreas, leader, type Side } from "./compare";
 import { ReportMap, type MapHandle } from "./ReportMap";
@@ -30,6 +31,7 @@ export function CompareView({ left, right, onClose }: { left: Report; right: Rep
         <h3><span>{tk(left)}</span> <span className="muted">vs</span> <span>{tk(right)}</span></h3>
         <button type="button" className="btn sm" onClick={onClose}>✕ Close compare</button>
       </div>
+      <PictureFrom path={`/api/picture/race?tickers=${encodeURIComponent(`${tk(left)},${tk(right)}`)}`} />
       <div className="cmp-strip" role="table" aria-label={`${tk(left)} and ${tk(right)} by area`}>
         <div className="cmp-row cmp-th" role="row">
           <span role="columnheader">{tk(left)}</span><span role="columnheader">Area</span><span role="columnheader">{tk(right)}</span>

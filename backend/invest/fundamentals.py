@@ -51,6 +51,8 @@ YAHOO_TYPES = {"revenue": "annualTotalRevenue", "net_income": "annualNetIncome",
                "fcf": "annualFreeCashFlow", "cash": "annualCashAndCashEquivalents", "debt": "annualLongTermDebt",
                "shares": "annualDilutedAverageShares", "buybacks": "annualRepurchaseOfCapitalStock"}
 YAHOO_NEG = ("buybacks",)
+# Yahoo leaves its "total" revenue empty for many companies: the revenue line under another name is used instead
+YAHOO_ALT = {"revenue": "annualOperatingRevenue"}
 
 _lock = threading.Lock()
 _cache: dict[str, tuple[float, Any]] = {}
@@ -174,6 +176,8 @@ def parse_yahoo(doc: dict) -> dict:
     figures: dict[str, dict] = {}
     cur = None
     for k, t in YAHOO_TYPES.items():
+        if not by_type.get(t) and by_type.get(YAHOO_ALT.get(k, "")):
+            t = YAHOO_ALT[k]
         rows = {}
         for x in by_type.get(t, []):
             v = (x.get("reportedValue") or {}).get("raw")
@@ -223,7 +227,7 @@ def merge(sec: Optional[dict], yahoo: Optional[dict]) -> dict:
 def _yahoo_doc(ticker: str) -> dict:
     import httpx
     now = int(time.time())
-    params = {"symbol": ticker, "type": ",".join([*YAHOO_TYPES.values()]), "period1": now - 12 * 366 * 86400, "period2": now + 86400}
+    params = {"symbol": ticker, "type": ",".join([*YAHOO_TYPES.values(), *YAHOO_ALT.values()]), "period1": now - 12 * 366 * 86400, "period2": now + 86400}
     last: Optional[Exception] = None
     for host in ("https://query2.finance.yahoo.com", "https://query1.finance.yahoo.com"):
         try:

@@ -1,9 +1,12 @@
 // The advisor conversation (shared state in chatStore): used full-size in the
 // Advisor tab and compact in the quick-ask panel.
 import { AiConnect } from "./AiConnect";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { bootChats, byLine, checkChatStatus, newChat, sendChat, stopChat, useChat, type ChatMode } from "../chatStore";
 import { parseAnswer, questionOf } from "../chart/session";
+import { splitAnswer } from "../pictures/scene";
+
+const SavedPicture = lazy(() => import("../pictures/PictureView").then((m) => ({ default: m.SavedPicture })));
 
 /** Minimal formatting for replies: **bold** and `code`. Everything else stays plain text. */
 function rich(text: string): ReactNode[] {
@@ -56,7 +59,10 @@ export function ChatBox({ mode, context, chips, initial = "", placeholder, compa
               ? <button className="link" onClick={() => onOpenReport(m.report!)}>▸ Report saved: open it</button>
               : <>· {m.text}</>}
           </div>
-        ) : <Fragment key={i}><div className={`msg ${m.role}`}>{m.role === "assistant" ? rich(parseAnswer(m.text).text || m.text) : questionOf(m.text)}</div>
+        ) : <Fragment key={i}>{m.role !== "assistant" ? <div className="msg user">{questionOf(m.text)}</div>
+          : splitAnswer(parseAnswer(m.text).text || m.text).map((p, j) => typeof p === "number"
+            ? <Suspense key={j} fallback={<div className="skeleton" style={{ height: 320, alignSelf: "stretch" }} />}><SavedPicture id={p} /></Suspense>
+            : <div key={j} className="msg assistant">{rich(p)}</div>)}
           {(b => b && <div className="small muted" style={{ margin: "-4px 0 8px 4px" }}>{b}</div>)(byLine(chat.msgs, i))}</Fragment>)}
         {offerFull && <div className="chips"><button type="button" className="chip" disabled={off} onClick={() => send("full scan")}>Full scan</button></div>}
         {chat.busy && <div className="msg tool working"><span className="spinner" /> working{chat.started && <span aria-hidden> · <Elapsed since={chat.started} /></span>}</div>}

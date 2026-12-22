@@ -6,9 +6,11 @@ import { SERIES, sqlTime } from "../format";
 import { extLink, hostOf, safeUrl } from "../safe";
 import type { MapHandle } from "./ReportMap";
 import type { MapNode } from "./reportGraph";
+import { asScene, type Scene } from "../pictures/scene";
 
 // The map, its chat and the side-by-side compare load when a map is first shown: the report list opens without them.
 const ReportMap = lazy(() => import("./ReportMap").then((m) => ({ default: m.ReportMap })));
+const PictureView = lazy(() => import("../pictures/PictureView").then((m) => ({ default: m.PictureView })));
 const MapChat = lazy(() => import("./MapChat").then((m) => ({ default: m.MapChat })));
 const CompareView = lazy(() => import("./CompareView").then((m) => ({ default: m.CompareView })));
 
@@ -28,13 +30,16 @@ const hasMap = (r: Report) => (r.body.sections ?? []).length >= 2;
 
 export function ReportView({ report: saved }: { report: Report }) {
   const [showOpinion, setShowOpinion] = useState(false);
-  const [mode, setMode] = useState<"map" | "text" | null>(null);
+  const [mode, setMode] = useState<"picture" | "map" | "text" | null>(null);
   // facts the map chat adds or removes come back as the saved body
   const [body, setBody] = useState(saved.body);
   useEffect(() => setBody(saved.body), [saved]);
   const report = body === saved.body ? saved : { ...saved, body };
   const b = report.body;
-  const view = mode ?? (hasMap(report) && (report.kind === "scan" || report.kind === "analysis" || report.kind === "portfolio-map") ? "map" : "text");
+  // pictures the advisor drew for this question (backend/invest/pictures.py): the first thing shown
+  const drawn = (b as { scenes?: unknown }).scenes;
+  const scenes = (Array.isArray(drawn) ? drawn : []).map(asScene).filter((x): x is Scene => !!x).slice(0, 4);
+  const view = mode ?? (scenes.length ? "picture" : hasMap(report) && (report.kind === "scan" || report.kind === "analysis" || report.kind === "portfolio-map") ? "map" : "text");
   const facts = (b.checked as { facts?: Facts } | undefined)?.facts;
   // compare with another stock's scan (single-stock scans and analyses only)
   const one = (r: { kind: string; tickers: string[] }) => (r.kind === "scan" || r.kind === "analysis") && r.tickers.length === 1;
@@ -66,9 +71,10 @@ export function ReportView({ report: saved }: { report: Report }) {
               {others.map((r) => <option key={r.id} value={r.id}>{r.tickers[0]} · {sqlTime(r.created_at)?.toLocaleDateString() ?? r.created_at}</option>)}
             </select>
           : <span className="muted small">No other stock scanned yet</span>)}
-        {hasMap(report) && !other && (
+        {(hasMap(report) || scenes.length > 0) && !other && (
           <div className="seg" role="group" aria-label="Report view">
-            <button className={view === "map" ? "on" : ""} aria-pressed={view === "map"} onClick={() => setMode("map")}>Map</button>
+            {scenes.length > 0 && <button className={view === "picture" ? "on" : ""} aria-pressed={view === "picture"} onClick={() => setMode("picture")}>Picture</button>}
+            {hasMap(report) && <button className={view === "map" ? "on" : ""} aria-pressed={view === "map"} onClick={() => setMode("map")}>Map</button>}
             <button className={view === "text" ? "on" : ""} aria-pressed={view === "text"} onClick={() => setMode("text")}>Text</button>
           </div>
         )}
@@ -76,7 +82,13 @@ export function ReportView({ report: saved }: { report: Report }) {
       </div>
       {cmpErr && <p className="err small">{cmpErr}</p>}
       {other ? <Suspense fallback={<div className="skeleton map-sk" />}><CompareView left={report} right={other} onClose={() => setOther(null)} /></Suspense>
-        : view === "map" ? (
+        : view === "picture" ? (
+        <div className="rep-pics">
+          <p className="summary">{b.summary}</p>
+          <Suspense fallback={<div className="skeleton map-sk" />}>{scenes.map((x, i) => <PictureView key={i} scene={x} />)}</Suspense>
+          <p className="muted small">Not financial advice. Data can be delayed or wrong; verify with the sources.</p>
+        </div>
+      ) : view === "map" ? (
         <>
           <Suspense fallback={<div className="skeleton map-sk" />}><MapWithChat report={report} onBody={setBody} /></Suspense>
           <p className="muted small" style={{ marginTop: 12 }}>Not financial advice. Data can be delayed or wrong; verify with the sources.</p>

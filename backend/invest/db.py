@@ -77,6 +77,14 @@ CREATE TABLE IF NOT EXISTS reports (
     body       TEXT NOT NULL                       -- JSON report document
 );
 
+-- Pictures the advisor's `picture` tool drew from live data (pictures.py), shown inside chat answers.
+CREATE TABLE IF NOT EXISTS pictures (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    run        TEXT,                               -- the chat run that drew it
+    body       TEXT NOT NULL                       -- JSON picture
+);
+
 -- Advisor conversations: saved the moment the user sends, so a chat can be reopened and continued.
 CREATE TABLE IF NOT EXISTS chats (
     id         TEXT PRIMARY KEY,
