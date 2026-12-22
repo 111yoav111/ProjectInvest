@@ -4,7 +4,7 @@ import { memo, useEffect, useId, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, ServerBackend, STOCK_RANGES, type PriceAlert, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries, type ThesisCheck, type ThesisCondition, type ThesisInfo } from "../api";
 import { confirmDeleteHolding, HoldingModal, Modal, TradesModal } from "../components/Modals";
-import { axisDate, money, pct, price, seriesChange, SESSION_NAME, shares, signedMoney, signedPrice, tipDate, tone, shortDay } from "../format";
+import { axisDate, money, paidPrice, pct, price, seriesChange, SESSION_NAME, shares, signedMoney, signedPrice, tipDate, tone, shortDay } from "../format";
 import { RangePicker } from "../components/RangePicker";
 import { LevelsForm, LevelsText } from "../components/PriceLevels";
 import { FamousFunds } from "../components/FamousFunds";
@@ -182,8 +182,8 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
             <KV k="Value" v={money(holding.value, base)} />
             <KV k="Weight" v={pct(holding.weight, false, 1)} />
             <KV k="Shares" v={shares(holding.shares)} />
-            <KV k="Avg cost" v={money(holding.avg_cost, holding.currency)} />
-            <KV k={open ? "Today" : "Last session"} v={signedMoney(holding.day_change, base)} t={tone(holding.day_change)} />
+            <KV k="Avg cost" v={paidPrice(holding.avg_cost, holding.currency)} />
+            <KV k={open ? "Today" : "Last session"} v={`${signedMoney(holding.day_change, base)} ${holding.day_change_pct != null ? `(${pct(holding.day_change_pct)})` : ""}`} t={tone(holding.day_change)} />
             {holding.ext_change != null && <KV k={SESSION[holding.ext_session ?? "post"]} v={signedMoney(holding.ext_change, base)} t={tone(holding.ext_change)} />}
             <KV k="Total P/L" v={`${signedMoney(holding.pl, base)} ${holding.pl_pct != null ? `(${pct(holding.pl_pct)})` : ""}`} t={tone(holding.pl)} />
             <KV k="Since" v={shortDay(holding.first_date, true) || "—"} />

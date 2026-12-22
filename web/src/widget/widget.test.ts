@@ -20,7 +20,18 @@ const charts: Record<string, WChart> = {
   "^GSPC": { p: 5100, pc: 5000, t: [T0], c: [5050] },
 };
 
+// the next session, the app not opened since: CCC's previous close is a new one, all 5 shares count from it (no adj)
+const nextDay: Record<string, WChart> = { ...charts, CCC: { p: 93, pc: 90, t: [T0], c: [91] } };
+// the same session read by Android: the 2 bought today still count from 89
+const sameDay: Record<string, WChart> = { ...charts, CCC: { p: 93, pc: 92, t: [T0], c: [91] } };
+
 describe("widget numbers", () => {
+  it("shares bought yesterday count from the new close once the next session's prices are read", () => {
+    const rest = 1000 + 10 * 100 + 100 * 4.1 * 1.25;
+    const a = compute(spec, nextDay, 42), b = compute(spec, sameDay, 42);
+    expect(a.day).toBeCloseTo(a.value - (rest + 5 * 90), 2);
+    expect(b.day).toBeCloseTo(b.value - (rest + 3 * 92 + 2 * 89), 2);
+  });
   const d = compute(spec, charts, 42);
   it("values the holdings at the new prices, CCC at the app's", () => {
     expect(d.value).toBe(1000 + 10 * 103 + 100 * 4.0 * 1.25 + 5 * 90);
@@ -109,7 +120,7 @@ function fixture() {
     [300, "SEK", false, false], [0.5, "GBP", false, true], [99999, "JPY", true, true], [2.5e9, "USD", true, false],
     [12350, "USD", true, false], [1.005, "USD", false, false], [10.125, "EUR", false, true], [1250000, "USD", true, false]] as [number, string, boolean, boolean][])
     .map(([n, c, s, g]) => ({ n, cur: c, short: s, sign: g, out: money(n, c, s, g) }));
-  return { cases: [{ spec, charts, now: 42, data: compute(spec, charts, 42) }, { spec: { ...spec, holdings: [] }, charts: {}, now: 7, data: compute({ ...spec, holdings: [] }, {}, 7) }],
+  return { cases: [{ spec, charts, now: 42, data: compute(spec, charts, 42) }, { spec, charts: nextDay, now: 42, data: compute(spec, nextDay, 42) }, { spec: { ...spec, holdings: [] }, charts: {}, now: 7, data: compute({ ...spec, holdings: [] }, {}, 7) }],
     layouts, money: money_, pct: [1.234, -0.5, 0, null, 12.345, 0.125, 2.675].map((n) => ({ n, out: pct(n) })),
     price: [1.005, 2.675, 999.995, 1000.5, 12345.5, 0.125].map((n) => ({ n, out: priceText(n) })) };
 }

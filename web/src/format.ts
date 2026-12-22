@@ -26,11 +26,19 @@ let hidden = false;
 export function setHideAmounts(h: boolean) { hidden = h; }
 
 
-/** YOUR money (values, totals, P/L, cash, buy prices): hidden by "Hide money amounts". */
+/** YOUR money (values, totals, P/L, cash), in cents: "−$0.33", not "−$0.3333". Hidden by "Hide money amounts". */
 export function money(v: number | null | undefined, cur = "USD", compact = false): string {
   if (v == null || !isFinite(v)) return "—";
   if (hidden) return "••••";
-  return price(v, cur, compact);
+  if (Math.abs(v) >= 1) return price(v, cur, compact);
+  const r = Math.round(v * 100) / 100 || 0;          // never "-$0.00"
+  try { return nf(`${cur}|cents`, { style: "currency", currency: cur, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(r); }
+  catch { return `${r.toFixed(2)} ${cur}`; }
+}
+
+/** What you paid per share: every digit of a price under $1 ("$0.0123"), but hidden with your money. */
+export function paidPrice(v: number | null | undefined, cur = "USD"): string {
+  return hidden && v != null && isFinite(v) ? "••••" : price(v, cur);
 }
 
 /** Public market prices (per share/unit): always shown. */
@@ -53,7 +61,7 @@ export function price(v: number | null | undefined, cur = "USD", compact = false
 export function signedMoney(v: number | null | undefined, cur = "USD"): string {
   if (v == null || !isFinite(v)) return "—";
   if (hidden) return "••••";
-  return (v > 0 ? "+" : v < 0 ? "−" : "") + money(Math.abs(v), cur);
+  return (v >= 0.005 ? "+" : v <= -0.005 ? "−" : "") + money(Math.abs(v), cur);
 }
 
 /** A signed amount for a small chip: "+$1.2K", "−$300", "+$4.5M" (hidden with the amounts). */

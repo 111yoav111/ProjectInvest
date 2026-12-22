@@ -11,6 +11,7 @@ export type Tx = {
 export type Split = [date: string, ratio: number];
 export type Asset = { ticker: string; name: string; kind: string; currency: string; exchange: string | null; sector: string | null; industry: string | null; country: string | null; pending?: boolean };
 export type QuoteLike = { price: number; prev_close: number | null; currency: string; change_pct: number | null; fetched_at: number;
+                          session?: string | null; day_low?: number | null; day_high?: number | null;
                           market_state?: string; market_time?: number | null; ext?: { session: "pre" | "post" | "night"; price: number; change_pct: number; time: number; source?: string; estimate?: boolean } | null };
 
 const EPS = 1e-9;
@@ -84,20 +85,33 @@ function group(holdings: Holding[], key: "sector" | "kind", cash: number): Group
   return [...g].map(([name, value]) => ({ name, value, weight: total ? value / total : 0 })).sort((a, b) => b.value - a.value);
 }
 
-/** One holding since the last close, as day_change in backend/invest/portfolio.py: [change, the amount it is measured
- *  against]. Shares held before today count from the last close; shares bought today from the price paid (fee included,
- *  as in the average cost); shares sold today at their sale price. Rows in today's share units. */
-/** Does this row count from the last close? As held_before in backend/invest/portfolio.py: a trade made before today,
- *  or a typed holding ("I own N shares at an average of X"), whatever day it was typed: not a purchase made today at X. */
-export function heldBefore(t: Tx, today: string): boolean {
-  return t.date < today || (t.source || "trade") !== "trade";
+export type Span = [number, number] | null;
+/** What "today" means for one stock, as session_of in backend/invest/portfolio.py: the date of the session its price and
+ *  previous close belong to (not the phone's date: after midnight, on a weekend and before the open it is still the last
+ *  session's), and the prices it could have been bought at since that previous close. */
+export function sessionOf(q: QuoteLike | undefined, today: string): [string, Span] {
+  if (!q || !q.price) return [today, null];
+  const seen = [q.day_low, q.day_high, q.price, q.prev_close].filter((x): x is number => !!x && x > q.price / 3 && x < q.price * 3);   // not one in agorot
+  return [q.session && q.session < today ? q.session : today, [Math.min(...seen) * 0.999, Math.max(...seen) * 1.001]];   // a typed price is rounded
 }
 
-export function dayChange(txs: Tx[], today: string, price: number, prevClose: number | null): [number | null, number | null] {
+/** Does this row count from the last close? As held_before in backend/invest/portfolio.py: a trade made before the session
+ *  does, and so does a holding typed in it ("I own N shares at an average of X") when the stock never traded at X since the
+ *  last close: not a purchase made today. At a price inside that range it counts as bought today, at X. */
+export function heldBefore(t: Tx, day: string, span: Span = null): boolean {
+  if (t.date < day) return true;
+  if ((t.source || "trade") === "trade") return false;
+  return !(t.cost_known && span && span[0] <= t.price && t.price <= span[1]);
+}
+
+/** One holding since the last close, as day_change in backend/invest/portfolio.py: [change, the amount it is measured
+ *  against]. Shares held before this session count from the last close; shares bought in it from the price paid (fee included,
+ *  as in the average cost); shares sold in it at their sale price. Rows in today's share units. */
+export function dayChange(txs: Tx[], day: string, price: number, prevClose: number | null, span: Span = null): [number | null, number | null] {
   let s0 = 0, s1 = 0, paid = 0, got = 0;
   for (const t of txs) {
     const n = t.side === "buy" ? t.shares : -t.shares;
-    if (heldBefore(t, today)) s0 += n;
+    if (heldBefore(t, day, span)) s0 += n;
     else if (t.side === "buy") paid += t.shares * t.price + t.fee;
     else got += t.shares * t.price - t.fee;
     s1 += n;
@@ -106,11 +120,12 @@ export function dayChange(txs: Tx[], today: string, price: number, prevClose: nu
   const base = (s0 > EPS ? s0 * prevClose! : 0) + paid;
   return [s1 * price - base + got, base || null];
 }
-/** Tickers no longer held that traded today (a whole holding sold today), as closed_today in backend/invest/portfolio.py:
- *  not a holding row any more, but the move from the last close to the sale price is part of today's change. */
-export function closedToday(txs: Tx[], today: string = localToday()): string[] {
+/** Tickers no longer held that traded in the last week, as closed_lately in backend/invest/portfolio.py: one sold out in the
+ *  session on screen still counts in today's change (its quote says which session that is); one sold before it adds nothing. */
+export function closedLately(txs: Tx[], today: string = localToday()): string[] {
+  const since = new Date(Date.parse(today + "T00:00:00Z") - 7 * 86400000).toISOString().slice(0, 10);
   const open = openPositions(txs);
-  return [...new Set(txs.filter((t) => !heldBefore(t, today) && !open.has(t.ticker)).map((t) => t.ticker))].sort();
+  return [...new Set(txs.filter((t) => t.date >= since && !open.has(t.ticker)).map((t) => t.ticker))].sort();
 }
 function localToday() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
 
@@ -132,7 +147,8 @@ export function snapshot(args: {
     if (!q || r == null) { missing.push(t); continue; }
     const value = p.shares * q.price * r;
     const cost = p.cost_known ? p.cost * r : null;
-    const [dc, dayBase] = dayChange(txs.filter((x) => x.ticker === t), today, q.price, q.prev_close);
+    const [dayOf, span] = sessionOf(q, today);
+    const [dc, dayBase] = dayChange(txs.filter((x) => x.ticker === t), dayOf, q.price, q.prev_close, span);
     const day = dc == null ? null : dc * r;
     if (day != null && dayBase) dayBases.push(dayBase * r);
     holdings.push({
@@ -161,11 +177,12 @@ export function snapshot(args: {
   const kc = known.reduce((a, h) => a + (h.cost ?? 0), 0);
   const kpl = known.reduce((a, h) => a + (h.pl ?? 0), 0);
   let day = holdings.reduce((a, h) => a + (h.day_change ?? 0), 0);
-  for (const t of closedToday(txs, today)) {      // sold out today: its move to the sale price still counts today
+  for (const t of closedLately(txs, today)) {      // sold out today: its move to the sale price still counts today
     const q = quotes[t];
     const r = q ? fx(q.currency) : null;
     if (!q || r == null) continue;
-    const [c, b] = dayChange(txs.filter((x) => x.ticker === t), today, q.price, q.prev_close);
+    const [dayOf, span] = sessionOf(q, today);
+    const [c, b] = dayChange(txs.filter((x) => x.ticker === t), dayOf, q.price, q.prev_close, span);
     if (c == null) continue;
     day += c * r;
     if (b) dayBases.push(b * r);
@@ -527,9 +544,9 @@ export function explain(frame: Frame | null, base: string): Attribution {
 export function liveFrame(args: { txs: Tx[]; today: string; base: string; quotes: Record<string, QuoteLike>;
                                   fxQuote: (cur: string) => { price: number; prev_close: number | null } | null }): Frame | null {
   const { txs, today, base, quotes, fxQuote } = args;
-  const before = buildPositions(txs.filter((t) => heldBefore(t, today)));
+  const before = buildPositions(txs.filter((t) => heldBefore(t, ...sessionOf(quotes[t.ticker], today))));
   const trades = new Map<string, Tx[]>();
-  for (const r of txs) if (!heldBefore(r, today)) { if (!trades.has(r.ticker)) trades.set(r.ticker, []); trades.get(r.ticker)!.push(r); }
+  for (const r of txs) if (!heldBefore(r, ...sessionOf(quotes[r.ticker], today))) { if (!trades.has(r.ticker)) trades.set(r.ticker, []); trades.get(r.ticker)!.push(r); }
   const tickers = [...new Set([...[...before].filter(([, p]) => p.shares > EPS).map(([t]) => t), ...trades.keys()])].sort();
   if (!tickers.length) return null;
   const cols: Record<string, FrameCol> = {};

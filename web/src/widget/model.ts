@@ -130,7 +130,9 @@ export function compute(spec: WidgetSpec, charts: Record<string, WChart>, now: n
   for (const h of spec.holdings) {
     const c = charts[h.t], p = c ? c.p : h.p, pc = c ? (c.pc ?? p) : (h.pc ?? h.p);
     const v = h.sh * p * h.fx;
-    value += v; prev += h.sh * pc * h.fx + (h.adj ?? 0); vals.push({ t: h.t, v });
+    // adj belongs to the session the app saw: once Android reads a new previous close, those shares count from it too
+    const newDay = c?.pc != null && (h.pc == null || Math.abs(c.pc - h.pc) > 5e-4 * h.pc);
+    value += v; prev += h.sh * pc * h.fx + (newDay ? 0 : h.adj ?? 0); vals.push({ t: h.t, v });
     if (h.cost != null) { gain += v - h.cost; cost += h.cost; known++; }
     if (c) for (const t of c.t) buckets.add(Math.floor(t / BUCKET) * BUCKET);
   }
