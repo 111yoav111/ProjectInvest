@@ -1397,8 +1397,9 @@ tr:focus-within .row-actions { opacity: 1; }
   overflow: auto; padding: 18px 20px 40px; box-shadow: -20px 0 60px rgba(0, 0, 0, .5); animation: pl-in .28s ease-out; }
 @keyframes pl-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .pl-close { position: sticky; top: 0; float: right; z-index: 2; background: var(--surface-2); border: 1px solid var(--border); border-radius: 50%; width: 32px; height: 32px; cursor: pointer; }
-.pl-build { display: flex; flex-direction: column; gap: 12px; background: inherit; }
-.pl-build .pl-actions { position: sticky; bottom: -34px; margin: 0 0 -18px; padding: 10px 0 34px; background: inherit; }
+.pl-build { display: flex; flex-direction: column; gap: 12px; }
+.pl-build .pl-actions { position: sticky; bottom: -34px; margin: 0 -4px -18px; padding: 10px 4px 34px; background: rgb(22, 22, 25); }
+:root[data-scheme="light"] .pl-build .pl-actions { background: #fff; }
 body.phone-ui .pl-tags button { min-height: 38px; padding: 6px 13px; }
 body.phone-ui .pl-hits button { min-height: 44px; }
 .pl-build h3 { margin: 0; }
