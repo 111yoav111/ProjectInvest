@@ -2,7 +2,8 @@
 
 The full scan has its map ("the sun"). Other questions get the picture that fits them:
 
-  race     A B [C D]   which of these is the better company?      one lane per question, the best one finishes first
+  race     A B [C D]   which of these is the better company       one lane per question, the best one finishes first
+                       (or fund)?
   hill     T           is this a good price? should I add?        the year's low to high as a hill, with you on it
   push     T [--date]  why did it move?                           market + sector + the company itself = the move
   money    T           how does it earn? how were the results?    where each $100 of sales goes
@@ -87,25 +88,35 @@ ROUNDS: list[tuple[str, str, str, float, Callable[[float], str], str]] = [
      "The share price against the profit analysts expect per share (forward P/E)."),
     ("cash", "Who has more cash against its debt?", "high", 0.05, lambda v: f"{usd(v)} of cash for each $1 it owes", "Cash and short-term investments against all debt, newest quarter."),
     ("year", "Whose share did better this year?", "high", 1.0, lambda v: f"{sgn(v)} in 12 months", "The share price now against a year ago (dividends counted)."),
-    ("calm", "Whose price is calmer?", "low", 1.0, lambda v: f"a normal day moves it {_n(v)}%", "The usual size of one day's move over the last 3 months."),
+    ("cost", "Who charges less a year?", "low", 0.02, lambda v: f"{usd(v)} a year for each $100 you hold", "The fund's yearly fee. It is taken out of the price little by little."),
+    ("calm", "Whose price is calmer?", "low", 0.15, lambda v: f"a normal day moves it {_n(v)}%", "The usual size of one day's move over the last 3 months."),
     ("hope", "Who do analysts expect more from?", "high", 1.0, lambda v: f"average target {sgn(v)} from here", "Analysts' average price target against the price now. Targets are opinions."),
 ]
 
 
+COMPANY = ("growth", "profit", "price", "cash", "hope")          # rounds only a company can run (a fund or a coin has no sales)
+
+
 def race(rows: list[dict], notes: Optional[list[str]] = None, sources: Optional[list[str]] = None) -> dict:
-    """rows: one per stock {"t", "name", "size", "v": {round key: value or None}}."""
+    """rows: one per stock {"t", "name", "size", "v": {round key: value or None}, "kind": "fund", "crypto" or a company}."""
+    def runs(r: dict, key: str) -> bool:
+        kind = r.get("kind") or "stock"
+        return kind == "stock" if key in COMPANY else kind == "fund" if key == "cost" else True
     ts = [r["t"] for r in rows]
     wins = {t: 0 for t in ts}
     rounds, skipped = [], []
     for key, q, want, tie, say, how in ROUNDS:
-        vals = [num(r["v"].get(key)) for r in rows]
+        if sum(runs(r, key) for r in rows) < 2:
+            continue
+        vals = [num(r["v"].get(key)) if runs(r, key) else None for r in rows]
         have = [(v, i) for i, v in enumerate(vals) if v is not None]
         if len(have) < 2:
             skipped.append(q)
             continue
         have.sort(key=lambda x: x[0], reverse=want == "high")
         best, second = have[0][0], have[1][0]
-        win = None if abs(best - second) < tie else have[0][1]
+        near = tie * max(abs(best), abs(second)) if key == "calm" else tie          # calm: 15% of the bigger one
+        win = None if abs(best - second) < near else have[0][1]
         if win is not None:
             wins[ts[win]] += 1
         # the lane starts at 0 (or at the worst loss): places on it are true to the numbers, never stretched
@@ -125,9 +136,14 @@ def race(rows: list[dict], notes: Optional[list[str]] = None, sources: Optional[
         lost = [r for r in rounds if r["win"] is not None and ts[r["win"]] != lead[0]]
         if lost:
             answer += f" It loses on: {_and([_TOPIC[r['key']] for r in lost])}."
+    elif not top:
+        answer = f"No clear winner on {plural(len(rounds), 'check')}."
     else:
         answer = f"It's a tie: {_and(lead)} win {plural(top, 'round')} each."
     miss = [f"Not enough data for: {q}" for q in skipped]
+    odd = [r["t"] for r in rows if (r.get("kind") or "stock") != "stock"]
+    if odd:
+        miss.append(f"{_and(odd)}: a fund or a coin has no sales, profit or debt of its own to compare.")
     return _scene("race", " vs ".join(ts), answer, {
         "stocks": [{"t": r["t"], "name": r.get("name") or r["t"], "wins": wins[r["t"]], "size": num(r.get("size"))} for r in rows],
         "rounds": rounds}, tickers=ts, sources=sources,
@@ -135,7 +151,7 @@ def race(rows: list[dict], notes: Optional[list[str]] = None, sources: Optional[
 
 
 _TOPIC = {"growth": "growth", "profit": "profit kept", "price": "price", "cash": "cash against debt", "year": "the last year",
-          "calm": "calmness", "hope": "analysts' targets"}
+          "cost": "yearly cost", "calm": "calmness", "hope": "analysts' targets"}
 
 
 # ------------------------------------------------------------------------------------------------ hill
@@ -254,7 +270,7 @@ def money(t: str, quarters: list[dict], surprises: Optional[list[dict]] = None, 
     return _scene("money", f"{t}: where does each $100 of sales go?", ans, {
         "ticker": t, "period": q.get("period"), "sales": q.get("revenue"), "growth": growth, "net": round(net, 1), "parts": parts,
         "was": None if was is None else {"period": ago.get("period"), "net": round(was, 1)}, "marks": marks,
-        "marks_say": f"It earned more than analysts expected in {beat} of its last {plural(len(marks), 'report')}." if marks else None,
+        "marks_say": f"It did better than analysts expected in {beat} of its last {plural(len(marks), 'report')}." if marks else None,
         "next": next_day}, tickers=[t], sources=sources, as_of=q.get("period"),
         notes=[f"Quarter to {q.get('period')}.", f"A newer quarter ({newest[:7]}) is out, but its full figures are not in the data yet: use `earnings {t}` for it." if late else None, None if gross is not None else "This kind of company does not report the cost of making its product."])
 
@@ -447,7 +463,9 @@ def _race(tickers: list[str]) -> tuple[dict, dict]:
             fin.append(t)
         pct = lambda k: None if num(i.get(k)) is None else num(i.get(k)) * 100  # noqa: E731
         pe, up = num(i.get("forwardPE")), confirmed_upside(i)
-        rows.append({"t": t, "name": i.get("shortName") or t, "size": i.get("marketCap"), "v": {
+        kind = {"ETF": "fund", "MUTUALFUND": "fund", "CRYPTOCURRENCY": "crypto"}.get(str(i.get("quoteType")), "stock")
+        rows.append({"t": t, "name": i.get("shortName") or t, "size": i.get("marketCap"), "kind": kind, "v": {
+            "cost": num(i.get("netExpenseRatio")),
             "growth": num(q.get("revenue_growth_pct")) if q.get("revenue_growth_pct") is not None else pct("revenueGrowth"),
             "profit": num(q.get("net_margin_pct")) if q.get("net_margin_pct") is not None else pct("profitMargins"),
             "price": pe if pe and pe > 0 else None, "cash": cash / debt if cash is not None and debt and not bank else None,
@@ -457,7 +475,7 @@ def _race(tickers: list[str]) -> tuple[dict, dict]:
     if fin:
         notes.append(f"{_and(fin)}: a bank or financial firm, so its cash and debt are not compared.")
     for r in rows:
-        if r["v"]["price"] is None:
+        if r["v"]["price"] is None and r["kind"] == "stock":
             notes.append(f"{r['t']}: no profit expected next year, or no estimate, so it sits out the price round.")
     return race(rows, notes, c["sources"]), {"table": c["table"], "currencies": c["currencies"]}
 

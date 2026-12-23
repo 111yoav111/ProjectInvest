@@ -130,7 +130,7 @@ class PriceAlertIn(BaseModel):
 
 
 class ChatIn(BaseModel):
-    message: str = Field(min_length=1, max_length=8000)
+    message: str = Field(min_length=1, max_length=24000)   # chart and map sessions send their state with the question; chat(): 8,000
     session_id: Optional[str] = Field(None, max_length=100, pattern=r"^[A-Za-z0-9-]+$")    # legacy, unused
     chat_id: Optional[str] = Field(None, max_length=40, pattern=r"^[a-f0-9]+$")            # continue this saved chat
     mode: Literal["quick", "full", "chart", "map"] = "full"   # quick = side panel: short answer, no report; chart/map = chart or report-map session
@@ -1071,6 +1071,8 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     async def chat(c: ChatIn):
         if not get_settings(db)["agent"]["web_chat"]:
             raise HTTPException(403, "Web chat is turned off in Settings.")
+        if c.mode in ("quick", "full") and len(c.message) > 8000:
+            raise HTTPException(422, "Your message is too long (8,000 characters at most). Send it in parts.")
 
         cid = c.chat_id
         if cid and not runner.chats.row(cid):

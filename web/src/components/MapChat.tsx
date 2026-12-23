@@ -3,26 +3,20 @@
 // as "added in chat, not fact-checked". Each question carries the map's state (mapSession.ts `mapContext`); the
 // answer's ```map block is checked line by line (`parseMapAnswer`) before anything touches the map or the report.
 // The session is a saved chat (mode "map"), one per report.
-import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { getBackend, ServerBackend, type Report, type ReportBody } from "../api";
+import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
+import { errorText, getBackend, ServerBackend, type Report, type ReportBody } from "../api";
 import type { MapHandle } from "./ReportMap";
 import type { MapNode } from "./reportGraph";
-import { knownOf, mapContext, mapQuestionOf, mapState, parseMapAnswer, type MapCmd, type Sent } from "./mapSession";
+import { answers, knownOf, mapContext, mapQuestionOf, mapState, newAnswers, parseMapAnswer, type MapCmd, type Sent } from "./mapSession";
 import { byLine } from "../chatStore";
+import { RichText } from "./richText";
+import { useStickToBottom } from "./stickToBottom";
 
-type Msg = { role: "user" | "assistant" | "tool"; text: string; by?: string | null };
+type Msg = { role: "user" | "assistant" | "tool"; text: string; by?: string | null; local?: boolean };     // local: a note of this page, not saved
 const keyOf = (id: number) => `pi_map_session_${id}`;
 const load = (id: number) => { try { return localStorage.getItem(keyOf(id)); } catch { return null; } };
 const save = (id: number, v: string | null) => { try { if (v) localStorage.setItem(keyOf(id), v); else localStorage.removeItem(keyOf(id)); } catch { /* private mode */ } };
 class HttpError extends Error { constructor(readonly status: number, msg: string) { super(msg); } }
-
-/** **bold** and `code`; everything else stays plain text (no HTML from the model). */
-function rich(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g).map((part, i) =>
-    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? <b key={i}>{part.slice(2, -2)}</b>
-      : part.startsWith("`") && part.endsWith("`") && part.length > 2 ? <code key={i}>{part.slice(1, -1)}</code>
-      : <Fragment key={i}>{part}</Fragment>);
-}
 
 const verdictWord = (b: ReportBody) => {
   const s = (b.ai_opinion?.stance ?? "").split(/[·,;:(]/)[0].trim();
@@ -48,22 +42,37 @@ export function MapChat({ report, map, selected, askNow, onBody }: {
 
   const call = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
     const r = await fetch(server.base + path, { method, headers: server.headers(body !== undefined), body: body === undefined ? undefined : JSON.stringify(body) });
-    if (!r.ok) throw new HttpError(r.status, (await r.json().catch(() => ({}))).detail ?? r.statusText);
+    if (!r.ok) throw new HttpError(r.status, await errorText(r));
     return r.json() as Promise<T>;
   };
-  const note = (text: string) => setMsgs((m) => [...m, { role: "tool", text }]);
+  const note = (text: string) => setMsgs((m) => [...m, { role: "tool", text, local: true }]);
 
   useEffect(() => { call<{ available: boolean; reason?: string }>("GET", "/api/chat/status").then(setStatus).catch(() => setStatus({ available: false, reason: "Server not reachable" })); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // Reopen this report's session (its facts are already in the report: nothing is replayed onto the map).
+  // Reopen this report's session (its facts are already in the report: nothing is replayed onto the map). An answer
+  // still running (the page was reloaded meanwhile) is followed, and what arrives from now on acts on the map.
   useEffect(() => {
     const id = chatId.current;
     if (!id) return;
-    let alive = true;
-    call<{ status: string; messages: Msg[] }>("GET", `/api/chats/${id}`).then((c) => { if (alive) setMsgs(c.messages.filter((m) => m.role !== "tool")); })
-      .catch((e) => { if (alive && e instanceof HttpError && e.status === 404) { save(report.id, null); chatId.current = null; } });
-    return () => { alive = false; };
+    let alive = true, timer = 0, misses = 0, seen: number | null = null;
+    const sync = (): Promise<void> => call<{ status: string; messages: Msg[] }>("GET", `/api/chats/${id}`).then(async (c) => {
+      if (!alive) return;
+      misses = 0;
+      const running = c.status === "running", fresh = newAnswers(c.messages, seen);
+      seen = answers(c.messages).length;
+      setMsgs((m) => [...(running ? c.messages : c.messages.filter((x) => x.role !== "tool")), ...m.filter((x) => x.local)]);
+      setBusy(running);
+      for (const t of fresh) if (alive && map.current) await apply(parseMapAnswer(t, knownOf(map.current.graph())).cmds);
+      if (running && alive) timer = window.setTimeout(sync, 2500);
+    }).catch((e) => {
+      if (!alive) return;
+      if (e instanceof HttpError && e.status === 404) { save(report.id, null); chatId.current = null; setBusy(false); return; }
+      if (++misses < 8) timer = window.setTimeout(sync, 2500 * misses);     // a network hiccup: try again
+      else setBusy(false);
+    });
+    sync();
+    return () => { alive = false; window.clearTimeout(timer); };
   }, [report.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { log.current?.scrollTo(0, log.current.scrollHeight); }, [msgs, busy]);
+  useStickToBottom(log, msgs.filter((m) => m.role === "user").length, [msgs, busy]);
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(() => { if (askNow) send(askNow.q); }, [askNow]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -139,7 +148,7 @@ export function MapChat({ report, map, selected, askNow, onBody }: {
         method: "POST", headers: server.headers(true), signal: ac.signal,
         body: JSON.stringify({ message: `${ctx.text}\n${q}`, mode: "map", chat_id: chatId.current ?? undefined }),
       });
-      if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).detail ?? r.statusText);
+      if (!r.ok || !r.body) throw new Error(await errorText(r));
       sent.current = ctx.sent;
       const reader = r.body.getReader(), dec = new TextDecoder();
       let buf = "";
@@ -194,7 +203,7 @@ export function MapChat({ report, map, selected, askNow, onBody }: {
         {!msgs.length && <p className="muted small">Ask about this map. The advisor answers from it, lights what it means, and can dig in and add sourced facts.</p>}
         {shown.map((m, i) => m.role === "tool" ? <div key={i} className="msg tool">· {m.text}</div>
           : m.role === "user" ? <div key={i} className="msg user">{mapQuestionOf(m.text)}</div>
-          : <Fragment key={i}><div className="msg assistant">{rich(parseMapAnswer(m.text, known).text)}</div>
+          : <Fragment key={i}><div className="msg assistant"><RichText text={parseMapAnswer(m.text, known).text} /></div>
             {(b => b && <div className="small muted" style={{ margin: "-4px 0 8px 4px" }}>{b}</div>)(byLine(shown, i))}</Fragment>)}
         {busy && <div className="msg tool working"><span className="spinner" /> thinking</div>}
         {!busy && added.length > 0 && (
@@ -205,7 +214,7 @@ export function MapChat({ report, map, selected, askNow, onBody }: {
         {!busy && <div className="chips">{chips.map((s) => <button key={s} className="chip" disabled={off} onClick={() => send(s)}>{s}</button>)}</div>}
       </div>
       <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-        <textarea value={input} rows={2} disabled={off} aria-label="Ask about this map"
+        <textarea value={input} rows={2} disabled={off} maxLength={4000} aria-label="Ask about this map"
                   placeholder={selected && selected.kind !== "verdict" ? `Ask about “${selected.label}”…` : "Ask, or say what to add…"}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (e.nativeEvent.isComposing || e.keyCode === 229) return; send(input); } }} />

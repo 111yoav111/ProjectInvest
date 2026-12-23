@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Report, ReportBody } from "../api";
 import { deriveGraph } from "./reportGraph";
-import { knownOf, mapContext, mapQuestionOf, mapState, parseMapAnswer, parseMapCommand } from "./mapSession";
+import { knownOf, mapContext, mapQuestionOf, mapState, newAnswers, parseMapAnswer, parseMapCommand } from "./mapSession";
 
 const NOW = Date.parse("2026-06-01T12:00:00Z");      // a fixed clock: nothing here depends on today
 const body: ReportBody = {
@@ -91,5 +91,24 @@ describe("mapContext", () => {
     expect(b.text).toContain("report: unchanged");
     expect(b.text).toContain("selected: company.2 (Margins steady)");
     expect(mapQuestionOf(`${b.text}\nWhy?`)).toBe("Why?");
+  });
+});
+
+describe("a big map and a reloaded page", () => {
+  it("shortens the facts until the block fits, and keeps every id", () => {
+    const rep = { id: 1, title: "T", kind: "scan", source: "web", created_at: "", tickers: [], body } as unknown as Report;
+    const big = (areas: number, facts: number) => deriveGraph({ ...body, links: [], sections: Array.from({ length: areas }, (_, i) => ({
+      id: `area${i}`, title: `Area ${i}`, signal: "neutral" as const, points: Array.from({ length: facts }, (_, j) => `${i}.${j} ${"long fact ".repeat(30)}`) })) });
+    for (const [a, f] of [[8, 8], [12, 12]]) {
+      const text = mapContext(mapState(big(a, f), rep, null), {}).text;
+      expect(text.length).toBeLessThan(20000);                        // the server takes 24,000 with the question
+      expect(text).toContain(`area${a - 1}.${f} [`);
+    }
+  });
+  it("acts only on answers that came after the page looked first", () => {
+    const m = [{ role: "user", text: "q" }, { role: "assistant", text: "a" }, { role: "tool", text: "t" }, { role: "assistant", text: "b" }];
+    expect(newAnswers(m, null)).toEqual([]);
+    expect(newAnswers(m, 1)).toEqual(["b"]);
+    expect(newAnswers(m, 2)).toEqual([]);
   });
 });

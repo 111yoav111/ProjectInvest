@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { asList } from "./asList";
 import { sectionTitle } from "./sectionTitle";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type Chart, type Report, type ReportMeta } from "../api";
@@ -123,7 +124,7 @@ export function ReportView({ report: saved }: { report: Report }) {
                 <tr key={i}>
                   <td><a href={`#sec-${i}`} style={{ color: "inherit" }}>{sectionTitle(String(s.title))}</a></td>
                   <td style={{ textAlign: "left" }}><span className={`signal ${s.signal ?? "n/a"}`}>{SIGNAL_LABEL[s.signal ?? "n/a"]}</span></td>
-                  <td style={{ textAlign: "left", whiteSpace: "normal" }} className="small">{pointText(s.points?.[0])}</td>
+                  <td style={{ textAlign: "left", whiteSpace: "normal" }} className="small">{pointText(asList(s.points)[0])}</td>
                 </tr>
               ))}
             </tbody>
@@ -134,14 +135,14 @@ export function ReportView({ report: saved }: { report: Report }) {
       {(b.sections ?? []).map((s, i) => (
         <div className="section" id={`sec-${i}`} key={i}>
           <h3>{sectionTitle(String(s.title))} <span className={`signal ${s.signal ?? "n/a"}`}>{SIGNAL_LABEL[s.signal ?? "n/a"]}</span></h3>
-          {s.points && s.points.length > 0 && <ul>{(s.points as Point[]).map((p, j) => (
+          {asList(s.points).length > 0 && <ul>{(asList(s.points) as Point[]).map((p, j) => (
             <li key={j}>{pointText(p)}{typeof p === "object" && p && (p as { source?: unknown }).source === "chat" ? <span className="muted small"> · added in chat, not fact-checked</span> : null}{typeof p === "object" && p && safeUrl(p.url) ? <> <a className="small" {...extLink(p.url!)}>{hostOf(p.url!)}{p.date ? `, ${p.date}` : ""} ↗</a></> : null}</li>
           ))}</ul>}
           {s.chart && <ReportChart chart={s.chart} />}
           {"table" in s && <ReportTable t={(s as { table?: unknown }).table} label={s.title} />}
-          {s.sources && s.sources.length > 0 && (
+          {asList(s.sources).length > 0 && (
             <div className="sources">
-              {s.sources.filter((x) => safeUrl(x?.url)).map((x, j) => (
+              {(asList(s.sources) as NonNullable<typeof s.sources>).filter((x) => safeUrl(x?.url)).map((x, j) => (
                 <a key={j} {...extLink(x.url)}>{x.title || hostOf(x.url)} ↗</a>
               ))}
             </div>
@@ -157,8 +158,8 @@ export function ReportView({ report: saved }: { report: Report }) {
         </details>
       )}
 
-      {b.data_gaps && b.data_gaps.length > 0 && (
-        <div className="section"><h3>Data gaps</h3><ul className="muted">{b.data_gaps.map((g, i) => <li key={i}>{g}</li>)}</ul></div>
+      {asList(b.data_gaps).length > 0 && (
+        <div className="section"><h3>Data gaps</h3><ul className="muted">{asList(b.data_gaps).map((g, i) => <li key={i}>{pointText(g)}</li>)}</ul></div>
       )}
 
       {b.ai_opinion && (
@@ -170,8 +171,8 @@ export function ReportView({ report: saved }: { report: Report }) {
               <div className="muted small" style={{ marginBottom: 6 }}>AI opinion: it can be wrong. You are the judge: check the data above.</div>
               {b.ai_opinion.stance && <div style={{ fontWeight: 600, marginBottom: 6 }}>{b.ai_opinion.stance}{b.ai_opinion.confidence ? ` · confidence: ${b.ai_opinion.confidence}` : ""}</div>}
               <p className="summary" style={{ fontSize: 14, margin: 0 }}>{b.ai_opinion.text}</p>
-              {b.ai_opinion.risks && b.ai_opinion.risks.length > 0 && (
-                <><div style={{ marginTop: 10, fontWeight: 600 }}>Risks</div><ul>{b.ai_opinion.risks.map((r, i) => <li key={i}>{r}</li>)}</ul></>
+              {asList(b.ai_opinion.risks).length > 0 && (
+                <><div style={{ marginTop: 10, fontWeight: 600 }}>Risks</div><ul>{asList(b.ai_opinion.risks).map((r, i) => <li key={i}>{pointText(r)}</li>)}</ul></>
               )}
             </div>
           )}

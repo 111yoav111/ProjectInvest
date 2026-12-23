@@ -104,7 +104,7 @@ function Push({ s, w, sel, pick }: P<"push">) {
   return (
     <>
       <svg width={w} height={T + H + 78} role="group" aria-label={s.answer}>
-        <line x1={0} x2={w} y1={y(0)} y2={y(0)} stroke="var(--axis)" strokeDasharray="4 4" /><text x={w - 4} y={y(0) - 6} textAnchor="end" className="pic-m">where it started</text>
+        <line x1={0} x2={w} y1={y(0)} y2={y(0)} stroke="var(--axis)" strokeDasharray="4 4" />{Math.abs(y(s.total) - y(0)) > 40 && <text x={w - 4} y={y(0) - 6} textAnchor="end" className="pic-m">where it started</text>}
         {s.parts.map((p, i) => {
           const x = col * (i + 0.5), a = y(st[i].from), b = y(st[i].to), d = b > a ? 1 : -1, len = Math.abs(b - a), tip = Math.min(14, len);
           return (

@@ -1,0 +1,12 @@
+/* The advisor's formatted text (richText.tsx) inside a chat bubble */
+.msg .rt { margin: 8px 0 0; }
+.msg .rt:first-child { margin-top: 0; }
+.msg .rt-h { font-weight: 650; font-size: 1.05em; }
+.msg ul.rt, .msg ol.rt { padding-left: 20px; }
+.msg .rt li + li { margin-top: 3px; }
+.msg hr.rt { border: 0; border-top: 1px solid var(--border); }
+.msg .rt-table { max-width: 100%; white-space: normal; }
+.msg .rt-table table { width: auto; min-width: 0; font-size: 0.95em; }
+.msg .rt-table th, .msg .rt-table td { padding: 5px 10px 5px 0; white-space: normal; }
+.msg .rt-table th { cursor: default; user-select: text; }
+.msg .rt a { overflow-wrap: anywhere; }

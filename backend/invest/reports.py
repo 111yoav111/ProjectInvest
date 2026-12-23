@@ -62,11 +62,28 @@ def _weight_ok(w) -> bool:
     return w is None or (isinstance(w, int) and not isinstance(w, bool) and 1 <= w <= 3)
 
 
+def _text_list(d: dict, key: str, where: str = "") -> None:
+    """d[key] as a list of texts: one text becomes a list of one, anything else is refused (the app shows it line by line)."""
+    v = d.get(key)
+    if isinstance(v, str):
+        v = d[key] = [v] if v.strip() else []
+    if v is not None and not (isinstance(v, list) and all(isinstance(x, str) for x in v)):
+        raise ValueError(f'{where}{key} is a list of short texts, e.g. ["..."]')
+
+
 def validate_body(body: dict) -> dict:
     if not isinstance(body, dict):
         raise ValueError("report body must be an object")
     if not isinstance(body.get("summary", ""), str):
         raise ValueError("summary must be a string")
+    if not isinstance(body.get("sections") or [], list):
+        raise ValueError("sections is a list of objects")
+    _text_list(body, "data_gaps")
+    op = body.get("ai_opinion")
+    if op is not None:
+        if not isinstance(op, dict):
+            raise ValueError('ai_opinion is an object: {"stance": "...", "confidence": "...", "text": "...", "risks": ["..."]}')
+        _text_list(op, "risks", "ai_opinion.")
     for s in body.get("sections", []) or []:
         if not isinstance(s, dict) or "title" not in s:
             raise ValueError("each section needs a title")
@@ -75,6 +92,10 @@ def validate_body(body: dict) -> dict:
             raise ValueError(f"signal must be one of {sorted(SIGNALS)}, got {sig!r}")
         if not _weight_ok(s.get("weight")):
             raise ValueError(f"section weight must be 1, 2 or 3, got {s.get('weight')!r}")
+        if isinstance(s.get("points"), str):
+            s["points"] = [s["points"]]
+        if not isinstance(s.get("points") or [], list):
+            raise ValueError("a section's points are a list")
         for p in s.get("points", []) or []:
             if isinstance(p, dict):
                 if p.get("signal") is not None and p.get("signal") not in POINT_SIGNALS:
@@ -85,6 +106,8 @@ def validate_body(body: dict) -> dict:
                     raise ValueError("a point's label is a short string for the map (32 characters at most)")
             elif not isinstance(p, str):
                 raise ValueError("a point is a string or an object with text")
+        if not isinstance(s.get("sources") or [], list) or not all(x is None or isinstance(x, dict) for x in s.get("sources") or []):
+            raise ValueError('a section\'s sources are a list of {"title": "...", "url": "https://..."}')
         for src in s.get("sources", []) or []:
             url = (src or {}).get("url", "")
             if url and not str(url).startswith(("http://", "https://")):

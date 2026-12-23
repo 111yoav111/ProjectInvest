@@ -2,7 +2,7 @@
 // Chats live on the PC server: one is saved the moment you send a message, the
 // run continues if the page is closed, and any chat can be reopened and continued.
 import { useSyncExternalStore } from "react";
-import { getBackend, ServerBackend } from "./api";
+import { errorText, getBackend, ServerBackend } from "./api";
 import { sqlTime } from "./format";
 
 export type Msg = { role: "user" | "assistant" | "tool"; text: string; report?: number | null; by?: string | null };
@@ -37,7 +37,7 @@ const server = () => (getBackend() instanceof ServerBackend ? (getBackend() as S
 async function call<T>(method: string, path: string): Promise<T> {
   const srv = server();
   const r = await fetch(srv.base + path, { method, headers: srv.headers() });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? r.statusText);
+  if (!r.ok) throw new Error(await errorText(r));
   return r.json() as Promise<T>;
 }
 const remember = (id: string | null) => { try { if (id) localStorage.setItem(KEY, id); else localStorage.removeItem(KEY); } catch { /* private mode */ } };
@@ -124,7 +124,7 @@ export async function sendChat(text: string, mode: ChatMode, context?: string) {
       method: "POST", headers: srv.headers(true),
       body: JSON.stringify({ message, chat_id: state.chatId, mode, context: context || undefined }),
     });
-    if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).detail ?? r.statusText);
+    if (!r.ok || !r.body) throw new Error(await errorText(r));
     const reader = r.body.getReader();
     const dec = new TextDecoder();
     let buf = "";

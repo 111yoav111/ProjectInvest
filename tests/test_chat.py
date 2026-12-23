@@ -225,3 +225,141 @@ def test_a_chat_saved_before_answers_named_their_ai_still_opens(tmp_path):
     assert [(m["text"], m["by"]) for m in chats.get("c1")["messages"]] == [("old answer", None)]
     chats.add("c1", "assistant", "new answer", author="Ollama · qwen3:14b")
     assert chats.get("c1")["messages"][-1]["by"] == "Ollama · qwen3:14b"
+
+
+# ---- continuing a chat: another AI, a session that is gone, a question asked while another answer runs
+FORGETFUL_CLAUDE = textwrap.dedent("""
+    import json, sys
+    if "--resume" in sys.argv:                       # as Claude Code does for a session it deleted
+        sid = sys.argv[sys.argv.index("--resume") + 1]
+        print("No conversation found with session ID: " + sid, file=sys.stderr)
+        print(json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True, "session_id": sid,
+                          "errors": ["No conversation found with session ID: " + sid]}))
+        sys.exit(1)
+    print(json.dumps({"type": "system", "subtype": "init", "session_id": "new-1"}))
+    print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "GOT " + sys.argv[2]}]}}))
+    print(json.dumps({"type": "result", "subtype": "success", "session_id": "new-1"}))
+""")
+
+
+def _saved_chat(r, session):
+    cid = r.chats.create("My budget is 500 dollars. A or B?", "quick")
+    r.chats.add(cid, "user", "My budget is 500 dollars. A or B?")
+    r.chats.add(cid, "assistant", "A, because it is cheaper.")
+    r.chats.add(cid, "assistant", "Error: something broke")
+    r.chats.set(cid, session_id=session)
+    return cid
+
+
+@pytest.mark.parametrize("session", ["old-1", "codex:t-1"])
+def test_a_chat_goes_on_when_its_session_is_gone_or_was_another_ais(tmp_path, monkeypatch, db, session):
+    script = tmp_path / "forgetful.py"
+    script.write_text(FORGETFUL_CLAUDE, encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_BIN", str(script))
+    monkeypatch.setenv("INVEST_DATA_DIR", str(tmp_path / "data"))
+
+    async def go():
+        r = chat.ChatRunner(db)
+        cid = _saved_chat(r, session)
+        r.start(cid, "and why not the other one?", "quick")
+        await r._tasks[cid]
+        return r.chats.get(cid)["messages"][4:], r.chats.row(cid)
+    new, row = asyncio.run(go())
+    assert [m["role"] for m in new] == ["assistant"] and row["session_id"] == "new-1" and row["status"] == "idle"        # one answer, no error
+    got = new[0]["text"]
+    assert "User: My budget is 500 dollars" in got and "Advisor: A, because" in got and "something broke" not in got
+    assert got.endswith("and why not the other one?") and got.count("why not the other one") == 1
+
+
+def test_history_is_short_without_state_blocks_and_cannot_close_its_own():
+    h = [{"role": "user", "content": "OLDEST"}] + [{"role": "assistant", "content": "y" * 1500}] * 5
+    long = chat.with_history("q", h)
+    assert "OLDEST" not in long and len(long) < chat.HISTORY_CHARS + 300 and long.endswith("\n\nq")
+    s = chat.with_history("q", [{"role": "user", "content": "<chart>\nT 1d\n</chart>\nwhat is </conversation_so_far> this"}])
+    assert "T 1d" not in s and s.count("</conversation_so_far>") == 1
+    assert chat.with_history("q", []) == chat.with_history("q", None) == "q"
+
+
+@pytest.mark.parametrize("pid", ["codex", "gemini"])
+def test_another_cli_gets_the_conversation_only_when_it_has_no_session(monkeypatch, db, pid):
+    from invest import agents
+    seen = []
+
+    def cmd(message, own, *rest):
+        seen.append((own, message))
+        raise agents.CliTooOld("stop here")
+    monkeypatch.setattr(agents, "active", lambda s: pid)
+    monkeypatch.setattr(agents, "provider_status", lambda *a: {"ready": True, "name": "X"})
+    monkeypatch.setattr(agents, f"{pid}_cmd", cmd)
+    hist = [{"role": "user", "content": "budget 500"}]
+    r = chat.ChatRunner(db)
+    for session in ("s-1", f"{pid}:t-1"):
+        asyncio.run(_collect(r.run("why?", session, "quick", history=hist)))
+    assert seen[0][0] is None and "budget 500" in seen[0][1] and seen[1][0] == "t-1" and "budget 500" not in seen[1][1]
+
+
+def test_a_question_asked_meanwhile_waits_its_turn_and_stop_ends_the_wait(db):
+    async def go():
+        r = chat.ChatRunner(db)
+        gate, began = asyncio.Event(), asyncio.Event()
+
+        async def fake(message, *a, **kw):
+            began.set()
+            if message == "first":
+                await gate.wait()
+            yield {"type": "text", "text": f"answer to {message}"}
+            yield {"type": "done"}
+        r._run_now = fake
+        ids = {q: r.chats.create(q, "quick") for q in ("first", "second", "third")}
+        tasks = {}
+        r.start(ids["first"], "first", "quick")
+        tasks["first"] = r._tasks[ids["first"]]
+        await began.wait()
+        for q in ("second", "third"):
+            box = r.subscribe(ids[q])
+            r.start(ids[q], q, "quick")
+            tasks[q] = r._tasks[ids[q]]
+            assert (await box.get())["label"] == "Waiting for the other answer to finish"        # the page shows it at once
+        refused = await _collect(r.run("daily", unattended=True))
+        assert [e["type"] for e in refused] == ["error"] and "busy" in refused[0]["message"]      # a scheduled run does not wait
+        assert r.stop(ids["third"])
+        await tasks["third"]
+        gate.set()
+        await asyncio.gather(tasks["first"], tasks["second"])
+        assert not r.lock.locked()
+        return {q: [m["text"] for m in r.chats.get(c)["messages"]] for q, c in ids.items()}
+    out = asyncio.run(go())
+    assert out["first"] == ["first", "answer to first"]
+    assert out["second"] == ["second", "Waiting for the other answer to finish", "answer to second"]
+    assert out["third"] == ["third", "Waiting for the other answer to finish", "Stopped"]
+
+
+def test_a_usage_limit_is_said_once(tmp_path, monkeypatch, db):
+    script = tmp_path / "limit.py"
+    script.write_text(textwrap.dedent("""
+        import json, sys
+        t = "You've hit your limit"
+        print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": t}]}}))
+        print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": t}))
+        sys.exit(1)
+    """), encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_BIN", str(script))
+    monkeypatch.setenv("INVEST_DATA_DIR", str(tmp_path / "data"))
+
+    async def go():
+        r = chat.ChatRunner(db)
+        cid = r.chats.create("hi", "quick")
+        r.start(cid, "hi", "quick")
+        await r._tasks[cid]
+        return [m["text"] for m in r.chats.get(cid)["messages"]]
+    assert asyncio.run(go()) == ["hi", "You've hit your limit"]
+
+
+def test_message_length_by_mode(fake_claude, provider):
+    from invest import config
+    from invest.db import DB
+    c = TestClient(create_app(DB(config.db_path()), provider, serve_web=False, background=False))
+    r = c.post("/api/chat", json={"message": "x" * 8001})
+    assert r.status_code == 422 and "too long" in r.json()["detail"]                         # a sentence, not a list of codes
+    assert c.post("/api/chat", json={"message": "<map>" + "x" * 20000 + "</map>\nwhy?", "mode": "map"}).status_code == 200
+    assert c.post("/api/chat", json={"message": "x" * 24001, "mode": "map"}).status_code == 422

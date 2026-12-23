@@ -66,7 +66,8 @@ QUICK = """You are the ProjectInvest advisor in the app's QUICK ASK panel. The u
   ("$186.64, 10:31 ET" or "last close Nov 7") and where it came from (tool name or site).
 - Data: `python -m invest.tools quote T` (the only live price), `portfolio`, `alerts`, `news T`, `price T`, `macro`,
   `move T --date YYYY-MM-DD` (why it moved: a cause counts only inside the tool's `window`), or `brief T --skip
-  gov_contracts,peers` (everything else in one call). At most 3 web searches, only for news or "why". No report.
+  gov_contracts,peers` (everything else in one call), `performance [--since YYYY-MM-DD]` (the portfolio against the S&P 500,
+  and dividends per year). At most 3 web searches, only for news or "why". No report.
 - Prices: say "last close" when the market is closed; pre-market, after-hours and night-session (21:00-04:00 New York,
   thin trading) trades by name. No math in your head:
   quote figures as the tools print them.
@@ -188,7 +189,7 @@ READ_TOOLS = ["Read(./.claude/skills/**)", "Read(./.inbox/**)", "Read(./docs/**)
               "Skill", "WebSearch", "WebFetch",
               # the only place the agent may write: report drafts (git-ignored)
               "Write(/.inbox/**)", "Edit(/.inbox/**)",
-              "Bash(python -m invest.tools portfolio:*)", "Bash(python -m invest.tools brief:*)",
+              "Bash(python -m invest.tools portfolio:*)", "Bash(python -m invest.tools performance:*)", "Bash(python -m invest.tools brief:*)",
               "Bash(python -m invest.tools quote:*)", "Bash(python -m invest.tools timing:*)", "Bash(python -m invest.tools officials:*)", "Bash(python -m invest.tools now:*)",
               "Bash(python -m invest.tools company:*)", "Bash(python -m invest.tools ratings:*)",
               "Bash(python -m invest.tools insiders:*)", "Bash(python -m invest.tools financials:*)",
@@ -370,6 +371,30 @@ def stamp(message: str, mode: str = "full", context: Optional[str] = None) -> st
     return f"[{now_text()}{'; ' + CONTEXT.format(context=ctx) if ctx else ''}] {message}"
 
 
+HISTORY_CHARS = 6000            # of the earlier conversation, when the AI does not have it (about 1,500 tokens)
+
+
+def with_history(message: str, history: Optional[list[dict]]) -> str:
+    """The message with the end of the saved conversation before it, for an AI that does not have it: the chat was
+    started with another AI, or that AI no longer keeps the session. Newest messages first in line for the space."""
+    rows: list[str] = []
+    left = HISTORY_CHARS
+    for m in reversed((history or [])[-10:]):
+        text = re.sub(r"^<(chart|map)>[\s\S]*?</\1>\s*", "", str(m.get("content") or "")).strip()
+        if not text or text.startswith("Error: "):
+            continue
+        text = text[:1500].replace("<", "\u2039").replace(">", "\u203a")       # it can never close the block below
+        row = f"{'User' if m.get('role') == 'user' else 'Advisor'}: {text}"
+        if len(row) > left:
+            break
+        left -= len(row)
+        rows.append(row)
+    if not rows:
+        return message
+    return ("<conversation_so_far>\nThe earlier messages of this chat, as context. Prices in them are old: read them again.\n"
+            + "\n".join(reversed(rows)) + "\n</conversation_so_far>\n\n" + message)
+
+
 # Built-in tools a chart session can use (no sub-agents, task lists or file search: fewer tool definitions in every
 # request, and less wandering). Passed only when the installed Claude Code knows the --tools option.
 CHART_TOOLS = "Bash,Read,Write,Edit,WebSearch,WebFetch"
@@ -450,6 +475,9 @@ def _result_text(block: dict) -> str:
     return c if isinstance(c, str) else "\n".join(str(x.get("text") or "") for x in c or [] if isinstance(x, dict))
 
 
+NO_SESSION = "No conversation found with session ID"        # what Claude Code says when it no longer has a session
+
+
 def parse_line(line: str, state: Optional[dict] = None) -> list[dict]:
     """One stream-json line -> zero or more UI events (and, with `state`, "evidence" events: data-tool output)."""
     try:
@@ -477,6 +505,8 @@ def parse_line(line: str, state: Optional[dict] = None) -> list[dict]:
                 if cmd and block.get("id"):
                     state[block["id"]] = cmd
     elif t == "result":
+        if ev.get("startup_failure_reason") == "resume_target_not_found" or any(NO_SESSION in str(x) for x in ev.get("errors") or []):
+            return [{"type": "gone"}]              # the session to continue is not kept any more (_run starts a new one)
         if ev.get("is_error") or ev.get("subtype", "success") != "success":
             msg = str(ev.get("result") or ev.get("subtype"))[:300]
             if "selected model" in msg:                 # a name this account or this Claude Code does not have
@@ -611,6 +641,7 @@ class ChatRunner:
         self._evidence[cid] = evidence                         # newest last; the 40 most recent chats are kept
         for old in list(self._evidence)[:-40]:
             self._evidence.pop(old, None)
+        said = ""                         # the last answer: an error that only repeats it is not shown again
         by: Optional[str] = None          # which AI (and model) is answering: shown under each answer
         try:
             async for ev in self.run(message, session, mode, context, history=history, evidence=evidence):
@@ -621,7 +652,10 @@ class ChatRunner:
                 if t == "session":
                     self.chats.set(cid, session_id=ev["session_id"])
                     continue
+                if t == "error" and ev["message"] == said:
+                    continue
                 if t == "text":
+                    said = ev["text"]
                     self.chats.add(cid, "assistant", ev["text"], author=by)
                     ev = {**ev, "by": by}
                 elif t == "tool":
@@ -758,6 +792,18 @@ class ChatRunner:
 
     async def _run(self, message: str, session_id: Optional[str], mode: str, context: Optional[str],
                    history: Optional[list[dict]], ev_store: Any, unattended: bool = False) -> AsyncIterator[dict]:
+        """One run at a time: a question asked meanwhile waits its turn (Stop ends the wait); a scheduled run does not."""
+        if self.lock.locked():
+            if unattended:
+                yield {"type": "error", "message": "The advisor is busy with another request. Try again when it finishes."}
+                return
+            yield {"type": "tool", "label": "Waiting for the other answer to finish"}
+        async with self.lock:
+            async for ev in self._run_now(message, session_id, mode, context, history, unattended):
+                yield ev
+
+    async def _run_now(self, message: str, session_id: Optional[str], mode: str, context: Optional[str],
+                       history: Optional[list[dict]], unattended: bool = False) -> AsyncIterator[dict]:
         from . import agents
         settings = get_settings(self.db)
         pid = agents.active(settings)
@@ -768,13 +814,11 @@ class ChatRunner:
         if not claude_bin():
             yield {"type": "error", "message": status()["reason"]}
             return
-        if self.lock.locked():
-            yield {"type": "error", "message": "The advisor is busy with another request. Try again when it finishes."}
-            return
         # a chat started with another provider: its session is not Claude Code's
         if session_id and ":" in session_id:
             session_id = None
-        async with self.lock, self._edits_locked(unattended):
+        gone = False
+        async with self._edits_locked(unattended):
             before, run = self._max_report(), secrets.token_hex(8)
             policy = settings["agent"]["allow_portfolio_edits"]
             model = agents.model_for("claude", settings, agents.model_mode(message, mode))
@@ -782,7 +826,7 @@ class ChatRunner:
             flags: list[dict] = []
             names: dict = {}
             proc = await asyncio.create_subprocess_exec(
-                *build_cmd(stamp(message, mode, context), session_id, policy, mode, context, model, unattended), cwd=str(config.REPO_ROOT),
+                *build_cmd(stamp(message, mode, context) if session_id else with_history(stamp(message, mode, context), history), session_id, policy, mode, context, model, unattended), cwd=str(config.REPO_ROOT),
                 env=agents.cli_env("claude", self._env(unattended, run)),
                 stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                 limit=16 * 1024 * 1024)
@@ -792,36 +836,47 @@ class ChatRunner:
             try:
                 assert proc.stdout is not None
                 auth_failed = False
+                failed = False
                 ids: dict = {}
                 async for raw in proc.stdout:
                     line = raw.decode("utf-8", "replace")
                     self._flags_of("claude", line, names, flags)
                     for ev in parse_line(line, ids):
+                        if ev["type"] == "gone":
+                            gone = True
+                            continue
                         if ev["type"] == "error" and agents.auth_error(ev["message"]):
                             auth_failed = True        # said once, plainly, at the end (not the raw message twice)
                             continue
+                        failed = failed or ev["type"] == "error"
                         yield ev
                 code = await proc.wait()
                 err = (await err_task).decode("utf-8", "replace")[-400:] if code != 0 else ""
                 auth_failed = auth_failed or agents.auth_error(err)
-                if code != 0 and not auth_failed:
+                gone = bool(session_id) and (gone or NO_SESSION in err)
+                if code != 0 and not auth_failed and not failed and not gone:       # (a reason already said is enough)
                     yield {"type": "error", "message": f"Claude Code exited with {code}. {err}".strip()}
-                agents.mark_auth("claude", auth_failed)
+                if not gone:
+                    agents.mark_auth("claude", auth_failed)
                 if auth_failed:
                     yield {"type": "error", "auth": True, "message": "Claude's sign-in has expired. Reconnect: open a terminal, run `claude`, "
                                                                      "type /login and sign in, then /exit. Then ask again here."}
-                yield {"type": "pictures", "run": run}
-                for ev in self._end_flags(before, flags, run):
-                    yield ev
-                for r in self._own(before, run):
-                    yield {"type": "report", "id": r["id"]}
-                yield {"type": "done"}
+                if not gone:
+                    yield {"type": "pictures", "run": run}
+                    for ev in self._end_flags(before, flags, run):
+                        yield ev
+                    for r in self._own(before, run):
+                        yield {"type": "report", "id": r["id"]}
+                    yield {"type": "done"}
             finally:
                 if proc.returncode is None:  # browser disconnected / Stop pressed
                     proc.kill()
                     await proc.wait()
                 if not err_task.done():
                     err_task.cancel()
+        if gone:            # Claude Code deletes its old sessions: a new one, told what was said so far
+            async for ev in self._run_now(message, None, mode, context, history, unattended):
+                yield ev
 
     async def _run_other(self, pid: str, settings: dict, message: str, session_id: Optional[str], mode: str,
                          context: Optional[str], history: list[dict], unattended: bool = False) -> AsyncIterator[dict]:
@@ -833,16 +888,15 @@ class ChatRunner:
                 f" Get a key at {st.get('signup')} and paste it in Settings > Advisor." if st.get("connect") else ""
             yield {"type": "error", "message": f"{st['name']} is not connected yet.{how}"}
             return
-        if self.lock.locked():
-            yield {"type": "error", "message": "The advisor is busy with another request. Try again when it finishes."}
-            return
         brief = system_prompt(settings["agent"]["allow_portfolio_edits"] if not unattended else "never", mode, context, unattended)
         model = agents.model_for(pid, settings, agents.model_mode(message, mode))
         yield {"type": "by", "label": f"{st['name']} · {model}" if model else st["name"]}
         message = stamp(message, mode, context)
         # sessions are stored as "provider:id", so a chat moved to another provider starts a new session there
         own = session_id.split(":", 1)[1] if session_id and session_id.startswith(pid + ":") else None
-        async with self.lock, self._edits_locked(unattended):
+        if not own and agents.PROVIDERS[pid]["kind"] != "loop":        # (the loop sends the history itself)
+            message = with_history(message, history)
+        async with self._edits_locked(unattended):
             before, run = self._max_report(), secrets.token_hex(8)
             flags: list[dict] = []
             if agents.PROVIDERS[pid]["kind"] == "loop":

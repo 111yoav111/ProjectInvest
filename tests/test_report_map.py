@@ -72,3 +72,16 @@ def test_a_label_is_fact_checked_with_its_point():
                                        "points": [{"text": "Cash flow was strong", "label": "FCF $99B"}]}]}
     fresh.fact_check(b, fresh.Evidence())
     assert b["sections"][0]["points"] == [] and b["fact_ids"]["removed"][0]["id"] == "fin.1"
+
+
+def test_a_single_text_becomes_a_list_and_other_shapes_are_refused_in_words():
+    b = validate_body({"summary": "x", "sections": [{"title": "A", "points": "one fact"}], "data_gaps": "Credit rating not found",
+                       "ai_opinion": {"text": "t", "risks": "Rates may rise"}})
+    assert b["sections"][0]["points"] == ["one fact"] and b["data_gaps"] == ["Credit rating not found"] and b["ai_opinion"]["risks"] == ["Rates may rise"]
+    for bad, why in (({"data_gaps": [{"text": "x"}]}, "data_gaps is a list"), ({"ai_opinion": "Hold"}, "ai_opinion is an object"),
+                     ({"ai_opinion": {"risks": [1]}}, "ai_opinion.risks is a list"), ({"sections": {"title": "A"}}, "sections is a list"),
+                     ({"sections": [{"title": "A", "points": {"a": 1}}]}, "points are a list"),
+                     ({"sections": [{"title": "A", "sources": ["https://a.example"]}]}, "sources are a list"),
+                     ({"sections": [{"title": "A", "sources": "https://a.example"}]}, "sources are a list")):
+        with pytest.raises(ValueError, match=why):
+            validate_body({"summary": "x", **bad})

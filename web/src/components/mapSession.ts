@@ -129,6 +129,13 @@ export function mapState(g: MapGraph, report: Report, selected: string | null): 
 export type Sent = Record<string, string>;
 const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
+/** The advisor's answers in a saved chat. */
+export const answers = (msgs: { role: string; text: string }[]) => msgs.filter((m) => m.role === "assistant").map((m) => m.text);
+/** The answers that came since the last look (`seen` of them then); none on the first look (null): old ones are not acted on again. */
+export const newAnswers = (msgs: { role: string; text: string }[], seen: number | null): string[] => (seen == null ? [] : answers(msgs).slice(seen));
+
+/** Most the nodes may take: the whole message is at most 24,000 characters on the server (the question 4,000, the links about 5,000). */
+const MAX_NODES = 13000;
 /** The <map> block sent with a question, and what the advisor has after it. */
 export function mapContext(s: MapState, sent: Sent): { text: string; sent: Sent } {
   const next: Sent = {};
@@ -138,8 +145,11 @@ export function mapContext(s: MapState, sent: Sent): { text: string; sent: Sent 
     L.push(sent[key] === body ? `${label}: unchanged` : `${label}:${body.includes("\n") ? "\n" : " "}${body}`);
   };
   part("head", "report", `${short(s.title, 120)}\nverdict: ${short(s.verdict, 400)}`);
-  part("nodes", "nodes (id [signal wN] label: text)", s.nodes.map((n) =>
-    `${n.kind === "area" ? "" : "  "}${n.id} [${n.signal} w${n.weight}] ${short(n.label, 40)}${n.text && n.text !== n.label ? `: ${short(n.text, 160)}` : ""}${n.added ? " (added in chat, not fact-checked)" : ""}`).join("\n"));
+  const nodes = (max: number) => s.nodes.map((n) =>
+    `${n.kind === "area" ? "" : "  "}${n.id} [${n.signal} w${n.weight}] ${short(n.label, 40)}${max && n.text && n.text !== n.label ? `: ${short(n.text, max)}` : ""}${n.added ? " (added in chat, not fact-checked)" : ""}`).join("\n");
+  // a big map: shorter facts, so that the question always fits
+  const fits = [160, 100, 60, 0].map(nodes);
+  part("nodes", "nodes (id [signal wN] label: text)", fits.find((x) => x.length <= MAX_NODES) ?? fits[3]);
   part("links", "links", s.links.length ? s.links.map((l) => `${l.from} → ${l.to}${l.why ? ` (${short(l.why, 80)})` : ""}`).join("; ") : "none");
   const sel = s.selected ? s.nodes.find((n) => n.id === s.selected) : undefined;
   L.push(`selected: ${sel ? `${sel.id} (${short(sel.label, 40)})` : s.selected === "verdict" ? "verdict" : "none"}`);

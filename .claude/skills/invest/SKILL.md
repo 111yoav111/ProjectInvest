@@ -94,13 +94,14 @@ for a quick answer. The numbers and sentences in it come from code; you only cho
 
 | The user asks | Picture | Then look at |
 |---|---|---|
-| A or B? which is better / safer? | `race A B [C D]` | who wins the rounds this user cares about; `brief` both for a report |
+| A or B (stocks or funds)? which is better / safer? | `race A B [C D]` | who wins the rounds this user cares about; `brief` both for a report |
 | good price? add, wait, sell? | `hill T` | `brief T` votes, next earnings, their buy price and share of the portfolio |
 | why did it move? | `push T [--date D]` | the filing or article inside the window; no proof = "cause not confirmed" |
 | how does it earn? how were results? | `money T` | `earnings T` for guidance and the newest quarter |
 | what should I buy? what dipped? | `deals dip\|long_term\|value\|momentum` | `brief` the top 3-5; why is each one down? |
 | two or three finalists | `race` on them | the report's comparison |
 | what happened to my money today? | `tug` | `push` for the one that pulled hardest |
+| am I beating the market? dividends? | - | `performance [--since D]`: your return, the S&P 500 on the same days, dividends per year |
 | too concentrated? portfolio review | `hundred` | sectors that move together, `max_position_pct` |
 | how is the market? | `market` | `macro` for rates and inflation, one search for the day's reason |
 | do insiders buy or sell? | `insiders T` | `officials ticker T`; docs/advisor/deep-check.md |
@@ -120,7 +121,7 @@ for a quick answer. The numbers and sentences in it come from code; you only cho
   thesis:** read the matching part of docs/advisor/workflows.md first.
 
 ## Tools (`python -m invest.tools ...`; if `python` cannot import `invest`, use `.venv/bin/python`)
-`now` · `quote T [T...]` (live) · `portfolio` · `brief T [--fresh]` · `scan --style S [--universe U] [--top N]` ·
+`now` · `quote T [T...]` (live) · `portfolio` · `performance [--since D]` · `brief T [--fresh]` · `scan --style S [--universe U] [--top N]` ·
 `company|ratings|insiders|financials|news|price|peers|gov|lobbying T` · `health|redflags|street|tape T` (one area's
 signals) · `fundamentals T` · `filing T --form 10-K|10-Q|8-K --section 1A|mda|2.02 [--diff]` · `earnings T` ·
 `move T --date D` · `compare A B [C D]` · `picture KIND ...` · `timing T` · `officials ...` · `alerts` · `macro` · `thesis check [T]` ·

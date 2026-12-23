@@ -3,9 +3,11 @@
 // Each question carries the chart's state; each part of it is resent only when it changed, so follow-ups stay
 // small. The session is a saved chat (mode "chart"), one per symbol, reopened with its drawings.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { getBackend, ServerBackend } from "../api";
+import { errorText, getBackend, ServerBackend } from "../api";
 import { followUps, parseAnswer, questionOf, type Layer, type Sent } from "./session";
 import { byLine } from "../chatStore";
+import { RichText } from "../components/richText";
+import { useStickToBottom } from "../components/stickToBottom";
 
 type Msg = { role: "user" | "assistant" | "tool"; text: string; by?: string | null };
 const keyOf = (t: string) => `pi_chart_session_${t}`;
@@ -13,14 +15,9 @@ const load = (t: string) => { try { return localStorage.getItem(keyOf(t)); } cat
 const save = (t: string, id: string | null) => { try { if (id) localStorage.setItem(keyOf(t), id); else localStorage.removeItem(keyOf(t)); } catch { /* private mode */ } };
 class HttpError extends Error { constructor(readonly status: number, msg: string) { super(msg); } }
 
-/** **bold**, `code` and #n (a numbered chip for drawing n). Everything else stays plain text (no HTML from the model). */
-function rich(text: string, onHl: (n: number | null) => void): ReactNode[] {
-  return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|#\d{1,2}\b)/g).map((part, i) =>
-    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? <b key={i}>{part.slice(2, -2)}</b>
-      : part.startsWith("`") && part.endsWith("`") && part.length > 2 ? <code key={i}>{part.slice(1, -1)}</code>
-      : /^#\d{1,2}$/.test(part) ? <span key={i} className="ainum hov" onMouseEnter={() => onHl(Number(part.slice(1)))} onMouseLeave={() => onHl(null)}>{part.slice(1)}</span>
-      : <Fragment key={i}>{part}</Fragment>);
-}
+/** #n in the advisor's text: a numbered chip for drawing n. */
+const chips = (text: string, onHl: (n: number | null) => void): ReactNode => text.split(/(#\d{1,2}\b)/g).map((part, i) =>
+  i % 2 ? <span key={i} className="ainum hov" onMouseEnter={() => onHl(Number(part.slice(1)))} onMouseLeave={() => onHl(null)}>{part.slice(1)}</span> : part);
 
 export function ChartSession(props: {
   ticker: string;
@@ -49,7 +46,7 @@ export function ChartSession(props: {
 
   const call = async <T,>(method: string, path: string): Promise<T> => {
     const r = await fetch(server.base + path, { method, headers: server.headers() });
-    if (!r.ok) throw new HttpError(r.status, (await r.json().catch(() => ({}))).detail ?? r.statusText);
+    if (!r.ok) throw new HttpError(r.status, await errorText(r));
     return r.json() as Promise<T>;
   };
 
@@ -78,7 +75,7 @@ export function ChartSession(props: {
     sync(true);
     return () => { alive = false; window.clearTimeout(timer); };
   }, [ticker]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { log.current?.scrollTo(0, log.current.scrollHeight); }, [msgs, busy]);
+  useStickToBottom(log, msgs.filter((m) => m.role === "user").length, [msgs, busy]);
   useEffect(() => () => abort.current?.abort(), []);
   useEffect(() => { if (askNow) send(askNow.q); }, [askNow]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -95,7 +92,7 @@ export function ChartSession(props: {
         method: "POST", headers: server.headers(true), signal: ac.signal,
         body: JSON.stringify({ message: `${ctx.text}\n${q}`, mode: "chart", chat_id: chatId.current ?? undefined }),
       });
-      if (!r.ok || !r.body) throw new Error((await r.json().catch(() => ({}))).detail ?? r.statusText);
+      if (!r.ok || !r.body) throw new Error(await errorText(r));
       sent.current = ctx.sent;
       const reader = r.body.getReader(), dec = new TextDecoder();
       let buf = "";
@@ -149,7 +146,7 @@ export function ChartSession(props: {
         {!msgs.length && <p className="muted small">Ask about the chart on screen. The advisor answers here and draws on the chart. Point at a bar, select a span, or draw your own lines, then ask about them. Right-click a candle (or press and hold) to explain its move.</p>}
         {shown.map((m, i) => m.role === "tool" ? <div key={i} className="msg tool">· {m.text}</div>
           : m.role === "user" ? <div key={i} className="msg user">{questionOf(m.text)}</div>
-          : <Fragment key={i}><div className="msg assistant">{rich(parseAnswer(m.text).text, onHighlight)}</div>
+          : <Fragment key={i}><div className="msg assistant"><RichText text={parseAnswer(m.text).text} plain={(t) => chips(t, onHighlight)} /></div>
             {(b => b && <div className="small muted" style={{ margin: "-4px 0 8px 4px" }}>{b}</div>)(byLine(shown, i))}</Fragment>)}
         {busy && <div className="msg tool working"><span className="spinner" /> thinking · <Elapsed since={since} /></div>}
         {[...starters, ...offered].length > 0 && (
@@ -173,7 +170,7 @@ export function ChartSession(props: {
         </ul>
       )}
       <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-        <textarea value={input} rows={2} disabled={off}
+        <textarea value={input} rows={2} disabled={off} maxLength={4000}
                   placeholder={pointing === "bar" ? "Click a bar on the chart…" : pointing === "span" ? "Click where the span starts, then where it ends…" : "Ask about this chart…"}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (e.nativeEvent.isComposing || e.keyCode === 229) return; send(input); } }} />

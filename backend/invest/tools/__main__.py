@@ -4,6 +4,7 @@ document (small on purpose: tokens are time and money).
   python -m invest.tools now                        today's date, New York time, market open/closed
   python -m invest.tools quote NVDA AMD             LIVE prices with the time of the last trade (never cached)
   python -m invest.tools portfolio                  holdings, weights, P/L + profile + watchlist
+  python -m invest.tools performance [--since YYYY-MM-DD]   the portfolio's return against the S&P 500, dividends per year
   python -m invest.tools brief NVDA [--fresh]       the whole scan in one call: quote, checks, 8 sections, signals, votes
   python -m invest.tools company|ratings|insiders|financials|news|price|peers|gov|lobbying NVDA
   python -m invest.tools fundamentals NVDA          10 years of yearly figures (SEC filings with a contact, else Yahoo)
@@ -483,6 +484,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="invest.tools", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("portfolio")
+    p = sub.add_parser("performance"); p.add_argument("--since", help="YYYY-MM-DD (default: this year, and since the first trade)")
     sub.add_parser("now")
     p = sub.add_parser("quote"); p.add_argument("tickers", nargs="+")
     b = sub.add_parser("brief"); b.add_argument("ticker"); b.add_argument("--skip", default="", help="comma list, e.g. gov_contracts,peers")
@@ -546,6 +548,9 @@ def main(argv=None) -> int:
             a.add, a.remove = [valid_ticker(x) for x in a.add], [valid_ticker(x) for x in a.remove]
         if a.cmd == "portfolio":
             out(cmd_portfolio())
+        elif a.cmd == "performance":
+            from .performance import performance
+            out(performance(_portfolio(), a.since))
         elif a.cmd == "now":
             out(fresh.now())
         elif a.cmd == "quote":

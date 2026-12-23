@@ -1,20 +1,14 @@
 // The advisor conversation (shared state in chatStore): used full-size in the
 // Advisor tab and compact in the quick-ask panel.
 import { AiConnect } from "./AiConnect";
-import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { bootChats, byLine, checkChatStatus, newChat, sendChat, stopChat, useChat, type ChatMode } from "../chatStore";
 import { parseAnswer, questionOf } from "../chart/session";
 import { splitAnswer } from "../pictures/scene";
+import { RichText } from "./richText";
+import { useStickToBottom } from "./stickToBottom";
 
 const SavedPicture = lazy(() => import("../pictures/PictureView").then((m) => ({ default: m.SavedPicture })));
-
-/** Minimal formatting for replies: **bold** and `code`. Everything else stays plain text. */
-function rich(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g).map((part, i) =>
-    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? <b key={i}>{part.slice(2, -2)}</b>
-      : part.startsWith("`") && part.endsWith("`") && part.length > 2 ? <code key={i}>{part.slice(1, -1)}</code>
-      : <Fragment key={i}>{part}</Fragment>);
-}
 
 function Elapsed({ since }: { since: number }) {
   const [, tick] = useState(0);
@@ -32,7 +26,7 @@ export function ChatBox({ mode, context, chips, initial = "", placeholder, compa
   const logRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!chat.status) checkChatStatus(); }, [chat.status]);
   useEffect(() => { bootChats(); }, []);
-  useEffect(() => { logRef.current?.scrollTo(0, logRef.current.scrollHeight); }, [chat.msgs, chat.busy]);
+  useStickToBottom(logRef, `${chat.chatId} ${chat.msgs.filter((m) => m.role === "user").length}`, [chat.msgs, chat.busy]);
   useEffect(() => { setInput(initial); }, [initial]);
 
   // While the advisor is still answering, keep what was typed (it used to vanish unsent).
@@ -62,13 +56,13 @@ export function ChatBox({ mode, context, chips, initial = "", placeholder, compa
         ) : <Fragment key={i}>{m.role !== "assistant" ? <div className="msg user">{questionOf(m.text)}</div>
           : splitAnswer(parseAnswer(m.text).text || m.text).map((p, j) => typeof p === "number"
             ? <Suspense key={j} fallback={<div className="skeleton" style={{ height: 320, alignSelf: "stretch" }} />}><SavedPicture id={p} /></Suspense>
-            : <div key={j} className="msg assistant">{rich(p)}</div>)}
+            : <div key={j} className="msg assistant"><RichText text={p} /></div>)}
           {(b => b && <div className="small muted" style={{ margin: "-4px 0 8px 4px" }}>{b}</div>)(byLine(chat.msgs, i))}</Fragment>)}
         {offerFull && <div className="chips"><button type="button" className="chip" disabled={off} onClick={() => send("full scan")}>Full scan</button></div>}
         {chat.busy && <div className="msg tool working"><span className="spinner" /> working{chat.started && <span aria-hidden> · <Elapsed since={chat.started} /></span>}</div>}
       </div>
       <form className="chat-input" onSubmit={(e) => { e.preventDefault(); send(input); }}>
-        <textarea value={input} placeholder={placeholder} rows={1} aria-label="Your question" enterKeyHint="send" onChange={(e) => setInput(e.target.value)}
+        <textarea value={input} placeholder={placeholder} rows={1} maxLength={8000} aria-label="Your question" enterKeyHint="send" onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (e.nativeEvent.isComposing || e.keyCode === 229) return; send(input); } }} />
         {chat.busy ? <button type="button" className="btn" onClick={stopChat}>Stop</button>
                    : <button className="btn primary" disabled={!input.trim() || off}>Send</button>}

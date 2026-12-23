@@ -14,13 +14,36 @@ def row(t, **v):
 
 
 def test_race_picks_winners_the_right_way_round():
-    s = pic.race([row("A", growth=20, price=30, calm=1.0, cash=None), row("B", growth=5, price=12, calm=1.2, cash=2)])
+    s = pic.race([row("A", growth=20, price=30, calm=1.0, cash=None), row("B", growth=5, price=12, calm=1.1, cash=2)])
     r = {x["key"]: x for x in s["rounds"]}
     assert r["growth"]["win"] == 0 and r["price"]["win"] == 1            # growth: more is better; price: less is better
     assert r["calm"]["win"] is None and "Too close" in r["calm"]["say"]
     assert "cash" not in r and any("cash against its debt" in n for n in s["notes"])      # one side has no figure: no round
     assert [x["wins"] for x in s["stocks"]] == [1, 1] and s["answer"].startswith("It's a tie")
     assert r["growth"]["pos"] == [1.0, 0.25]                             # places are true to the numbers (from zero)
+
+
+def test_race_of_funds_compares_funds_and_makes_no_claims_about_profit():
+    s = pic.race([{**row("F1", cost=0.03, year=8.3, calm=1.4), "kind": "fund"}, {**row("F2", cost=0.2, year=9.1, calm=2.1, price=25), "kind": "fund"}])
+    r = {x["key"]: x for x in s["rounds"]}
+    assert list(r) == ["year", "cost", "calm"] and r["cost"]["win"] == 0 and r["cost"]["vals"][0] == "$0.03 a year for each $100 you hold"
+    assert r["calm"]["win"] == 0                                         # 1.4% against 2.1% a day is no near tie
+    assert not any("Not enough data" in n or "no profit" in n for n in s["notes"])
+    same = pic.race([{**row("F1", year=8.3), "kind": "fund"}, {**row("F2", year=8.4), "kind": "fund"}])
+    assert same["answer"] == "No clear winner on 1 check."
+    mixed = pic.race([{**row("BTC-USD", year=5), "kind": "crypto"}, row("A", year=9, growth=3, profit=4)])
+    assert [x["key"] for x in mixed["rounds"]] == ["year"] and any("BTC-USD: a fund or a coin" in n for n in mixed["notes"])
+
+
+def test_race_reads_what_each_ticker_is(monkeypatch):
+    from invest.tools import compare
+    info = {"F1": {"quoteType": "ETF", "netExpenseRatio": 0.03}, "F2": {"quoteType": "ETF", "netExpenseRatio": 0.2}, "S": {"quoteType": "EQUITY"}}
+    monkeypatch.setattr(compare, "_fetch", lambda t: {"info": info[t], "q": [], "a": []})
+    monkeypatch.setattr(yahoo, "_closes_2y", lambda ts: pd.DataFrame({t: [100.0 + i % (2 + n) for i in range(300)] for n, t in enumerate(ts)}))
+    s, _ = pic._race(["F1", "F2"])
+    assert "cost" in [r["key"] for r in s["rounds"]] and not any("no profit expected" in n for n in s["notes"])
+    s, _ = pic._race(["F1", "S"])
+    assert [n for n in s["notes"] if "no profit expected" in n] == ["S: no profit expected next year, or no estimate, so it sits out the price round."]
 
 
 def test_race_shows_losses_as_losses():
@@ -51,7 +74,8 @@ def test_money_splits_exactly_100_dollars():
     s = pic.money("T", qs, [{"quarter": "2026-10-31", "actual": 2, "estimate": 1}])
     assert round(sum(p["v"] for p in s["parts"]) + s["net"], 1) == 100.0 and s["was"]["net"] == 50
     assert any("A newer quarter (2026-10)" in n for n in s["notes"])
-    loss = pic.money("T", [quarter("2026-09-30", 20.0, -100.0, -90.0)])
+    loss = pic.money("T", [quarter("2026-09-30", 20.0, -100.0, -90.0)], [{"quarter": "2026-09-30", "actual": -0.63, "estimate": -0.73}])
+    assert loss["marks_say"] == "It did better than analysts expected in 1 of its last 1 report."        # it lost less: nothing was earned
     assert "loses $90" in loss["answer"] and [p["v"] for p in loss["parts"]] == [80.0, 120.0, -10.0]
     bank = pic.money("B", [{"period": "2026-09-30", "net_margin_pct": 30.5}])
     assert [p["label"] for p in bank["parts"]] == ["All its costs"]
