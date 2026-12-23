@@ -27,11 +27,12 @@ export type Env = {
   now(): number;                                   // ms
 };
 export type Note = { id: number; title: string; body: string };
-export type Kind = "official" | "insider" | "news";
+export type Kind = "official" | "insider" | "news" | "level";
 export type Alert = { id: string; at: number; ticker: string; kind: Kind; title: string; body: string; url?: string;
   topic?: string;                                  // news: why it matters ("leadership", "lawsuit", ...)
   pub?: number;                                    // news: when it was published (ms)
   silent?: boolean; note?: string };               // listed, not pushed: "Found late" or "More on this story"
+export type Level = { t: string; below: number | null; above: number | null };
 export type Config = {
   enabled: boolean;
   tickers: string[];                               // the user's holdings and/or watchlist (as chosen in Settings)
@@ -41,12 +42,13 @@ export type Config = {
   quiet?: [number, number] | null;                 // local hours [from, until), null = off
   tz?: number;                                     // the phone's minutes east of UTC when saved (the app re-sends it)
   tzNext?: { at: number; tz: number };             // the next daylight-saving change: from `at` on, `tz` is this
+  levels?: Level[];                                // the price levels set in the app
   hide?: boolean;                                  // lock screen: the alert's text hidden until unlocked (default on)
 };
 /** Android's channel for an alert: the private one hides its text on a secure lock screen ("Contents hidden") whatever
  *  the phone's own setting; Android only honours that for a channel made private when it was created (AlertClock.java). */
 export const channelFor = (cfg: Config | null): string => (cfg?.hide === false ? "pi-alerts" : "pi-alerts-private");
-export type Source = "officials" | "insiders" | "news" | "market";
+export type Source = "officials" | "insiders" | "news" | "market" | "levels";
 export type Status = {
   at: number;                                      // last background check (ms), 0 = never
   ok: Partial<Record<Source, number>>;             // last time each source actually read something (ms)
@@ -136,7 +138,7 @@ function keepList(xs: Alert[]): Alert[] {
   const drop = new Set(xs.map((a, i) => [a, i] as const).sort((x, y) => cost(x[0]) - cost(y[0]) || y[1] - x[1]).slice(0, xs.length - MAX_ALERTS).map(([a]) => a));
   return xs.filter((a) => !drop.has(a));
 }
-const OWNS: Record<"check" | "ingest", Source[]> = { check: ["officials", "news", "market"], ingest: ["insiders"] };
+const OWNS: Record<"check" | "ingest", Source[]> = { check: ["officials", "news", "market", "levels"], ingest: ["insiders"] };
 /** The memory as saved now (`fresh`) with this writer's work merged in: see the top of this file. */
 export function merge(fresh: State, mine: State, who: "check" | "ingest"): State {
   const byId = new Map<string, Alert>();
@@ -157,7 +159,7 @@ export function merge(fresh: State, mine: State, who: "check" | "ingest"): State
  */
 function commit(env: Env, s: State, found: Alert[], who: "check" | "ingest"): Alert[] {
   const fresh = loadState(env), cfg = loadConfig(env), now = env.now();
-  const keep = cfg?.enabled ? found.filter((a) => fresh.seen[a.id] == null && cfg.tickers.includes(a.ticker)) : [];
+  const keep = cfg?.enabled ? found.filter((a) => fresh.seen[a.id] == null && (cfg.tickers.includes(a.ticker) || a.kind === "level")) : [];
   quietNews(keep, fresh.alerts, cfg?.names ?? {}, now);
   const merged = merge(fresh, { ...s, alerts: [...keep, ...s.alerts] }, who);
   tidy(merged, cfg, now);
@@ -530,9 +532,49 @@ function rssFound(s: State, tickers: string[], names: Record<string, string>, te
  * whole-market part (market.ts; not on "Check now", which must stay short). One source failing does not stop the
  * others; the memory is saved after each step, so a run cut short keeps what it did.
  */
+// ---------------------------------------------------------------- price levels
+export const LEVELS_PER_RUN = 10;                  // stocks whose price one run reads (one small request each), in turn
+const CENTS: Record<string, string> = { ILA: "ILS", GBp: "GBP", GBX: "GBP", ZAc: "ZAR" };   // quoted in hundredths; the app shows whole units
+type LevelMemory = { hit: string[]; at: number };  // levels already told; where the next run goes on
+/** The levels the price has reached, each told once (like the PC): change or remove a level to be told again. */
+async function levelsReached(env: Env, levels: Level[], now: number): Promise<{ found: Alert[]; read: number; failed?: string; memory: LevelMemory }> {
+  let m: LevelMemory = { hit: [], at: 0 };
+  try { m = { ...m, ...(JSON.parse(env.kv.get("levels") ?? "{}") as Partial<LevelMemory>) }; } catch { /* starts again */ }
+  const all = levels.flatMap((l) => (["below", "above"] as const).flatMap((side) => {
+    const v = l[side];
+    return v == null ? [] : [{ t: l.t, side, v, key: `${l.t}:${side}:${v}` }];
+  }));
+  const hit = new Set(m.hit.filter((k) => all.some((x) => x.key === k)));       // a level taken away is forgotten
+  const wait = [...new Set(all.filter((x) => !hit.has(x.key)).map((x) => x.t))];
+  const first = wait.length > LEVELS_PER_RUN ? m.at % wait.length : 0;
+  const now10 = Array.from({ length: Math.min(wait.length, LEVELS_PER_RUN) }, (_, i) => wait[(first + i) % wait.length]);
+  const found: Alert[] = [];
+  let read = 0, failed: string | undefined;
+  const got = await Promise.all(now10.map((t) => env.get(`${Q}/v8/finance/chart/${encodeURIComponent(t)}?range=1d&interval=15m`, UA).catch((e: unknown) => e as Error)));
+  got.forEach((r, i) => {
+    try {
+      if (r instanceof Error) throw r;
+      if (r.status !== 200) throw httpErr("prices: Yahoo", r.status);
+      const meta = (JSON.parse(r.text) as { chart?: { result?: { meta?: { regularMarketPrice?: number; currency?: string } }[] } }).chart?.result?.[0]?.meta;
+      const raw = meta?.regularMarketPrice, cur = meta?.currency ?? "";
+      if (typeof raw !== "number" || !(raw > 0)) throw new Error("prices: Yahoo sent no price");
+      read++;
+      const price = CENTS[cur] ? raw / 100 : raw, unit = CENTS[cur] ?? cur;
+      for (const x of all) {
+        if (x.t !== now10[i] || hit.has(x.key) || !(x.side === "below" ? price <= x.v : price >= x.v)) continue;
+        hit.add(x.key);
+        found.push({ id: `l:${x.key}:${now}`, at: now, ticker: x.t, kind: "level", title: `${x.t}: ${x.side === "below" ? "at or under" : "at or over"} your ${x.v} level`,
+          body: `Now ${price.toFixed(price < 1 ? 4 : 2)}${unit ? ` ${unit}` : ""}`, url: `https://finance.yahoo.com/quote/${encodeURIComponent(x.t)}` });
+      }
+    } catch (e) { failed = msg(e); }
+  });
+  return { found, read, failed, memory: { hit: [...hit], at: wait.length > LEVELS_PER_RUN ? (first + LEVELS_PER_RUN) % wait.length : 0 } };
+}
+
 export async function check(env: Env, opts: { budgetMs?: number; perRun?: number; market?: boolean } = {}): Promise<CheckResult> {
   const cfg = loadConfig(env), mcfg = loadMarketConfig(env);
-  const mine = !!cfg && cfg.enabled && cfg.tickers.length > 0 && (cfg.officials || cfg.news);
+  const levels = cfg?.enabled ? cfg.levels ?? [] : [];
+  const mine = !!cfg && cfg.enabled && ((cfg.tickers.length > 0 && (cfg.officials || cfg.news)) || levels.length > 0);
   const market = opts.market !== false && !!mcfg?.on && mcfg.markets.length > 0;
   if (!mine && !market) {                          // "Check now" with only the market on, or only insiders: nothing to read,
     flushNotes(env);                               // but what the app's insiders queued in quiet hours is told now
@@ -549,7 +591,14 @@ export async function check(env: Env, opts: { budgetMs?: number; perRun?: number
     let count = 0, asked = false;
     if (mine) {
       tidy(s, cfg, start);
-      if (cfg.officials) {
+      if (levels.length) {                         // first: a price reached is what cannot wait
+        const r = await levelsReached(env, levels, start);
+        if (r.read) s.status.ok.levels = env.now();
+        if (r.failed) s.status.err.levels = r.failed; else delete s.status.err.levels;
+        count += commit(env, s, r.found, "check").length;
+        env.kv.set("levels", JSON.stringify(r.memory));
+      }
+      if (cfg.officials && cfg.tickers.length) {
         let found: Alert[] = [];
         asked = true;
         // "Check now" (market: false) always asks GitHub; scheduled runs at most every 2 hours
@@ -557,7 +606,7 @@ export async function check(env: Env, opts: { budgetMs?: number; perRun?: number
         catch (e) { s.status.err.officials = msg(e); }
         count += commit(env, s, found, "check").length;
       }
-      if (cfg.news) {
+      if (cfg.news && cfg.tickers.length) {
         const n = cfg.tickers.length, per = Math.min(n, opts.perRun ?? NEWS_PER_RUN);
         let read = 0, failed: string | undefined;
         // every stock's latest headlines, 10 to a request (all of them every run, up to 50), asked at once: the

@@ -228,7 +228,8 @@ export default function App() {
     if (!isNative()) return;
     const f = () => { alerts().then((n) => n.stocksChanged()); };
     window.addEventListener("pi:watchlist", f);
-    return () => window.removeEventListener("pi:watchlist", f);
+    window.addEventListener("pi:levels", f);
+    return () => { window.removeEventListener("pi:watchlist", f); window.removeEventListener("pi:levels", f); };
   }, []);
 
   // The Alerts tab shows while any notification is on.

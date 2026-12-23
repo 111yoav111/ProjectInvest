@@ -67,7 +67,7 @@ export function NotificationsCard() {
     finally { setBusy(false); refresh(); }
   }
   const s = st?.status;
-  const line = (k: "officials" | "insiders" | "news", label: string, on: boolean) => on && (
+  const line = (k: "officials" | "insiders" | "news" | "levels", label: string, on: boolean) => on && (
     <div className="muted small">{label}: {s?.err[k] ? <span className="down">{s.err[k]}</span> : `last read ${when(s?.ok[k])}`}</div>);
 
   return (
@@ -84,6 +84,7 @@ export function NotificationsCard() {
         <label className="check"><input type="checkbox" checked={p.officials} onChange={(e) => change({ officials: e.target.checked })} /> Officials' trades</label>
         <label className="check"><input type="checkbox" checked={p.insiders} onChange={(e) => change({ insiders: e.target.checked })} /> Insider trades</label>
         <label className="check"><input type="checkbox" checked={p.news} onChange={(e) => change({ news: e.target.checked })} /> Major news</label>
+        <label className="check"><input type="checkbox" checked={p.levels !== false} onChange={(e) => change({ levels: e.target.checked })} /> Price levels I set</label>
         <label className="check"><input type="checkbox" checked={!!p.fast} onChange={(e) => change({ fast: e.target.checked })} /> Faster checks (US hours)</label>
         {clock && !clock.exempt && <div className="note small" style={{ margin: "6px 0" }}>Alerts come on time only if Android lets ProjectInvest check while
           the phone sleeps (about 1% battery a day on Wi-Fi, 2-3% on mobile data). <button className="btn sm primary" onClick={() => askExemption().then(() => setTimeout(() => clockStatus().then(setClock), 1500))}>Allow</button></div>}
@@ -97,6 +98,7 @@ export function NotificationsCard() {
         {line("officials", "Officials (background)", p.officials)}
         {line("insiders", "Insiders (when you open the app)", p.insiders)}
         {line("news", "News (background)", p.news)}
+        {line("levels", "Price levels (background)", p.levels !== false && !!(s?.ok.levels || s?.err.levels))}
         {!!p.follow?.length && <div className="muted small">Followed from the market list: {p.follow.map((t) => (
           <button key={t} className="link" style={{ marginRight: 8 }} onClick={() => change({ follow: p.follow.filter((x) => x !== t) })}>{t} ✕</button>))}</div>}
         <div className="row" style={{ gap: 8, marginTop: 8 }}>

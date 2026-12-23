@@ -22,7 +22,7 @@ export type FeedItem = {
 };
 const TOPIC: Record<string, Category> = {
   leadership: "leadership", management: "leadership", lawsuit: "lawsuits", legal: "lawsuits", investigation: "investigations", regulator: "investigations",
-  deal: "deals", move: "moves", solvency: "trouble", delisting: "trouble", accounting: "trouble", incident: "trouble", outlook: "trouble", "trade rules": "other",
+  deal: "deals", move: "moves", level: "moves", solvency: "trouble", delisting: "trouble", accounting: "trouble", incident: "trouble", outlook: "trouble", "trade rules": "other",
   insider: "insiders", "insider buy": "insiders", "insider sell": "insiders", "cluster buy": "insiders", official: "officials",
 };
 export const categoryOf = (topic: string | undefined): Category => TOPIC[topic ?? ""] ?? "other";

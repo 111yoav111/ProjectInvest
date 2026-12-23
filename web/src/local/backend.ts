@@ -449,8 +449,8 @@ export class LocalBackend implements Backend {
       return { ticker: t, note: n };
     });
   }
-  /** Price levels (the phone's own, beside the portfolio document). The phone sends no notification for them: the
-   *  screens mark a level reached from the price shown. */
+  /** Price levels (the phone's own, beside the portfolio document): the screens mark a level reached from the price shown,
+   *  and the background check tells it once (notify/watch.ts). */
   async priceAlerts(): Promise<PriceAlert[]> {
     const all = await store.getJson<Record<string, PriceAlert>>(ALERTS, {});
     return Object.values(all).filter((a) => a && typeof a.ticker === "string").sort((a, b) => (a.ticker < b.ticker ? -1 : 1));

@@ -5,19 +5,20 @@
 // the app never starts a background check by itself: only "Check now" (and turning alerts on) does.
 import { BackgroundRunner } from "@capacitor/background-runner";
 import { registerPlugin } from "@capacitor/core";
-import { api, type Snapshot } from "../api";
+import { api, getBackend, type Snapshot } from "../api";
 import { isNative } from "../device";
 import { companyInsiders } from "../local/insiders/company";
 import { store } from "../local/storage";
 import { DEFAULT_MARKET, isUs, marketsOf, type Listed, type MAlert, type MarketConfig, type MState } from "./market";
 import { contactOf } from "../local/insiders/sec";
 import { REFRESH_MS, buildExchange, buildUs } from "./universe";
-import { toYTx, type Alert, type CheckResult, type Config, type Status } from "./watch";
+import { toYTx, type Alert, type CheckResult, type Config, type Level, type Status } from "./watch";
 
 export const LABEL = "com.projectinvest.app.alerts";       // capacitor.config.ts BackgroundRunner.label
 export type NotifyPrefs = { enabled: boolean; holdings: boolean; watchlist: boolean; officials: boolean; insiders: boolean; news: boolean; follow: string[];
   fast?: boolean;                                            // breaking-news mode: every 10 minutes during US market hours
   quiet?: [number, number] | null;                           // quiet hours for every notification (local hours), null = off
+  levels?: boolean;                                          // the price levels set in the app (default on)
   hideOnLock?: boolean;                                      // the alert's text hidden on the lock screen (default on)
   followNames?: Record<string, string> };
 export const DEFAULT_PREFS: NotifyPrefs = { enabled: false, holdings: true, watchlist: true, officials: true, insiders: true, news: true, follow: [] };
@@ -102,7 +103,9 @@ export async function configure(p?: NotifyPrefs): Promise<void> {
   await syncClock().catch(() => undefined);                  // first: nothing below may keep the check alarm from being set
   const prefs = p ?? await getPrefs();
   const w = prefs.enabled ? await watched(prefs) : { tickers: [], names: {} };
-  const cfg: Config = { enabled: prefs.enabled, ...w, officials: prefs.officials, insiders: prefs.insiders, news: prefs.news,
+  const levels: Level[] = !prefs.enabled || prefs.levels === false || !getBackend().priceAlerts ? []
+    : (await api.priceAlerts!()).map((a) => ({ t: a.ticker, below: a.below, above: a.above }));
+  const cfg: Config = { enabled: prefs.enabled, ...w, levels, officials: prefs.officials, insiders: prefs.insiders, news: prefs.news,
     quiet: prefs.quiet ?? null, tz: -new Date().getTimezoneOffset(), tzNext: nextZoneChange(Date.now()), hide: prefs.hideOnLock !== false };
   const json = JSON.stringify(cfg);
   if (json !== sent) {

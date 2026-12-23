@@ -57,6 +57,53 @@ describe("one notification for what waited", () => {
   });
 });
 
+describe("a price level you set", () => {
+  const start = Date.UTC(2026, 2, 10, 15);
+  function market(price: Record<string, [number, string]>) {
+    const p = phone(start), asked: string[] = [];
+    p.env.get = async (url) => {
+      const t = decodeURIComponent(url.match(/chart\/([^?]+)/)?.[1] ?? "");
+      asked.push(t);
+      return price[t] ? { status: 200, text: JSON.stringify({ chart: { result: [{ meta: { regularMarketPrice: price[t][0], currency: price[t][1] } }] } }) } : { status: -1, text: "" };
+    };
+    return { ...p, asked, price, later: (min: number) => p.to(start + min * 60000) };
+  }
+  const only = { ...cfg, tickers: [], officials: false, levels: [{ t: "AAA", below: 90, above: 110 }, { t: "BBB.TA", below: null, above: 50 }] };
+  it("is told once when the price gets there, also for a stock not watched otherwise; agorot count as shekels", async () => {
+    const m = market({ AAA: [100, "USD"], "BBB.TA": [4900, "ILA"] });
+    saveConfig(m.env, only);
+    await check(m.env);
+    expect(m.notes).toEqual([]);
+    m.price.AAA = [111, "USD"]; m.price["BBB.TA"] = [5010, "ILA"];
+    m.later(15);
+    await check(m.env);
+    expect(m.notes.map((n) => n.title)).toEqual(["AAA: at or over your 110 level · +1 more"]);
+    m.later(30);
+    m.asked.length = 0;
+    await check(m.env);
+    expect(m.notes.length).toBe(1);
+    expect(m.asked).toEqual(["AAA"]);                                   // its lower level still waits; BBB has none left
+    saveConfig(m.env, { ...only, levels: [{ t: "AAA", below: 90, above: 111 }] });
+    m.later(45);
+    await check(m.env);
+    expect(m.notes.map((n) => n.title).slice(1)).toEqual(["AAA: at or over your 111 level"]);     // a changed level is told again
+  });
+  it("a price that cannot be read shows as an error and is tried again; many stocks are read in turn", async () => {
+    const m = market({ AAA: [80, "USD"] });
+    saveConfig(m.env, only);
+    const r = await check(m.env);
+    expect(r.err.levels).toContain("Yahoo");
+    expect(m.notes.map((n) => n.title)).toEqual(["AAA: at or under your 90 level"]);
+    const many = market({});
+    saveConfig(many.env, { ...only, levels: Array.from({ length: 13 }, (_, i) => ({ t: `T${i}`, below: 1, above: null })) });
+    await check(many.env);
+    many.later(15);
+    await check(many.env);
+    expect(new Set(many.asked).size).toBe(13);
+    expect(many.asked.length).toBe(20);
+  });
+});
+
 describe("an update found stays offered", () => {
   beforeEach(() => { vi.resetModules(); vi.useFakeTimers({ now: Date.UTC(2026, 2, 10) }); });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.doUnmock("../device"); });
