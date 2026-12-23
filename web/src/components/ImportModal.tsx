@@ -186,7 +186,7 @@ export function ImportModal({ snap, onClose, onSaved, initialText = "", onQr }: 
                              onChange={(e) => patch(i, { ticker: e.target.value.toUpperCase(), state: "new" })}
                              onBlur={(e) => r.state === "new" && check(i, e.target.value)} />)}</td>
                     <td className="tk-name">{r.kind === "cash" ? r.currency || snap.base_currency : r.kind === "watch" ? "Watchlist" : r.name ?? r.query ?? ""}</td>
-                    <td>{r.kind !== "holding" ? "" : r.txs ? <>{r.shares ? num(r.shares) : "sold"} <span className="muted small">· {r.txs.length} {r.txs.length === 1 ? "trade" : "trades"}</span></>
+                    <td>{r.kind !== "holding" ? "" : r.txs ? <>{r.shares ? num(r.shares) : r.shares === 0 ? "sold" : ""} <span className="muted small">· {r.txs.length} {r.txs.length === 1 ? "trade" : "trades"}</span></>
                       : r.shares != null ? num(r.shares) : "by amount"}</td>
                     <td>{r.kind === "watch" ? "" : r.kind === "cash" || (r.amount != null && r.shares == null) ? price(r.amount, r.currency || snap.base_currency) : r.avg_cost != null ? (() => {
                       const h = r.state === "ok" && !r.txs ? priceCheck(r.avg_cost, r.shares, live[r.ticker]?.price, r.date || boughtOn, r.ticker) : null;

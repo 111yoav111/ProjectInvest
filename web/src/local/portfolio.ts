@@ -26,6 +26,16 @@ export function extVia(ext?: { source?: string; estimate?: boolean } | null): st
   return ext?.source ? ext.source + (ext.estimate ? ", estimate" : "") : null;
 }
 
+/** A trade's day as YYYY-MM-DD, or a plain refusal: a mistyped year (0202, 2062) would apply every split there ever was, or
+ *  count shares not bought yet. One day ahead is allowed (a server on another clock). Same rule as _date on the PC. */
+export function tradeDay(v: unknown, today: string): string {
+  if (v == null || v === "") return today;
+  const s = String(v).slice(0, 10), d = new Date(`${s}T00:00:00Z`);
+  const real = /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  if (!real || s < "1900-01-01" || d.getTime() > Date.parse(`${today}T00:00:00Z`) + 86_400_000) throw new Error(`The date ${s} is not possible: check the year.`);
+  return s;
+}
+
 export function asOf(t: Tx): string {
   return (t.source || "trade") === "trade" ? t.date : (t.created_at || "9999-12-31").slice(0, 10);
 }
@@ -57,14 +67,16 @@ export function buildPositions(txs: Tx[]): Map<string, Position> {
       p.shares += t.shares;
       p.cost += t.shares * t.price + t.fee;
     } else {
-      if (t.shares > p.shares + EPS) throw new Error(`${t.ticker}: selling ${t.shares} but only ${+p.shares.toFixed(6)} held on ${t.date}`);
+      // tens of millions of a coin leave a rounding rest above EPS: "sell all" is still all
+      const tol = Math.max(EPS, 1e-12 * t.shares);
+      if (t.shares > p.shares + tol) throw new Error(`${t.ticker}: selling ${t.shares} but only ${+p.shares.toFixed(6)} held on ${t.date}`);
       const avg = p.shares > EPS ? p.cost / p.shares : 0;
       const profit = t.shares * (t.price - avg) - t.fee;
       p.realized += profit;
       p.sales.push({ date: t.date, shares: t.shares, profit: p.cost_known ? profit : null });
       p.cost -= avg * t.shares;
       p.shares -= t.shares;
-      if (p.shares < EPS) { p.shares = 0; p.cost = 0; }
+      if (p.shares < tol) { p.shares = 0; p.cost = 0; p.cost_known = true; }      // sold out: a later buy starts with its own price
     }
   }
   return pos;
@@ -295,10 +307,13 @@ export function historyBuild(args: HistoryArgs): { out: History; frame: Frame | 
   const dates = [...new Set(tickers.flatMap((t) => [...(closes[t]?.keys() ?? [])]))]
     .filter((d) => d >= args.start && (mode !== "actual" || d >= firstTx)).sort();
   if (!dates.length) return { out: { base_currency: base, mode, points: [] }, frame: null };
-  // forward-fill each series over the shared calendar
+  // forward-fill each series over every day read (rates included), then cut: a first trade on a Saturday has Friday's close
+  const calendar = [...new Set([...dates, ...[...tickers.map((t) => closes[t]), ...Object.values(fxCloses)].flatMap((m) => [...(m?.keys() ?? [])])])]
+    .filter((d) => d >= args.start).sort();
   const ffill = (m: Map<string, number> | undefined) => {
     let last: number | null = null;
-    return dates.map((d) => { const v = m?.get(d); if (v != null) last = v; return last; });
+    const on = new Map(calendar.map((d) => { const v = m?.get(d); if (v != null) last = v; return [d, last] as const; }));
+    return dates.map((d) => on.get(d) ?? null);
   };
   const has = (m: (number | null)[] | null | undefined): m is (number | null)[] => !!m && m.some((v) => v != null);
   const fxs = new Map(Object.entries(fxCloses).map(([c, m]) => [c, ffill(m)]));

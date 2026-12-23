@@ -1,6 +1,7 @@
 // The Alerts tab (phone; shown once notifications are on): everything the app told you or listed, short and in one
 // place. A summary on top, a search (a stock or a word), the categories, then each alert: its stock (opens the
 // stock page) and one line (opens the story or filing behind it).
+import { Blocked } from "./NotificationsCard";
 import { useEffect, useMemo, useState } from "react";
 import { Browser } from "@capacitor/browser";
 import { isNative } from "../device";
@@ -94,6 +95,7 @@ export function AlertsPage({ data: given, onOpenStock = goStock }: { data?: Data
 
   if (data && !all.length) return (
     <div className="stack alerts-page">
+      <Blocked clock={clock} />
       {allowCard}
       <div className="card"><p className="muted" style={{ margin: "0 0 6px" }}>No alerts yet. New ones show up here.</p>
         <a href="#/settings?alerts=1">Choose what to watch</a></div>
@@ -107,6 +109,7 @@ export function AlertsPage({ data: given, onOpenStock = goStock }: { data?: Data
 
   return (
     <div className="stack alerts-page">
+      <Blocked clock={clock} />
       {allowCard}
       <div className="card">
         <div className="row" style={{ alignItems: "baseline", justifyContent: "space-between" }}>

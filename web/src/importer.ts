@@ -31,7 +31,9 @@ const NOISE = new Set(["shares", "share", "sh", "shs", "at", "x", "of", "bought"
 /** "1,234.56" · "1.234,56" · "$1 234" · "(12.5)" · "12'000" -> number (NaN if not one).
  *  `comma`: the file/line is known to use a decimal comma (European), so "1.000" is a thousand. */
 export function parseNumber(raw: string, comma = false): number {
-  let s = raw.trim().replace(/[$€£₪\s']/g, "");
+  // a currency around the number: "US$300.50", "USD 180.00", "150.00 USD"
+  let s = raw.trim().replace(/(US|CA|C|AU|A|HK)(?=\$)/i, "").replace(/^([-+(]?)(USD|EUR|GBP|GBX|ILS|ILA|CAD|AUD|CHF|JPY|HKD|SEK|NOK|DKK)(?=[\s\d.,(-])|(USD|EUR|GBP|GBX|ILS|ILA|CAD|AUD|CHF|JPY|HKD|SEK|NOK|DKK)$/gi, "$1")
+    .replace(/[$€£₪\s']/g, "");
   let neg = false;
   if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
   if (s.startsWith("-")) { neg = !neg; s = s.slice(1); } else if (s.startsWith("+")) s = s.slice(1);
@@ -45,7 +47,8 @@ export function parseNumber(raw: string, comma = false): number {
   } else if (comma && lastComma >= 0) {
     s = s.replace(",", ".");                                      // known decimal comma: 0,500 is a half, not 500
   } else if (lastComma >= 0) {
-    s = /^\d{1,3}(,\d{3})+$/.test(s) ? s.replace(/,/g, "") : s.replace(",", ".");
+    s = /^[1-9]\d{0,2}(,\d{3})+$/.test(s)               // a thousands group never starts with 0: "0,125" is an eighth
+      ? s.replace(/,/g, "") : s.replace(",", ".");
   } else if ((s.match(/\./g) || []).length > 1) {
     s = s.replace(/\./g, "");                                      // 1.234.567
   }
@@ -63,7 +66,8 @@ export function cleanSymbol(raw: string): string {
 
 /** Does this text write decimals with a comma (European)? "120,50" / "72,5" say so; "1,500" alone does not. */
 const DEC_COMMA = /(^|[^\d.,])\d+,\d{1,2}(?![\d.,])/;
-const usesDecimalComma = (text: string) => DEC_COMMA.test(text) && !/\d\.\d{1,2}(?![\d.,])/.test(text.replace(/\d{4}-\d{1,2}-\d{1,2}/g, ""));
+const DOT_GROUPS = /(^|[^\d.,])\d{1,3}(\.\d{3})+,\d{1,2}(?![\d.,])/;        // 45.000,00
+const usesDecimalComma = (text: string) => (DEC_COMMA.test(text) || DOT_GROUPS.test(text)) && !/\d\.\d{1,2}(?![\d.,])/.test(text.replace(/\d{4}-\d{1,2}-\d{1,2}/g, ""));
 
 function splitCsv(line: string, delim: string): string[] {
   if (delim === "  ") return line.trim().split(/\s{2,}|\t/);
@@ -80,6 +84,22 @@ function splitCsv(line: string, delim: string): string[] {
   return out.map((c) => c.trim());
 }
 
+/** Line breaks inside a quoted cell (a broker's long description) become spaces: each row is one line. */
+function joinQuoted(src: string): string {
+  if (((src.match(/"/g) ?? []).length) % 2) return src;                  // an odd quote is text, not a quoted cell
+  let out = "", q = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === '"') {
+      if (q && src[i + 1] === '"') { out += '""'; i++; continue; }        // a quote inside a quoted cell
+      if (q) q = false;
+      else if (i === 0 || /[,;\t\n]/.test(src[i - 1])) q = true;
+    }
+    out += q && ch === "\n" ? " " : ch;
+  }
+  return out;
+}
+
 type Cols = { ticker?: number; name?: number; shares?: number; avg?: number; total?: number; date?: number; action?: number; price?: number; fee?: number };
 function mapHeader(cells: string[]): Cols | null {
   const c: Cols = {};
@@ -92,17 +112,25 @@ function mapHeader(cells: string[]): Cols | null {
     else if (free("avg") && /(avg|average|purchase|buy|paid|open|unit|cost) ?(price|cost)|cost ?\/ ?share|cost per share|price paid|avg cost|average cost|cost basis per/.test(h) && !/total|current|market|last/.test(h)) c.avg = i;
     else if (free("total") && /^(cost basis|total cost|book value|book cost|cost|invested|amount invested|cost basis total)$/.test(h)) c.total = i;
     else if (free("date") && /date/.test(h)) c.date = i;
-    else if (free("action") && /^(action|side|type|transaction|transaction type|buy sell|buy\/sell|activity|trade type)$/.test(h)) c.action = i;
-    else if (free("price") && /^(price|trade price|execution price|fill price|price per share)$/.test(h)) c.price = i;
+    else if (free("action") && /^(action|side|type|transaction|transaction type|trans code|transaction code|buy sell|buy\/sell|activity|trade type)$/.test(h)) c.action = i;
+    else if (free("price") && /^(price|t price|trade price|execution price|fill price|price per share|price ?\/ ?share)$/.test(h)) c.price = i;
     else if (free("fee") && /^(fees?|commissions?|comm)( (and )?(fees?|commissions?|comm))?$/.test(h.replace(/\//g, " ").replace(/\s+/g, " "))) c.fee = i;
     else if (free("name") && /(name|description|company|security|asset|stock)/.test(h)) c.name = i;
   });
+  if (c.date === undefined) { const at = cells.findIndex((x) => /^time$/i.test(x.trim())); if (at >= 0) c.date = at; }
   return (c.ticker !== undefined || c.name !== undefined) && c.shares !== undefined ? c : null;
 }
 
-/** A real calendar date as YYYY-MM-DD, or null. Slash dates are month/day/year (US brokers) unless the
- *  first part can only be a day (25/03/2024); dots are always day.month.year (European). */
-const isoDate = (s: string | undefined): string | null => {
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const SLASH = /(?<!\d)(\d{1,2})[/](\d{1,2})[/](\d{4}|\d{2})(?!\d)/;
+/** Do this file's slash dates put the day first? One row whose first part is above 12 decides for every row of the file. */
+function dayFirst(cells: string[], european: boolean): boolean {
+  const m = cells.map((c) => c.match(SLASH)).filter((x): x is RegExpMatchArray => !!x);
+  return m.some((x) => +x[1] > 12) || (european && !m.some((x) => +x[2] > 12));
+}
+/** A real calendar date as YYYY-MM-DD, or null. Slash dates are month/day/year (US brokers) unless the file (`dmy`) or the
+ *  first part (25/03/2024) says the day comes first; dots are always day.month.year (European). */
+const isoDate = (s: string | undefined, dmy = false): string | null => {
   if (!s) return null;
   const ok = (y: number, mo: number, d: number) => {
     const t = new Date(Date.UTC(y, mo - 1, d));
@@ -111,8 +139,14 @@ const isoDate = (s: string | undefined): string | null => {
   };
   const m = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (m) return ok(+m[1], +m[2], +m[3]);
-  const sl = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (sl) return +sl[1] > 12 ? ok(+sl[3], +sl[2], +sl[1]) : ok(+sl[3], +sl[1], +sl[2]);
+  const sl = s.match(SLASH);
+  if (sl) { const y = +sl[3] < 100 ? 2000 + +sl[3] : +sl[3]; return dmy || +sl[1] > 12 ? ok(y, +sl[2], +sl[1]) : ok(y, +sl[1], +sl[2]); }
+  const named = s.match(/(?<!\d)(\d{1,2})[- ]([A-Za-z]{3})[A-Za-z]*[-, ]+(\d{4}|\d{2})(?!\d)/) ?? s.match(/([A-Za-z]{3})[A-Za-z]*\.? (\d{1,2}),? (\d{4})/);
+  if (named) {                                                    // 10-Mar-2024, 10 March 2024, Mar 10, 2024
+    const [d, mon] = /^\d/.test(named[1]) ? [named[1], named[2]] : [named[2], named[1]];
+    const mo = MONTHS.indexOf(mon.toLowerCase());
+    if (mo >= 0) return ok(+named[3] < 100 ? 2000 + +named[3] : +named[3], mo + 1, +d);
+  }
   const dot = s.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
   return dot ? ok(+dot[3], +dot[2], +dot[1]) : null;
 };
@@ -139,7 +173,15 @@ function parseTable(lines: string[], headerAt: number, delim: string, cols: Cols
   const comma = delim === ";" || usesDecimalComma(body.join("\n"));
   const num = (cell: string | undefined) => parseNumber(cell ?? "", comma);
   // A trade history (Buy/Sell rows) is replayed into positions with the average-cost method, not added up.
-  const history = cols.action !== undefined;
+  const rows = body.filter((l) => l.trim()).map((l) => splitCsv(l, delim));
+  const cellsOf = (k: number | undefined) => (k === undefined ? [] : rows.map((r) => r[k] ?? ""));
+  // "Type: Cash / Margin" in a list of positions is the account's kind, not what was done.
+  if (cols.action !== undefined && cols.date === undefined && !cellsOf(cols.action).some((c) => /\b(buy|bought|purchase|reinvest|sell|sold|sale)/i.test(c))) delete cols.action;
+  // No action column, but dates and some negative quantities: signed trades (-4 is a sale of 4).
+  const signed = cols.action === undefined && cols.date !== undefined && cellsOf(cols.shares).some((c) => num(c) < 0) && cellsOf(cols.shares).some((c) => num(c) > 0);
+  const history = cols.action !== undefined || signed;
+  const dmy = dayFirst(cellsOf(cols.date), comma);
+  const undated = new Map<string, string>();                    // stocks with a trade whose date could not be read
   const txs: Tx[] = [];
   const names = new Map<string, string>();
   for (let i = headerAt + 1; i < lines.length; i++) {
@@ -149,9 +191,9 @@ function parseTable(lines: string[], headerAt: number, delim: string, cols: Cols
     const rawT = cols.ticker !== undefined ? cells[cols.ticker] ?? "" : "";
     const name = cols.name !== undefined ? cells[cols.name] ?? "" : "";
     const shares = num(cells[cols.shares!]);
-    if (/^(total|totals|cash|account total|pending)/i.test(rawT || name)) { out.skipped.push({ line: i + 1, text, why: "summary row" }); continue; }
+    if (/^(total|totals|cash|account total|pending)/i.test(rawT || name) || cells.some((c) => /^(sub)?total$/i.test(c))) { out.skipped.push({ line: i + 1, text, why: "summary row" }); continue; }
     if (history) {
-      const act = (cells[cols.action!] ?? "").toLowerCase();
+      const act = signed ? (shares < 0 ? "sell" : "buy") : (cells[cols.action!] ?? "").toLowerCase();
       // "Sell Short" / "Buy to Cover" open and close a short position: not owned shares, so not a sell or a buy here.
       if (/\bshort\b|\bcover/.test(act)) { out.skipped.push({ line: i + 1, text, why: `a short sale or cover ("${act}"): the app tracks shares you own` }); continue; }
       // A broker's "Stock Split" row adds the new shares: a buy at no cost keeps the position's total cost.
@@ -163,8 +205,10 @@ function parseTable(lines: string[], headerAt: number, delim: string, cols: Cols
       if (!(qty > 0)) { out.skipped.push({ line: i + 1, text, why: "no share count" }); continue; }
       if (!ticker) { out.skipped.push({ line: i + 1, text, why: "no symbol" }); continue; }
       const px = split ? 0 : Math.abs(cols.price !== undefined ? num(cells[cols.price]) : cols.avg !== undefined ? num(cells[cols.avg]) : NaN);
+      const when = cols.date !== undefined ? isoDate(cells[cols.date], dmy) : null;
+      if (cols.date !== undefined && !when) undated.set(ticker, cells[cols.date] ?? "");
       const fee = cols.fee !== undefined ? Math.abs(num(cells[cols.fee])) : 0;
-      txs.push({ id: i, ticker, side, shares: qty, price: isFinite(px) ? px : 0, fee: isFinite(fee) ? fee : 0, date: (cols.date !== undefined && isoDate(cells[cols.date])) || "1970-01-01",
+      txs.push({ id: i, ticker, side, shares: qty, price: isFinite(px) ? px : 0, fee: isFinite(fee) ? fee : 0, date: when || "1970-01-01",
                  cost_known: isFinite(px) ? 1 : 0, source: "trade", note: null });
       if (name) names.set(ticker, name);
       continue;
@@ -179,11 +223,16 @@ function parseTable(lines: string[], headerAt: number, delim: string, cols: Cols
       avg = total > 0 ? total / shares : NaN;
     }
     out.rows.push({ kind: "holding", ticker, query: ticker ? undefined : name.trim(), shares, avg_cost: avg >= 0 ? avg : null,
-                    date: cols.date !== undefined ? isoDate(cells[cols.date]) : null, line: i + 1 });
+                    date: cols.date !== undefined ? isoDate(cells[cols.date], dmy) : null, line: i + 1 });
   }
   if (history && txs.length) {
     for (const [ticker, list] of byTicker(orderTrades(txs))) {
       let p: Position;
+      // The order of the trades decides the average cost: with an unread date it would only be a guess.
+      if (undated.has(ticker) && list.some((t) => t.side === "sell")) {
+        out.skipped.push({ line: 0, text: ticker, why: `a trade's date could not be read ("${undated.get(ticker)}")` });
+        continue;
+      }
       // One stock that does not add up (a missing buy, an older file) is reported; the other stocks still import.
       try { p = buildPositions(list).get(ticker)!; } catch (e) {
         out.skipped.push({ line: 0, text: ticker, why: `trade history does not add up: ${(e as Error).message}` });
@@ -274,7 +323,12 @@ function parseBackup(text: string): Parsed | null {
   for (const [ticker, txs] of byTicker(sorted)) {
     n++;
     let p: Position;
-    try { p = buildPositions(txs).get(ticker)!; } catch (e) {
+    // The preview counts in today's shares (`split_factor`: the stock split since then, when the sender knew it).
+    try { p = buildPositions(todayUnits(txs)).get(ticker)!; } catch (e) {
+      if (txs[0].side === "buy" && !txs.some((t) => t.split_factor)) {      // maybe only a split this file does not mention: the import itself checks
+        out.rows.push({ kind: "holding", ticker, date: txs[0].date, line: n, label: d.assets?.[ticker]?.name, txs });
+        continue;
+      }
       out.skipped.push({ line: n, text: ticker, why: `trade history does not add up: ${(e as Error).message}` });
       continue;
     }
@@ -288,30 +342,22 @@ function parseBackup(text: string): Parsed | null {
   return out;
 }
 
-/** What importTrades needs from the backend (api on the PC server or the phone). */
-export type TradeSink = {
-  setHolding(h: Record<string, unknown>): Promise<unknown>;
-  addTrade(t: Record<string, unknown>): Promise<{ id: number }>;
-  deleteHolding(t: string): Promise<unknown>;
-};
+/** Trades of a backup in today's share units, where it says a stock split came after them. */
+export const todayUnits = (txs: Tx[]): Tx[] => txs.map((t) => {
+  const f = t.split_factor;
+  return typeof f === "number" && Number.isFinite(f) && f > 0 && f !== 1 ? { ...t, shares: t.shares * f, price: t.price / f } : t;
+});
 
-/** Rebuild one stock from a backup, trade by trade in date order, through the normal add-trade API
- *  (neither backend has a "replace everything" call that merges): realized P/L and history survive.
- *  Replaces that stock's current trades. A first buy with no known price ("I own 10") goes in as a holding
- *  without a buy price, as it was. If a trade is refused, the stock is cleared again (no half history). */
+/** What importTrades needs from the backend (api on the PC server or the phone). */
+export type TradeSink = { replaceTrades(ticker: string, txs: Tx[]): Promise<unknown> };
+
+/** One stock from a backup, with its whole history: replaces that stock's trades in one step, or changes nothing. Trades go
+ *  in as entered; a typed holding ("I own N") stays one, true on the day it was typed (that decides which splits count). */
 export async function importTrades(b: TradeSink, ticker: string, txs: Tx[]): Promise<void> {
   const list = [...txs].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
   if (!list.length) return;
-  const [head, ...rest] = list;
-  const add = (t: Tx) => b.addTrade({ ticker, side: t.side, shares: t.shares, price: t.price, fee: t.fee, date: t.date, note: t.note ?? undefined });
-  if (head.side === "buy" && !head.cost_known) await b.setHolding({ mode: "shares", ticker, shares: head.shares, date: head.date });
-  else { await b.deleteHolding(ticker); rest.unshift(head); }
-  for (const t of rest) {
-    try { await add(t); } catch (e) {
-      await b.deleteHolding(ticker).catch(() => undefined);
-      throw new Error(`${(e as Error).message} (the ${t.side} on ${t.date}; ${ticker} was not imported)`, { cause: e });
-    }
-  }
+  try { await b.replaceTrades(ticker, list); }
+  catch (e) { throw new Error(`${(e as Error).message} (${ticker} was not imported; what you had is unchanged)`, { cause: e }); }
 }
 
 /** Same stock on several lines (several accounts / lots): one position, weighted average cost. */
@@ -332,7 +378,7 @@ function merge(rows: ImportRow[]): ImportRow[] {
 }
 
 export function parseImport(text: string): Parsed {
-  const src = text.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
+  const src = joinQuoted(text.replace(/^﻿/, "").replace(/\r\n?/g, "\n"));
   if (!src.trim()) return { format: "empty", rows: [], skipped: [] };
   if (src.trim().startsWith("{")) {
     const b = parseBackup(src);

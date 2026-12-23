@@ -110,4 +110,31 @@ public class WidgetModelTest {
         assertEquals(4.15, c.c[0], 1e-12); assertEquals(null, c.c[1]);
         assertEquals(null, WidgetModel.chart("{\"chart\":{\"result\":null}}"));
     }
+
+    static WidgetModel.Chart day(double p, double pc, long t) {
+        WidgetModel.Chart c = new WidgetModel.Chart();
+        c.p = p; c.pc = pc; c.t = new long[]{t}; c.c = new Double[]{p};
+        return c;
+    }
+    /** A symbol that did not answer keeps its last good price, and an older day's move is not today's. */
+    @Test
+    public void aFailedSymbolKeepsItsLastPrice() throws Exception {
+        JSONObject spec = new JSONObject("{\"base\":\"USD\",\"cash\":0,\"holdings\":[{\"t\":\"AAA\",\"sh\":100,\"fx\":1,\"p\":100,\"pc\":90},{\"t\":\"BBB\",\"sh\":10,\"fx\":1,\"p\":200,\"pc\":200}]}");
+        java.util.List<String> syms = java.util.Arrays.asList("AAA", "BBB");
+        long mon = 1765810800L, tue = mon + 86400;                     // 15:00 UTC, New York mornings
+        Map<String, WidgetModel.Chart> a = new HashMap<>();
+        a.put("AAA", day(120, 119, mon)); a.put("BBB", day(200, 200, mon));
+        JSONObject good = WidgetModel.fillLast(a, new JSONObject(), syms);
+        Map<String, WidgetModel.Chart> same = new HashMap<>();
+        same.put("BBB", day(200, 200, mon));
+        WidgetModel.fillLast(same, good, syms);
+        JSONObject d = WidgetModel.compute(spec, same, 1);
+        assertEquals(14000, d.getDouble("value"), 1e-9); assertEquals(100, d.getDouble("day"), 1e-9);
+        Map<String, WidgetModel.Chart> next = new HashMap<>();
+        next.put("BBB", day(201, 200, tue));
+        good = WidgetModel.fillLast(next, good, syms);
+        d = WidgetModel.compute(spec, next, 1);
+        assertEquals(14010, d.getDouble("value"), 1e-9); assertEquals(10, d.getDouble("day"), 1e-9);
+        assertEquals(120, good.getJSONObject("AAA").getDouble("p"), 1e-9);      // kept for the next time too
+    }
 }

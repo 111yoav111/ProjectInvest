@@ -3,7 +3,7 @@
 // every 30 minutes; company insiders when the app opens (notify/client.ts).
 import { Info } from "../components/Info";
 import { useEffect, useRef, useState } from "react";
-import { allow, askExemption, checkNow, clockStatus, configure, getMarketPrefs, getPrefs, onAppOpen, setPrefs, status, testNote, type ClockStatus, type NotifyPrefs } from "./client";
+import { allow, askExemption, checkNow, clockStatus, configure, getMarketPrefs, getPrefs, onAppOpen, openNotificationSettings, setPrefs, status, testNote, type ClockStatus, type NotifyPrefs } from "./client";
 import { MarketCard } from "./MarketCard";
 import type { MarketStatus } from "./client";
 import type { Alert, Status } from "./watch";
@@ -14,6 +14,12 @@ const hours = Array.from({ length: 24 }, (_, h) => h);
 const hh = (h: number) => `${String(h).padStart(2, "0")}:00`;
 const when = (ms: number | undefined) => (!ms ? "never" : new Date(ms).toLocaleString("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit" }));
 
+/** Android itself does not show this app's notifications (turned off there, or taken back after months unused). */
+export function Blocked({ clock }: { clock: ClockStatus | null }) {
+  if (clock?.allowed !== false) return null;
+  return <div className="note" role="alert" style={{ margin: "6px 0" }}><b className="down">Android is blocking ProjectInvest's notifications.</b> Alerts
+    are found but never shown. <button className="btn sm primary" onClick={() => { openNotificationSettings().catch((e) => alert((e as Error).message)); }}>Turn on</button></div>;
+}
 export function NotificationsCard() {
   const [p, setP] = useState<NotifyPrefs | null>(null);
   const [st, setSt] = useState<{ status: Status; alerts: Alert[]; market?: MarketStatus } | null>(null);
@@ -67,6 +73,7 @@ export function NotificationsCard() {
   return (
     <div className="card" ref={ref}>
       <h2>Notifications</h2>
+      {(p.enabled || marketOn) && <Blocked clock={clock} />}
       <label className="check"><input type="checkbox" checked={p.enabled} onChange={(e) => change({ enabled: e.target.checked })} /> Alert me about my stocks</label>
       {p.enabled && <>
         <div className="row" style={{ gap: 16, flexWrap: "wrap", margin: "8px 0" }}>
@@ -94,7 +101,7 @@ export function NotificationsCard() {
           <button key={t} className="link" style={{ marginRight: 8 }} onClick={() => change({ follow: p.follow.filter((x) => x !== t) })}>{t} ✕</button>))}</div>}
         <div className="row" style={{ gap: 8, marginTop: 8 }}>
           <button className="btn sm" disabled={busy} onClick={run}>{busy ? "Checking…" : "Check now"}</button>
-          <button className="btn sm ghost" onClick={() => testNote().then(() => setMsg("Sent a test notification.")).catch((e) => setMsg((e as Error).message))}>Test notification</button>
+          <button className="btn sm ghost" onClick={() => testNote().then(() => clockStatus()).then((c) => { setClock(c); setMsg(c?.allowed === false ? "Android is not showing it: notifications are off for ProjectInvest." : "Sent a test notification."); }).catch((e) => setMsg((e as Error).message))}>Test notification</button>
         </div>
       </>}
       {(p.enabled || marketOn) && (

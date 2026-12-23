@@ -1,9 +1,10 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
+import { validTx } from "../importer";
 import type { Attribution, Dividends, LobbyingAnswer, OfficialTrade, PriceAlert, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, StockInsiders, ThesisCheck, ThesisCondition, ThesisInfo, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
-import { asOf, closedLately, dividendIncome, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
+import { asOf, closedLately, dividendIncome, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, tradeDay, splitAdjust, splitFactor, type Asset, type Split, type Tx } from "./portfolio";
 import type { Thesis } from "./thesis";
 import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as alpaca from "./alpaca";
@@ -99,10 +100,16 @@ export class LocalBackend implements Backend {
     const d: Data = JSON.parse(JSON.stringify(await this.load()));
     const src = (d.settings as { sources?: Record<string, unknown> }).sources;
     if (src) { delete src.alpaca_key_id; delete src.alpaca_secret; }      // a key is never in a transfer code or backup file
+    for (const t of d.txs) {                 // for the other side's preview: the split since then, when known (never asked for here)
+      const f = splitFactor(t, this.splitCache.get(t.ticker)?.list ?? []);
+      if (f !== 1) t.split_factor = f;
+    }
     return d;
   }
   async importData(d: Data): Promise<void> {
     if (d?.v !== 1 || !Array.isArray(d.txs)) throw new Error("Not a ProjectInvest phone backup");
+    const bad = d.txs.findIndex((t) => !validTx(t));             // one damaged trade would leave a portfolio the app cannot read
+    if (bad >= 0) throw new Error(`trade ${bad + 1}${d.txs[bad]?.ticker ? ` (${String(d.txs[bad].ticker).slice(0, 20)})` : ""} is damaged. Nothing was changed.`);
     stripUnsafeKeys(d);                       // a file from outside: Object.assign with a "__proto__" key would swap the prototype
     // A code from the PC carries no phone settings (`settings: {}`): keep this phone's own then.
     // A restore may replace a saved portfolio this app could not read (that copy stays under BROKEN).
@@ -114,7 +121,8 @@ export class LocalBackend implements Backend {
         const s = settings as { sources?: Record<string, unknown> };
         s.sources = { ...(s.sources ?? {}), alpaca_key_id: mine.alpaca_key_id, alpaca_secret: mine.alpaca_secret };
       }
-      Object.assign(cur, emptyData(), pick(d), { settings, assets: { ...cur.assets, ...(d.assets ?? {}) } });
+      Object.assign(cur, emptyData(), pick(d), { txs: d.txs.map(({ split_factor: _f, ...t }) => t),        // the factor was for a preview only
+        settings, assets: { ...cur.assets, ...(d.assets ?? {}) } });
     }, !readable);
   }
 
@@ -123,21 +131,31 @@ export class LocalBackend implements Backend {
   private qerrors = new Map<string, string>();
   private splitCache = new Map<string, { until: number; day: string; list: Split[] }>();     // in memory; asked again on a new day
 
+  private splitsUnread = new Set<string>();     // never read since the app opened: "no splits" is only a guess
   /** The trades all the math uses: as entered, in today's share units where a split came after them.
    *  Only tickers with a row dated before today are looked up (a split whose ex-date is today applies to yesterday's
-   *  trades: today's price is already split); a failed lookup means "as entered" for 10 minutes. Same rule as the PC. */
-  private async adjusted(txs: Tx[]): Promise<Tx[]> {
+   *  trades: today's price is already split). A failed lookup keeps the last known list, or "as entered" with a note on the
+   *  dashboard, and is asked again after a minute (at once on Refresh: `force`). Same rule as the PC. */
+  private async adjusted(txs: Tx[], force = false): Promise<Tx[]> {
     const d = today();
     const old = [...new Set(txs.filter((t) => asOf(t) < d).map((t) => t.ticker))].filter((t) => !t.endsWith("-USD") && !t.includes("="));
     if (!old.length) return txs;
     const now = Date.now(), by: Record<string, Split[]> = {};
     await Promise.all(old.map(async (t) => {
       const hit = this.splitCache.get(t);
-      if (hit && now < hit.until && hit.day === d) { by[t] = hit.list; return; }
-      try { by[t] = await yahoo.splits(t); this.splitCache.set(t, { until: now + 86400000, day: d, list: by[t] }); }
-      catch { by[t] = []; this.splitCache.set(t, { until: now + 600000, day: d, list: [] }); }
+      if (hit && now < hit.until && hit.day === d && !(force && this.splitsUnread.has(t))) { by[t] = hit.list; return; }
+      try { by[t] = await yahoo.splits(t); this.splitsUnread.delete(t); this.splitCache.set(t, { until: now + 86400000, day: d, list: by[t] }); }
+      catch { by[t] = hit?.list ?? []; if (!hit) this.splitsUnread.add(t); this.splitCache.set(t, { until: now + 60000, day: d, list: by[t] }); }
     }));
     return splitAdjust(txs, by);
+  }
+  /** Open positions; a sale of "too much" is first a sign of a split Yahoo has not told yet. */
+  private positions(txs: Tx[]) {
+    try { return openPositions(txs); } catch (e) {
+      const t = [...this.splitsUnread].find((x) => (e as Error).message.startsWith(`${x}: selling`));
+      if (t) throw new Error(`Yahoo is not answering about ${t}'s stock splits, so its share counts may be wrong. Try again in a minute.`, { cause: e });
+      throw e;
+    }
   }
   async livePrices(tickers: string[]): Promise<Record<string, { price: number; currency: string }>> {
     const qs = await this.quotes(tickers.slice(0, 50));
@@ -230,14 +248,16 @@ export class LocalBackend implements Backend {
   async portfolio(force = false): Promise<Snapshot> {
     const d = await this.load();
     const base = (await this.settings()).base_currency;
-    const txs = await this.adjusted(d.txs);
-    const tickers = [...openPositions(txs).keys()];
+    const txs = await this.adjusted(d.txs, force);
+    const tickers = [...this.positions(txs).keys()];
     const qs = await this.quotes([...tickers, ...closedLately(txs)], force);
     const fx = await this.fxMap([...Object.values(qs).map((q) => q.currency), ...Object.keys(d.cash)], base, force);
     this.refreshPending(tickers).catch(() => undefined);
     const snap = snapshot({ txs, cash: d.cash, assets: d.assets, base, quotes: qs, fx, provider: "Yahoo (on phone)" });
     const errs = Object.fromEntries(tickers.filter((t) => this.qerrors.has(t)).map((t) => [t, this.qerrors.get(t)!]));
     if (Object.keys(errs).length) snap.price_errors = errs;
+    const unread = tickers.filter((t) => this.splitsUnread.has(t));
+    if (unread.length) snap.splits_unread = unread;
     return snap;
   }
 
@@ -317,7 +337,7 @@ export class LocalBackend implements Backend {
       if (e instanceof yahoo.NotFoundError || h.mode !== "shares") throw e;
       throw new Error(`${(e as Error).message} Tip: enter your average buy price to save it now; the live price fills in later.`, { cause: e });
     }
-    const date = (h.date as string) || today();
+    const date = tradeDay(h.date, today());
     let shares: number, price: number, known: boolean;
     if (h.mode === "shares") {
       shares = finite(h.shares, "shares");
@@ -365,9 +385,9 @@ export class LocalBackend implements Backend {
     if (!(shares > 0) || !(price >= 0) || !(fee >= 0)) throw new Error("shares must be > 0, price and fee >= 0");
     if (t.side !== "buy" && t.side !== "sell") throw new Error("side must be buy or sell");
     return this.mutate(async (d) => {
-      const tx: Tx = { id: d.next_id, ticker, side: t.side as "buy" | "sell", shares, price, fee, date: (t.date as string) || today(),
+      const tx: Tx = { id: d.next_id, ticker, side: t.side as "buy" | "sell", shares, price, fee, date: tradeDay(t.date, today()),
                        cost_known: 1, source: "trade", note: (t.note as string) ?? null };
-      openPositions(await this.adjusted([...d.txs.filter((x) => x.ticker === ticker), tx]));   // throws on oversell
+      this.positions(await this.adjusted([...d.txs.filter((x) => x.ticker === ticker), tx]));   // throws on oversell
       await this.ensureAsset(d, ticker);
       d.next_id++;
       d.txs.push(tx);
@@ -375,11 +395,33 @@ export class LocalBackend implements Backend {
     });
   }
 
+  /** All of one stock's trades replaced in one step (an import): checked first, so a refused one leaves what was there. */
+  async replaceTrades(t: string, txs: Tx[]): Promise<unknown> {
+    const ticker = validTicker(t);
+    if (!txs.length) throw new Error("no trades");
+    const bad = txs.find((x) => !validTx({ ...x, ticker }));
+    if (bad) throw new Error(`${ticker}: a trade in this file is damaged`);
+    if (!(await this.load()).assets[ticker]) await this.priceOrNull(ticker);      // a new stock: does the symbol exist? (offline is OK)
+    return this.mutate(async (d) => {
+      const rows: Tx[] = txs.map((x, i) => {
+        const source = x.source === "shares" || x.source === "amount" ? x.source : "trade";
+        return { id: d.next_id + i, ticker, side: x.side, shares: x.shares, price: x.price, fee: x.fee ?? 0, date: tradeDay(x.date, today()),
+                 cost_known: (x.cost_known ?? 1) ? 1 : 0, source, note: x.note ?? null,
+                 ...(source === "trade" ? {} : { created_at: x.created_at?.slice(0, 10) ?? today() }) };
+      });
+      this.positions(await this.adjusted(rows));                 // throws on a sale of more than was held
+      await this.ensureAsset(d, ticker);
+      d.txs = [...d.txs.filter((x) => x.ticker !== ticker), ...rows];
+      d.next_id += rows.length;
+      return { ok: true };
+    });
+  }
+
   deleteTrade(id: number) {
     return this.mutate(async (d) => {
       const row = d.txs.find((x) => x.id === id);
       if (!row) throw new Error(`No transaction ${id}`);
-      openPositions(await this.adjusted(d.txs.filter((x) => x.ticker === row.ticker && x.id !== id)));
+      this.positions(await this.adjusted(d.txs.filter((x) => x.ticker === row.ticker && x.id !== id)));
       d.txs = d.txs.filter((x) => x.id !== id);
       return { ok: true };
     });

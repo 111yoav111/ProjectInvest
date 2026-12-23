@@ -95,7 +95,12 @@ export function loadState(env: Env): State {
   } catch { return emptyState(); }
 }
 export function loadConfig(env: Env): Config | null {
-  try { return JSON.parse(env.kv.get("config") ?? "null") as Config | null; } catch { return null; }
+  try { return hereNow(env, JSON.parse(env.kv.get("config") ?? "null") as Config | null); } catch { return null; }
+}
+/** The phone's own time zone now, written by the alarm (AlertClock.java): after a flight the app's `tz` is the old one. */
+export function hereNow<T extends { tz?: number; tzNext?: { at: number; tz: number } }>(env: Env, c: T | null): T | null {
+  const z = env.kv.get("tzNow");
+  return c && z != null && z !== "" && Number.isFinite(Number(z)) ? { ...c, tz: Number(z), tzNext: undefined } : c;
 }
 const up = (t: string) => t.trim().toUpperCase();
 /** Saves what to watch. Stocks no longer watched are forgotten; turned off, the next look is a fresh silent one. */
@@ -538,7 +543,7 @@ export async function check(env: Env, opts: { budgetMs?: number; perRun?: number
   // the alarm's check and the hourly backup: one check, not two in a row (and never two notifications minutes apart)
   if (opts.market !== false && last > 0 && start >= last && start - last < MIN_GAP_MS) return { ...loadState(env).status, alerts: 0, busy: true };
   env.kv.set("lease", String(start));
-  flushNotes(env);                                 // what a run cut short had queued
+  if (lease > 0) flushNotes(env);                  // what a run cut short had queued (else this check's own flush tells it, once)
   try {
     const s = loadState(env), run: Officials = { sha: null, rows: null };
     let count = 0, asked = false;

@@ -16,7 +16,10 @@ import { checkServerAddress } from "../phoneNet";
 import { pcAddress, sendToPc } from "../qrSend";
 import { readExtras, writeExtras } from "../local/extras";
 import type { Data } from "../local/backend";
+import { store } from "../local/storage";
+import { privacyChanged } from "../widget/client";
 
+const BEFORE = "pi.before_restore", UNDO_MS = 7 * 86400000;
 const QrScan = lazy(() => import("../components/QrScan").then((m) => ({ default: m.QrScan })));
 
 
@@ -31,6 +34,7 @@ export function PhoneSettings({ onSourceChanged, onRedraw }: { onSourceChanged: 
   const [ghToken, setGhToken] = useState("");
   const [update, setUpdate] = useState<Release | null>(null);
   const [updating, setUpdating] = useState(false);
+  const [undo, setUndo] = useState(false);
   const [picking, setPicking] = useState(false);       // "My PC server" tapped: its fields show, nothing is saved until Connect
   const [msg, setMsg] = useState<Record<string, string>>({});
   const note = (k: string, v: string) => setMsg((m) => ({ ...m, [k]: v }));
@@ -38,6 +42,8 @@ export function PhoneSettings({ onSourceChanged, onRedraw }: { onSourceChanged: 
   useEffect(() => {
     (async () => {
       setD(await getDevice());
+      const b = await store.getJson<{ at: number } | null>(BEFORE, null);
+      if (b && Date.now() - b.at < UNDO_MS) setUndo(true); else if (b) await store.remove(BEFORE);
       setSrvToken((await secrets.serverToken()) || "");
       setGhToken((await secrets.githubToken()) || "");
     })();
@@ -74,6 +80,7 @@ export function PhoneSettings({ onSourceChanged, onRedraw }: { onSourceChanged: 
     }
     await set({ lock: on });
     await guardRecents(on);
+    privacyChanged();                          // the home-screen widget hides (or shows) its amounts with it
     note("lock", on ? "The app will ask for your fingerprint or PIN when opened." : "");
   }
 
@@ -82,6 +89,24 @@ export function PhoneSettings({ onSourceChanged, onRedraw }: { onSourceChanged: 
     const text = await encodeTransfer(full);
     if (isNative()) await Clipboard.write({ string: text }); else await navigator.clipboard.writeText(text);
     note("bk", "Backup copied as a transfer code: the portfolio plus theses, planets, alert choices, price alerts and the weekly recap. Keep it somewhere private; it also imports on the PC (Portfolio → Import, portfolio only).");
+  }
+  /** What a restore or a scan replaces is kept for a week (in the app's own storage), for "Undo". */
+  async function keepBefore() {
+    try {
+      const data = { ...(await (await localBackend()).exportData()), extras: await readExtras() };
+      await store.setJson(BEFORE, { at: Date.now(), data });
+    } catch { await store.remove(BEFORE); /* this phone's data could not be read: nothing to go back to */ }
+  }
+  async function undoRestore() {
+    const b = await store.getJson<{ at: number; data: Data & { extras?: unknown } } | null>(BEFORE, null);
+    if (!b) return;
+    if (!confirm("Put back the portfolio this phone had before? What you added since is replaced.")) return;
+    try {
+      await (await localBackend()).importData(b.data);
+      await writeExtras(b.data.extras);
+      await store.remove(BEFORE);
+      onSourceChanged("This phone's earlier portfolio is back.");
+    } catch (e) { note("bk", `Undo failed: ${(e as Error).message}`); }
   }
   async function restore() {
     try {
@@ -94,7 +119,8 @@ export function PhoneSettings({ onSourceChanged, onRedraw }: { onSourceChanged: 
       const list = names.slice(0, 8).join(", ") + (names.length > 8 ? ` and ${names.length - 8} more` : "");
       if (!confirm(`Replace this phone's portfolio${d.extras ? " and its other saved choices (theses, planets, alerts, price alerts, weekly recap)" : ""} with the backup `
         + `(${d.txs.length} ${d.txs.length === 1 ? "trade" : "trades"}${list ? `: ${list}` : ""})?\n\n`
-        + "This can't be undone: Copy backup first if you may want this phone's data back.")) return note("bk", "Nothing changed.");
+        + "You can undo it afterwards.")) return note("bk", "Nothing changed.");
+      await keepBefore();
       await (await localBackend()).importData(d as Data);
       const more = await writeExtras(d?.extras);
       onSourceChanged(more.length ? `Restored: the portfolio and ${more.join(", ")}.${more.includes("alert choices") ? " Turn alerts on again in Notifications." : ""}` : "Restored.");
@@ -111,7 +137,8 @@ export function PhoneSettings({ onSourceChanged, onRedraw }: { onSourceChanged: 
       const names = [...new Set(d.txs.map((t) => t.ticker).filter(Boolean))];
       const list = names.slice(0, 8).join(", ") + (names.length > 8 ? ` and ${names.length - 8} more` : "");
       if (!confirm(`Replace this phone's portfolio with the one in the QR code (${d.txs.length} ${d.txs.length === 1 ? "trade" : "trades"}${list ? `: ${list}` : ""})?\n\n`
-        + "This can't be undone: Copy backup first if you may want this phone's portfolio back.")) return note("bk", "Nothing changed.");
+        + "You can undo it afterwards.")) return note("bk", "Nothing changed.");
+      await keepBefore();
       await (await localBackend()).importData(JSON.parse(json));
       onSourceChanged("Done: the portfolio from the QR code is on this phone.");
     } catch (e) { note("bk", `Import failed: ${(e as Error).message}`); }
@@ -185,11 +212,12 @@ export function PhoneSettings({ onSourceChanged, onRedraw }: { onSourceChanged: 
         <h2>Privacy & backup</h2>
         <label className="check"><input type="checkbox" checked={d.lock} onChange={(e) => toggleLock(e.target.checked)} /> Lock the app with fingerprint / phone PIN</label>
         {msg.lock && <p className="small muted">{msg.lock}</p>}
-        <label className="check"><input type="checkbox" checked={d.hide_amounts} onChange={async (e) => { const on = e.target.checked; await set({ hide_amounts: on }); setHideAmounts(on); (onRedraw ?? onSourceChanged)(); }} /> Hide money amounts on screen (show %)</label>
+        <label className="check"><input type="checkbox" checked={d.hide_amounts} onChange={async (e) => { const on = e.target.checked; await set({ hide_amounts: on }); setHideAmounts(on); privacyChanged(); (onRedraw ?? onSourceChanged)(); }} /> Hide money amounts on screen (show %)</label>
         {d.mode === "phone" && (
           <div className="row" style={{ marginTop: 6 }}>
             <button className="btn" onClick={backup}>Copy backup</button>
             <button className="btn" onClick={restore}>Restore from clipboard</button>
+            {undo && <button className="btn ghost" onClick={undoRestore}>Undo last restore</button>}
           </div>
         )}
         {d.mode === "phone" && (

@@ -131,7 +131,7 @@ public final class HomeWidget {
     static void stop(Context c) {
         WorkManager.getInstance(c).cancelUniqueWork(WORK);
         WorkManager.getInstance(c).cancelUniqueWork(WORK + ".tick");
-        prefs(c).edit().remove("spec").remove("data").remove("key").remove("fetchedAt").remove("okAt").apply();
+        prefs(c).edit().remove("spec").remove("data").remove("good").remove("key").remove("fetchedAt").remove("okAt").apply();
     }
 
     static final class HttpStatus extends Exception { final int code; HttpStatus(int code) { super("HTTP " + code); this.code = code; } }
@@ -164,7 +164,8 @@ public final class HomeWidget {
     /** Fresh numbers: every symbol's day (4 at a time), then the same math as the app. */
     static void refreshNow(Context c) throws Exception {
         SharedPreferences p = prefs(c);
-        JSONObject spec = new JSONObject(p.getString("spec", "{}"));
+        String specText = p.getString("spec", "{}");
+        JSONObject spec = new JSONObject(specText);
         LinkedHashSet<String> syms = new LinkedHashSet<>();
         JSONArray hs = spec.optJSONArray("holdings"), ex = spec.optJSONArray("extra");
         for (int i = 0; hs != null && i < hs.length(); i++) syms.add(hs.getJSONObject(i).getString("t"));
@@ -178,14 +179,16 @@ public final class HomeWidget {
             pool.awaitTermination(40, TimeUnit.SECONDS);
         } finally { pool.shutdownNow(); }
         long now = System.currentTimeMillis();
+        if (!specText.equals(p.getString("spec", ""))) return;      // turned off, or new holdings, while this one was reading
         if (!charts.isEmpty()) {
+            JSONObject good = WidgetModel.fillLast(charts, new JSONObject(p.getString("good", "{}")), syms);
             JSONObject d = WidgetModel.compute(spec, charts, now);
             // a symbol with no answer this time keeps its last price (never a blank block)
             try {
                 JSONObject old = new JSONObject(p.getString("data", "{}")).optJSONObject("quotes"), q = d.getJSONObject("quotes");
                 for (String s : syms) if (!q.has(s) && old != null && old.has(s)) q.put(s, old.get(s));
             } catch (Exception ignored) { /* the new numbers only */ }
-            p.edit().putString("data", d.toString()).putLong("fetchedAt", now).putLong("okAt", now).apply();
+            p.edit().putString("good", good.toString()).putString("data", d.toString()).putLong("fetchedAt", now).putLong("okAt", now).apply();
         }
         else p.edit().putLong("fetchedAt", now - FRESH_MS / 2).apply();     // offline: try again in a while, not at once
         renderAll(c);

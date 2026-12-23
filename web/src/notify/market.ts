@@ -21,7 +21,7 @@
 // chosen markets and size (at most 20 a run, most runs read a handful); company events are also looked at during the
 // day every 2 hours; the Justice Department's feed every 6 hours; headlines 3 small requests a run. A run's market work
 // stops at its time limit and the next run continues where it stopped.
-import { DATASET, DAY, lawAd, sameStory, subjectIn, topicGroup, FRESH_MS, GENERIC, OWNER, clearOutbox, flushNotes, inQuiet, loadConfig as loadConfigOf, queueNotes, datasetAt, dayStart, esc, iso, majorWhy, money, normTicker, noteId, stockLike, thousands, titleCase, who, type Env, type Note,
+import { DATASET, DAY, lawAd, sameStory, subjectIn, topicGroup, FRESH_MS, GENERIC, OWNER, clearOutbox, flushNotes, hereNow, inQuiet, loadConfig as loadConfigOf, queueNotes, datasetAt, dayStart, esc, iso, majorWhy, money, normTicker, noteId, stockLike, thousands, titleCase, who, type Env, type Note,
   type Raw } from "./watch";
 
 // A market: the two US ones built in (full sources), or an exchange you add (universe.ts EXCHANGES: headlines). NYSE
@@ -130,7 +130,7 @@ export function loadMarket(env: Env): MState {
   } catch { return emptyState(); }
 }
 export function loadMarketConfig(env: Env): MarketConfig | null {
-  try { return JSON.parse(env.kv.get("mconfig") ?? "null") as MarketConfig | null; } catch { return null; }
+  try { return hereNow(env, JSON.parse(env.kv.get("mconfig") ?? "null") as MarketConfig | null); } catch { return null; }
 }
 export function saveMarketConfig(env: Env, c: MarketConfig): void {
   if (!c.on && !(loadConfigOf(env)?.enabled)) clearOutbox(env);         // turned off: nothing queued shows up weeks later

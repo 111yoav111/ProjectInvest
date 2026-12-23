@@ -74,23 +74,27 @@ export async function updateRepo(): Promise<string> {
   const typed = (await getDevice()).github_repo.trim();
   return typed || __APP_REPO__;
 }
-const CHECKED = "pi.update.checked", CHECK_MS = 12 * 3600000;
+const CHECKED = "pi.update.checked", FOUND = "pi.update.found", CHECK_MS = 12 * 3600000;
 /**
  * A newer phone build than this one, or null. `auto`: the check when the app opens, at most every 12 hours and
- * silent on errors (no network, a private repository without its token).
+ * silent on errors (no network, a private repository without its token). One found stays offered until it is installed.
  */
 export async function newerRelease(auto = false): Promise<Release | null> {
   if (auto) {
     if (!isNative()) return null;
     const last = Number((await store.get(CHECKED)) ?? 0);
-    if (Date.now() - last < CHECK_MS) return null;
+    if (Date.now() - last < CHECK_MS) {
+      const f = await store.getJson<Release | null>(FOUND, null);
+      return f && f.build > (__APP_BUILD_NUM__ || 0) ? f : null;
+    }
   }
   const repo = await updateRepo();
   if (!repo) { if (auto) return null; throw new Error('This build does not know its repository: enter it below, like "owner/ProjectInvest".'); }
   try {
     const r = await latestPhoneRelease(repo, (await secrets.githubToken()) ?? "");
-    if (auto) await store.set(CHECKED, String(Date.now()));
-    return r && r.build > (__APP_BUILD_NUM__ || 0) ? r : null;
+    const newer = r && r.build > (__APP_BUILD_NUM__ || 0) ? r : null;
+    if (auto) { await store.setJson(FOUND, newer); await store.set(CHECKED, String(Date.now())); }
+    return newer;
   } catch (e) { if (auto) return null; throw e; }
 }
 /**

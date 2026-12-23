@@ -4,6 +4,7 @@
 // other device. Works the same on the PC server and on the phone (no network needed).
 import { api, getBackend } from "./api";
 import type { Data, LocalBackend } from "./local/backend";
+import { todayUnits } from "./importer";
 import { MAX_IMPORT_CHARS, parseJsonSafe } from "./safe";
 
 export const CODE_PREFIX = "PIT1:";
@@ -28,7 +29,9 @@ export async function buildBackup(): Promise<Data> {
   return {
     v: 1, next_id: Math.max(0, ...txs.map((t) => t.id)) + 1,
     txs: txs.map((t) => ({ id: t.id, ticker: t.ticker, side: t.side, shares: t.shares, price: t.price, fee: t.fee, date: t.date,
-                           cost_known: (t.cost_known ? 1 : 0) as 0 | 1, source: (t.source as Data["txs"][number]["source"]) ?? "trade", note: t.note ?? null })),
+                           cost_known: (t.cost_known ? 1 : 0) as 0 | 1, source: (t.source as Data["txs"][number]["source"]) ?? "trade", note: t.note ?? null,
+                           // the day a typed holding was true, and the split since: the other side counts the same shares
+                           ...(t.created_at ? { created_at: t.created_at } : {}), ...(t.split_factor && t.split_factor !== 1 ? { split_factor: t.split_factor } : {}) })),
     cash: Object.fromEntries(snap.cash.filter((c) => c.amount).map((c) => [c.currency, c.amount])),
     assets, watchlist: watch.map((w) => ({ ticker: w.ticker, note: w.note, added_at: w.added_at })), settings: {},
   };
@@ -102,7 +105,7 @@ export function holdingsCsv(d: Data): string {
   const q = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   // positions from the trades, same math as everywhere else
   const pos = new Map<string, { shares: number; cost: number; known: boolean; first: string }>();
-  for (const t of [...d.txs].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id))) {
+  for (const t of todayUnits(d.txs).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id))) {
     const p = pos.get(t.ticker) ?? { shares: 0, cost: 0, known: true, first: t.date };
     if (!t.cost_known) p.known = false;
     if (t.side === "buy") { p.shares += t.shares; p.cost += t.shares * t.price + t.fee; }

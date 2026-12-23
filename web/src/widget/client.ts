@@ -40,15 +40,16 @@ export async function widgetState(): Promise<WidgetState | null> {
 }
 
 /** Each holding's shares and its rate to the base currency (value / (shares x price)): Android redoes the math with new prices. */
-export function specOf(snap: Snapshot, c: WidgetConfig): WidgetSpec {
+export function specOf(snap: Snapshot, c: WidgetConfig, before: WidgetSpec["holdings"] = []): WidgetSpec {
+  const gone = new Set(snap.missing_quotes ?? []);           // held, but no price this time: as it was last sent
   return {
     base: snap.base_currency, cash: snap.cash_value,
-    holdings: snap.holdings.filter((h) => h.shares > 0 && h.price > 0).map((h) => {
+    holdings: [...snap.holdings.filter((h) => h.shares > 0 && h.price > 0).map((h) => {
       const fx = h.value / (h.shares * h.price);
       // the app's day starts from the buy price for shares bought today: the widget adds that difference to its start
       const adj = h.day_change == null ? 0 : h.value - h.day_change - h.shares * (h.prev_close ?? h.price) * fx;
       return { t: h.ticker, sh: h.shares, fx, cost: h.cost, p: h.price, pc: h.prev_close, ...(Math.abs(adj) > 1e-6 ? { adj } : {}) };
-    }),
+    }), ...before.filter((h) => gone.has(h.t))],
     extra: extraSymbols(c),
   };
 }
@@ -65,6 +66,8 @@ export async function extraQuotes(syms: string[]): Promise<WidgetSpec["xq"]> {
   } catch { return {}; }
 }
 
+const SENT = "widget.sent";
+const sentBefore = () => store.getJson<WidgetSpec["holdings"]>(SENT, []);
 let last: Snapshot | null = null;
 let synced = { key: "", at: 0 };
 
@@ -73,7 +76,7 @@ export async function syncWidget(snap: Snapshot, accent?: string): Promise<void>
   last = snap;
   if (!widgetHere()) return;
   try {
-    const c = await loadConfig(accent), spec = specOf(snap, c), key = keyOf(spec);
+    const c = await loadConfig(accent), spec = specOf(snap, c, await sentBefore()), key = keyOf(spec);
     // the same holdings within 5 minutes: nothing to tell (prices alone do not need a redraw every refresh)
     if (key === synced.key && Date.now() - synced.at < 5 * 60_000) return;
     const st = await Plugin.status();
@@ -81,7 +84,13 @@ export async function syncWidget(snap: Snapshot, accent?: string): Promise<void>
     spec.xq = await extraQuotes(spec.extra);
     await Plugin.save({ config: JSON.stringify(await shown(c)), spec: JSON.stringify(spec), data: JSON.stringify(compute(spec, {}, Date.now())), key });
     synced = { key, at: Date.now() };
+    await store.setJson(SENT, spec.holdings);
   } catch { /* the widget keeps its last picture */ }
+}
+/** "Hide money amounts" or the app lock was turned on or off: the home screen follows at once. */
+export async function privacyChanged(): Promise<void> {
+  if (!widgetHere()) return;
+  try { if ((await Plugin.status()).enabled) await Plugin.save({ config: JSON.stringify(await shown(await loadConfig())) }); } catch { /* the next sync does it */ }
 }
 /** The editor saves: the config (and the spec, when the blocks need new symbols). */
 export async function saveWidget(c: WidgetConfig, snap: Snapshot | null = last): Promise<WidgetState | null> {
@@ -90,13 +99,14 @@ export async function saveWidget(c: WidgetConfig, snap: Snapshot | null = last):
   try {
     const on = (await Plugin.status()).enabled;
     // the holdings go to Android only while the widget is on
-    const spec = on && snap ? specOf(snap, c) : null;
+    const spec = on && snap ? specOf(snap, c, await sentBefore()) : null;
     if (spec) spec.xq = await extraQuotes(spec.extra);
     return parse(await Plugin.save({ config: JSON.stringify(await shown(c)), ...(spec && snap ? { spec: JSON.stringify(spec), data: JSON.stringify(compute(spec, {}, Date.now())), key: keyOf(spec) } : {}) }));
   } catch { return null; }
 }
 export async function enableWidget(on: boolean): Promise<WidgetState | null> {
   if (!widgetHere()) return null;
+  if (!on) await store.remove(SENT);
   try { return parse(await Plugin.enable({ on })); } catch { return null; }
 }
 export async function pinWidget(): Promise<{ ok: boolean; state: WidgetState } | null> {

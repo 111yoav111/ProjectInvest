@@ -132,7 +132,7 @@ export default function App() {
   /** Unlock prompt; if the phone lost its screen lock, turn the app lock off and say so instead of locking out. */
   const passLock = useCallback(async (): Promise<boolean> => {
     const why = await lockUnusable();
-    if (why) { await patchDevice({ lock: false }); setNotice(why); return true; }
+    if (why) { await patchDevice({ lock: false }); setNotice(why); import("./widget/client").then((w) => w.privacyChanged()).catch(() => undefined); return true; }
     return unlock();
   }, []);
 
@@ -177,10 +177,11 @@ export default function App() {
   }, [passLock]);
 
   // Stock alerts watch the holdings and the watchlist: tell the background runner when either changes.
-  const heldKey = snap ? snap.holdings.map((h) => `${h.ticker}\t${h.name ?? ""}`).sort().join("\n") : null;
+  // A stock whose price did not load is still held: left out, the background would forget it and its next alert.
+  const heldKey = snap ? [...snap.holdings.map((h) => `${h.ticker}\t${h.name ?? ""}`), ...snap.missing_quotes].sort().join("\n") : null;
   useEffect(() => {
     if (!isNative() || heldKey == null || !snap) return;
-    alerts().then((n) => n.stocksChanged(snap.holdings.map((h) => ({ ticker: h.ticker, name: h.name }))));
+    alerts().then((n) => n.stocksChanged(n.heldOf(snap)));
   }, [heldKey]);                                 // the list, not the snapshot object (it changes on every price refresh)
   // Phone: the home-screen widget gets the holdings from every new snapshot (no request: it only stores them).
   useEffect(() => {

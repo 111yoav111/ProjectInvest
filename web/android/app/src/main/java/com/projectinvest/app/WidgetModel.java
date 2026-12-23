@@ -101,6 +101,37 @@ public final class WidgetModel {
     static double r2(double x) { return Math.round(x * 100) / 100.0; }
     private static Double optD(JSONObject o, String k) { return o.isNull(k) || !o.has(k) ? null : o.optDouble(k); }
 
+    private static String nyDay(long sec) {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("America/New_York"));
+        return f.format(new java.util.Date(sec * 1000));
+    }
+    /**
+     * A symbol Yahoo did not answer for this time: its last good price (`good`: {symbol: {p, pc, day}}), not the one from
+     * when the app was last open. A price from an earlier day than the others adds nothing to today's move. Returns the
+     * new `good`, with what was read now.
+     */
+    public static JSONObject fillLast(Map<String, Chart> charts, JSONObject good, Iterable<String> syms) throws JSONException {
+        String today = "";
+        JSONObject out = new JSONObject();
+        for (Map.Entry<String, Chart> e : charts.entrySet()) {
+            Chart c = e.getValue();
+            String day = c.t.length > 0 ? nyDay(c.t[c.t.length - 1]) : "";
+            if (!e.getKey().contains("-") && day.compareTo(today) > 0) today = day;      // not crypto: it trades at weekends too
+            out.put(e.getKey(), new JSONObject().put("p", c.p).put("pc", c.pc != null ? (Object) c.pc : JSONObject.NULL).put("day", day));
+        }
+        for (String s : syms) {
+            JSONObject g = good != null ? good.optJSONObject(s) : null;
+            if (charts.containsKey(s) || g == null) continue;
+            Chart c = new Chart();
+            c.p = g.getDouble("p");
+            c.pc = g.optString("day").compareTo(today) < 0 ? (Double) c.p : optD(g, "pc");
+            charts.put(s, c);
+            out.put(s, g);
+        }
+        return out;
+    }
+
     /** The widget's numbers (WidgetData) from the spec the app stored and each symbol's day. */
     public static JSONObject compute(JSONObject spec, Map<String, Chart> charts, long now) throws JSONException {
         double cash = spec.optDouble("cash", 0), value = cash, prev = cash, gain = 0, cost = 0;

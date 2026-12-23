@@ -5,7 +5,7 @@
 // the app never starts a background check by itself: only "Check now" (and turning alerts on) does.
 import { BackgroundRunner } from "@capacitor/background-runner";
 import { registerPlugin } from "@capacitor/core";
-import { api } from "../api";
+import { api, type Snapshot } from "../api";
 import { isNative } from "../device";
 import { companyInsiders } from "../local/insiders/company";
 import { store } from "../local/storage";
@@ -46,8 +46,9 @@ export async function setPrefs(p: Partial<NotifyPrefs>): Promise<NotifyPrefs> {
 export async function alertsOn(): Promise<boolean> { return (await getPrefs()).enabled || (await getMarketPrefs()).on; }
 
 // ---------------------------------------------------------------- on time, also while the phone sleeps (AlertClock.java)
-export type ClockStatus = { on: boolean; fast: boolean; exempt: boolean; lastWake: number; minutes: number };
-const AlertClock = registerPlugin<{ configure(o: { on: boolean; fast: boolean }): Promise<ClockStatus>; status(): Promise<ClockStatus>; askExemption(): Promise<void> }>("AlertClock");
+export type ClockStatus = { on: boolean; fast: boolean; exempt: boolean; lastWake: number; minutes: number;
+  allowed?: boolean };                                       // Android shows this app's notifications (missing: an older build)
+const AlertClock = registerPlugin<{ configure(o: { on: boolean; fast: boolean }): Promise<ClockStatus>; status(): Promise<ClockStatus>; askExemption(): Promise<void>; openNotificationSettings(): Promise<void> }>("AlertClock");
 /** The check alarm follows the choices: on while any alert is on (every 15 minutes; 10 in market hours in breaking-news mode). */
 async function syncClock(): Promise<void> {
   if (!isNative()) return;
@@ -58,6 +59,8 @@ export async function clockStatus(): Promise<ClockStatus | null> {
   if (!isNative()) return null;
   try { return await AlertClock.status(); } catch { return null; }
 }
+/** Android's page with this app's notification switch. */
+export async function openNotificationSettings(): Promise<void> { if (isNative()) await AlertClock.openNotificationSettings(); }
 /** Android's own question: may ProjectInvest check while the phone sleeps? (About 1-2% battery a day.) */
 export async function askExemption(): Promise<void> { if (isNative()) await AlertClock.askExemption(); }
 
@@ -74,11 +77,19 @@ export async function allow(): Promise<boolean> {
 }
 
 type Held = { ticker: string; name?: string | null }[];
+/** Everything held, also a stock whose price did not load this time (it must stay watched). */
+export const heldOf = (s: Pick<Snapshot, "holdings" | "missing_quotes">): Held =>
+  [...s.holdings.map((h) => ({ ticker: h.ticker, name: h.name })), ...(s.missing_quotes ?? []).map((ticker) => ({ ticker }))];
+const known: Record<string, string> = {};                    // names seen since the app opened, for a stock with no price now
 let held: Held | null = null;                                // the portfolio's holdings as the app last showed them
 /** The stocks to watch, from the portfolio and the watchlist as chosen. */
 async function watched(p: NotifyPrefs): Promise<{ tickers: string[]; names: Record<string, string> }> {
   const names: Record<string, string> = {};
-  if (p.holdings) for (const h of held ?? (await api.portfolio(false)).holdings) names[h.ticker.toUpperCase()] = h.name || h.ticker;
+  if (p.holdings) for (const h of held ?? heldOf(await api.portfolio(false))) {
+    const t = h.ticker.toUpperCase();
+    if (h.name) known[t] = h.name;
+    names[t] = h.name || known[t] || h.ticker;
+  }
   if (p.watchlist) for (const w of await api.watchlist()) names[w.ticker.toUpperCase()] ??= w.name || w.ticker;
   for (const t of p.follow ?? []) names[t.toUpperCase()] ??= p.followNames?.[t.toUpperCase()] ?? t;
   return { tickers: Object.keys(names), names };

@@ -18,6 +18,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.provider.Settings;
 
+import androidx.core.app.NotificationManagerCompat;
 import androidx.work.Constraints;
 import androidx.work.Data;
 import androidx.work.ExistingWorkPolicy;
@@ -131,9 +132,17 @@ public final class AlertClock {
         prefs(c).edit().putLong("nextAt", at).apply();
     }
 
+    /** The phone's time zone now (minutes from UTC), for quiet hours: the script has no zone of its own (watch.ts hereNow). */
+    static void zone(Context c) {
+        SharedPreferences kv = c.getSharedPreferences(LABEL, Context.MODE_PRIVATE);
+        String now = String.valueOf(TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60_000);
+        if (!now.equals(kv.getString("tzNow", ""))) kv.edit().putString("tzNow", now).commit();     // before the check reads it
+    }
+
     /** Arms the clock if it should run and no alarm is pending (after a force-stop, a reboot, an app update). */
     static void ensure(Context c) {
         ensureChannel(c);
+        zone(c);
         if (!prefs(c).getBoolean("on", false)) return;
         long nextAt = prefs(c).getLong("nextAt", 0), now = SystemClock.elapsedRealtime();
         boolean pending = intent(c, PendingIntent.FLAG_NO_CREATE) != null;
@@ -173,6 +182,7 @@ public final class AlertClock {
             new Thread(() -> {
                 try {
                     ensureChannel(c);
+                    zone(c);
                     if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(a) && !prefs(c).contains("on")) adoptFromRunner(c);
                     schedule(c);
                     if (ACTION.equals(a) && prefs(c).getBoolean("on", false) && !waiting(c)) runCheck(c).getResult().get(8, TimeUnit.SECONDS);
@@ -219,7 +229,20 @@ public final class AlertClock {
             r.put("needsExemption", Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !exempt(c));
             r.put("lastWake", prefs(c).getLong("lastWake", 0));
             r.put("minutes", nextMinutes(c));
+            r.put("allowed", NotificationManagerCompat.from(c).areNotificationsEnabled());
             call.resolve(r);
+        }
+
+        /** Android's page with this app's notification switch (it does not ask again once the user said no). */
+        @PluginMethod
+        public void openNotificationSettings(PluginCall call) {
+            Context c = getContext();
+            Intent i = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.getPackageName())
+                : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { c.startActivity(i); call.resolve(); }
+            catch (Exception e) { call.reject("Open the phone's settings > Apps > ProjectInvest > Notifications."); }
         }
 
         /** Android's own dialog: "Let ProjectInvest always run in the background?" (the user says yes or no). */
