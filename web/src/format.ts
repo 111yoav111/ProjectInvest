@@ -163,6 +163,9 @@ export function shortDay(iso: string | null | undefined, withYear = false): stri
     .format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])));
 }
 
+/** A date on a tile: with its year when that is not this year ("Nov 28, 2017"), so an old one never reads as recent. */
+export const dayYear = (iso: string, today = localDay()): string => shortDay(iso, iso.slice(0, 4) !== today.slice(0, 4));
+
 // Categorical palette, dark-surface steps (validated order; see docs/ui.md).
 export const SERIES = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"];
 

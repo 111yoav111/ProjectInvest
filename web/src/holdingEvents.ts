@@ -35,6 +35,22 @@ export function useHoldingCalendars(holdings: Holding[]): { cals: Record<string,
   return state.key === tickers ? { cals: state.cals, done: state.done, failed: state.failed } : { cals: {}, done: false, failed: 0 };
 }
 
+export type DateEvent = { date: string; kind: "earnings" | "exdiv" | "pay"; ticker: string; detail: string; past: boolean };
+
+/** Every date the holdings' calendars give (earnings, ex-dividend and dividend pay days), for the Calendar page. */
+export function holdingDates(cals: Record<string, StockCalendar>, today: string): DateEvent[] {
+  const out: DateEvent[] = [];
+  const add = (date: string | null | undefined, kind: DateEvent["kind"], ticker: string, due: string, done = due) => {
+    if (date) out.push({ date, kind, ticker, detail: date < today ? done : due, past: date < today });
+  };
+  for (const [t, c] of Object.entries(cals)) {
+    for (const d of [c.earnings.next, c.earnings.last]) add(d, "earnings", t, "Earnings due", "Earnings reported");
+    add(c.dividends?.ex_date, "exdiv", t, "Ex-dividend day");
+    add(c.dividends?.pay_date, "pay", t, "Dividend is paid", "Dividend was paid");
+  }
+  return out;
+}
+
 export type WeekEvent = { date: string; ticker: string; kind: "earnings" | "exdiv" | "pay"; amount: number | null; currency: string; shares: number };
 
 const plusDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);

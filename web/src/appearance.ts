@@ -37,6 +37,19 @@ const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return `${(
 const hex = (v: unknown): string | null => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
 const num = (v: unknown, lo: number, hi: number, d: number) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 
+/** Contrast (WCAG) of white text on a colour. */
+export function whiteOn(c: string): number {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+}
+/** The accent for a button with white text: darkened only as far as the text needs (with room for the button's light edge). */
+export function buttonColor(accent: string): string {
+  let c = accent;
+  for (let k = 0.98; whiteOn(c) < 4.8 && k > 0; k -= 0.02)
+    c = "#" + [1, 3, 5].map((i) => Math.round(parseInt(accent.slice(i, i + 2), 16) * k).toString(16).padStart(2, "0")).join("");
+  return c;
+}
+
 export function cleanLook(x: unknown): Look {
   if (!x || typeof x !== "object") return { ...DEFAULT_LOOK };
   const o = x as Partial<Look>;
@@ -55,7 +68,7 @@ export function varsOf(l: Look): Record<string, string> {
   const v: Record<string, string> = {};
   const pal = PRESETS.find((p) => p.id === l.preset)?.pal ?? null;
   const accent = l.accent ?? PRESETS.find((p) => p.id === l.preset)?.accent ?? null;
-  if (accent) { v["--accent"] = accent; v["--accent-rgb"] = rgb(accent); }
+  if (accent) { v["--accent"] = accent; v["--accent-rgb"] = rgb(accent); v["--accent-btn"] = buttonColor(accent); }
   if (pal) {
     v["--page"] = pal.page; v["--surface"] = pal.surface; v["--surface-2"] = pal.surface2; v["--surface-3"] = pal.surface3;
     v["--grid"] = pal.surface3; v["--axis"] = pal.surface3;

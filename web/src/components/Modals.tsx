@@ -357,8 +357,8 @@ export function TradesModal({ holding, onClose, onChanged }: { holding: Holding;
   const [err, setErr] = useState<string | null>(null);
   const load = () => api.trades(holding.ticker).then(setTrades).catch((e) => setErr(e.message));
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  async function del(id: number) {
-    try { await api.deleteTrade(id); await load(); onChanged(); } catch (e) { setErr((e as Error).message); }
+  async function del(t: Trade) {
+    try { if (!await deleteTrade(t, holding.ticker)) return; await load(); onChanged(); } catch (e) { setErr((e as Error).message); }
   }
   return (
     <Modal title={`${holding.ticker} · trades`} onClose={onClose}>
@@ -375,7 +375,7 @@ export function TradesModal({ holding, onClose, onChanged }: { holding: Holding;
                     ? <div className="muted small" title="A stock split happened after this entry. Prices today are in post-split shares, so totals count it this way. The money paid is unchanged.">= {shares(t.shares * t.split_factor)} after the split</div> : null}</td>
                   <td>{t.cost_known ? paidPrice(t.price, holding.currency) : "—"}</td>
                   <td className="muted small">{t.source}</td>
-                  <td><button type="button" className="btn sm ghost danger" onClick={() => del(t.id)} aria-label={`Delete the ${t.side} of ${t.date}`}>✕</button></td>
+                  <td><button type="button" className="btn sm ghost danger" onClick={() => del(t)} aria-label={`Delete the ${t.side} of ${t.date}`}>✕</button></td>
                 </tr>
               ))}
             </tbody>
@@ -385,6 +385,13 @@ export function TradesModal({ holding, onClose, onChanged }: { holding: Holding;
       <div className="modal-foot"><button className="btn" onClick={onClose}>Close</button></div>
     </Modal>
   );
+}
+
+/** Deleting a trade cannot be undone: asks first. False when the user kept it. */
+export async function deleteTrade(t: Trade, ticker: string): Promise<boolean> {
+  if (!confirm(`Delete the ${t.side} of ${shares(t.shares)} ${ticker} on ${t.date}? This cannot be undone.`)) return false;
+  await api.deleteTrade(t.id);
+  return true;
 }
 
 /** Deleting a holding cannot be undone: the question names what goes ("Delete NVDA and 3 trades?"). */

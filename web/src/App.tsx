@@ -7,6 +7,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { PageGuard } from "./components/PageGuard";
 import { Hint } from "./components/Hint";
 import { navigate } from "./viewNav";
+import { reopenAfter } from "./reopen";
 
 // Pages other than the dashboard load when first opened: a smaller app to start (phone and PC).
 const PAGES = {
@@ -106,6 +107,8 @@ export default function App() {
   const [pull, setPull] = useState(0);            // phone: pull-to-refresh distance (px)
   const [refreshing, setRefreshing] = useState(false);
 
+  const down = useRef(false);                     // the last load failed
+  const [opened, setOpened] = useState(0);        // counts up to open the page on screen again
   const again = useRef<boolean | null>(null);     // a load asked for while one runs (true: forced): run once it ends
   const load = useCallback(async (force = false) => {
     if (inflight.current) { again.current = (again.current ?? false) || force; return; }
@@ -115,7 +118,10 @@ export default function App() {
         try {
           setSnap(await api.portfolio(f));
           setErr(null);
+          if (reopenAfter({ wasDown: down.current, tab: parseHash(ALL_TABS).tab, failed: !!document.querySelector("main .err"), windowOpen: !!document.querySelector("dialog[open]") })) setOpened((n) => n + 1);
+          down.current = false;
         } catch (e) {
+          down.current = true;
           setErr((e as Error).message);
         }
         if (again.current === null) break;
@@ -283,7 +289,7 @@ export default function App() {
       {err && <div className="err">{err}</div>}
       {notice && <div className="note note-x" role="status"><span>{notice}</span><button type="button" className="note-close" aria-label="Dismiss" onClick={() => setNotice(null)}>✕</button></div>}
       <div className="shell">
-      <main key={window.location.hash} className="page-enter">
+      <main key={`${window.location.hash}|${opened}`} className="page-enter">
       <PageGuard>
       <Suspense fallback={<div className="skeleton" style={{ height: 320 }} />}>
       {!settings || !snap ? (

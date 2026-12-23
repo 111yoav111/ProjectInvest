@@ -67,14 +67,19 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
             {th("day_change", "Day P/L")}
             {th("pl", "Total P/L")}
             {th("pl_pct", "Return", "Value now vs what the shares you hold cost: the total since you bought, not per year.")}
-            <th scope="col"><span className="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
           {rows.map((h) => (
             <tr key={h.ticker} className={onOpen ? "click" : ""} onClick={() => onOpen?.(h)}>
               <td>
-                <div className="tk">{onOpen ? <button type="button" className="cell-link" aria-label={`Open ${h.ticker}`}>{h.ticker}</button> : h.ticker}</div>
+                <div className="tk">{onOpen ? <button type="button" className="cell-link" aria-label={`Open ${h.ticker}`}>{h.ticker}</button> : h.ticker}
+                  {/* beside the name: always in view, however wide the numbers make the table */}
+                  <span className="row-actions">
+                    <button type="button" className="btn sm ghost" onClick={(e) => { e.stopPropagation(); onEdit(h); }} aria-label={`Edit ${h.ticker}`}>Edit</button>
+                    <button type="button" className="btn sm ghost" onClick={(e) => { e.stopPropagation(); onTrades(h); }} aria-label={`Trades ${h.ticker}`}>Trades</button>
+                    <button type="button" className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); onDelete(h); }} aria-label={`Delete ${h.ticker}`}>✕</button>
+                  </span></div>
                 <div className="tk-name">{h.name}{h.sector ? ` · ${h.sector}` : ""}</div>
               </td>
               <td>{shares(h.shares)}</td>
@@ -93,13 +98,6 @@ export function HoldingsTable({ holdings, currency, onEdit, onTrades, onDelete, 
                 {signedMoney(h.pl, currency)}
               </td>
               <td className={tone(h.pl_pct)}>{pct(h.pl_pct)}</td>
-              <td>
-                <span className="row-actions">
-                  <button type="button" className="btn sm ghost" onClick={(e) => { e.stopPropagation(); onEdit(h); }} aria-label={`Edit ${h.ticker}`}>Edit</button>
-                  <button type="button" className="btn sm ghost" onClick={(e) => { e.stopPropagation(); onTrades(h); }} aria-label={`Trades ${h.ticker}`}>Trades</button>
-                  <button className="btn sm ghost danger" onClick={(e) => { e.stopPropagation(); onDelete(h); }} aria-label={`Delete ${h.ticker}`}>✕</button>
-                </span>
-              </td>
             </tr>
           ))}
         </tbody>
