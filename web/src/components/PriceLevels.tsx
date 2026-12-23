@@ -51,6 +51,7 @@ export function LevelsForm({ ticker, a, currency, note, onSaved, onClose }: {
     try {
       const got = await api.setPriceAlert!(ticker, b, o);
       if (note !== undefined && text.trim() !== (note ?? "")) await api.watchNote!(ticker, text.trim());
+      window.dispatchEvent(new Event("pi:levels"));                       // the phone's background check follows
       onSaved(got.below == null && got.above == null ? null : got, note !== undefined ? (text.trim() || null) : undefined);
       onClose();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
@@ -65,7 +66,7 @@ export function LevelsForm({ ticker, a, currency, note, onSaved, onClose }: {
       <button type="button" className="btn sm ghost" onClick={onClose}>Cancel</button>
       {err && <div className="err small" role="alert">{err}</div>}
       <p className="muted small levels-how">{pc ? "Sent once as an alert when reached (Settings › Alerts must be on). Change a price to be told again."
-        : "Shown here as reached (✓) when the price gets there. The phone does not send a notification for price levels."}</p>
+        : "Shown here as reached (✓) when the price gets there, and told once if your stocks' alerts are on (Settings › Notifications). Change a price to be told again."}</p>
     </form>
   );
 }
