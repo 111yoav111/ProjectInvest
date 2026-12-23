@@ -4,7 +4,7 @@ import { memo, useEffect, useId, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, ServerBackend, STOCK_RANGES, type PriceAlert, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries, type ThesisCheck, type ThesisCondition, type ThesisInfo } from "../api";
 import { confirmDeleteHolding, HoldingModal, Modal, TradesModal } from "../components/Modals";
-import { axisDate, money, paidPrice, pct, price, seriesChange, SESSION_NAME, shares, signedMoney, signedPrice, tipDate, tone, shortDay } from "../format";
+import { axisDate, localDay, money, paidPrice, pct, price, seriesChange, SESSION_NAME, shares, signedMoney, signedPrice, tipDate, tone, shortDay } from "../format";
 import { RangePicker } from "../components/RangePicker";
 import { LevelsForm, LevelsText } from "../components/PriceLevels";
 import { FamousFunds } from "../components/FamousFunds";
@@ -214,7 +214,7 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
               <KV k="Volatility (yearly)" v={pct(d.stats.volatility, false, 0)} />
             </>}
             {d.fundamentals && <>
-              {d.fundamentals.market_cap && <KV k="Market cap" v={d.fundamentals.market_cap} />}
+              {d.fundamentals.market_cap && <KV k="Market cap" v={price(1, cur).replace(/[\d.,]+/, d.fundamentals.market_cap)} />}
               {d.fundamentals.pe_ttm != null && <KV k="P/E" v={d.fundamentals.pe_ttm.toFixed(1)} />}
               {d.fundamentals.pe_fwd != null && <KV k="Forward P/E" v={d.fundamentals.pe_fwd.toFixed(1)} />}
               {d.fundamentals.dividend_yield_pct != null && <KV k="Dividend yield" v={`${d.fundamentals.dividend_yield_pct.toFixed(2)}%`} />}
@@ -411,7 +411,7 @@ function CalendarTiles({ ticker, cur }: { ticker: string; cur: string }) {
           <span className="muted small">Dividend{dv.yield_pct != null ? ` · ${dv.yield_pct.toFixed(2)}%` : ""}</span>
           <b>{dv.rate != null ? `${price(dv.rate, cur)}/yr` : dv.last ? price(dv.last.amount, cur) : "—"}</b>
           <span className="muted small">{dv.ex_date ? `ex ${shortDay(dv.ex_date)}` : dv.last?.date ? `last ${shortDay(dv.last.date)}` : ""}
-            {dv.pay_date ? ` · paid ${shortDay(dv.pay_date)}` : ""}</span>
+            {dv.pay_date ? ` · ${dv.pay_date > localDay() ? "pays" : "paid"} ${shortDay(dv.pay_date)}` : ""}</span>
         </div>)}
     </div>
   );

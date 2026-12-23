@@ -1,6 +1,7 @@
 // Yahoo Finance public data for the phone build: the same source the PC app
 // uses (via yfinance), called with plain requests from the phone.
 // Only tickers you hold or watch are ever requested.
+import { usSession } from "./usCalendar";
 import type { StockCalendar, SectorDetail, SectorMember, StockDetail, StockSeries, TimingView } from "../api";
 import type { RawBars } from "./timing";
 import SECTORS from "../sectors.json";
@@ -11,19 +12,7 @@ export type MarketState = "open" | "pre" | "post" | "night" | "closed" | "24h";
 /** Extended-hours trade (pre-market, after hours or the night session), compared with the regular close. */
 export type Ext = { session: "pre" | "post" | "night"; price: number; change_pct: number; time: number; source?: string; estimate?: boolean };
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-/** The US session at `t` (epoch seconds), New York time; the PC's prices.session_at (exchange holidays read as normal
- *  days): night 21:00-04:00 (Sunday to Thursday evenings: Nasdaq and NYSE Arca since 2026-12-06; thin trading),
- *  pre 04:00-09:30, open 09:30-16:00, post 16:00-20:00 (Monday to Friday), closed otherwise. */
-export function usSession(t: number): "night" | "pre" | "open" | "post" | "closed" {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "2-digit", minute: "2-digit",
-    hourCycle: "h23" }).formatToParts(new Date(t * 1000));
-  const get = (k: string) => parts.find((p) => p.type === k)?.value ?? "";
-  const d = WEEKDAYS.indexOf(get("weekday")), m = Number(get("hour")) * 60 + Number(get("minute"));
-  if (m >= 1260) return [6, 0, 1, 2, 3].includes(d) ? "night" : "closed";
-  if (d >= 5) return "closed";
-  return m < 240 ? "night" : m < 570 ? "pre" : m < 960 ? "open" : m < 1200 ? "post" : "closed";
-}
+export { usSession };
 /** A US listing: New York exchange clock, no exchange suffix (the PC's us_extended_eligible). */
 const usListed = (ticker: string, m: ChartResult["meta"]) =>
   m.exchangeTimezoneName === "America/New_York" && !/[.=^]/.test(ticker) && !/-(USD|EUR|GBP)$/.test(ticker);
@@ -265,13 +254,14 @@ export async function history(ticker: string, start: string): Promise<Map<string
   const p2 = Math.floor(Date.now() / 1000) + 86400;
   const res = await chart(ticker, `period1=${p1}&period2=${p2}&interval=1d&includePrePost=false`);
   const closes = dropBadPrints(res.indicators?.quote?.[0]?.close ?? []);
-  const off = res.meta.gmtoffset ?? 0;
+  // each bar's day by the exchange's time zone: by today's offset, a summer day of the currencies was one day early in winter
+  const days = localClock(res.timestamp ?? [], res.meta.exchangeTimezoneName, res.meta.gmtoffset ?? 0).date;
   const out = new Map<string, number>();
-  (res.timestamp ?? []).forEach((t, i) => {
+  days.forEach((day, i) => {
     const c = closes[i];
     if (c == null) return;
     const [, v] = normCurrency(res.meta.currency, c);
-    out.set(new Date((t + off) * 1000).toISOString().slice(0, 10), v!);
+    out.set(day, v!);
   });
   return out;
 }
@@ -439,6 +429,18 @@ export async function series(ticker: string, range: string): Promise<StockSeries
   return { range, currency: cur, prev_close: prev, points, utc_offset: m.gmtoffset ?? 0 };
 }
 
+/** Where "`months` ago" is in daily closes: the last close on or before that calendar day (not a count of bars: Tel Aviv trades
+ *  other days, crypto all seven). null when the history starts later (a week's slack). The PC's months_back. */
+export function monthsBack(dates: string[], months: number): number | null {
+  if (!dates.length) return null;
+  const [y, m, d] = dates[dates.length - 1].split("-").map(Number);
+  const lastDay = new Date(Date.UTC(y, m - months, 0)).getUTCDate();                          // 31 May less 3 months: 28 February
+  const day = new Date(Date.UTC(y, m - 1 - months, Math.min(d, lastDay))).toISOString().slice(0, 10);
+  let at = -1;
+  while (at + 1 < dates.length && dates[at + 1] <= day) at++;
+  return at >= 0 ? at : Date.parse(dates[0]) - Date.parse(day) <= 7 * 86_400_000 ? 0 : null;
+}
+
 /** Page details: 1y of daily bars (returns, range, volatility) + news/sector from search. */
 export async function stockDetail(ticker: string, quote: Quote | null): Promise<StockDetail> {
   const [res, found] = await Promise.all([
@@ -448,9 +450,11 @@ export async function stockDetail(ticker: string, quote: Quote | null): Promise<
   ]);
   const m = res.meta;
   const norm = (v: number | null | undefined) => (v == null ? null : normCurrency(m.currency, v)[1]);
-  const closes = (res.indicators?.quote?.[0]?.close ?? []).filter((c): c is number => c != null).map((c) => norm(c)!);
+  const raw = res.indicators?.quote?.[0]?.close ?? [], ts = (res.timestamp ?? []).filter((_, i) => raw[i] != null);
+  const closes = raw.filter((c): c is number => c != null).map((c) => norm(c)!);
   const last = closes[closes.length - 1];
-  const back = (n: number) => (closes.length > n ? last / closes[closes.length - 1 - n] - 1 : null);
+  const dates = localClock(ts, m.exchangeTimezoneName, m.gmtoffset ?? 0).date;
+  const back = (months: number) => { const p = monthsBack(dates, months); return p == null ? null : last / closes[p] - 1; };
   const rets = closes.slice(1).map((c, i) => Math.log(c / closes[i]));
   const recent = rets.slice(-63);
   const mean = recent.reduce((a, b) => a + b, 0) / (recent.length || 1);
@@ -476,7 +480,7 @@ export async function stockDetail(ticker: string, quote: Quote | null): Promise<
                      market_time: quote.market_time, ext: quote.ext } : null,
     day: { high: unitFix(norm(m.regularMarketDayHigh), ref), low: unitFix(norm(m.regularMarketDayLow), ref), volume: m.regularMarketVolume ?? null },
     range_52w: hi != null && lo != null ? [lo, hi] : null,
-    stats: { ret_1m: back(21), ret_3m: back(63), ret_1y: closes.length > 200 ? last / closes[0] - 1 : null,
+    stats: { ret_1m: back(1), ret_3m: back(3), ret_1y: back(12),
              off_high: hi ? (quote?.price ?? last) / hi - 1 : null, volatility: vol },
     technicals: closes.length > 30 ? technicals(closes) : null,
     about,
@@ -499,14 +503,15 @@ export async function dailyStats(ticker: string): Promise<DailyStats> {
   const last = m.regularMarketPrice != null ? normCurrency(m.currency, m.regularMarketPrice)[1]! : closes[closes.length - 1];
   const prevRaw = previousClose(pts.map(([t]) => t), pts.map(([, c]) => c), m.regularMarketTime ?? 0, m.gmtoffset ?? 0);
   const prev = prevRaw == null ? null : normCurrency(m.currency, prevRaw)[1];
-  const back = (n: number) => (closes.length > n ? last / closes[closes.length - 1 - n] - 1 : null);
+  const dates = localClock(pts.map(([t]) => t), m.exchangeTimezoneName, m.gmtoffset ?? 0).date;
+  const back = (months: number) => { const p = monthsBack(dates, months); return p == null ? null : last / closes[p] - 1; };
   const rets = closes.slice(1).map((c, i) => Math.log(c / closes[i])).slice(-63);
   const mu = rets.reduce((a, b) => a + b, 0) / (rets.length || 1);
   const vol = rets.length > 10 ? Math.sqrt(rets.reduce((a, b) => a + (b - mu) ** 2, 0) / (rets.length - 1) * 252) : null;
   return {
     ticker, name: m.shortName || m.longName || ticker, currency: normCurrency(m.currency, null)[0],
     price: last ?? null, change_pct: prev ? last / prev - 1 : null,
-    ret_1m: back(21), ret_3m: back(63), ret_1y: closes.length > 200 ? last / closes[0] - 1 : null, volatility: vol,
+    ret_1m: back(1), ret_3m: back(3), ret_1y: back(12), volatility: vol,
   };
 }
 
@@ -597,19 +602,30 @@ type CalSummary = { calendarEvents?: { earnings?: { earningsDate?: Raw[] }; exDi
   defaultKeyStatistics?: { lastDividendValue?: Raw; lastDividendDate?: Raw }; price?: { currency?: string; regularMarketPrice?: Raw } };
 const isoDay = (s?: number) => (s ? new Date(s * 1000).toISOString().slice(0, 10) : null);
 /** Yahoo's calendar modules -> the stock page's calendar (amounts in major units: agorot and pence divided by 100). */
+/** A yearly dividend and the last payment in the major unit: for most stocks quoted in pence, agorot or cents Yahoo already
+ *  gives them in pounds, shekels or rand, so they are divided only when the yield says otherwise. The PC's dividend_units. */
+export function dividendUnits(rate: number | undefined, last: number | undefined, yieldPct: number | undefined, rawPrice: number | undefined,
+                              div: number): [number | undefined, number | undefined] {
+  const r = div !== 1 && rate && yieldPct && rawPrice ? (rate / rawPrice) * 100 / yieldPct : 0;
+  return r >= 1 / 1.5 && r <= 1.5 ? [rate! / div, last ? last / div : last] : [rate, last];
+}
 export function parseCalendar(ticker: string, r: CalSummary, today = new Date()): StockCalendar {
   // today on the phone's own calendar (Yahoo's dates are calendar days, given as midnight UTC)
   const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`, e = r.calendarEvents ?? {}, sd = r.summaryDetail ?? {}, ks = r.defaultKeyStatistics ?? {};
   const next = (e.earnings?.earningsDate ?? []).map((d) => isoDay(d.raw)).filter((d): d is string => !!d && d >= day).sort()[0] ?? null;
   const minor = ["ILA", "GBp", "GBX", "ZAc"].includes(r.price?.currency ?? "") ? 100 : 1;
-  const rate = sd.dividendRate?.raw, yld = sd.dividendYield?.raw, last = ks.lastDividendValue?.raw;
+  const yld = sd.dividendYield?.raw, px = r.price?.regularMarketPrice?.raw;
+  const [rate, last] = dividendUnits(sd.dividendRate?.raw, ks.lastDividendValue?.raw, yld != null ? yld * 100 : undefined, px, minor);
+  const exDay = isoDay(e.exDividendDate?.raw ?? sd.exDividendDate?.raw), lastDay = isoDay(ks.lastDividendDate?.raw);
+  const newest = [exDay, lastDay].filter((d): d is string => !!d).sort().pop();
+  const paying = rate || yld || (last && (!newest || Date.parse(day) - Date.parse(newest) < 400 * 86_400_000));     // stopped years ago: none
   return {
     ticker,
     earnings: { next, in_days: next ? Math.round((Date.parse(next) - Date.parse(day)) / 86400000) : null, last: null },
-    dividends: rate || yld || last ? {
-      yield_pct: confirmYield(yld != null ? yld * 100 : null, rate, r.price?.regularMarketPrice?.raw), rate: rate ? rate / minor : null,
-      ex_date: isoDay(e.exDividendDate?.raw ?? sd.exDividendDate?.raw), pay_date: isoDay(e.dividendDate?.raw),
-      last: last ? { date: isoDay(ks.lastDividendDate?.raw), amount: last / minor } : null,
+    dividends: paying ? {
+      yield_pct: confirmYield(yld != null ? yld * 100 : null, sd.dividendRate?.raw, px), rate: rate || null,
+      ex_date: exDay, pay_date: isoDay(e.dividendDate?.raw),
+      last: last ? { date: lastDay, amount: last } : null,
     } : null,
   };
 }

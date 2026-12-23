@@ -334,3 +334,11 @@ describe("planets on the phone", () => {
     expect((await b.planets.saved())[0].name).toBe("Two");
   });
 });
+
+describe("earnings in two currencies (same sample as the PC)", () => {
+  it("are not compared", () => {
+    const q = { currency: "ILA", financialCurrency: "USD", epsTrailingTwelveMonths: 4, epsForward: 2.5 };
+    const kinds = (o = {}) => score({ ...q, ...o }, null, null).parts.map((p) => p.k);
+    expect([kinds(), kinds({ financialCurrency: "ILS" }), kinds({ currency: "USD" })]).toEqual([[], ["outlook"], ["outlook"]]);
+  });
+});

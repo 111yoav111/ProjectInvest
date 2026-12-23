@@ -207,7 +207,7 @@ export async function marketMembers(mid: string, fetch: (page: string) => Promis
 export type YQuote = Record<string, unknown> & { symbol?: string };
 
 export type Quotes = { rows: YQuote[]; missed: number; error?: string };
-const FIELDS = "symbol,currency,marketCap,regularMarketChangePercent,regularMarketPrice,averageAnalystRating,twoHundredDayAverage,"
+const FIELDS = "symbol,currency,financialCurrency,marketCap,regularMarketChangePercent,regularMarketPrice,averageAnalystRating,twoHundredDayAverage,"
   + "fiftyTwoWeekHigh,epsTrailingTwelveMonths,epsForward,earningsTimestamp,earningsTimestampStart,shortName";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const timing = { backoff: 2000 };     // tests set 0
@@ -423,7 +423,9 @@ export function score(q: YQuote, mom: number | null, medianMom: number | null): 
   if (mom != null && medianMom != null)
     parts.push({ k: "momentum", w: 1, s: clip((mom - medianMom) / 0.3), text: `12-month return ${pctText(mom)} (this planet's median ${pctText(medianMom)})` });
   const ttm = num(q.epsTrailingTwelveMonths), fwd = num(q.epsForward);
-  if (ttm != null && fwd != null) {
+  // Tel Aviv: the past year's EPS comes in shekels and the forecast in the currency the company reports in (Teva: dollars)
+  const mixed = q.currency === "ILA" && q.financialCurrency != null && q.financialCurrency !== "ILS";
+  if (ttm != null && fwd != null && !mixed) {
     if (ttm > 0) { const g = fwd / ttm - 1; parts.push({ k: "outlook", w: 1, s: clip(g / 0.25), text: `Next-year EPS forecast ${pctText(g)} vs the last 12 months` }); }
     else if (fwd > 0) parts.push({ k: "outlook", w: 1, s: 0.5, text: "Forecast to turn a profit next year (a loss in the last 12 months)" });
     else parts.push({ k: "outlook", w: 1, s: -0.75, text: "Losses in the last 12 months and forecast for next year" });
