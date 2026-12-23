@@ -1,11 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { Holding, StockCalendar } from "./api";
-import { weekAhead } from "./holdingEvents";
+import { holdingDates, weekAhead } from "./holdingEvents";
 
 const h = (ticker: string, shares = 10, currency = "USD") => ({ ticker, shares, currency, kind: "stock" }) as Holding;
 const cal = (ticker: string, next: string | null, ex: string | null = null, pay: string | null = null, amount = 0.5): StockCalendar =>
   ({ ticker, earnings: { next, in_days: null, last: null },
      dividends: ex || pay ? { yield_pct: 1, rate: 2, ex_date: ex, pay_date: pay, last: { date: "2026-09-01", amount } } : null });
+
+describe("the calendar's dates for your holdings", () => {
+  it("has the dividend pay day beside earnings and the ex-dividend day", () => {
+    const out = holdingDates({ KO: cal("KO", "2027-02-10", "2026-12-01", "2026-12-23"), NONE: cal("NONE", null) }, "2026-12-22");
+    expect(out.map((e) => [e.date, e.ticker, e.kind, e.detail, e.past])).toEqual([
+      ["2027-02-10", "KO", "earnings", "Earnings due", false], ["2026-12-01", "KO", "exdiv", "Ex-dividend day", true],
+      ["2026-12-23", "KO", "pay", "Dividend is paid", false]]);
+  });
+});
 
 describe("this week's dates for your holdings", () => {
   it("earnings, ex-dividend and pay days from today through six days on, by date", () => {

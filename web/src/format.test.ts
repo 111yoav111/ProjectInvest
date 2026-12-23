@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { axisDate, normalizeRange, spanDays, usdShort } from "./format";
+import { axisDate, dayYear, normalizeRange, spanDays, usdShort } from "./format";
 
 describe("chart ranges and date labels", () => {
+  it("a tile date says its year only when it is another year", () => {
+    expect([dayYear("2017-11-28", "2026-12-23"), dayYear("2027-01-28", "2026-12-23"), dayYear("2026-11-28", "2026-12-23")]).toEqual(["Nov 28, 2017", "Jan 28, 2027", "Nov 28"]);
+  });
   it("reads typed spans the way people write them", () => {
     expect(["18m", "18 M", "18 months", "2y", "2 years", "90d", "90 days", "6w", "3 weeks", "1 year", "YTD", "max"].map(normalizeRange))
       .toEqual(["18M", "18M", "18M", "2Y", "2Y", "90D", "90D", "6W", "3W", "1Y", "YTD", "MAX"]);

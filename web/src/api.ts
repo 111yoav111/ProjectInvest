@@ -453,6 +453,9 @@ export class ServerBackend implements Backend {
     const r = await fetch(this.base + url, {
       method, headers: this.headers(body !== undefined),
       body: body !== undefined ? JSON.stringify(body) : undefined,
+    }).catch(() => {      // no answer at all (the browser only says "Failed to fetch")
+      throw new Error(this.base ? "The PC did not answer. Check that ProjectInvest runs there and that both are on the same network."
+        : "ProjectInvest is not running on this computer. Start it again (start.sh or start.bat), then press ↻.");
     });
     if (!r.ok) throw new Error(await errorText(r));
     return r.json() as Promise<T>;

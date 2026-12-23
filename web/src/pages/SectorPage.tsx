@@ -8,6 +8,7 @@ import { phoneUi } from "../device";
 import { axisDate, money, pct, tipDate, tone } from "../format";
 import { QuoteBlock, RangeBar, timeOf } from "./StockPage";
 import { extLink } from "../safe";
+import { sectorShare, shareNote } from "../sectorShare";
 
 const RANGES = ["1M", "6M", "1Y", "5Y"] as const;
 
@@ -23,8 +24,7 @@ export function SectorPage({ name, holdings, total, base, onBack, onOpenStock, o
     return () => { alive = false; };
   }, [name]);
 
-  const mine = holdings.filter((h) => (h.sector || "Unknown") === name);
-  const mineValue = mine.reduce((a, h) => a + h.value, 0);
+  const { mine, value: mineValue, share, unknown } = sectorShare(holdings, name, total);
   const etf = d?.etf_detail;
   const cur = etf?.currency ?? "USD";
 
@@ -72,10 +72,12 @@ export function SectorPage({ name, holdings, total, base, onBack, onOpenStock, o
             </div>
           </>
         )}
+        {unknown.length > 0 && <p className="muted small" style={{ margin: "10px 0 0" }}>
+          {unknown.length === 1 ? "1 holding has" : `${unknown.length} holdings have`} no sector yet, so your share can be higher: {unknown.join(", ")}.</p>}
       </div>
 
       {/* ---------- index or a stock? ---------- */}
-      {d && d.etf && <IndexOrStock d={d} exposure={total ? mineValue / total : 0} />}
+      {d && d.etf && <IndexOrStock d={d} exposure={share} unknown={unknown} />}
 
       {/* ---------- companies ---------- */}
       {d && d.members.length > 0 && (
@@ -128,7 +130,7 @@ export function SectorPage({ name, holdings, total, base, onBack, onOpenStock, o
 }
 
 /** Facts only: how the index and single stocks compared. No recommendation. */
-function IndexOrStock({ d, exposure }: { d: SectorDetail; exposure: number }) {
+function IndexOrStock({ d, exposure, unknown }: { d: SectorDetail; exposure: number; unknown: string[] }) {
   const etf = d.etf_detail;
   const members = d.members.filter((m) => m.ticker !== d.etf?.ticker);
   const withY = members.filter((m) => m.ret_1y != null) as (SectorMember & { ret_1y: number })[];
@@ -156,7 +158,7 @@ function IndexOrStock({ d, exposure }: { d: SectorDetail; exposure: number }) {
     note: `Worst ${worst.ticker}, best ${best.ticker}: the upside and the risk of choosing one.` });
   if (beat != null && withY.length) rows.push({ k: "Beat the index · 1 year", v: `${beat} of ${withY.length}`, note: beat <= withY.length / 2 ? "Most of the big names did not beat the fund." : "Most of the big names beat the fund." });
   if (exposure > 0) rows.push({ k: "Already in your portfolio", v: pct(exposure, false, 1), t: exposure > 0.3 ? "down" : undefined,
-    note: exposure > 0.3 ? "A large share already; adding more raises concentration." : "Room to add without heavy concentration." });
+    note: shareNote(exposure, unknown) });
   if (!rows.length) return null;
   return (
     <div className="card">

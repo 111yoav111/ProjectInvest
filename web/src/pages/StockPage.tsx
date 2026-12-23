@@ -4,7 +4,7 @@ import { memo, useEffect, useId, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, ServerBackend, STOCK_RANGES, type PriceAlert, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries, type ThesisCheck, type ThesisCondition, type ThesisInfo } from "../api";
 import { confirmDeleteHolding, HoldingModal, Modal, TradesModal } from "../components/Modals";
-import { axisDate, localDay, money, paidPrice, pct, price, seriesChange, SESSION_NAME, shares, signedMoney, signedPrice, tipDate, tone, shortDay, withPrice } from "../format";
+import { axisDate, dayYear, localDay, money, paidPrice, pct, price, seriesChange, SESSION_NAME, shares, signedMoney, signedPrice, tipDate, tone, shortDay, withPrice } from "../format";
 import { RangePicker } from "../components/RangePicker";
 import { LevelsForm, LevelsText } from "../components/PriceLevels";
 import { FamousFunds } from "../components/FamousFunds";
@@ -409,17 +409,17 @@ function CalendarTiles({ ticker, cur }: { ticker: string; cur: string }) {
   return (
     <div className="cal-tiles">
       {e?.next && (
-        <div className="cal-tile" title={e.last ? `Last: ${shortDay(e.last)}` : undefined}>
+        <div className="cal-tile" title={e.last ? `Last: ${dayYear(e.last)}` : undefined}>
           <span className="muted small">Earnings</span>
-          <b>{shortDay(e.next)}</b>
+          <b>{dayYear(e.next)}</b>
           <span className="muted small">{e.in_days === 0 ? "today" : e.in_days === 1 ? "tomorrow" : `in ${e.in_days} days`}</span>
         </div>)}
       {dv && (
         <div className="cal-tile">
           <span className="muted small">Dividend{dv.yield_pct != null ? ` · ${dv.yield_pct.toFixed(2)}%` : ""}</span>
           <b>{dv.rate != null ? `${price(dv.rate, cur)}/yr` : dv.last ? price(dv.last.amount, cur) : "—"}</b>
-          <span className="muted small">{dv.ex_date ? `ex ${shortDay(dv.ex_date)}` : dv.last?.date ? `last ${shortDay(dv.last.date)}` : ""}
-            {dv.pay_date ? ` · ${dv.pay_date > localDay() ? "pays" : "paid"} ${shortDay(dv.pay_date)}` : ""}</span>
+          <span className="muted small">{dv.ex_date ? `ex ${dayYear(dv.ex_date)}` : dv.last?.date ? `last ${dayYear(dv.last.date)}` : ""}
+            {dv.pay_date ? ` · ${dv.pay_date > localDay() ? "pays" : "paid"} ${dayYear(dv.pay_date)}` : ""}</span>
         </div>)}
     </div>
   );

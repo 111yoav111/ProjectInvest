@@ -2,12 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type Holding, type Macro } from "../api";
 import { phoneUi } from "../device";
 import { localDay, SERIES, shortDay } from "../format";
-import { useHoldingCalendars } from "../holdingEvents";
+import { holdingDates, useHoldingCalendars } from "../holdingEvents";
 import { WeekCard } from "../components/WeekCard";
 
-type Ev = { date: string; kind: "fed" | "earnings" | "exdiv"; label: string; detail: string; ticker?: string; past: boolean };
-const COLOR: Record<Ev["kind"], string> = { fed: SERIES[0], earnings: SERIES[1], exdiv: SERIES[2] };
-const KIND: Record<Ev["kind"], string> = { fed: "Fed", earnings: "Earnings", exdiv: "Ex-dividend" };
+type Ev = { date: string; kind: "fed" | "earnings" | "exdiv" | "pay"; label: string; detail: string; ticker?: string; past: boolean };
+const COLOR: Record<Ev["kind"], string> = { fed: SERIES[0], earnings: SERIES[1], exdiv: SERIES[2], pay: SERIES[3] };
+const KIND: Record<Ev["kind"], string> = { fed: "Fed", earnings: "Earnings", exdiv: "Ex-dividend", pay: "Dividend pay day" };
 const MONTH = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", year: "numeric" });
 const WEEK = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const ym = (iso: string) => iso.slice(0, 7);
@@ -32,13 +32,7 @@ export function CalendarPage({ holdings, onBack, onOpenStock }: { holdings: Hold
 
   const events = useMemo(() => {
     const out: Ev[] = (m?.events ?? []).map((e) => ({ date: e.date, kind: "fed" as const, label: e.label, detail: e.detail, past: e.past }));
-    for (const [t, c] of Object.entries(cals)) {
-      for (const d of [c.earnings.next, c.earnings.last]) {
-        if (d) out.push({ date: d, kind: "earnings", ticker: t, label: t, detail: d < today ? "Earnings reported" : "Earnings due", past: d < today });
-      }
-      const ex = c.dividends?.ex_date;
-      if (ex) out.push({ date: ex, kind: "exdiv", ticker: t, label: t, detail: "Ex-dividend day", past: ex < today });
-    }
+    for (const e of holdingDates(cals, today)) out.push({ ...e, label: e.ticker });
     const seen = new Set<string>();
     return out.filter((e) => { const k = `${e.date}|${e.kind}|${e.label}`; if (seen.has(k)) return false; seen.add(k); return true; })
       .sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));

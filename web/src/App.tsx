@@ -10,6 +10,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { PageGuard } from "./components/PageGuard";
 import { Hint } from "./components/Hint";
 import { navigate } from "./viewNav";
+import { reopenAfter } from "./reopen";
 
 // Pages other than the dashboard load when first opened: a smaller app to start (phone and PC).
 const UpdateBar = lazy(() => import("./components/UpdateBar").then((m) => ({ default: m.UpdateBar })));
@@ -95,6 +96,8 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [offlineAt, setOfflineAt] = useState<number | null>(null);   // phone: showing the saved snapshot from then
+  const down = useRef(false);                     // the last load failed
+  const [opened, setOpened] = useState(0);        // counts up to open the page on screen again
   const again = useRef<boolean | null>(null);     // a load asked for while one runs (true: forced): run once it ends
   const load = useCallback(async (force = false) => {
     if (inflight.current) { again.current = (again.current ?? false) || force; return; }
@@ -117,7 +120,10 @@ export default function App() {
             if (phoneUi()) offline.saveSnap(s).catch(() => undefined);
           }
           setErr(null);
+          if (reopenAfter({ wasDown: down.current, tab: parseHash(ALL_TABS).tab, failed: !!document.querySelector("main .err"), windowOpen: !!document.querySelector("dialog[open]") })) setOpened((n) => n + 1);
+          down.current = false;
         } catch (e) {
+            down.current = true;
           if (phoneUi() && offline.isNetworkError(e) && await showCached()) setErr(null);
           else setErr((e as Error).message);
         }
@@ -434,7 +440,7 @@ export default function App() {
       {err && <div className="err">{err}</div>}
       {notice && <div className="note note-x" role="status"><span>{notice}</span><button type="button" className="note-close" aria-label="Dismiss" onClick={() => setNotice(null)}>✕</button></div>}
       <div className="shell">
-      <main key={window.location.hash} className="page-enter">
+      <main key={`${window.location.hash}|${opened}`} className="page-enter">
       <PageGuard>
       <Suspense fallback={<div className="skeleton" style={{ height: 320 }} />}>
       {phone && tab === "settings" && (!settings || !snap) ? (

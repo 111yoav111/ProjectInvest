@@ -5,6 +5,7 @@ import { AppearanceStudio } from "../components/AppearanceStudio";
 import { ExportModal } from "../components/ExportModal";
 import { phoneUi } from "../device";
 import { NightPrices } from "../components/NightPrices";
+import { settingNumber } from "../settingNumber";
 
 const STYLES = [
   ["long_term", "Long-term hold"], ["buy_the_dip", "Buy the dip"], ["growth", "Growth"],
@@ -18,6 +19,9 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
   // The fields below save with "Save settings" (the look saves at once): say when some are not saved yet.
   const [dirty, setDirty] = useState(false);
   const setS = (n: Settings) => { setRaw(n); setDirty(true); };
+  // Number boxes keep the text as typed ("2." on the way to 2.5) and are read when saved.
+  const [nums, setNums] = useState({ max: String(settings.profile.max_position_pct ?? ""), move: String(settings.scans.alerts.move_pct), refresh: String(settings.refresh_seconds) });
+  const setNum = (p: Partial<typeof nums>) => { setNums({ ...nums, ...p }); setDirty(true); };
   const [look, setLook] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -30,11 +34,12 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
   const f = useId();          // ids that tie each visible label to its control
 
   async function save() {
-    setErr(null);
+    setErr(null); setMsg(null);
     try {
-      const profile = { ...P, configured: !!(P.risk_tolerance && P.horizon) };
-      await onSave({ base_currency: s.base_currency, refresh_seconds: Number(s.refresh_seconds), layout: s.layout,
-                     profile, scans: s.scans, agent: s.agent, sources: src });   // both apps: the phone reads the SEC with it too
+      const profile = { ...P, max_position_pct: settingNumber(nums.max, "Max single position", true), configured: !!(P.risk_tolerance && P.horizon) };
+      const scans = { ...s.scans, alerts: { ...s.scans.alerts, move_pct: settingNumber(nums.move, "Alert when a holding moves")! } };
+      await onSave({ base_currency: s.base_currency, refresh_seconds: settingNumber(nums.refresh, "Refresh")!, layout: s.layout,
+                     profile, scans, agent: s.agent, sources: src });   // both apps: the phone reads the SEC with it too
       setDirty(false);
       setMsg("Saved.");
       setTimeout(() => setMsg(null), 2000);
@@ -71,7 +76,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
           ))}</div></div>
         <div className="row">
           <div className="field"><label htmlFor={`${f}-maxpos`}>Max single position (% of portfolio, optional)</label>
-            <input id={`${f}-maxpos`} inputMode="decimal" value={P.max_position_pct ?? ""} onChange={(e) => setP({ max_position_pct: e.target.value === "" ? null : Number(e.target.value) })} /></div>
+            <input id={`${f}-maxpos`} inputMode="decimal" value={nums.max} onChange={(e) => setNum({ max: e.target.value })} /></div>
           <div className="field" />
         </div>
         <div className="field"><label htmlFor={`${f}-notes`}>Notes for the advisor</label>
@@ -95,8 +100,8 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
         <label className="check"><input type="checkbox" checked={s.scans.alerts.enabled}
           onChange={(e) => setS({ ...s, scans: { ...s.scans, alerts: { ...s.scans.alerts, enabled: e.target.checked } } })} /> Alerts on holdings</label>
         <div className="row">
-          <div className="field"><label htmlFor={`${f}-move`}>Alert when a holding moves more than (%)</label><input id={`${f}-move`} inputMode="decimal" value={s.scans.alerts.move_pct}
-            onChange={(e) => setS({ ...s, scans: { ...s.scans, alerts: { ...s.scans.alerts, move_pct: Number(e.target.value) } } })} /></div>
+          <div className="field"><label htmlFor={`${f}-move`}>Alert when a holding moves more than (%)</label><input id={`${f}-move`} inputMode="decimal" value={nums.move}
+            onChange={(e) => setNum({ move: e.target.value })} /></div>
           <div className="field"><label htmlFor={`${f}-univ`}>Default scan universe</label>
             <select id={`${f}-univ`} value={s.scans.default_universe} onChange={(e) => setS({ ...s, scans: { ...s.scans, default_universe: e.target.value } })}>
               <option value="sp500">S&amp;P 500</option><option value="nasdaq100">Nasdaq-100</option><option value="us_all">All US stocks</option><option value="watchlist">Watchlist + holdings</option>
@@ -138,7 +143,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
               {["USD", "ILS", "EUR", "GBP", "CAD", "JPY", "CHF", "AUD"].map((c) => <option key={c}>{c}</option>)}
             </select></div>
           <div className="field"><label htmlFor={`${f}-refresh`}>Refresh (seconds, min 15)</label>
-            <input id={`${f}-refresh`} inputMode="numeric" value={s.refresh_seconds} onChange={(e) => setS({ ...s, refresh_seconds: Number(e.target.value) })} /></div>
+            <input id={`${f}-refresh`} inputMode="numeric" value={nums.refresh} onChange={(e) => setNum({ refresh: e.target.value })} /></div>
         </div>
         {!phoneUi() && <div className="field"><label>Appearance</label>      {/* the phone opens it from its Look tile */}
           <button type="button" className="btn" style={{ alignSelf: "flex-start" }} onClick={() => setLook(true)}>Customize the look…</button></div>}
@@ -152,7 +157,7 @@ export function SettingsPage({ settings, onSave }: { settings: Settings; onSave:
 
       <div className="row" style={{ alignItems: "center" }}>
         <button type="button" className="btn primary" style={{ flex: "none" }} onClick={save}>Save settings</button>
-        <span className={msg ? "muted" : "warn-text small"} role="status">{msg ?? (dirty ? "Unsaved changes" : "")}</span>
+        <span className={msg ? "muted" : "warn-text small"} role="status">{msg ?? (err ? `Not saved. ${err}` : dirty ? "Unsaved changes" : "")}</span>
       </div>
       <p className="muted small" style={{ margin: 0 }}>
         ProjectInvest is free, open-source software under the AGPL-3.0 license.{" "}
