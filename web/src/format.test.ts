@@ -114,3 +114,11 @@ describe("your money reads in cents, a price keeps its digits", () => {
     try { expect([money(5), signedMoney(5), paidPrice(5), paidPrice(null)]).toEqual(["••••", "••••", "••••", "—"]); } finally { setHideAmounts(false); }
   });
 });
+
+import { withPrice } from "./format";
+it("a newer price brings its own day's change", () => {
+  const q = { price: 100, change_pct: 0, prev_close: 100, session: "open" };
+  expect(withPrice(q, 110)).toEqual({ ...q, price: 110, change_pct: expect.closeTo(0.1, 10) });
+  expect(withPrice({ ...q, prev_close: null }, 110).change_pct).toBeNull();
+  expect(withPrice(q, undefined)).toBe(q);
+});

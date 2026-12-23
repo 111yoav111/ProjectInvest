@@ -239,3 +239,7 @@ export function seriesChange(s: { range: string; prev_close: number | null; poin
 /** Names of the US sessions outside regular hours (the night session: 21:00-04:00 New York, Nasdaq and NYSE Arca). */
 export const SESSION_NAME = { pre: "Pre-market", post: "After hours", night: "Night session" } as const;
 export const SESSION_SHORT = { pre: "pre", post: "after", night: "night" } as const;
+
+/** A quote with a newer price: the day's change follows it (none without a previous close). */
+export const withPrice = <Q extends { price: number | null; change_pct: number | null; prev_close?: number | null }>(q: Q, price: number | null | undefined): Q =>
+  (price && price > 0 ? { ...q, price, change_pct: q.prev_close ? price / q.prev_close - 1 : null } : q);

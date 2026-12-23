@@ -8,6 +8,7 @@ import { api, getBackend, ServerBackend, type FilingLink, type InsidersCompany, 
   type InsidersPerson, type Mep, type OfficialTrade, type UkAnswer, type UkHolding } from "../api";
 import { TickerInput } from "../components/Modals";
 import { Investor, Investors, PersonPie, Whales } from "./InsidersWhales";
+import { onShown } from "../onShown";
 import { findInvestors } from "../famousInvestors";
 import { num, pct, tone, usdShort } from "../format";
 import { extLink } from "../safe";
@@ -51,7 +52,7 @@ export function InsidersPage({ path, onAsk }: { path: string; onAsk?: (q: string
   const [status, setStatus] = useState<InsidersStatus | null>(null);
   useEffect(() => {                         // starts reading the sources early, and keeps the source chips honest
     let alive = true, timer = 0;
-    const tick = () => srv().insidersStatus(THIS_YEAR).then((r) => { if (alive) { setStatus(r); timer = window.setTimeout(tick, hiddenWait(r.partial ? 1500 : 60000)); } })
+    const tick = () => document.hidden ? undefined : srv().insidersStatus(THIS_YEAR).then((r) => { if (alive) { setStatus(r); window.clearTimeout(timer); timer = window.setTimeout(tick, r.partial ? 1500 : 60000); } })
       .catch(() => { if (alive) timer = window.setTimeout(tick, 15000); });
     tick();
     const stop = onShown(() => { if (alive) { window.clearTimeout(timer); timer = window.setTimeout(tick, 0); } });
@@ -147,15 +148,6 @@ function Sources({ status }: { status: InsidersStatus | null }) {
   );
 }
 
-/** While the page is hidden (another tab, a minimized window) the quick re-reads slow down to every 15 s... */
-function hiddenWait(ms: number): number { return document.hidden ? Math.max(ms, 15000) : ms; }
-/** ...and catch up at once when it is shown again. Returns the unsubscribe. */
-function onShown(fn: () => void): () => void {
-  const h = () => { if (!document.hidden) fn(); };
-  document.addEventListener("visibilitychange", h);
-  return () => document.removeEventListener("visibilitychange", h);
-}
-
 /** Loads a view and keeps it up to date: every second while reports are still being read (rows appear as they
  *  arrive), then every 3 minutes so newly filed reports show up without a reload. */
 function useLoad<T extends { partial?: boolean }>(fn: () => Promise<T>, deps: unknown[], again = 0): { data: T | null; err: string | null } {
@@ -168,12 +160,14 @@ function useLoad<T extends { partial?: boolean }>(fn: () => Promise<T>, deps: un
     if (shown.current !== key) { shown.current = key; setData(null); }      // a new subject clears the page; "again" only re-asks
     setErr(null);
     const tick = async () => {
+      if (document.hidden) return;                       // nobody is looking: onShown asks again
       try {
         const r = await fn();
         if (!alive) return;
         setData(r); setErr(null);
         // while reports arrive: every second; while the AI reads a scan: every 5 s; otherwise every 3 minutes
-        timer = window.setTimeout(tick, hiddenWait(r.partial ? 1000 : (r as { ai_reading?: boolean }).ai_reading ? 5000 : 180000));
+        window.clearTimeout(timer);
+        timer = window.setTimeout(tick, r.partial ? 1000 : (r as { ai_reading?: boolean }).ai_reading ? 5000 : 180000);
       } catch (e) { if (alive) { setErr((e as Error).message); timer = window.setTimeout(tick, 15000); } }
     };
     tick();

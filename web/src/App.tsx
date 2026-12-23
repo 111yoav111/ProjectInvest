@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
+import { pressBack } from "./back";
 import { api, type Settings, type Snapshot } from "./api";
 import { getDevice, initBackend, isNative, patchDevice, phoneUi } from "./device";
 import { ago, setHideAmounts } from "./format";
@@ -175,6 +176,13 @@ export default function App() {
     });
     return () => { h.then((x) => x.remove()); };
   }, [passLock]);
+
+  // Android's back button closes what is open on top first (back.ts).
+  useEffect(() => {
+    if (!isNative()) return;
+    const h = CapApp.addListener("backButton", ({ canGoBack }) => pressBack(canGoBack, () => { CapApp.minimizeApp().catch(() => undefined); }));
+    return () => { h.then((x) => x.remove()); };
+  }, []);
 
   // Stock alerts watch the holdings and the watchlist: tell the background runner when either changes.
   // A stock whose price did not load is still held: left out, the background would forget it and its next alert.
@@ -448,7 +456,7 @@ export default function App() {
         <SectorPage key={route.sector} name={route.sector} holdings={snap.holdings} total={snap.total_value} base={snap.base_currency}
                     onBack={back} onOpenStock={openStock} />
       ) : route.stock ? (
-        <StockPage key={route.stock} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
+        <StockPage key={route.stock} poll={polls} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
                    base={snap.base_currency} onBack={back} onChanged={reload} onTiming={openTiming} />
       ) : tab === "portfolio" ? (
         <Dashboard snap={snap} settings={settings} tick={tick} asOf={offlineAt} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector}

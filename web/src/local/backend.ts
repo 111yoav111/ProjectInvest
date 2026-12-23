@@ -129,6 +129,7 @@ export class LocalBackend implements Backend {
   // ---------------------------------------------------------------- prices
   private ttl = async () => (await this.settings()).refresh_seconds * 1000;
   private qerrors = new Map<string, string>();
+  private askedAt = new Map<string, number>();               // when a price's last good fetch began (fetched_at: when the answer came)
   private splitCache = new Map<string, { until: number; day: string; list: Split[] }>();     // in memory; asked again on a new day
 
   private splitsUnread = new Set<string>();     // never read since the app opened: "no splits" is only a guess
@@ -166,9 +167,10 @@ export class LocalBackend implements Backend {
     const now = Date.now();
     // A market that is closed (no pre, after or night session either) has nothing new: asked every 10 minutes then, not each refresh.
     const age = (q: yahoo.Quote) => (q.market_state === "closed" ? Math.max(ttl, CLOSED_TTL) : ttl);
-    const stale = [...new Set(tickers)].filter((t) => { const q = this.qcache.get(t); return force || !q || now - q.fetched_at * 1000 > age(q); });
+    const stale = [...new Set(tickers)].filter((t) => { const q = this.qcache.get(t); return force || !q || now - (this.askedAt.get(t) ?? 0) >= age(q) - 1000; });
     if (stale.length) {
       const r = await yahoo.quotes(stale);
+      Object.keys(r.quotes).forEach((t) => this.askedAt.set(t, now));      // the page asks every `ttl`: counted from the start, every time is due
       await this.addNight(Object.values(r.quotes));
       Object.values(r.quotes).forEach((q) => { this.qcache.set(q.ticker, q); this.qerrors.delete(q.ticker); });
       Object.entries(r.errors).forEach(([t, e]) => this.qerrors.set(t, e));
@@ -304,6 +306,20 @@ export class LocalBackend implements Backend {
     return { ...dividendIncome(txs, divs, rates, base, today()), unread: unread.sort() };
   }
 
+  private closeMemo = new Map<string, { at: number; start: string; day: string; p: Promise<Map<string, number>> }>();
+  /** A symbol's daily closes, kept in memory for 10 minutes (as on the PC) and shared by charts that ask at once. */
+  private async closes(t: string, start: string): Promise<Map<string, number>> {
+    const now = Date.now(), day = today(), hit = this.closeMemo.get(t);
+    if (hit && hit.day === day && now - hit.at < 600_000 && hit.start <= start) {
+      const m = await hit.p;
+      return hit.start === start ? m : new Map([...m].filter(([d]) => d >= start));
+    }
+    const e = { at: now, start, day, p: yahoo.history(t, start) };
+    this.closeMemo.set(t, e);
+    e.p.catch(() => { if (this.closeMemo.get(t) === e) this.closeMemo.delete(t); });       // a failed read is asked again
+    return e.p;
+  }
+
   private async historyArgs(range: string, mode: string) {
     const d = await this.load();
     const base = (await this.settings()).base_currency;
@@ -319,10 +335,10 @@ export class LocalBackend implements Backend {
     const tickers = m === "actual" ? [...new Set(txs.map((t) => t.ticker))] : [...openPositions(txs).keys()];
     const closes: Record<string, Map<string, number>> = {};
     // Four at a time, as quotes and dividends: a long trade history must not send dozens of requests at once (Yahoo answers 429).
-    await pool(tickers, 4, async (t) => { try { closes[t] = await yahoo.history(t, start); } catch { /* missing */ } });
+    await pool(tickers, 4, async (t) => { try { closes[t] = await this.closes(t, start); } catch { /* missing */ } });
     const curs = [...new Set(tickers.map((t) => d.assets[t]?.currency || "USD"))].filter((c) => c !== base);
     const fxCloses: Record<string, Map<string, number>> = {};
-    await pool(curs, 4, async (c) => { try { fxCloses[c] = await yahoo.history(yahoo.fxTicker(c, base), start); } catch { /* missing */ } });
+    await pool(curs, 4, async (c) => { try { fxCloses[c] = await this.closes(yahoo.fxTicker(c, base), start); } catch { /* missing */ } });
     return { txs, mode: m, base, start, closes, fxCloses, assets: d.assets } as const;
   }
 
