@@ -4,6 +4,7 @@ import { Info } from "../components/Info";
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, type Holding, type SectorDetail, type SectorMember, type StockSeries } from "../api";
+import { phoneUi } from "../device";
 import { axisDate, money, pct, tipDate, tone } from "../format";
 import { QuoteBlock, RangeBar, timeOf } from "./StockPage";
 import { extLink } from "../safe";
@@ -63,7 +64,7 @@ export function SectorPage({ name, holdings, total, base, onBack, onOpenStock, o
               {mine.sort((a, b) => b.value - a.value).map((h) => (
                 <button key={h.ticker} className="mover" onClick={() => onOpenStock(h.ticker)}>
                   <span className="tk">{h.ticker}</span>
-                  <span className="muted small">{pct(h.weight, false, 1)} of portfolio</span>
+                  <span className="muted small">{pct(h.weight, false, 1)} {phoneUi() ? "weight" : "of portfolio"}</span>
                   <span className={`r ${tone(h.change_pct)}`}>{pct(h.change_pct)}</span>
                   <span className={`r small ${tone(h.pl_pct)}`}>{h.pl_pct != null ? `${pct(h.pl_pct, true, 0)} total` : ""}</span>
                 </button>

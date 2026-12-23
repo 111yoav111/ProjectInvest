@@ -6,6 +6,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Holding, type LookupHit } from "../api";
 import { Hint } from "../components/Hint";
+import { ModalShell } from "../components/Modals";
 import { phoneUi } from "../device";
 import { localDay, shortDay } from "../format";
 import table from "../sectors.json";
@@ -14,6 +15,7 @@ import {
   type Saved, spec as mkSpec, STAGE, signedPct as pct
 } from "../planets/data";
 import { dayMoves, edge, frame, frameIndex, heat, inPoly, type Placed, type PlanetMove, R, sectorLayout, splitLayout, todayMove } from "../planets/layout";
+import { labelSize, sectorSize, shortSector } from "../planets/labels";
 import { type Rel, RelationView } from "../planets/RelationView";
 
 const StockPage = lazy(() => import("./StockPage").then((m) => ({ default: m.StockPage })));
@@ -137,6 +139,16 @@ export function Planets({ holdings, base, onReload, onAsk }: {
   }, [playing, series]);
 
   // ------------------------------------------------------------------ pointer: pan, zoom, drag out, lasso
+  // how many screen pixels one unit of the map takes (rounded: a small resize re-draws nothing): labels stay readable
+  const stage = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState(0);
+  useEffect(() => {
+    const el = stage.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setFit(Math.round((Math.min(el.clientWidth, el.clientHeight) / (2 * VIEW)) * 50) / 50));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const world = useCallback((cx: number, cy: number) => {
     const s = svg.current;
     if (!s) return { x: 0, y: 0 };
@@ -333,7 +345,7 @@ export function Planets({ holdings, base, onReload, onAsk }: {
       </div>
 
       <div className="pl-main">
-        <div className={`pl-stage${tool === "lasso" ? " lasso" : ""}${dragOut ? " dragging" : ""}${playing ? " playing" : ""}`}>
+        <div ref={stage} className={`pl-stage${tool === "lasso" ? " lasso" : ""}${dragOut ? " dragging" : ""}${playing ? " playing" : ""}`}>
           {!data ? <Loading load={load} name={planet.name} /> : (
             <svg ref={svg} viewBox={`${-VIEW} ${-VIEW} ${2 * VIEW} ${2 * VIEW}`} className="pl-svg" role="group" aria-label={`${planet.name}: ${members.length} stocks`}
                  onPointerDownCapture={touchDown} onPointerUpCapture={touchUp} onPointerCancelCapture={touchUp}
@@ -395,11 +407,11 @@ export function Planets({ holdings, base, onReload, onAsk }: {
                   </g> : null;
                 })}
                 <DotLayer placed={placed} byT={byT} fr={fr} mine={mine} picked={pickedSet} partners={partnerSet} sel={sel}
-                          zoom={Math.round(cam.k * 4) / 4} soft={phone} onDot={onDot} onHover={onHover} onSel={onSelKey} />
+                          px={fit * Math.round(cam.k * 4) / 4} soft={phone} onDot={onDot} onHover={onHover} onSel={onSelKey} />
                 {mode === "sectors" && placed.clusters.map((c) => (
-                  <text key={c.s} x={c.x} y={c.y - c.r - 6} className="pl-slabel" style={{ fontSize: Math.max(11, Math.min(18, c.r / 5)) / Math.sqrt(cam.k) }}
+                  <text key={c.s} x={c.x} y={c.y - c.r - 6} className="pl-slabel" style={{ fontSize: sectorSize(c.r, cam.k, fit * cam.k) }}
                         onPointerDown={(e) => down(e, "sector", c.s)} onPointerEnter={(e) => onHover(e, `s:${c.s}`)} onPointerLeave={(e) => onHover(e, null)}>
-                    {c.s}<title>{`${c.s}: ${c.n} stocks. Drag it off the planet (or click) to open.`}</title>
+                    {phone ? shortSector(c.s) : c.s}<title>{`${c.s}: ${c.n} stocks. Drag it off the planet (or click) to open.`}</title>
                   </text>
                 ))}
                 {lasso && <polygon className="pl-lasso" points={lasso.map((p) => p.join(",")).join(" ")} />}
@@ -413,9 +425,10 @@ export function Planets({ holdings, base, onReload, onAsk }: {
               {dragOut && <text className="pl-drop" y={VIEW - 18} textAnchor="middle">Drop outside the planet to open</text>}
             </svg>
           )}
-          {data && <Legend lapse={lapse != null} split={mode === "split"} off={placed.off.length} links={showLinks} holding={byHolding} />}
+          {data && !phone && <Legend lapse={lapse != null} split={mode === "split"} off={placed.off.length} links={showLinks} holding={byHolding} />}
         </div>
 
+        {data && phone && <Legend lapse={lapse != null} split={mode === "split"} off={placed.off.length} links={showLinks} holding={byHolding} />}
         <aside className="pl-side" aria-label="Details" ref={side}>
           {rel && data ? <RelationView rel={rel} data={data} by={byT} mine={mine} onBack={() => setRel(null)} onRel={setRel}
                                        onOpenStock={(t) => setOpen({ kind: "stock", id: t })} onOpenSector={(s) => setOpen({ kind: "sector", id: s })} onAsk={onAsk} />
@@ -462,17 +475,18 @@ export function Planets({ holdings, base, onReload, onAsk }: {
 
 type Frame = Map<string, { pct: number | null; scale: number }>;
 
-/** The stocks. A label shows once a dot is 10 px wide at this zoom (zoom comes in quarter steps, so a pinch re-draws the
+/** The stocks. A label shows once it can be read at this zoom (labels.ts; zoom comes in quarter steps, so a pinch re-draws the
  *  dots only when a label could appear). The phone draws holdings with a soft ring, not a blur filter (cheaper to paint). */
-const DotLayer = memo(function DotLayer({ placed, byT, fr, mine, picked, partners, sel, zoom, soft, onDot, onHover, onSel }: {
+const DotLayer = memo(function DotLayer({ placed, byT, fr, mine, picked, partners, sel, px, soft, onDot, onHover, onSel }: {
   placed: Placed; byT: Map<string, Member>; fr: Frame | null; mine: Set<string>; picked: Set<string> | null; partners: Set<string> | null;
-  sel: string | null; zoom: number; soft: boolean; onDot: (e: React.PointerEvent, t: string) => void;
+  sel: string | null; px: number; soft: boolean; onDot: (e: React.PointerEvent, t: string) => void;
   onHover: (e: React.PointerEvent, t: string | null) => void; onSel: (t: string) => void;
 }) {
   return <>{placed.dots.map((d) => {
     const m = byT.get(d.t)!;
     const f = fr?.get(d.t);
     const r = d.r * (f?.scale ?? 1);
+    const label = d.t.replace(/\.[A-Z]+$/, ""), size = labelSize(r, label.length, px);
     const own = mine.has(d.t);
     const dim = (picked && !picked.has(d.t)) || (partners && sel !== d.t && !partners.has(d.t));
     return (
@@ -484,7 +498,7 @@ const DotLayer = memo(function DotLayer({ placed, byT, fr, mine, picked, partner
         {own && (soft ? <circle r={r + 5} className="pl-glow soft" /> : <circle r={r + 5} className="pl-glow" filter="url(#pl-glow)" />)}
         {m.earn && <circle r={r + 3.2} className="pl-event"><title>{`Earnings ${shortDay(m.earn)}`}</title></circle>}
         <circle r={r} fill={heat(f ? f.pct : m.chg, f ? 15 : 3)} className="pl-body" />
-        {r * zoom >= 10 && <text y={r > 16 ? 4 : 3} style={{ fontSize: Math.min(13, Math.max(6, r * 0.62)) }}>{d.t.replace(/\.[A-Z]+$/, "")}</text>}
+        {size > 0 && <text y={size * 0.34} style={{ fontSize: size }}>{label}</text>}
       </g>
     );
   })}</>;
@@ -515,19 +529,11 @@ function WikiLinks({ ids, markets }: { ids: string[]; markets: Market[] }) {
 
 /** "＋ Market": every market the app can read, by region. One already on a chip opens; any other becomes a new planet. */
 function MarketList({ markets, all, full, onPick, onCancel }: { markets: Market[]; all: Saved[]; full: boolean; onPick: (m: Market) => void; onCancel: () => void }) {
-  const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const back = document.activeElement as HTMLElement | null;
-    first.current?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); };
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("keydown", key); back?.focus?.(); };
-  }, [onCancel]);
   const has = (id: string) => all.some((p) => p.spec.markets.length === 1 && p.spec.markets[0] === id && !p.spec.portfolio && !p.spec.tickers.length && !p.spec.sectors.length);
   const regions = [...new Set(markets.map((m) => m.region))];
   let n = 0;
   return (
-    <div className="pl-modal" role="dialog" aria-modal="true" aria-label="Add a market" onPointerDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
+    <ModalShell label="Add a market" onClose={onCancel}>
       <div className="pl-build pl-mlist">
         <h3>Add a market</h3>
         <p className="muted small">Each market is a planet of its member stocks (the list from Wikipedia). One you already have just opens.</p>
@@ -536,7 +542,7 @@ function MarketList({ markets, all, full, onPick, onCancel }: { markets: Market[
             <div className="pl-tags">
               {markets.filter((m) => m.region === r).map((m) => {
                 const on = has(m.id);
-                return <button type="button" key={m.id} ref={n++ === 0 ? first : undefined} className={on ? "on" : ""} disabled={!on && full}
+                return <button type="button" key={m.id} autoFocus={n++ === 0} className={on ? "on" : ""} disabled={!on && full}
                                title={on ? "Already a planet: opens it" : full ? "40 saved planets is the most: delete one first" : `Add ${m.name} as a planet`}
                                onClick={() => onPick(m)}>{m.name}{on ? " ✓" : ""}</button>;
               })}
@@ -546,7 +552,7 @@ function MarketList({ markets, all, full, onPick, onCancel }: { markets: Market[
         {full && <p className="muted small">You have 40 saved planets, the most there can be: delete one to add another.</p>}
         <div className="pl-actions"><button type="button" className="btn ghost" onClick={onCancel}>Close</button></div>
       </div>
-    </div>
+    </ModalShell>
   );
 }
 
@@ -717,7 +723,7 @@ function Builder({ markets, onCancel, onSave }: { markets: Market[]; onCancel: (
   const ok = mk.length > 0 || port || tks.length > 0;
   const auto = [...mk.map((m) => markets.find((x) => x.id === m)?.name ?? m), port ? "Portfolio" : "", tks.length ? `${tks.length} stocks` : ""].filter(Boolean).join(" + ");
   return (
-    <div className="pl-modal" role="dialog" aria-label="New planet" onKeyDown={(e) => { if (e.key === "Escape") onCancel(); }}>
+    <ModalShell label="New planet" onClose={onCancel}>
       <form className="pl-build" onSubmit={(e) => { e.preventDefault(); if (ok) onSave({ id: `p${Date.now().toString(36)}`, name: (name.trim() || auto).slice(0, 60), spec: mkSpec({ markets: mk, portfolio: port, tickers: tks, sectors: secs }) }); }}>
         <h3>New planet</h3>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder={auto || "Name"} maxLength={60} aria-label="Name" autoFocus />
@@ -738,6 +744,6 @@ function Builder({ markets, onCancel, onSave }: { markets: Market[]; onCancel: (
         </div>
         <div className="pl-actions"><button type="submit" className="btn" disabled={!ok}>Create</button><button type="button" className="btn ghost" onClick={onCancel}>Cancel</button></div>
       </form>
-    </div>
+    </ModalShell>
   );
 }
