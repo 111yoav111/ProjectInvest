@@ -454,14 +454,7 @@ export class ServerBackend implements Backend {
       method, headers: this.headers(body !== undefined),
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-    if (!r.ok) {
-      let msg = `${r.status} ${r.statusText}`;
-      try {
-        const j = await r.json();
-        msg = typeof j.detail === "string" ? j.detail : readableDetail(j.detail ?? j);
-      } catch { /* not json */ }
-      throw new Error(msg);
-    }
+    if (!r.ok) throw new Error(await errorText(r));
     return r.json() as Promise<T>;
   }
 
@@ -596,6 +589,13 @@ export const api: Omit<Backend, "kind"> = {
 };
 
 /** FastAPI validation errors ([{loc: ["body", "amount"], msg: "..."}]) as one sentence. */
+/** What went wrong, in words, from an answer that is not ok. */
+export async function errorText(r: Response): Promise<string> {
+  try {
+    const j = await r.json();
+    return typeof j.detail === "string" ? j.detail : readableDetail(j.detail ?? j);
+  } catch { return `${r.status} ${r.statusText}`; }        // not json
+}
 export function readableDetail(d: unknown): string {
   if (Array.isArray(d)) {
     return d.map((e: { loc?: (string | number)[]; msg?: string; type?: string }) => {
