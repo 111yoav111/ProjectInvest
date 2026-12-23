@@ -24,7 +24,7 @@ export function ModalShell({ label, labelledBy, className = "", onClose, childre
     const cancel = (e: Event) => { e.preventDefault(); closeRef.current(); };
     // A repeated Esc can close it without a cancel the page may stop: hand that to the owner too, and
     // open it again if the owner keeps it (e.g. an import still running).
-    const closed = () => { closeRef.current(); window.setTimeout(() => { if (d.isConnected && !d.open) show(); }, 0); };
+    const closed = () => { if (d.open) return; closeRef.current(); window.setTimeout(() => { if (d.isConnected && !d.open) show(); }, 0); };
     const show = () => {
       const had = document.activeElement;      // a field React focused (autoFocus) before the dialog opened
       if (typeof d.showModal === "function") d.showModal(); else d.setAttribute("open", "");
@@ -365,7 +365,7 @@ export function TradesModal({ holding, onClose, onChanged }: { holding: Holding;
       {err && <div className="err" role="alert">{err}</div>}
       {!trades ? <p className="muted">Loading…</p> : (
         <div className="table-wrap">
-          <table>
+          <table className="trades">
             <thead><tr><th scope="col">Date</th><th scope="col">Side</th><th scope="col">Shares</th><th scope="col">Price</th><th scope="col">Source</th><th scope="col"><span className="visually-hidden">Delete</span></th></tr></thead>
             <tbody>
               {trades.map((t) => (

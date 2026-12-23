@@ -231,7 +231,9 @@ function ExtMovers({ snap, onOpen }: { snap: Snapshot; onOpen?: (t: string) => v
             <span className={`r small ${tone(h.ext_change)}`}>{signedMoney(h.ext_change, cur)}</span>
           </button>
         ))}
-        {quiet.map((h) => (
+        {phoneUi() && quiet.length > 0 && <p className="muted small ext-quiet">No {label.toLowerCase()} trades yet: {quiet.map((h, i) => (
+          <span key={h.ticker}>{i ? ", " : ""}<button type="button" className="link" onClick={() => onOpen?.(h.ticker)}>{h.ticker}</button></span>))}</p>}
+        {!phoneUi() && quiet.map((h) => (
           <button key={h.ticker} className="mover quiet" onClick={() => onOpen?.(h.ticker)}>
             <span className="tk">{h.ticker}</span>
             <span className="muted small">no {label.toLowerCase()} trades yet</span>
