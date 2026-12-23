@@ -71,6 +71,24 @@ class TradeIn(BaseModel):
     note: Optional[Note] = None
 
 
+class ImportedTrade(BaseModel):
+    model_config = _STRICT
+    side: Literal["buy", "sell"]
+    shares: float = Field(gt=0)
+    price: float = Field(ge=0)
+    fee: float = Field(0, ge=0)
+    date: Day
+    cost_known: bool = True
+    source: Literal["trade", "shares", "amount"] = "trade"
+    note: Optional[str] = Field(None, max_length=2000)
+    created_at: Optional[Day] = None
+
+
+class TradesIn(BaseModel):
+    model_config = _STRICT
+    trades: list[ImportedTrade] = Field(min_length=1, max_length=20_000)
+
+
 class CashIn(BaseModel):
     model_config = _STRICT
     currency: Currency
@@ -499,6 +517,11 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
                 bad(ValueError("amount is required"))
             await run(pf.set_amount, h.ticker, h.amount, h.currency, h.cost_basis, h.date)
         return {"ok": True}
+
+    @app.put("/api/holdings/{ticker}/trades")
+    async def replace_trades(body: TradesIn, ticker: str = Path(max_length=64)):
+        """An import: this stock's trades replaced in one step, or nothing changed."""
+        return {"saved": await run(pf.replace_trades, _ticker(ticker), [t.model_dump() for t in body.trades])}
 
     @app.delete("/api/holdings/{ticker}")
     async def delete_holding(ticker: str = Path(max_length=64)):

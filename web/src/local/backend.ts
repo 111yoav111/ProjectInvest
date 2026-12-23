@@ -1,9 +1,10 @@
 // "Phone mode" backend: implements the same API as the Python server, but on
 // the phone itself. Data = one small JSON document in app-private storage.
+import { validTx } from "../importer";
 import type { Attribution, StockCalendar, Backend, History, SectorDetail, StockDetail, StockSeries, LookupHit, Report, ReportMeta, Settings, Timing, TimingView, Snapshot, Trade, WatchItem } from "../api";
 import { DEFAULT_SETTINGS, mergeSettings } from "../settingsDefaults";
 import { store } from "./storage";
-import { asOf, closedLately, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
+import { asOf, closedLately, explain, historyBuild, historySeries, liveFrame, openPositions, snapshot, tradeDay, splitAdjust, type Asset, type Split, type Tx } from "./portfolio";
 import { analyzeTiming, overnightGap, toDays } from "./timing";
 import * as alpaca from "./alpaca";
 import * as yahoo from "./yahoo";
@@ -260,7 +261,7 @@ export class LocalBackend implements Backend {
       if (e instanceof yahoo.NotFoundError || h.mode !== "shares") throw e;
       throw new Error(`${(e as Error).message} Tip: enter your average buy price to save it now; the live price fills in later.`, { cause: e });
     }
-    const date = (h.date as string) || today();
+    const date = tradeDay(h.date, today());
     let shares: number, price: number, known: boolean;
     if (h.mode === "shares") {
       shares = finite(h.shares, "shares");
@@ -308,13 +309,35 @@ export class LocalBackend implements Backend {
     if (!(shares > 0) || !(price >= 0) || !(fee >= 0)) throw new Error("shares must be > 0, price and fee >= 0");
     if (t.side !== "buy" && t.side !== "sell") throw new Error("side must be buy or sell");
     return this.mutate(async (d) => {
-      const tx: Tx = { id: d.next_id, ticker, side: t.side as "buy" | "sell", shares, price, fee, date: (t.date as string) || today(),
+      const tx: Tx = { id: d.next_id, ticker, side: t.side as "buy" | "sell", shares, price, fee, date: tradeDay(t.date, today()),
                        cost_known: 1, source: "trade", note: (t.note as string) ?? null };
       openPositions(await this.adjusted([...d.txs.filter((x) => x.ticker === ticker), tx]));   // throws on oversell
       await this.ensureAsset(d, ticker);
       d.next_id++;
       d.txs.push(tx);
       return { id: tx.id };
+    });
+  }
+
+  /** All of one stock's trades replaced in one step (an import): checked first, so a refused one leaves what was there. */
+  async replaceTrades(t: string, txs: Tx[]): Promise<unknown> {
+    const ticker = validTicker(t);
+    if (!txs.length) throw new Error("no trades");
+    const bad = txs.find((x) => !validTx({ ...x, ticker }));
+    if (bad) throw new Error(`${ticker}: a trade in this file is damaged`);
+    if (!(await this.load()).assets[ticker]) await this.priceOrNull(ticker);      // a new stock: does the symbol exist? (offline is OK)
+    return this.mutate(async (d) => {
+      const rows: Tx[] = txs.map((x, i) => {
+        const source = x.source === "shares" || x.source === "amount" ? x.source : "trade";
+        return { id: d.next_id + i, ticker, side: x.side, shares: x.shares, price: x.price, fee: x.fee ?? 0, date: tradeDay(x.date, today()),
+                 cost_known: (x.cost_known ?? 1) ? 1 : 0, source, note: x.note ?? null,
+                 ...(source === "trade" ? {} : { created_at: x.created_at?.slice(0, 10) ?? today() }) };
+      });
+      openPositions(await this.adjusted(rows));                 // throws on a sale of more than was held
+      await this.ensureAsset(d, ticker);
+      d.txs = [...d.txs.filter((x) => x.ticker !== ticker), ...rows];
+      d.next_id += rows.length;
+      return { ok: true };
     });
   }
 

@@ -1,3 +1,4 @@
+import type { Tx } from "./local/portfolio";
 export type Holding = {
   ticker: string; name: string; kind: string | null; sector: string | null; industry: string | null;
   country: string | null; currency: string; shares: number; price: number; prev_close: number | null;
@@ -270,6 +271,7 @@ export type InsidersCompany = {
 export type Trade = {
   id: number; ticker: string; side: "buy" | "sell"; shares: number; price: number; fee: number;
   date: string; cost_known: number; source: string; note: string | null;
+  created_at?: string;        // the day a typed holding was entered
   split_factor?: number;      // above 1 (or below, for a reverse split): a later stock split applies; totals count shares x factor
 };
 export type Quote = { ticker: string; price: number; prev_close: number | null; currency: string; change_pct: number | null };
@@ -398,6 +400,8 @@ export interface Backend {
   deleteHolding(t: string): Promise<unknown>;
   trades(t?: string): Promise<Trade[]>;
   addTrade(t: Record<string, unknown>): Promise<{ id: number }>;
+  /** All of one stock's trades replaced in one step (an import), or nothing changed. */
+  replaceTrades(ticker: string, txs: Tx[]): Promise<unknown>;
   deleteTrade(id: number): Promise<unknown>;
   setCash(currency: string, amount: number): Promise<unknown>;
   lookup(q: string): Promise<LookupHit[]>;
@@ -504,6 +508,9 @@ export class ServerBackend implements Backend {
   setHolding = (h: Record<string, unknown>) => this.req("POST", "/api/holdings", h);
   deleteHolding = (t: string) => this.req("DELETE", `/api/holdings/${encodeURIComponent(t)}`);
   trades = (t?: string) => this.req<Trade[]>("GET", `/api/transactions${t ? `?ticker=${encodeURIComponent(t)}` : ""}`);
+  replaceTrades = (ticker: string, txs: Tx[]) => this.req("PUT", `/api/holdings/${encodeURIComponent(ticker)}/trades`, { trades: txs.map((t) => ({
+    side: t.side, shares: t.shares, price: t.price, fee: t.fee ?? 0, date: t.date.slice(0, 10), cost_known: !!(t.cost_known ?? 1), source: t.source || "trade",
+    note: t.note ?? null, created_at: t.created_at?.slice(0, 10) ?? null })) });
   addTrade = (t: Record<string, unknown>) => this.req<{ id: number }>("POST", "/api/transactions", t);
   deleteTrade = (id: number) => this.req("DELETE", `/api/transactions/${id}`);
   setCash = (currency: string, amount: number) => this.req("PUT", "/api/cash", { currency, amount });
@@ -577,6 +584,7 @@ export const api: Omit<Backend, "kind"> = {
   deleteHolding: (t) => active.deleteHolding(t),
   trades: (t) => active.trades(t),
   addTrade: (t) => active.addTrade(t),
+  replaceTrades: (t, txs) => active.replaceTrades(t, txs),
   deleteTrade: (id) => active.deleteTrade(id),
   setCash: (c, a) => active.setCash(c, a),
   lookup: (q) => active.lookup(q),

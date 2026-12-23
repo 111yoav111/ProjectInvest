@@ -81,7 +81,8 @@ def build_positions(txs: list[dict]) -> dict[str, Position]:
             p.shares += t["shares"]
             p.cost += t["shares"] * t["price"] + t["fee"]
         else:
-            if t["shares"] > p.shares + EPS:
+            tol = max(EPS, 1e-12 * t["shares"])      # tens of millions of a coin leave a rounding rest: "sell all" is still all
+            if t["shares"] > p.shares + tol:
                 raise SellBeyondHolding(t["ticker"], f"{t['ticker']}: selling {t['shares']} but only {p.shares:g} held on {t['date']}")
             avg = p.cost / p.shares if p.shares > EPS else 0.0
             profit = t["shares"] * (t["price"] - avg) - t["fee"]
@@ -89,8 +90,8 @@ def build_positions(txs: list[dict]) -> dict[str, Position]:
             p.sales.append({"date": t["date"], "shares": t["shares"], "profit": profit if p.cost_known else None})
             p.cost -= avg * t["shares"]
             p.shares -= t["shares"]
-            if p.shares < EPS:
-                p.shares, p.cost = 0.0, 0.0
+            if p.shares < tol:                       # sold out: a later buy starts with its own price
+                p.shares, p.cost, p.cost_known = 0.0, 0.0, True
     return pos
 
 
@@ -283,6 +284,28 @@ class Portfolio:
             c.execute("INSERT INTO transactions(ticker,side,shares,price,fee,date,cost_known,source,created_at)"
                       " VALUES(?, 'buy', ?, ?, 0, ?, ?, ?, ?)", (ticker, shares, price, _date(date), int(known), source,
                                                               dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+
+    def replace_trades(self, ticker: str, trades: list[dict]) -> int:
+        """All of one stock's trades replaced in one step (an import from a backup or another device): checked first, so a
+        refused import leaves what was there. Trades as entered; a typed holding keeps the day it was typed (`created_at`)."""
+        ticker = ticker.strip().upper()
+        if not trades:
+            raise ValueError("no trades")
+        if not self.db.one("SELECT 1 FROM assets WHERE ticker=?", (ticker,)):
+            ticker = self.validate_ticker(ticker)           # a new stock needs its price source once (for its currency)
+            self.ensure_asset(ticker)
+        now = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        rows = [{"id": 10**12 + i, "ticker": ticker, "side": t["side"], "shares": t["shares"], "price": t["price"], "fee": t.get("fee") or 0.0,
+                 "date": _date(t["date"]), "cost_known": int(t.get("cost_known", True)), "source": t.get("source") or "trade",
+                 "note": t.get("note"), "created_at": t.get("created_at") or now} for i, t in enumerate(trades)]
+
+        def write(c) -> int:
+            c.execute("DELETE FROM transactions WHERE ticker=?", (ticker,))
+            cols = ("ticker", "side", "shares", "price", "fee", "date", "cost_known", "source", "note", "created_at")
+            c.executemany(f"INSERT INTO transactions({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
+                          [tuple(r[k] for k in cols) for r in rows])
+            return len(rows)
+        return self._checked(ticker, lambda _: rows, write)
 
     def delete_holding(self, ticker: str) -> int:
         with self.db.tx() as c:
@@ -933,5 +956,10 @@ def _group(holdings: list[dict], key: str, cash_total: float) -> list[dict]:
 def _date(d: Optional[str]) -> str:
     if not d:
         return dt.date.today().isoformat()
-    return dt.date.fromisoformat(d).isoformat()
+    day = dt.date.fromisoformat(d)
+    # A mistyped year (0202, 2062) would apply every split there ever was, or count shares not bought yet. One day ahead is
+    # allowed: the server's clock can be behind the user's day (Docker runs in UTC).
+    if day.year < 1900 or day > dt.date.today() + dt.timedelta(days=1):
+        raise ValueError(f"The date {day.isoformat()} is not possible: check the year.")
+    return day.isoformat()
 

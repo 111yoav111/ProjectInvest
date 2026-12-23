@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api, type Holding, type LookupHit, type Snapshot, type Trade } from "../api";
-import { paidPrice, shares } from "../format";
+import { localDay, paidPrice, shares } from "../format";
 import { parseNumber } from "../importer";
 import { priceCheck } from "../priceCheck";
 
@@ -303,7 +303,7 @@ export function HoldingModal({ base, edit, onClose, onSaved }: {
             {hint.fix != null && <> <button type="button" className="btn sm" onClick={() => useFix(hint.fix!)}>Use {+hint.fix.toFixed(4)} per share</button></>}
           </div>
         )}
-        <div className="field"><label htmlFor={`${f}-date`}>{mode === "trade" ? "Date" : "Bought on"} (optional, default today)</label><input id={`${f}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+        <div className="field"><label htmlFor={`${f}-date`}>{mode === "trade" ? "Date" : "Bought on"} (optional, default today)</label><input id={`${f}-date`} type="date" min="1900-01-01" max={localDay()} value={date} onChange={(e) => setDate(e.target.value)} /></div>
         <div className="modal-foot">
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button>

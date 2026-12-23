@@ -134,14 +134,13 @@ describe("import never turns numbers into the wrong thing (review findings)", ()
 describe("backups keep the whole trade history (review findings)", () => {
   const tx = (id: number, ticker: string, side: "buy" | "sell", shares: number, price: number, date: string, cost_known: 0 | 1 = 1) =>
     ({ id, ticker, side, shares, price, fee: id === 1 ? 2 : 0, date, cost_known, source: cost_known ? "trade" as const : "shares" as const, note: null });
-  /** Records the calls the import makes, like the server would receive them. */
-  function sink(failOn?: string) {
+  /** Records what the import sends, like the server would receive it. */
+  function sink(refuse?: string) {
     const calls: string[] = [];
-    const b: TradeSink = {
-      setHolding: async (h) => { calls.push(`hold ${h.ticker} ${h.shares} ${h.avg_cost ?? "-"} ${h.date}`); },
-      addTrade: async (t) => { if (t.date === failOn) throw new Error("refused"); calls.push(`${t.side} ${t.ticker} ${t.shares}@${t.price} fee ${t.fee} ${t.date}`); return { id: calls.length }; },
-      deleteHolding: async (t) => { calls.push(`delete ${t}`); },
-    };
+    const b: TradeSink = { replaceTrades: async (t, txs) => {
+      if (t === refuse) throw new Error("refused");
+      calls.push(`${t}: ${txs.map((x) => `${x.source} ${x.side} ${x.shares}@${x.price} fee ${x.fee} ${x.date}${x.cost_known ? "" : " no price"}`).join(", ")}`);
+    } };
     return { b, calls };
   }
   const backup = { v: 1, next_id: 6, cash: {}, watchlist: [], txs: [
@@ -153,21 +152,19 @@ describe("backups keep the whole trade history (review findings)", () => {
     const p = parseImport(JSON.stringify(backup));
     expect(p.rows.map((r) => [r.ticker, r.shares, r.txs?.map((t) => t.id)])).toEqual([["OLD", 0, [3, 4]], ["AAPL", 6, [1, 2]], ["NVDA", 1, [5]]]);
   });
-  it("imports trade by trade in date order (fees, sells and unknown buy prices kept)", async () => {
+  it("each stock goes in one step, in date order (fees, sells and typed holdings kept)", async () => {
     const rows = parseImport(JSON.stringify(backup)).rows;
     const { b, calls } = sink();
     for (const r of rows) await importTrades(b, r.ticker, r.txs!);
     expect(calls).toEqual([
-      "delete OLD", "buy OLD 5@20 fee 0 2024-01-02", "sell OLD 5@30 fee 0 2024-05-02",
-      "delete AAPL", "buy AAPL 10@100 fee 2 2025-01-02", "sell AAPL 4@150 fee 0 2025-06-02",
-      "hold NVDA 1 - 2025-02-02",
+      "OLD: trade buy 5@20 fee 0 2024-01-02, trade sell 5@30 fee 0 2024-05-02",
+      "AAPL: trade buy 10@100 fee 2 2025-01-02, trade sell 4@150 fee 0 2025-06-02",
+      "NVDA: shares buy 1@90 fee 0 2025-02-02 no price",
     ]);
   });
-  it("a refused trade leaves no half history and says which trade", async () => {
+  it("a refused import says that nothing was changed", async () => {
     const aapl = parseImport(JSON.stringify(backup)).rows.find((r) => r.ticker === "AAPL")!;
-    const { b, calls } = sink("2025-06-02");
-    await expect(importTrades(b, "AAPL", aapl.txs!)).rejects.toThrow(/sell on 2025-06-02; AAPL was not imported/);
-    expect(calls.at(-1)).toBe("delete AAPL");
+    await expect(importTrades(sink("AAPL").b, "AAPL", aapl.txs!)).rejects.toThrow(/refused \(AAPL was not imported; what you had is unchanged\)/);
   });
   it("a backup with one broken stock still imports the others", () => {
     const p = parseImport(JSON.stringify({ ...backup, txs: [...backup.txs, tx(6, "BAD", "sell", 1, 1, "2025-01-01")] }));
