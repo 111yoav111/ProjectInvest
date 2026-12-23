@@ -4,7 +4,7 @@ import { memo, useEffect, useId, useMemo, useState } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api, getBackend, ServerBackend, STOCK_RANGES, type PriceAlert, type ChartMark, type ChartMarks, type Holding, type StockCalendar, type StockDetail, type StockInsiders, type StockSeries, type ThesisCheck, type ThesisCondition, type ThesisInfo } from "../api";
 import { confirmDeleteHolding, HoldingModal, Modal, TradesModal } from "../components/Modals";
-import { axisDate, localDay, money, paidPrice, pct, price, seriesChange, SESSION_NAME, shares, signedMoney, signedPrice, tipDate, tone, shortDay } from "../format";
+import { axisDate, localDay, money, paidPrice, pct, price, seriesChange, SESSION_NAME, shares, signedMoney, signedPrice, tipDate, tone, shortDay, withPrice } from "../format";
 import { RangePicker } from "../components/RangePicker";
 import { LevelsForm, LevelsText } from "../components/PriceLevels";
 import { FamousFunds } from "../components/FamousFunds";
@@ -18,8 +18,8 @@ const STATE = { open: "Market open", pre: "Pre-market", post: "After hours", nig
 export const timeOf = (t: number | null | undefined) =>
   t ? new Date(t * 1000).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
 
-export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onTiming }: {
-  ticker: string; holding: Holding | null; base: string;
+export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onTiming, poll = 0 }: {
+  ticker: string; holding: Holding | null; base: string; poll?: number;      // poll: counts the portfolio's refreshes
   onBack: () => void; onChanged: () => void; onAsk?: (question: string) => void; onTiming?: (ticker: string) => void;
 }) {
   const [d, setD] = useState<StockDetail | null>(null);
@@ -87,6 +87,14 @@ export function StockPage({ ticker, holding, base, onBack, onChanged, onAsk, onT
     api.stockSeries(ticker, range).then((x) => alive && setSeries(x)).catch((e) => alive && setSerr((e as Error).message));
     return () => { alive = false; };
   }, [ticker, range]);
+
+  // A stock not held is not in the portfolio's refresh: its price is asked for on the same beat (one small request).
+  useEffect(() => {
+    if (!poll || holding || document.hidden) return;
+    let alive = true;
+    api.livePrices!([ticker]).then((r) => { if (alive) setD((x) => (x?.quote ? { ...x, quote: withPrice(x.quote, r[ticker]?.price) } : x)); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [poll]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Prefer the live quote from the portfolio (same refresh cycle as the dashboard).
   const q = holding

@@ -7,6 +7,7 @@ import { Hint } from "../components/Hint";
 import { FAMOUS_INVESTORS, famousByCik, filerMatches, findInvestors, type Famous } from "../famousInvestors";
 import { extLink } from "../safe";
 import { num, shortDay } from "../format";
+import { onShown } from "../onShown";
 
 const short = (x: number, unit: string) => `$${x >= 100 ? Math.round(x) : x.toFixed(1).replace(/\.0$/, "")}${unit}`;
 const money = (v: number | null | undefined) => {
@@ -41,13 +42,15 @@ export function Whales({ onCompany }: { onCompany: (t: string) => void }) {
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let alive = true, timer = 0;
-    const tick = () => api.insidersWhales!().then((r) => {
+    const tick = () => document.hidden ? undefined : api.insidersWhales!().then((r) => {
       if (!alive) return;
       setD(r); setErr(null);
+      window.clearTimeout(timer);
       timer = window.setTimeout(tick, r.partial ? 4000 : 120000);        // filling in: often; then every 2 minutes
     }).catch((e) => { if (alive) { setErr((e as Error).message); timer = window.setTimeout(tick, 30000); } });
     tick();
-    return () => { alive = false; window.clearTimeout(timer); };
+    const stop = onShown(() => { if (alive) { window.clearTimeout(timer); timer = window.setTimeout(tick, 0); } });
+    return () => { alive = false; window.clearTimeout(timer); stop(); };
   }, [retry]);
   const rows = useMemo(() => (d?.rows ?? []).filter((r) =>
     (only === "all" || (only === "stake" ? r.kind === "stake" : r.side === only))

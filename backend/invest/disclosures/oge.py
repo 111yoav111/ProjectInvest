@@ -168,8 +168,8 @@ def stream(feed, days: int = 400) -> None:
     about a second and reading starts at once. The full list (about 50 requests) is fetched alongside: it
     adds the reports that are only released on request, and any posted report the short searches missed."""
     with _lock:
-        for q in ("Transaction", "278T", "278-T"):
-            _index.pop(q, None)                    # a refresh asks OGE for the lists again
+        for q in ("278T", "278-T"):
+            _index.pop(q, None)                    # a refresh asks OGE for the short lists again (the full one is kept TTL)
     since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - days * 86400))
     quick = {f["url"]: f for q in ("278T", "278-T") for f in index(q) if f["direct"] and f["filed"] >= since}
     direct = sorted(quick.values(), key=lambda f: f["filed"], reverse=True)

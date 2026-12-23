@@ -301,7 +301,7 @@ export default function App() {
       ) : route.chart ? (
         <ChartPage key={route.chart} ticker={route.chart} holding={snap.holdings.find((h) => h.ticker === route.chart) ?? null} holdings={snap.holdings} onBack={back} onAsk={phone ? undefined : ask} />
       ) : route.stock ? (
-        <StockPage key={route.stock} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
+        <StockPage key={route.stock} poll={polls} ticker={route.stock} holding={snap.holdings.find((h) => h.ticker === route.stock) ?? null}
                    base={snap.base_currency} onBack={back} onChanged={reload} onAsk={phone ? undefined : ask} onTiming={openTiming} />
       ) : tab === "portfolio" ? (
         <Dashboard snap={snap} settings={settings} tick={tick} onReload={reload} onSettings={patchSettings} onOpenStock={openStock} onOpenSector={openSector} onOpenCalendar={openCalendar}

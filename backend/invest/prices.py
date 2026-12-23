@@ -636,6 +636,7 @@ class QuoteCache:
         self.ttl = ttl
         self.night = night          # optional night-session prices (alpaca.Night): asked only when Yahoo has none
         self._q: dict[str, Quote] = {}
+        self._asked: dict[str, float] = {}          # when its last good fetch began (fetched_at: when the answer came)
         self._miss: dict[str, float] = {}           # a symbol whose last fetch failed -> not asked again before this time
         self._lock = threading.Lock()
         self._inflight: dict[str, threading.Event] = {}               # ticker -> set when its fetch has ended
@@ -652,7 +653,7 @@ class QuoteCache:
         tickers = list(dict.fromkeys(tickers))
         now = time.time()
         with self._lock:
-            need = [t for t in tickers if force or ((t not in self._q or now - self._q[t].fetched_at > self.ttl)
+            need = [t for t in tickers if force or ((t not in self._q or now - self._asked.get(t, 0.0) >= self.ttl - 1.0)
                                                     and (retry or now >= self._miss.get(t, 0.0)))]
             waits = {id(e): e for e in (self._inflight.get(t) for t in need) if e is not None}
             mine = [t for t in need if t not in self._inflight]
@@ -664,6 +665,7 @@ class QuoteCache:
                 fresh = self._fetch(mine)
                 with self._lock:
                     self._q.update(fresh)
+                    self._asked.update(dict.fromkeys(fresh, now))      # the page asks every `ttl`: counted from the start, every time is due
                     errs = getattr(self.provider, "errors", None) or {}
                     for t in mine:
                         if t in fresh:
