@@ -232,7 +232,7 @@ function ExtMovers({ snap, onOpen }: { snap: Snapshot; onOpen?: (t: string) => v
           </button>
         ))}
         {phoneUi() && quiet.length > 0 && <p className="muted small ext-quiet">No {label.toLowerCase()} trades yet: {quiet.map((h, i) => (
-          <span key={h.ticker}>{i ? ", " : ""}<button type="button" className="link" onClick={() => onOpen?.(h.ticker)}>{h.ticker}</button></span>))}</p>}
+          <span key={h.ticker} style={{ whiteSpace: "nowrap" }}><button type="button" className="link" onClick={() => onOpen?.(h.ticker)}>{h.ticker}</button>{i < quiet.length - 1 ? ", " : ""} </span>))}</p>}
         {!phoneUi() && quiet.map((h) => (
           <button key={h.ticker} className="mover quiet" onClick={() => onOpen?.(h.ticker)}>
             <span className="tk">{h.ticker}</span>
