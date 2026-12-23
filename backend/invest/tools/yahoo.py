@@ -380,25 +380,37 @@ def _closes_2y(tickers: list[str]) -> pd.DataFrame:
     return df
 
 
+def months_back(px: pd.Series, months: int) -> Optional[int]:
+    """Where "`months` ago" is in daily closes: the last close on or before that calendar day (not a count of bars: Tel Aviv
+    trades other days, crypto all seven). None when the history starts later (a week's slack). The phone's monthsBack."""
+    day = pd.Timestamp(px.index[-1]).normalize() - pd.DateOffset(months=months)
+    n = int((px.index.normalize() <= day).sum())
+    if n:
+        return n - 1
+    return 0 if px.index[0].normalize() - day <= pd.Timedelta(days=7) else None
+
+
 def price_metrics(px: pd.Series, bench: Optional[pd.Series] = None) -> dict:
     if len(px) < 30:
         return {"error": "not enough price history"}
     last = px.iloc[-1]
 
-    def ret(n):
-        return pct(last / px.iloc[-n - 1] - 1) if len(px) > n else None
+    def ret(months):
+        p = months_back(px, months)
+        return pct(last / px.iloc[p] - 1) if p is not None else None
 
     hi = px.iloc[-252:].max()
     d = {
-        "last": r(last), "ret_pct": {"1w": ret(5), "1m": ret(21), "3m": ret(63), "6m": ret(126), "1y": ret(252)},
+        "last": r(last), "ret_pct": {"1w": pct(last / px.iloc[-6] - 1), "1m": ret(1), "3m": ret(3), "6m": ret(6), "1y": ret(12)},
         "off_52w_high_pct": pct(last / hi - 1), "vs_200d_avg_pct": pct(last / px.iloc[-200:].mean() - 1) if len(px) >= 200 else None,
         "rsi14": r(rsi(px), 0), "volatility_ann_pct": pct(px.pct_change().iloc[-63:].std() * (252 ** 0.5)),
         "max_drawdown_1y_pct": pct((px.iloc[-252:] / px.iloc[-252:].cummax() - 1).min()),
     }
-    if bench is not None and len(bench) > 252 and len(px) > 252:    # b is put on px's (maybe shorter) dates
+    y = months_back(px, 12)
+    if bench is not None and len(bench) > 252 and y is not None:    # b is put on px's (maybe shorter) dates
         b = bench.reindex(px.index).ffill()
-        if pd.notna(b.iloc[-253]) and b.iloc[-253]:                       # bench may start later (NaN)
-            d["vs_market_1y_pct"] = r((ret(252) or 0) - pct(b.iloc[-1] / b.iloc[-253] - 1), 1)
+        if pd.notna(b.iloc[y]) and b.iloc[y]:                       # bench may start later (NaN)
+            d["vs_market_1y_pct"] = r((ret(12) or 0) - pct(b.iloc[-1] / b.iloc[y] - 1), 1)
     return d
 
 

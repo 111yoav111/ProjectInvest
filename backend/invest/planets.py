@@ -401,7 +401,9 @@ def score(q: dict, mom: Optional[float], median_mom: Optional[float], scan: Opti
         parts.append({"k": "momentum", "w": 1, "s": _clip(rel / 0.3),
                       "text": f"12-month return {_pct(mom)} (this planet's median {_pct(median_mom)})"})
     ttm, fwd = _num(q.get("epsTrailingTwelveMonths")), _num(q.get("epsForward"))
-    if ttm is not None and fwd is not None:
+    # Tel Aviv: the past year's EPS comes in shekels and the forecast in the currency the company reports in (Teva: dollars)
+    mixed = q.get("currency") == "ILA" and q.get("financialCurrency") not in (None, "ILS")
+    if ttm is not None and fwd is not None and not mixed:
         if ttm > 0:
             g = fwd / ttm - 1
             parts.append({"k": "outlook", "w": 1, "s": _clip(g / 0.25), "text": f"Next-year EPS forecast {_pct(g)} vs the last 12 months"})

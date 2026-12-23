@@ -27,7 +27,7 @@ def test_when_it_runs(db):
     assert not preopen.due(s, {}, MON.replace(hour=9, minute=31))          # the market is open: too late
     assert not preopen.due(s, {}, MON - dt.timedelta(days=2))              # Saturday
     assert not preopen.due(s, {"preopen_done": "2026-11-30"}, MON)
-    assert preopen.last_close_before(MON) == dt.datetime(2026, 11, 27, 16, 0, tzinfo=NY)   # Friday's close
+    assert preopen.last_close_before(MON) == dt.datetime(2026, 11, 27, 13, 0, tzinfo=NY)   # Friday's close: 13:00, the day after Thanksgiving
     with pytest.raises(ValueError):
         update_settings(db, {"scans": {"preopen": {"time": "10:00"}}})
 
@@ -47,7 +47,7 @@ def _checks(monkeypatch, quotes=None, filings=None, earnings=(), analyst=None, n
 def test_a_quiet_morning_is_one_line(db, monkeypatch):
     _checks(monkeypatch, quotes={"AAPL": {"currency": "USD", "extended": {"session": "pre-market", "price": 201.0, "change_vs_close_pct": 0.4}}})
     ch = preopen.changes(db, get_settings(db), now=MON, holdings=HELD)
-    assert ch["quiet"] and ch["since"] == "2026-11-27 16:00 ET" and not ch["since_last_brief"]
+    assert ch["quiet"] and ch["since"] == "2026-11-27 13:00 ET" and not ch["since_last_brief"]
     title, body = preopen.report_body(ch)
     assert title == "Pre-open: quiet" and body["sections"] == [] and "\n" not in body["summary"]
     assert "3 holdings" in body["summary"] and "AAPL +0.4%" in body["summary"]

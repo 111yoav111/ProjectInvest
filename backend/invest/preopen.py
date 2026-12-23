@@ -32,12 +32,13 @@ def _ny(t: Optional[float] = None) -> dt.datetime:
 
 
 def last_close_before(now: dt.datetime) -> dt.datetime:
-    """16:00 New York on the weekday before `now` (the first brief looks back to the last close)."""
+    """The last US close before today (the first brief looks back to it): 16:00 New York, 13:00 on a short day."""
+    from .us_calendar import early_close, trading_day
     from zoneinfo import ZoneInfo
     d = now.astimezone(ZoneInfo(NY)).date() - dt.timedelta(days=1)
-    while d.weekday() >= 5:
+    while not trading_day(d):
         d -= dt.timedelta(days=1)
-    return dt.datetime.combine(d, dt.time(16, 0), ZoneInfo(NY))
+    return dt.datetime.combine(d, dt.time(13 if early_close(d) else 16, 0), ZoneInfo(NY))
 
 
 # ------------------------------------------------------------------ the four checks (each one replaceable in tests)

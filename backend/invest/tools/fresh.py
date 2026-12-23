@@ -57,12 +57,17 @@ def _ny(ts: Optional[float] = None) -> dt.datetime:
 
 def now() -> dict:
     from ..prices import us_market_state
+    from ..us_calendar import early_close, trading_day
     n = _ny()
+    d = n.date()
+    note = ("US exchanges are closed today for a holiday." if d.weekday() < 5 and not trading_day(d)
+            else "US exchanges close early today: 13:00 New York." if early_close(d) else None)
     state = us_market_state()
     return {"today": n.date().isoformat(), "weekday": n.strftime("%A"), "time_new_york": n.strftime("%H:%M"),
             "time_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M"),
             "us_market": state, "us_market_text": STATE_TEXT[state],
-            "note": "Exchange holidays are not known here: if prices look frozen on a weekday, check the web."}
+            **({"holiday": note} if note else {}),
+            "note": "US holidays and early closes are counted; other countries' and one-off closures are not: if prices look frozen, check the web."}
 
 
 def _trade_time(ticker: str) -> Optional[float]:

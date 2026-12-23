@@ -168,6 +168,28 @@ def confirm_quote(price: Optional[float], prev: Optional[float], third: Optional
     return price, None
 
 
+def _exchange_days(ts: list, tz: Optional[str], off: float) -> pd.DatetimeIndex:
+    """Each bar's day on its exchange's own calendar. By the time zone, not today's UTC offset: in winter that offset put
+    every summer bar of an exchange that opens its day at midnight (currencies) one day early."""
+    utc = pd.to_datetime(ts, unit="s", utc=True)
+    try:
+        if tz:
+            return utc.tz_convert(tz).tz_localize(None).normalize()
+    except Exception:
+        log.debug("unknown time zone %s", tz)
+    return (utc.tz_localize(None) + pd.Timedelta(seconds=off)).normalize()
+
+
+def dividend_units(rate: Optional[float], last: Optional[float], yield_pct: Optional[float], raw_price: Optional[float],
+                   div: float) -> tuple[Optional[float], Optional[float]]:
+    """A yearly dividend and the last payment in the major unit. For most stocks quoted in pence, agorot or cents Yahoo
+    already gives them in pounds, shekels or rand (BP.L, LUMI.TA, NPN.JO): divided only when the yield says they are in the
+    price's own small unit. Same rule on the phone (dividendUnits)."""
+    if div != 1 and rate and yield_pct and raw_price and 1 / 1.5 <= rate / raw_price * 100 / yield_pct <= 1.5:
+        return rate / div, last / div if last else last
+    return rate, last
+
+
 def confirm_yield(yield_pct: Optional[float], rate: Optional[float], price: Optional[float]) -> Optional[float]:
     """A dividend yield (percent) double-checked against the yearly dividend over the price (same units). Yahoo's own
     yield is kept when the two agree within 1.5x; one 100x off is a fraction given as a percent, or a units mix-up;
@@ -226,10 +248,10 @@ def _direct_closes(t: str, start: str) -> Optional[pd.Series]:
         return None
     closes = ((res.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
     ts = res.get("timestamp") or []
-    off = (res.get("meta") or {}).get("gmtoffset") or 0
+    m = res.get("meta") or {}
     if (res.get("meta") or {}).get("currency"):     # the units of these closes, from the same answer (no extra lookup)
         YFinanceProvider._cur_cache.setdefault(t, res["meta"]["currency"])
-    s = pd.Series(closes, index=pd.to_datetime([x + off for x in ts], unit="s").normalize(), dtype="float64").dropna()
+    s = pd.Series(closes, index=_exchange_days(ts, m.get("exchangeTimezoneName"), m.get("gmtoffset") or 0), dtype="float64").dropna()
     s = s[~s.index.duplicated(keep="last")]
     return s[s.index >= pd.Timestamp(start)]
 
@@ -580,16 +602,7 @@ def us_extended_eligible(t: str) -> bool:
     return "." not in t and "=" not in t and "^" not in t and not t.endswith(("-USD", "-EUR", "-GBP"))
 
 
-def session_at(t: pd.Timestamp) -> str:
-    """The US session at New York time `t` (exchange holidays read as normal days):
-    night 21:00-04:00 (Sunday to Thursday evenings: Nasdaq and NYSE Arca since 2026-12-06; thin trading),
-    pre 04:00-09:30, open 09:30-16:00, post 16:00-20:00 (Monday to Friday), closed otherwise (20:00-21:00, weekends)."""
-    m, d = t.hour * 60 + t.minute, t.weekday()           # Monday = 0
-    if m >= 1260:                                        # from 21:00: the next weekday's night session
-        return "night" if d in (6, 0, 1, 2, 3) else "closed"
-    if d >= 5:
-        return "closed"
-    return "night" if m < 240 else "pre" if m < 570 else "open" if m < 960 else "post" if m < 1200 else "closed"
+from .us_calendar import session_at  # noqa: E402,F401  (with the exchange's holidays and early closes)
 
 
 def us_market_state(now: Optional[pd.Timestamp] = None) -> str:

@@ -12,6 +12,9 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+from .prices import normalize_currency
+from .tools.yahoo import months_back
+
 from . import config
 
 
@@ -36,12 +39,13 @@ def member_stats(px: pd.Series) -> dict:
                 "ret_1y": None, "volatility": None}
     last = float(px.iloc[-1])
 
-    def back(n):
-        return _f(last / px.iloc[-1 - n] - 1) if len(px) > n else None
+    def back(months):
+        p = months_back(px, months)
+        return _f(last / px.iloc[p] - 1) if p is not None else None
 
     r = np.log(px / px.shift(1)).dropna().iloc[-63:]
-    return {"price": last, "change_pct": back(1), "ret_1m": back(21), "ret_3m": back(63),
-            "ret_1y": back(252) if len(px) > 252 else None,
+    return {"price": last, "change_pct": _f(last / px.iloc[-2] - 1), "ret_1m": back(1), "ret_3m": back(3),
+            "ret_1y": back(12),
             "volatility": _f(r.std() * math.sqrt(252)) if len(r) > 10 else None}
 
 
@@ -61,7 +65,7 @@ def detail(name: str, quotes, extra: Optional[list[str]] = None) -> dict:
     def download() -> pd.DataFrame:
         if not want:
             return pd.DataFrame()
-        got = yf.download(want, period="13mo", auto_adjust=True, progress=False, threads=True)["Close"]
+        got = yf.download(want, period="13mo", auto_adjust=False, progress=False, threads=True)["Close"]
         return got.to_frame(want[0]) if isinstance(got, pd.Series) else got
 
     def info_or_empty(tk: str) -> dict:
@@ -94,7 +98,8 @@ def detail(name: str, quotes, extra: Optional[list[str]] = None) -> dict:
             continue
         s = member_stats(closes[tk])
         info = f_info[tk].result()
-        members.append({"ticker": tk, "name": (info.get("shortName") or tk), "currency": info.get("currency") or "USD",
+        cur, s["price"] = normalize_currency(info.get("currency") or "USD", s["price"])       # pence and agorot as pounds and shekels
+        members.append({"ticker": tk, "name": (info.get("shortName") or tk), "currency": cur,
                         **{k: s[k] for k in ("price", "change_pct", "ret_3m", "ret_1y", "volatility")}})
     b = member_stats(closes[bench]) if cfg and bench in closes else None
     etf_detail = f_etf.result()

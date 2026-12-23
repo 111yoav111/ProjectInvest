@@ -110,9 +110,9 @@ def test_sector_member_stats():
     import numpy as np
     import pandas as pd
     from invest.sector import member_stats
-    px = pd.Series(np.linspace(100, 200, 300))
+    px = pd.Series(np.linspace(100, 200, 300), index=pd.bdate_range(end="2026-11-20", periods=300))
     s = member_stats(px)
-    assert abs(s["ret_1y"] - (200 / px.iloc[-253] - 1)) < 1e-9 and s["change_pct"] > 0 and s["volatility"] is not None
+    assert abs(s["ret_1y"] - (200 / px[pd.Timestamp("2025-11-20")] - 1)) < 1e-9 and s["change_pct"] > 0 and s["volatility"] is not None
     assert member_stats(pd.Series([5.0]))["change_pct"] is None
 
 

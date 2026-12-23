@@ -514,7 +514,7 @@ describe("stock calendar", () => {
     const c = parseCalendar("X.L", {
       calendarEvents: { earnings: { earningsDate: [at("2020-04-20"), at("2020-07-30")] }, exDividendDate: at("2020-05-08"), dividendDate: at("2020-05-20") },
       summaryDetail: { dividendRate: { raw: 120 }, dividendYield: { raw: 0.0312 } },
-      defaultKeyStatistics: { lastDividendValue: { raw: 30 }, lastDividendDate: at("2020-02-10") }, price: { currency: "GBp" },
+      defaultKeyStatistics: { lastDividendValue: { raw: 30 }, lastDividendDate: at("2020-02-10") }, price: { currency: "GBp", regularMarketPrice: { raw: 3846 } },
     }, today);
     expect(c.earnings).toEqual({ next: "2020-07-30", in_days: 90, last: null });
     expect(c.dividends?.rate).toBeCloseTo(1.2, 9);

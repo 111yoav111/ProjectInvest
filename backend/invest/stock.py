@@ -12,7 +12,8 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from .prices import confirm_pe, confirm_yield, normalize_currency, one_currency, unit_fix, us_extended_eligible, us_market_state
+from .prices import confirm_pe, confirm_yield, dividend_units, normalize_currency, one_currency, unit_fix, us_extended_eligible, us_market_state
+from .us_calendar import early_close
 
 log = logging.getLogger("invest.stock")
 
@@ -90,7 +91,7 @@ def detail(ticker: str, quotes) -> dict:
     # a company: a fund has none, and Yahoo's refusal (404) would make yfinance renew its session under the other
     # requests still running.
     ex = ThreadPoolExecutor(3)
-    f_hist = ex.submit(lambda: yf.Ticker(ticker).history(period="2y", auto_adjust=True))
+    f_hist = ex.submit(lambda: yf.Ticker(ticker).history(period="2y", auto_adjust=False))    # price only, as on the phone
     f_news = ex.submit(read_news)
     try:
         i = t.info or {}
@@ -162,7 +163,8 @@ def detail(ticker: str, quotes) -> dict:
                          "about": about[:500] + ("…" if len(about) > 500 else ""),
                          "rev_growth": _f(i.get("revenueGrowth")), "op_margin": _f(i.get("operatingMargins")),
                          "net_margin": _f(i.get("profitMargins")), "debt_to_equity": _f(i.get("debtToEquity")),
-                         "free_cash_flow": _big(i.get("freeCashflow"))},
+                         # in the company's own reporting currency: left out when that is not the one this page shows
+                         "free_cash_flow": _big(i.get("freeCashflow")) if i.get("financialCurrency") in (None, cur) else None},
         "analysts": {"n": i.get("numberOfAnalystOpinions"), "target_mean": target,
                      "upside_pct": (target / price - 1) if target and price else None,
                      "rating": i.get("recommendationKey"), **mix},
@@ -279,7 +281,7 @@ def series(ticker: str, rng: str) -> dict:
         if cut is not None and t_ < cut:
             continue
         p = {"t": t_, "p": c / div}
-        if mark and not 570 <= ts.hour * 60 + ts.minute < 960:
+        if mark and not 570 <= ts.hour * 60 + ts.minute < (780 if early_close(ts.date()) else 960):
             p["ext"] = True
         pts.append(p)
     prev = None
@@ -502,7 +504,8 @@ def calendar(ticker: str, today: Optional[dt.date] = None) -> dict:
     import yfinance as yf
     e = earnings(ticker, today)
     failed = bool(e.get("failed"))
-    past = [d for d in e["dates"] if d < today.isoformat()]
+    old = (today - dt.timedelta(days=400)).isoformat()                # older than that is not news about this company now
+    past = [d for d in e["dates"] if old < d < today.isoformat()]
     try:
         i = yf.Ticker(ticker).info or {}
     except Exception as ex:                      # the dividend part is optional
@@ -519,11 +522,13 @@ def calendar(ticker: str, today: Optional[dt.date] = None) -> dict:
             return None
     rate, yld, last_v = _f(i.get("dividendRate")), _f(i.get("dividendYield")), _f(i.get("lastDividendValue"))
     dividends = None
-    if rate or yld or last_v:
+    ex_day = max((d for d in (day("exDividendDate"), day("lastDividendDate")) if d), default=None)
+    if rate or yld or (last_v and (ex_day is None or ex_day > old)):           # a dividend stopped years ago is not one
         raw_price = _f(i.get("currentPrice") or i.get("regularMarketPrice") or i.get("previousClose"))
-        dividends = {"yield_pct": confirm_yield(yld, rate, raw_price), "rate": rate / div if rate else None, "ex_date": day("exDividendDate"),
+        rate_u, last_u = dividend_units(rate, last_v, yld, raw_price, div)
+        dividends = {"yield_pct": confirm_yield(yld, rate, raw_price), "rate": rate_u or None, "ex_date": day("exDividendDate"),
                      "pay_date": day("dividendDate"),
-                     "last": {"date": day("lastDividendDate"), "amount": last_v / div} if last_v else None}
+                     "last": {"date": day("lastDividendDate"), "amount": last_u} if last_u else None}
     out = {"ticker": ticker, "earnings": {"next": e["next"], "in_days": e["in_days"], "last": past[-1] if past else None},
            "dividends": dividends, **({"failed": True} if failed else {})}
     return _keep(_cal_cache, (ticker, today), out)
