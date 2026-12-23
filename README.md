@@ -31,7 +31,7 @@ Your portfolio is stored only on the phone.
 - **Alerts**: news, filings and big moves for your stocks, with quiet hours and the text hidden on the lock screen.
 - **Home-screen widget** and an optional weekly recap.
 
-<img src="docs/readme/phones-2.webp" alt="Timing on the phone, and this phone's settings" width="100%">
+<img src="docs/readme/phones-2.webp" alt="Timing on the phone, your holdings as a planet, and this phone's settings" width="100%">
 
 ## Install
 
