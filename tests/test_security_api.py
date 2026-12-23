@@ -159,11 +159,11 @@ def test_serve_needs_a_long_token_and_honest_client_addresses(monkeypatch, capsy
     assert cli.main(["serve", "--host", "0.0.0.0", "--token", "short"]) == 2
     assert "too short" in capsys.readouterr().err
     seen = {}
-    import uvicorn
-    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(kw))
+    monkeypatch.setattr(cli, "listen", lambda host, port: seen.update(bound=host))
+    monkeypatch.setattr(cli, "run_server", lambda app, sock, **kw: seen.update(kw) or 0)
     assert cli.main(["serve", "--host", "0.0.0.0", "--token", TOKEN]) == 0
     assert seen["host"] == "0.0.0.0" and seen["proxy_headers"] is False and seen["server_header"] is False
-    assert cli.main(["serve"]) == 0 and seen["host"] == "127.0.0.1"
+    assert cli.main(["serve"]) == 0 and seen["host"] == seen["bound"] == "127.0.0.1"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")

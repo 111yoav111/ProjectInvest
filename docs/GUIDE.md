@@ -553,7 +553,7 @@ python3 start.py --dev                     # Vite hot reload on :5173, API on :8
 Before pushing, run everything CI runs with one command:
 
 ```bash
-scripts/check.sh      # privacy check, all tests (also as if today were every weekday, a year end and a leap day), web build
+scripts/check.sh      # privacy check, all tests (also as if today were a Sunday, a year end and a leap day), web build
 ```
 
 On Windows, run it from Git Bash: `bash scripts/check.sh` (it finds `.venv\Scripts\python.exe`).
@@ -570,7 +570,7 @@ The rules every change follows:
   `git config core.hooksPath .githooks`. Never skip it with `--no-verify`. CI runs the same script, and a
   failed run emails the owner.
 - **Tests run offline** with fake data, and never depend on today's date or weekday: the checks also run them as
-  if today were every weekday, a year end and a leap day (`INVEST_TEST_TODAY`).
+  if today were a Sunday, a year end and a leap day (`INVEST_TEST_TODAY`).
 - **Privacy.** No names, emails, usernames, real portfolio numbers, API keys, tokens or absolute local paths in
   the repo, commits or release notes (`scripts/privacy_check.py` enforces it). Private data lives in `data/`,
   which is git-ignored.

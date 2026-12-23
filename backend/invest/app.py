@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import alpaca, config
 from .chat import ChatRunner, status as chat_status
-from .db import DB
+from .db import DB, hold
 from .portfolio import Portfolio, SellBeyondHolding
 from .prices import PriceProvider, QuoteCache, YFinanceProvider
 from .reports import Reports
@@ -368,7 +368,10 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     async def lifespan(app: FastAPI):
         task = None
         from .tools.__main__ import UNATTENDED_KEY
-        db.set_json(UNATTENDED_KEY, None)      # a scheduled run's edit lock left by a crash ends when the server starts again
+        free = hold(db.run_file)               # None: another copy of the app is in a scheduled run, and its edit lock stays
+        if free:
+            db.set_json(UNATTENDED_KEY, None)  # a lock left by a crash ends when the server starts again
+            free.close()
         if background:
             from . import cleanup, scheduler
             task = asyncio.create_task(scheduler.loop(db, pf, runner))

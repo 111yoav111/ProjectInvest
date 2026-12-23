@@ -17,13 +17,18 @@ runs this file and its installed packages, for CI and developers who manage thei
 from __future__ import annotations
 
 import argparse
+import http.client
+import json
 import os
 import shutil
+import socket
 import stat
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 import webbrowser
 from pathlib import Path
 
@@ -89,17 +94,43 @@ def run(cmd: list[str], cwd: Path = ROOT, check: bool = True) -> int:
     return code
 
 
+def quiet(cmd: list[str]) -> bool:
+    """Runs a small check without showing its output: did it succeed?"""
+    try:
+        return subprocess.run(cmd, cwd=str(ROOT), stdin=subprocess.DEVNULL, capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+def has_pip(py: Path) -> bool:
+    return quiet([str(py), "-m", "pip", "--version"])
+
+
+def installed_here(py: Path) -> bool:
+    """Does this Python run THIS folder's app? After the folder was copied or renamed it still points at the old place."""
+    return quiet([str(py), "-c", "import os, sys, invest; sys.exit(not os.path.samefile(os.path.dirname(invest.__file__), sys.argv[1]))",
+                  str(ROOT / "backend" / "invest")])
+
+
+def make_venv(py: Path) -> None:
+    say("creating .venv")
+    base = os.environ.get("PYTHON") or sys.executable
+    # --clear: what an earlier try left there does not work (no pip), or its Python is gone (a link to nowhere)
+    if run([base, "-m", "venv", *(["--clear"] if os.path.lexists(py) else []), str(VENV)], check=False) != 0:
+        fail("Python could not create .venv (see above). On Ubuntu and Debian install its venv package first "
+             "(sudo apt install python3-venv), then run this again.")
+    (VENV / ".installed").unlink(missing_ok=True)
+
+
 def python_env() -> str:
     """The Python that runs the app: .venv's (created and filled when needed), or this one with INVEST_NO_VENV=1."""
     if os.environ.get("INVEST_NO_VENV") == "1":
         return sys.executable
     py = venv_python()
-    if not py.exists():
-        say("creating .venv")
-        base = os.environ.get("PYTHON") or sys.executable
-        run([base, "-m", "venv", str(VENV)])
     stamp = VENV / ".installed"
-    if any(newer(ROOT / m, stamp) for m in MANIFESTS):
+    if not py.exists() or (not stamp.exists() and not has_pip(py)):
+        make_venv(py)
+    if any(newer(ROOT / m, stamp) for m in MANIFESTS) or not installed_here(py):
         say("installing Python packages (the first time takes a few minutes)")
         run([str(py), "-m", "pip", "install", "-q", "--upgrade", "pip"])
         # The tested versions (constraints.txt, the ones CI passes with): a new release upstream cannot break the app.
@@ -126,9 +157,49 @@ def web(npm: str) -> None:
         say("installing web packages")
         run([npm, "ci", "--silent"], cwd=w)
     dist = w / "dist" / "index.html"
-    if newer(w / "src", dist) or newer(w / "index.html", dist) or newer(w / "public", dist):
+    # the packages and the build's own settings count too: an updated library must reach the built page
+    if any(newer(w / f, dist) for f in ("src", "index.html", "public", "package.json", "package-lock.json", "vite.config.ts", "tsconfig.json")):
         say("building the web app")
         run([npm, "run", "build", "--silent"], cwd=w)
+
+
+def ask_health(port: int) -> tuple[int, str] | None:
+    """(status, text) of what answers on this computer's port as a web server; None when nothing does."""
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))         # never through a proxy
+    try:
+        with direct.open(f"http://127.0.0.1:{port}/api/health", timeout=3) as r:
+            return r.status, r.read(2000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        with e:
+            return e.code, e.read(2000).decode("utf-8", "replace")
+    except (OSError, http.client.HTTPException):
+        return None
+
+
+def port_state(port: int) -> str:
+    """"free", "ours" (ProjectInvest already runs there) or "other" (another program has it)."""
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=2).close()
+    except OSError:
+        return "free"
+    code, text = ask_health(port) or (0, "")
+    try:
+        body = json.loads(text)
+    except ValueError:
+        body = None
+    if isinstance(body, dict) and ((code == 200 and body.get("ok") is True and "provider" in body)
+                                   or (code == 401 and "access token" in str(body.get("detail")))):    # INVEST_API_TOKEN is set
+        return "ours"
+    return "other"
+
+
+def open_when_ready(url: str, port: int, server: subprocess.Popen) -> None:
+    """The browser, once the app answers (never when it stopped before that)."""
+    while server.poll() is None:
+        if ask_health(port):
+            webbrowser.open(url)
+            return
+        time.sleep(0.3)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -141,6 +212,15 @@ def main(argv: list[str] | None = None) -> int:
     os.chdir(ROOT)
     if sys.version_info < (3, 10):
         fail(f"Python 3.10+ is needed (this is {sys.version.split()[0]}). Get it from https://www.python.org/downloads/")
+    url = f"http://127.0.0.1:{a.port}"
+    state = port_state(a.port)                     # before installing anything: a running copy uses these files
+    if state == "ours":
+        say(f"ProjectInvest is already running on {url} (to restart it, for example after an update, stop it with Ctrl+C in its window first)")
+        if not a.no_browser:
+            webbrowser.open(url)
+        return 0
+    if state == "other":
+        fail(f"Port {a.port} is used by another program. Start ProjectInvest on another one: --port {8800 if a.port != 8800 else 8801}")
     os.environ["PYTHONUTF8"] = "1"                 # the app and its tools read and write text as UTF-8 everywhere
     py = python_env()
     npm = shutil.which("npm")
@@ -154,11 +234,10 @@ def main(argv: list[str] | None = None) -> int:
     if made:
         say(f"made {made.name}: next time start ProjectInvest with {'start.bat' if WINDOWS else './start.sh'}")
     dev = subprocess.Popen([npm, "run", "dev"], cwd=str(ROOT / "web")) if a.dev else None
-    url = f"http://127.0.0.1:{a.port}"
     say(f"ProjectInvest on {url}  (Ctrl+C to stop)")
-    if not a.no_browser:
-        threading.Thread(target=lambda: (time.sleep(1.5), webbrowser.open(url)), daemon=True).start()
     server = subprocess.Popen([py, "-m", "invest", "serve", "--port", str(a.port)], cwd=str(ROOT))
+    if not a.no_browser:
+        threading.Thread(target=open_when_ready, args=(url, a.port, server), daemon=True).start()
     try:
         return server.wait()
     except KeyboardInterrupt:

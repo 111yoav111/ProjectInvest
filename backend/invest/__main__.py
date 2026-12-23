@@ -13,9 +13,41 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
+import socket
 import sys
 
 MIN_TOKEN = 16
+
+
+def listen(host: str, port: int) -> socket.socket:
+    """The server's own port, taken before anything else (OSError when another program has it): a start that cannot
+    serve must not touch the database a running copy is using."""
+    family, _, _, _, addr = socket.getaddrinfo("127.0.0.1" if host == "localhost" else host, port, type=socket.SOCK_STREAM)[0]
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        if os.name == "nt":             # Windows lets two programs share a port unless told not to
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:                           # start again right after a stop
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(addr)
+        sock.listen(2048)
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+def run_server(app, sock: socket.socket, **options) -> int:
+    import uvicorn
+    server = uvicorn.Server(uvicorn.Config(app, **options))
+    try:
+        server.run(sockets=[sock])
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sock.close()
+    return 0 if server.started else 3
 
 
 def main(argv=None) -> int:
@@ -34,6 +66,8 @@ def main(argv=None) -> int:
     ai = sub.add_parser("ai", help="the advisor's AI provider")
     ai.add_argument("action", choices=["setup", "status"])
     a = ap.parse_args(argv)
+    from . import config
+    config.load_dotenv()                # before anything asks where the data folder is
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     # yfinance logs every failed download ("possibly delisted") although the app then gets the price another way,
     # and httpx logs every request: both only drown the app's own messages.
@@ -41,9 +75,6 @@ def main(argv=None) -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
     if a.cmd == "serve":
-        import uvicorn
-        from .app import create_app
-        import os
         import secrets
         token = a.token or os.environ.get("INVEST_API_TOKEN")
         clients = None
@@ -64,12 +95,17 @@ def main(argv=None) -> int:
             print(f"The access token is too short (at least {MIN_TOKEN} characters, so it cannot be guessed). For example:\n"
                   f"  --token {secrets.token_urlsafe(24)}", file=sys.stderr)
             return 2
+        try:
+            sock = listen(a.host, a.port)
+        except OSError as e:
+            print(f"ProjectInvest cannot use port {a.port}: another program (or another ProjectInvest) may be using it. "
+                  f"Choose another one, for example --port {8800 if a.port != 8800 else 8801}. ({e.strerror or e})", file=sys.stderr)
+            return 3
+        from .app import create_app
         # proxy_headers off: the client's address is the real one (token mode limits wrong tries per address)
-        uvicorn.run(create_app(api_token=token, clients=clients), host=a.host, port=a.port, log_level="warning",
-                    proxy_headers=False, server_header=False)
-        return 0
+        return run_server(create_app(api_token=token, clients=clients), sock, host=a.host, port=a.port, log_level="warning",
+                          proxy_headers=False, server_header=False)
 
-    from . import config
     from .db import DB
     db = DB(config.db_path())
     if a.cmd == "ai":

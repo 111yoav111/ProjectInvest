@@ -23,7 +23,7 @@ from typing import Any, AsyncIterator, Optional
 from urllib.parse import urlparse
 
 from . import config
-from .db import DB
+from .db import DB, hold
 from .settings import get_settings
 
 SYSTEM = """You are the ProjectInvest advisor, answering in the local web app's chat box.
@@ -680,16 +680,20 @@ class ChatRunner:
     @contextlib.asynccontextmanager
     async def _edits_locked(self, on: bool) -> AsyncIterator[None]:
         """While a scheduled run goes, the data tools refuse every edit. The lock ends with the run (and the server clears a
-        leftover one when it starts), never by a clock: the tools run in another process, whose clock need not agree."""
+        leftover one when it starts), never by a clock: the tools run in another process, whose clock need not agree.
+        The held file tells a second copy of the app that this one is not a leftover."""
         from .tools.__main__ import UNATTENDED_KEY
         if not on:
             yield
             return
+        held = hold(self.db.run_file)
         self.db.set_json(UNATTENDED_KEY, {"active": True, "since": time.time()})
         try:
             yield
         finally:
-            self.db.set_json(UNATTENDED_KEY, None)
+            if held:                        # else another copy's run is still going: its lock stays
+                self.db.set_json(UNATTENDED_KEY, None)
+                held.close()
 
     def _attach_flags(self, before: int, flags: list[dict], run: str) -> None:
         """Every report saved in this run gets the flags (the user sees "ignored text that tried to give orders")."""

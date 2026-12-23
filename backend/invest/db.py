@@ -128,6 +128,26 @@ def _private(path: str) -> None:
         pass
 
 
+def hold(path: Path | str):
+    """An open file that only one holder at a time can have, on every system; None when another one has it. The system
+    lets go of it when its program ends, a crash included: unlike a flag in the database it is never left behind."""
+    f = open(path, "a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        if os.name == "nt" or isinstance(e, BlockingIOError):
+            f.close()
+            return None
+        # a drive without file locks: nobody can be seen holding it
+    return f
+
+
 class DB:
     def __init__(self, path: Path | str):
         self.path = str(path)
@@ -166,6 +186,11 @@ class DB:
         with self._lock:
             r = self._conn.execute(sql, args).fetchone()
             return dict(r) if r else None
+
+    @property
+    def run_file(self) -> Path:
+        """Held (hold) while a scheduled run goes, so another copy of the app starting up can tell."""
+        return Path(self.path).with_name("scheduled-run.lock")
 
     # ---- settings (one JSON value per key) ----
     def get_json(self, key: str, default: Any = None) -> Any:

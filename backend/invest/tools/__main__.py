@@ -477,6 +477,8 @@ class _Lazy:
 
 
 def main(argv=None) -> int:
+    from .. import config
+    config.load_dotenv()                # .env may say where the data folder is: the same one as the server's
     _guard_yfinance_on_import()
     ap = argparse.ArgumentParser(prog="invest.tools", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
