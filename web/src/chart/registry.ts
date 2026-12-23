@@ -141,6 +141,20 @@ export const DEFS: Def[] = [
     calc: (b, p) => [{ name: `StdDev ${p.n}`, data: I.stddev(closes(b), p.n), color: C.violet }] },
 ];
 
+/** Each moving average its own colour, in list order: the kind's usual colour, or the next one no earlier average uses
+ *  (the chart opens with SMA 50 and SMA 200, which must not look the same). */
+const AVERAGE: Record<string, string> = { sma: C.gold, ema: C.pink, wma: C.violet, hma: C.green, vwap: C.orange };
+export function averageColors(list: Instance[]): Record<string, string> {
+  const spare = [C.blue, C.gold, C.pink, C.violet, C.green, C.orange], out: Record<string, string> = {}, used = new Set<string>();
+  for (const x of list) {
+    const own = AVERAGE[x.id];
+    if (!own) continue;
+    out[x.uid] = used.has(own) ? spare.find((c) => !used.has(c)) ?? own : own;
+    used.add(out[x.uid]);
+  }
+  return out;
+}
+
 export const defOf = (id: string) => DEFS.find((d) => d.id === id);
 export const defaults = (d: Def) => Object.fromEntries(d.params.map((p) => [p.key, p.def]));
 const SHORT: Record<string, string> = { bb: "BB", psar: "SAR", willr: "%R", waves: "Waves", keltner: "KC", donchian: "DC", supertrend: "ST",

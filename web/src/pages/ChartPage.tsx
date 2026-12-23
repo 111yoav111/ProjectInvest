@@ -18,7 +18,7 @@ import { Modal } from "../components/Modals";
 import { RangePicker } from "../components/RangePicker";
 import { localDay, num, pct, price, signedMoney, spanDays, sqlDay } from "../format";
 import { cleanBars, heikinAshi, type Bar } from "../chart/indicators";
-import { DEFS, clampParam, defOf, defaults, label, type Def, type Instance, type Out } from "../chart/registry";
+import { averageColors, DEFS, clampParam, defOf, defaults, label, type Def, type Instance, type Out } from "../chart/registry";
 import { type Drawing, type Pt, type Prefs, loadDrawings, loadPrefs, saveDrawings, savePrefs, FIB_LEVELS } from "../chart/layout";
 import { VERDICT, nextWeekdays, offsetIn, coneLines, horizonText, inWindow, lookalikesEdge, lowWindow, mergeMarks, newsOnBars, positionAt, timingView, type Mark, type NewsItem } from "../chart/layers";
 import { crossEvents, monthNote, readChart, seasonality } from "../chart/reading";
@@ -271,13 +271,13 @@ export function ChartPage({ ticker, holding: given, holdings = [], onBack, onAsk
   // each indicator is worked out again only when its own settings or the bars change (not when another one is edited)
   const calcCache = useRef(new Map<string, { bars: Bar[]; key: string; outs: Out[] }>());
   const computed = useMemo(() => {
-    const cache = calcCache.current, live = new Set<string>();
+    const cache = calcCache.current, live = new Set<string>(), colors = averageColors(inds.map((r) => r.x));
     const out = inds.map(({ x, def }) => {
       const p = Object.fromEntries(def.params.map((q) => [q.key, clampParam(q, Number(x.params?.[q.key] ?? q.def))]));
-      const key = `${def.id}|${JSON.stringify(p)}|${x.hidden ? 1 : 0}`, hit = cache.get(x.uid);
+      const key = `${def.id}|${JSON.stringify(p)}|${x.hidden ? 1 : 0}|${colors[x.uid] ?? ""}`, hit = cache.get(x.uid);
       live.add(x.uid);
       if (hit && hit.bars === shown.bars && hit.key === key) return { x, def, outs: hit.outs };
-      const outs = x.hidden ? [] : def.calc(shown.bars, p);
+      const outs = x.hidden ? [] : def.calc(shown.bars, p).map((o) => (colors[x.uid] ? { ...o, color: colors[x.uid] } : o));
       cache.set(x.uid, { bars: shown.bars, key, outs });
       return { x, def, outs };
     });

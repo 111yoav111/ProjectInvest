@@ -480,7 +480,11 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     # ---------------------------------------------------------------- portfolio
     @app.get("/api/portfolio")
     async def portfolio(force: bool = False):
-        return await run(pf.snapshot, force)
+        snap = await run(pf.snapshot, force)
+        t = pf.sector_due(snap["holdings"]) if background else None
+        if t:                  # one missing sector per refresh, beside the answer: the page never waits for it
+            threading.Thread(target=pf.retry_sector, args=(t,), name="sector-retry", daemon=True).start()
+        return snap
 
     @app.get("/api/history")
     async def history(range: str = "1Y", mode: Literal["actual", "current"] = "actual"):
@@ -565,7 +569,9 @@ def create_app(db: Optional[DB] = None, provider: Optional[PriceProvider] = None
     @app.get("/api/stock/{ticker}")
     async def stock_detail(ticker: str):
         from . import stock
-        return await run(stock.detail, _ticker(ticker), cache)
+        d = await run(stock.detail, _ticker(ticker), cache)
+        await run(pf.learn_details, d["ticker"], d)      # its sector, when the holding was saved without one
+        return d
 
     @app.get("/api/stock/{ticker}/series")
     async def stock_series(ticker: str, range: str = "1D"):

@@ -6,6 +6,7 @@ for totals; per-asset numbers are also kept in the asset's own currency.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import threading
 import time
 from dataclasses import dataclass, field
@@ -16,6 +17,8 @@ import pandas as pd
 
 from .db import DB
 from .prices import QuoteCache, fx_ticker
+
+log = logging.getLogger("invest")
 
 EPS = 1e-9
 
@@ -159,6 +162,8 @@ class Portfolio:
     def __init__(self, db: DB, quotes: QuoteCache):
         self.db = db
         self.quotes = quotes
+        self._sector_tried: dict[str, dt.date] = {}      # ticker -> the day its missing sector was last asked for
+        self._sector_busy = threading.Lock()
 
     # ------------------------------------------------------------ settings
     def base_currency(self) -> str:
@@ -181,6 +186,31 @@ class Portfolio:
                       (ticker, m.get("name"), m.get("kind"), q.currency if q else m.get("currency"), m.get("exchange"),
                        m.get("sector"), m.get("industry"), m.get("country")))
         return self.db.one("SELECT * FROM assets WHERE ticker=?", (ticker,))
+
+    def learn_details(self, ticker: str, m: dict) -> None:
+        """Fill in what a holding's saved row still lacks (its sector did not load when it was added); known values stay."""
+        if m.get("sector"):
+            with self.db.tx() as c:
+                c.execute("UPDATE assets SET sector=?, industry=COALESCE(industry,?), country=COALESCE(country,?),"
+                          " kind=CASE WHEN kind IS NULL OR kind='other' THEN COALESCE(?,kind) ELSE kind END, updated_at=datetime('now')"
+                          " WHERE ticker=? AND sector IS NULL", (m["sector"], m.get("industry"), m.get("country"), m.get("kind"), ticker))
+
+    def sector_due(self, holdings: list[dict]) -> Optional[str]:
+        """The next holding to ask the data source about again: no sector yet, and not asked today."""
+        today = dt.date.today()
+        return next((h["ticker"] for h in holdings if not h.get("sector") and self._sector_tried.get(h["ticker"]) != today), None)
+
+    def retry_sector(self, ticker: str) -> None:
+        """One lookup for one holding's missing sector (in the background; a second call while one runs does nothing)."""
+        if not self._sector_busy.acquire(blocking=False):
+            return
+        try:
+            self._sector_tried[ticker] = dt.date.today()
+            self.learn_details(ticker, self.quotes.provider.meta(ticker))
+        except Exception as e:
+            log.info("sector of %s not read: %s", ticker, e)
+        finally:
+            self._sector_busy.release()
 
     def _sync_currencies(self, tickers: list[str], assets: dict[str, dict]) -> None:
         """Make assets.currency match the currency that comes with the price. Repairs rows saved

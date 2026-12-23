@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PREFS, parseDrawings, parsePrefs } from "./layout";
-import { DEFS, clampParam, defaults } from "./registry";
+import { averageColors, DEFS, clampParam, defaults } from "./registry";
 import { autoInterval } from "../pages/ChartPage";
 import { barsFromColumns } from "../api";
 
@@ -59,5 +59,18 @@ describe("bars from the server's columns", () => {
   it("rebuilds one bar per time", () => {
     expect(barsFromColumns({ t: [1, 2], o: [1, 2], h: [3, 4], l: [0, 1], c: [2, 3], v: [10, 20] }))
       .toEqual([{ t: 1, o: 1, h: 3, l: 0, c: 2, v: 10 }, { t: 2, o: 2, h: 4, l: 1, c: 3, v: 20 }]);
+  });
+});
+
+describe("moving average colours", () => {
+  it("the two averages the chart opens with look different, and so does every one of six", () => {
+    const first = averageColors(DEFAULT_PREFS.indicators);
+    expect(first.d1).not.toBe(first.d2);
+    const six = averageColors(["ema", "sma", "sma", "sma", "ema", "vwap"].map((id, i) => ({ uid: `u${i}`, id, params: {} })));
+    expect(new Set(Object.values(six)).size).toBe(6);
+  });
+  it("one of a kind keeps its usual colour, and other indicators are left alone", () => {
+    const c = averageColors([{ uid: "a", id: "rsi", params: {} }, { uid: "b", id: "sma", params: { n: 200 } }]);
+    expect(c).toEqual({ b: DEFS.find((d) => d.id === "sma")!.calc([], { n: 200 })[0].color });
   });
 });
